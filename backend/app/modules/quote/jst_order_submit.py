@@ -111,6 +111,38 @@ async def history(session, quote_id, action):
     ).order_by(AuditLog.id.desc()).limit(1))
 
 
+async def confirmed_order_ids(session, quote_versions):
+    if not quote_versions:
+        return {}
+    rows = await session.execute(select(AuditLog.business_id, AuditLog.after_data).where(
+        AuditLog.business_type == "quote",
+        AuditLog.business_id.in_(quote_versions),
+        AuditLog.action == VERIFIED,
+    ).order_by(AuditLog.id.desc()))
+    result = {}
+    for quote_id, record in rows:
+        if record and record.get("version_id") == quote_versions[quote_id] and record.get("order_id"):
+            result.setdefault(quote_id, str(record["order_id"]))
+    return result
+
+
+async def receipt_for_order(session, user, order_id):
+    if not user.has("quote:view"):
+        return None
+    match = (await session.execute(select(AuditLog.business_id, AuditLog.after_data).where(
+        AuditLog.business_type == "quote",
+        AuditLog.action == VERIFIED,
+        AuditLog.after_data["order_id"].as_string() == str(order_id),
+    ).order_by(AuditLog.id.desc()).limit(1))).one_or_none()
+    if match is None:
+        return None
+    quote_id, record = match
+    version = await service.get_visible_version(session, user, record["version_id"])
+    if version.quote_id != quote_id:
+        return None
+    return record
+
+
 async def prepare(session, user, quote_id, version_id):
     quote = await service.get_visible_quote(session, user, quote_id, for_update=True)
     require(quote.status == "accepted" and quote.current_version_id == version_id and not quote.in_archive,

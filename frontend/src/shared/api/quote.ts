@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Quote {
+  submitted_jst_order_id?: string | null
   sandbox_order_enabled?: boolean
   archive_reason?: string | null
   customer_address?: string | null
@@ -185,6 +186,7 @@ export interface ApprovalRecordRow {
 export type WithMasterWarnings<T> = T & { master_warnings?: string[] }
 
 export interface QuoteVersionDetail {
+  submitted_jst_order_id?: string | null
   has_active_order?: boolean
   has_order_history?: boolean
   active_order?: { id: number; order_no: string } | null

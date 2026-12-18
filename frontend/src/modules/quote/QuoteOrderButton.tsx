@@ -3,7 +3,7 @@ import { customerOrderAddress } from './customerOrderAddress'
 import { getCustomer, listContacts } from '../../shared/api/customer'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Input, Modal, Select, RadioGroup, Radio } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { formatMoney, formatUnitPrice } from '../../shared/components/money'
@@ -54,6 +54,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const [edits, setReceiver] = useState<Partial<Receiver>>({})
   const { can } = usePermissions()
   const [confirmed, setConfirmed] = useState(false)
+  const queryClient = useQueryClient()
   const preview = useQuery({
     queryKey: ['quote-order-submission', path], queryFn: () => api.get<Preview>(path),
     enabled: open, retry: false, staleTime: 0, gcTime: 0,
@@ -110,6 +111,12 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         manual_payment: manual ? { ...pay, pay_date: pay.pay_date.replace('T', ' ') + (pay.pay_date.length === 16 ? ':00' : '') } : undefined,
       }),
     retry: false,
+    onSuccess: receipt => {
+      if (receipt.order_id) {
+        void queryClient.invalidateQueries({ queryKey: ['quote-version', versionId] })
+        void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      }
+    },
     onSettled: () => { void preview.refetch() },
   })
   const receipt = mutation.data || data?.record

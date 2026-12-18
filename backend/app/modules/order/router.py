@@ -536,7 +536,42 @@ async def get_jst_order_detail(
 
     owner_ids = await scoped_owner_ids(session, user)
     root = await session.scalar(select(original_order_id()).where(JstOrder.order_id == jst_order_id))
-    if root is not None and owner_ids is not None:
+    has_original_order = root is not None
+    root = root or jst_order_id
+    batches = [batch for _, batch in (await session.execute(grouped_outbound(
+        [root], owner_ids=owner_ids,
+    ))).all()]
+
+    if not batches:
+        from app.modules.quote.jst_order_submit import receipt_for_order
+        from app.core.config import settings
+
+        receipt = await receipt_for_order(session, user, jst_order_id)
+        if receipt is None:
+            raise AppError(ErrorCode.NOT_FOUND, "找不到有已确认出库的订单", 404)
+        snapshot = await session.get(JstOrder, jst_order_id)
+        payload = snapshot.payload or {} if snapshot else {}
+        customer = await session.get(Customer, receipt["customer_id"])
+        return ok({
+            "order_id": str(jst_order_id),
+            "online_order_no": receipt["so_id"],
+            "shop": settings.jst_quote_write_shop_names.get(str(receipt["shop_id"])),
+            "status": payload.get("status"),
+            "amount": payload.get("amount") or receipt["pay_amount"],
+            "paid_amount": payload.get("paid_amount"),
+            "customer_name": customer.name if customer and customer.deleted_at is None else None,
+            "salesperson_name": payload.get("sales_staff_name") or receipt.get("staff_name"),
+            "has_order_snapshot": True,
+            "submission_receipt": True,
+            "items": [
+                {"sku": item["sku_id"], "name": item.get("name"), "quantity": str(item["qty"])}
+                for item in receipt["items"]
+            ],
+            "shipments": [],
+            "after_sales": [],
+        })
+
+    if has_original_order and owner_ids is not None:
         allowed = await session.scalar(
             select(JstShipment.id).where(
                 JstShipment.o_id == jst_order_id,
@@ -545,14 +580,6 @@ async def get_jst_order_detail(
         )
         if allowed is None:
             raise AppError(ErrorCode.NOT_FOUND, "找不到该订单", 404)
-
-    root = root or jst_order_id
-    batches = [batch for _, batch in (await session.execute(grouped_outbound(
-        [root], owner_ids=owner_ids,
-    ))).all()]
-
-    if not batches:
-        raise AppError(ErrorCode.NOT_FOUND, "找不到有已确认出库的订单", 404)
 
     order = await session.get(JstOrder, root)
     snapshot_restricted = owner_ids is not None and any(batch.o_id != root for batch in batches)

@@ -289,7 +289,10 @@ export default function QuoteListPage() {
       <>
         {listScope === 'active' && row.status === 'draft' && (isAdmin || row.owner_id === userId) &&
           <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
-        {listScope === 'active' && row.status === 'accepted' && row.current_version_id &&
+        {row.submitted_jst_order_id && (can('order:view')
+          ? <Link to={`/orders/jst/${row.submitted_jst_order_id}`}>已下单 {row.submitted_jst_order_id}</Link>
+          : <span>已下单 {row.submitted_jst_order_id}</span>)}
+        {listScope === 'active' && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id &&
           <QuoteOrderButton quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
       </>

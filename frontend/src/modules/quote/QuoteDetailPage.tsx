@@ -1397,7 +1397,15 @@ export default function QuoteDetailPage() {
           return (
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
-              {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled &&
+              {detailView === 'quote' && detail.submitted_jst_order_id && (
+                <>
+                  <Tag color="green">已下单</Tag>
+                  {can('order:view')
+                    ? <Link to={`/orders/jst/${detail.submitted_jst_order_id}`}>聚水潭订单 {detail.submitted_jst_order_id}</Link>
+                    : <span>聚水潭订单 {detail.submitted_jst_order_id}</span>}
+                </>
+              )}
+              {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id &&
                 guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
                   <QuoteOrderButton prominent quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
@@ -1554,7 +1562,7 @@ export default function QuoteDetailPage() {
         判据全部来自 `shared/quote-todo.ts`（单一真源），页面只负责渲染与跳转 ——
         别在这里自己判一遍，否则两处会说法不一。
       */}
-      {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && guideTodo && guideTodo.key !== 'approval_rejected' && (
+      {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && guideTodo && guideTodo.key !== 'approval_rejected' && (
         <div className="quote-document-guide">
           <Tag color={guideTodo.stage === 'master' || guideTodo.stage === 'cost' ? 'orange' : 'blue'} size="small">
             {awaitingFinance && guideTodo.key === 'approval_pending' ? '待财务会签' : STAGE_LABEL[guideTodo.stage]}

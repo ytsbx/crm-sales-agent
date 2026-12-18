@@ -264,7 +264,11 @@ async def list_quotes(
         )
         for quote in rows
     ]
+    jst_orders = await jst_order_submit.confirmed_order_ids(
+        session, {quote.id: quote.current_version_id for quote in rows if quote.current_version_id is not None},
+    )
     for item, quote in zip(items, rows):
+        item["submitted_jst_order_id"] = jst_orders.get(quote.id)
         if _can_preview_sandbox_order(quote, user):
             item["sandbox_order_enabled"] = True
         item["archive_reason"] = (quote.archive_reason or "客户已拒绝") if quote.in_archive else None
@@ -1260,7 +1264,9 @@ async def get_version(
     cancelled_order_id = None if order is not None else (await session.execute(
         select(SalesOrder.id).where(SalesOrder.quote_version_id == version_id, SalesOrder.status == "cancelled")
     )).scalar_one_or_none()
+    jst_orders = await jst_order_submit.confirmed_order_ids(session, {version.quote_id: version_id})
     body = {
+        "submitted_jst_order_id": jst_orders.get(version.quote_id),
         "has_active_order": order is not None,
         "has_order_history": (
             order is not None or cancelled_order_id is not None
