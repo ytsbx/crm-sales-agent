@@ -97,6 +97,7 @@ interface Detail {
   first_shipped_at: string
   has_order_snapshot: boolean
   submission_receipt?: boolean
+  source_quote_id?: number
   order_snapshot_restricted?: boolean
   shop: string | null
   status: string | null
@@ -219,7 +220,9 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
 
-      <JstQuoteLink key={order.order_id} root={order.order_id} />
+      {order.source_quote_id
+        ? <SectionCard title="关联报价"><Link to={`/quotes/${order.source_quote_id}`}>查看原报价</Link></SectionCard>
+        : <JstQuoteLink key={order.order_id} root={order.order_id} />}
       {order.repeat && <SectionCard title={order.repeat.matches.length
         ? `老客户复购 · ${order.repeat.matches.length} 个相同 SKU` : '老客户再次下单'}>
         {order.repeat.matches.length > 0 ? <Table

@@ -140,7 +140,7 @@ async def receipt_for_order(session, user, order_id):
     version = await service.get_visible_version(session, user, record["version_id"])
     if version.quote_id != quote_id:
         return None
-    return record
+    return {**record, "quote_id": quote_id}
 
 
 async def prepare(session, user, quote_id, version_id):

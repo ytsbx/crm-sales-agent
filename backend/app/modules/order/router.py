@@ -563,6 +563,7 @@ async def get_jst_order_detail(
             "salesperson_name": payload.get("sales_staff_name") or receipt.get("staff_name"),
             "has_order_snapshot": True,
             "submission_receipt": True,
+            "source_quote_id": receipt["quote_id"],
             "items": [
                 {"sku": item["sku_id"], "name": item.get("name"), "quantity": str(item["qty"])}
                 for item in receipt["items"]
