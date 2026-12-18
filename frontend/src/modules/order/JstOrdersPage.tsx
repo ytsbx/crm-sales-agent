@@ -255,7 +255,7 @@ export default function JstOrdersPage() {
   return (
     <div className="page-container">
       {queueOpen && <ShipmentClaimQueue initial={{ kind: 'customer' }} onClose={() => setQueueOpen(false)} />}
-      <PageHeader title="订单中心" subtitle="按首批出库日期查询，关联报价和业务月结订单归入业务订单"
+      <PageHeader title="订单中心" subtitle="按首批出库日期查询，供销Plus 月结单归入分销订单，已关联报价的订单归入业务订单"
         extra={<div style={{ display: 'flex', gap: 8 }}>
           <Button size="small" theme="light" type="primary" onClick={() => setQueueOpen(true)}>待认领</Button>
           <Button size="small" theme="light" onClick={() => setLinksOpen(true)}>归属设置</Button>

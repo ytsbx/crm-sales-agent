@@ -9,6 +9,7 @@ export interface InquiryOaDraft {
 }
 export interface CustomInquiryRow {
   oa_price_approved?: boolean
+  has_inquiry_approval?: boolean | null
   source_insight_id?: number | null
   id: number
   extra?: { factory_price?: string | null; oa_draft?: InquiryOaDraft | null; [key: string]: unknown } | null

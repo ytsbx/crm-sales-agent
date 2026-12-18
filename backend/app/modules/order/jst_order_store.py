@@ -350,12 +350,11 @@ async def read_orders(
                 func.coalesce(JstOrder.q_channel, "") == "供销分销",
                 func.coalesce(JstShipment.order_type, "").contains("供销Plus"),
             )
-            batches = batches.add_columns(case(
-                (or_(~supply, JstOrder.quote_version_id.is_not(None),
-                     func.coalesce(JstShipment.labels, "").contains("月结（业务用）"),
-                     func.coalesce(JstOrder.q_channel, "") == "业务月结"), 1),
-                else_=0,
-            ).label("business"))
+            # 月结是结算方式。任一批次有供销证据即按分销展示，已关联报价仍优先。
+            batches = batches.add_columns(
+                case((supply, 1), else_=0).label("supply"),
+                case((JstOrder.quote_version_id.is_not(None), 1), else_=0).label("quoted"),
+            )
         batch_rows = batches.cte()
         listing = (
             select(batch_rows.c.order_key.label("record_id"), func.min(batch_rows.c.io_date).label("ordered_at"),
@@ -364,9 +363,9 @@ async def read_orders(
             .having(func.min(batch_rows.c.io_date) >= start_at, func.min(batch_rows.c.io_date) < end_at)
         )
         if business_only or distribution:
-            quoted = select(JstOrder.order_id).where(or_(JstOrder.quote_version_id.is_not(None),
-                JstOrder.q_channel == "业务月结"))
-            business = or_(func.max(batch_rows.c.business) == 1, batch_rows.c.order_key.in_(quoted))
+            quoted = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None))
+            business = or_(func.max(batch_rows.c.supply) == 0,
+                           func.max(batch_rows.c.quoted) == 1, batch_rows.c.order_key.in_(quoted))
             if distribution:
                 from .distribution import distributor_summary
                 return await distributor_summary(session, listing.having(~business), owner_ids,

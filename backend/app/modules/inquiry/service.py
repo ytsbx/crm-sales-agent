@@ -130,6 +130,18 @@ async def validate_links(session: AsyncSession, user: CurrentUser, *, customer_i
     return customer_id
 
 
+async def inquiry_approval_ids(session: AsyncSession, ids: list[int]) -> set[int]:
+    """与审批记录接口同范围。其他业务的同号实例不算询价。"""
+    from app.modules.dingtalk.model import OaInstance
+
+    if not ids:
+        return set()
+    query = select(OaInstance.inquiry_id).where(
+        OaInstance.oa_type == "inquiry", OaInstance.inquiry_id.in_(ids)
+    ).distinct()
+    return set((await session.execute(query)).scalars().all())
+
+
 def serialize(
     inquiry: CustomInquiry,
     *,
@@ -137,10 +149,12 @@ def serialize(
     creator_name: str | None = None,
     linked_quotes: list | None = None,
     oa_price_approved: bool = False,
+    has_inquiry_approval: bool | None = None,
 ) -> dict:
     return {
         "id": inquiry.id,
         "oa_price_approved": oa_price_approved,
+        "has_inquiry_approval": has_inquiry_approval,
         # 需求编号：报价/打样明细上要能对回这条需求（场景09）
         "inquiry_no": inquiry.inquiry_no,
         "title": inquiry.title,

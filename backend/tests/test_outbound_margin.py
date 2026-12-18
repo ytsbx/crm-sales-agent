@@ -309,17 +309,18 @@ async def test_distribution_tab(board):
         db.add(JstOrder(order_id=i, ordered_at=NOW, synced_at=NOW, quote_version_id=1 if i == 3 else None,
             payload={'amount':'100','channel':'业务月结' if i == 4 else '供销分销',
                      'distributor_id':'123' if i != 5 else None}))
-        await upsert_shipment(session, dict(outbound(i, 40), order_type='供销Plus'), now=NOW)
+        await upsert_shipment(session, dict(outbound(i, 40), order_type='普通订单,供销Plus',
+            labels='月结（业务用）' if i == 4 else None), now=NOW)
     await upsert_shipment(session, dict(outbound(6, 40), o_id=1, order_type='供销Plus', io_date='2026-12-09 10:00:00'), now=NOW)
     db.commit()
     async def read(term=None, **kw):
         return await read_orders(session, DAY8.date(), DAY8.date(), 1, term, owner_ids=None, sort='newest', shipped_only=True, **kw)
     dist = await read(distribution=True)
-    assert dist['count'] == 3 and dist['total'] == 2
-    assert {str(r['order_id']) for r in (await read(business_only=True))['items']} == {'3','4'}
+    assert dist['count'] == 4 and dist['total'] == 2
+    assert {str(r['order_id']) for r in (await read(business_only=True))['items']} == {'3'}
     group = (await read('CYJ2', distribution=True))['items'][0]
-    assert {r['id']:r['batches'] for r in group['orders']} == {'1':2,'2':1}
-    assert Decimal(group['net']) == 200 and group['gross'] is None
+    assert {r['id']:r['batches'] for r in group['orders']} == {'1':2,'2':1,'4':1}
+    assert Decimal(group['net']) == 300 and group['gross'] is None
 
     assert next(g for g in dist['items'] if not g['code'])['orders'][0]['id'] == '5'
     tomorrow = DAY8.date() + timedelta(days=1)
@@ -331,4 +332,27 @@ async def test_distribution_tab(board):
     db.commit()
     conflict = await read(distribution=True)
     assert {o['id'] for g in conflict['items'] if not g['code'] for o in g['orders']} == {'2', '5'}
-    assert (await read('123', distribution=True))['count'] == 1
+    assert (await read('123', distribution=True))['count'] == 2
+
+
+@pytest.mark.anyio
+async def test_monthly_supply_with_and_without_order_snapshot(board):
+    from app.modules.order.jst_order_store import JstOrder, read_orders
+    from app.modules.shipment.model import JstDrpPartner
+    db, session = board
+    for model in (JstFreightBill, JstOrder, JstDrpPartner):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    for i in range(1, 10):
+        if i > 2:
+            db.add(JstOrder(order_id=i, ordered_at=NOW, synced_at=NOW,
+                payload={'amount': '100', 'channel': '供销分销' if i < 9 else '线下批发'}))
+        await upsert_shipment(session, dict(outbound(i, 40), labels='月结（业务用）',
+            order_type='普通订单,供销Plus' if i < 9 else '普通订单'), now=NOW)
+    db.commit()
+    async def read(**kw):
+        return await read_orders(session, DAY8.date(), DAY8.date(), 1, None,
+                                 owner_ids=None, sort='newest', shipped_only=True, **kw)
+    assert {int(r['order_id']) for r in (await read(business_only=True))['items']} == {9}
+    dist = await read(distribution=True)
+    assert dist['count'] == 8
+    assert {int(o['id']) for g in dist['items'] for o in g['orders']} == set(range(1, 9))

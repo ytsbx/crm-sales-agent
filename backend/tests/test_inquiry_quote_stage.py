@@ -167,3 +167,16 @@ async def test_price_requires_latest_round_of_current_revision(case, status):
     inquiry.version = 3
     with pytest.raises(AppError, match='审批通过'):
         await service.require_price_approval(session, inquiry)
+
+
+@pytest.mark.anyio
+async def test_inquiry_approval_ids_ignore_other_businesses(case):
+    raw, session, _, _ = case
+    OaInstance.__table__.create(raw.get_bind(), checkfirst=True)
+    for i, kind in enumerate(['sample', 'contract', 'inquiry', 'inquiry'], 1):
+        raw.add(OaInstance(id=i, oa_type=kind, provider='self_oa', inquiry_id=14 if i < 3 else 15,
+            inquiry_version=1, idempotency_key=str(i), instance_id=str(i), submit_round=i,
+            status='rejected', created_at=datetime.now(UTC)))
+    raw.flush()
+    assert await service.inquiry_approval_ids(session, [14, 15, 16]) == {15}
+    assert await service.inquiry_approval_ids(session, []) == set()

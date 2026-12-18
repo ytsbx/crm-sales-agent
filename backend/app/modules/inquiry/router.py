@@ -41,10 +41,12 @@ async def _ctx_names(session: AsyncSession, rows: list[CustomInquiry], *, viewer
         rows_ = await session.execute(select(User.id, User.name).where(User.id.in_(creator_ids)))
         creator_names = {uid: name for uid, name in rows_.all()}
     approved = await svc.approved_prices(session, rows)
+    recorded = await svc.inquiry_approval_ids(session, [r.id for r in rows])
     quote_links = await svc.linked_quotes_for(session, [r.id for r in rows], viewer_id=viewer_id) if rows else {}
     return {
         r.id: {
             "oa_price_approved": r.id in approved,
+            "has_inquiry_approval": r.id in recorded,
             "customer_name": customer_names.get(r.customer_id),
             "creator_name": creator_names.get(r.created_by),
             "linked_quotes": quote_links.get(r.id, []),

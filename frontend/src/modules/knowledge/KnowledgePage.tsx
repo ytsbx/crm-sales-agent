@@ -224,6 +224,7 @@ export default function KnowledgePage() {
       setAdoptTarget(null)
       setAdoptInstanceId('')
       resolveKeyRef.current = null
+      refresh()
       void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -261,10 +262,11 @@ export default function KnowledgePage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiries'] })
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiry-summary'] })
+    void queryClient.invalidateQueries({ queryKey: ['inquiry-history'] })
   }
 
   const saveMutation = useMutation({
-    mutationFn: async ({ viewedTemplateVersion, ...payload }: CustomInquiryPayload & { viewedTemplateVersion?: number }) => {
+    mutationFn: async (payload: CustomInquiryPayload) => {
       const existing = editing ?? savedInquiry.current
       const draft = { fields: submitFields, quote_owner_user_id: selectedAllowedQuoteOwner ?? null, attachment_file_ids: submitAttachments }
       const data = { ...payload, oa_draft: draft }
@@ -306,7 +308,7 @@ export default function KnowledgePage() {
         setEditing(row)
       }
       if (saveIntent.current) {
-        const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids, viewedTemplateVersion)
+        const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids)
         if (result.status !== 'pending' || !result.instance_id) {
           setApprovalTarget(row)
           throw new Error(`询价已保存；天初 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交`)
@@ -446,9 +448,8 @@ export default function KnowledgePage() {
     enabled: Boolean(submitTarget || (editVisible && editing)) && can('file:view'),
   })
   const submitMutation = useMutation({
-    mutationFn: ({ inquiryId, quoteOwner, resubmit, fields, viewedTemplateVersion }: {
-      inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string>; viewedTemplateVersion?: number
-    }) => startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submitAttachments, viewedTemplateVersion),
+    mutationFn: ({ inquiryId, quoteOwner, resubmit, fields }: { inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string> }) =>
+      startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submitAttachments),
     onSuccess: (result) => {
       if (result.status === 'pending' && result.instance_id) {
         Toast.success('询价已提交到天初 OA，后续由生产部在天初 OA 处理')
@@ -459,6 +460,7 @@ export default function KnowledgePage() {
       } else Toast.info(`当前天初 OA 审批状态：${result.status_label}，请查看审批记录`)
       setApprovalTarget(submitTarget)
       setSubmitTarget(null)
+      refresh()
       void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -467,6 +469,7 @@ export default function KnowledgePage() {
     mutationFn: (oaId: number) => withdrawOaInstance(oaId),
     onSuccess: () => {
       Toast.success('已撤回天初 OA 审批')
+      refresh()
       void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -480,11 +483,22 @@ export default function KnowledgePage() {
   }
 
   const registerPrice = (row: CustomInquiryRow) => {
-    if (!row.oa_price_approved) return setApprovalTarget(row)
+    if (!row.oa_price_approved) {
+      if (row.has_inquiry_approval === false) return startApproval(row)
+      return setApprovalTarget(row)
+    }
     savePrice.reset()
     setFactoryPrice(row.extra?.factory_price ?? '')
     setPriceTarget(row)
   }
+  const actionLabel = (row: CustomInquiryRow) => {
+    if (row.linked_quotes?.length) return '查看原报价'
+    if (row.is_superseded) return '查看新版'
+    if (row.status === 'archived') return '修订后报价'
+    if (!row.oa_price_approved) return row.has_inquiry_approval === false ? '提交审批' : '查看审批'
+    return row.extra?.factory_price ? '去报价' : '登记出厂价'
+  }
+
   const openQuote = (row: CustomInquiryRow) => {
     if (row.linked_quotes?.length) {
       navigate(`/quotes/${row.linked_quotes[0].id}`)
@@ -500,7 +514,10 @@ export default function KnowledgePage() {
       openRevise(row)
       return
     }
-    if (!row.oa_price_approved) return setApprovalTarget(row)
+    if (!row.oa_price_approved) {
+      if (row.has_inquiry_approval === false) return startApproval(row)
+      return setApprovalTarget(row)
+    }
     if (!row.extra?.factory_price) return registerPrice(row)
     if (!row.customer_id) {
       Toast.warning('请先关联客户')
@@ -534,12 +551,12 @@ export default function KnowledgePage() {
               <Tag size="small" style={{ marginLeft: 6 }}>{`v${record.version}`}</Tag>
             )}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', display: 'flex', gap: 8, marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', display: 'flex', justifyContent: 'center', gap: 8, marginTop: 2 }}>
             {record.inquiry_no && (
               <span style={{ fontFamily: 'monospace', flexShrink: 0 }}>{record.inquiry_no}</span>
             )}
             {record.revision_note && (
-              <span style={{ color: 'var(--crm-warning)', flexShrink: 0 }}>
+              <span title={record.revision_note} style={{ color: 'var(--crm-warning)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 本次修改：{record.revision_note}
               </span>
             )}
@@ -662,10 +679,10 @@ export default function KnowledgePage() {
     // 它们都不是常用动作，收进「更多」，外边只留 编辑 / 转报价 / 删除。
         if (canManage) {
           moreActions.push({ key: 'revise', label: '修订', onClick: () => openRevise(record) })
-          moreActions.push({ key: 'oa-start', label: '提交询价到天初 OA', onClick: () => startApproval(record) })
+          if (record.linked_quotes?.length && record.has_inquiry_approval === false && !record.is_superseded && record.status !== 'archived') moreActions.push({ key: 'oa-start', label: '提交询价到天初 OA', onClick: () => startApproval(record) })
         }
         // 历次审批 + "结果不明"的人工处理入口（认领/重发/作废）
-        moreActions.push({ key: 'oa-log', label: '审批记录', onClick: () => setApprovalTarget(record) })
+        if (record.has_inquiry_approval !== false && (!canManage || actionLabel(record) !== '查看审批')) moreActions.push({ key: 'oa-log', label: '审批记录', onClick: () => setApprovalTarget(record) })
         if ((record.version ?? 1) > 1) {
           moreActions.push({ key: 'history', label: '历史', onClick: () => setHistoryTarget(record) })
         }
@@ -708,11 +725,8 @@ export default function KnowledgePage() {
               </button>
             )}
             {(record.linked_quotes?.length || record.is_superseded || can('quote:manage')) ? (
-              <button type="button" className="crm-text-action" onClick={() => openQuote(record)} title={record.status === 'archived' && !record.linked_quotes?.length ? '已归档，先修订为新版再报价' : '查看报价或登记出厂价'}>
-                {record.linked_quotes?.length ? '查看原报价'
-                  : record.is_superseded ? '查看新版'
-                  : record.status === 'archived' ? '修订后报价'
-                  : !record.oa_price_approved ? '查看审批' : record.extra?.factory_price ? '去报价' : '登记出厂价'}
+              <button type="button" className="crm-text-action" onClick={() => openQuote(record)} title={actionLabel(record)}>
+                {actionLabel(record)}
               </button>
             ) : null}
             {canManage && record.source_insight_id == null && <Popconfirm title="删除这条定制询价？" onConfirm={() => deleteMutation.mutate(record.id)}>
@@ -939,8 +953,7 @@ export default function KnowledgePage() {
     }
     saveIntent.current = submit
     setSaveIntentState(submit)
-    saveMutation.mutate({ viewedTemplateVersion: submit ? submissionOptions.data?.expected_template_version : undefined,
-      title: form.title.trim(), description: form.description.trim() || null,
+    saveMutation.mutate({ title: form.title.trim(), description: form.description.trim() || null,
       requested_delivery_date: form.requested_delivery_date || null,
       customer_id: form.customer_id ?? null,
       quantity, target_price: targetPrice,
@@ -1060,8 +1073,7 @@ export default function KnowledgePage() {
           if (submissionOptions.data.quote_owner_required && !quoteOwner) { Toast.warning('请选择对接报价员'); return }
           const missing = submissionOptions.data.fields.find((field) => field.required && (field.type === 'DDAttachment' ? !submitAttachments.length : !submitFields[field.id]?.trim()))
           if (missing) { Toast.warning(`请填写${missing.label}`); return }
-          submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: submitFields,
-            viewedTemplateVersion: submissionOptions.data.expected_template_version })
+          submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: submitFields })
         }}
       >
         <div className="oa-form-stack">
@@ -1265,7 +1277,7 @@ export default function KnowledgePage() {
               <div>
                 {!row.is_deleted && (row.linked_quotes?.length || (can('quote:manage') && !row.is_superseded)) ? (
                   <button type="button" className="crm-text-action" style={{ display: 'block' }} onClick={() => { setHistoryTarget(null); openQuote(row) }}>
-                    {row.linked_quotes?.length ? '查看原报价' : row.status === 'archived' ? '修订后报价' : !row.oa_price_approved ? '查看审批' : row.extra?.factory_price ? '去报价' : '登记出厂价'}
+                    {actionLabel(row)}
                   </button>
                 ) : null}
                 {can('sample:manage') && <button type="button" className="crm-text-action" onClick={() => { setHistoryTarget(null); setSampleSourceId(row.id) }}>按此版本申请打样</button>}
@@ -1296,12 +1308,16 @@ export default function KnowledgePage() {
         {approvalTarget && <AutoOaSync enabled={can('quote:manage')} row={approvalRows[0]} invalidateKeys={[
           ['inquiry-approvals', approvalTarget.id], ['custom-inquiries'], ['inquiry-history', approvalTarget.id],
         ]} />}
-        <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
-          审批进度会自动更新，也可点击「立即同步」查询。
-          展开记录可查看节点、处理意见和时间。结果未知时先核对审批系统，避免重复发起
-        </div>
+        {approvalsQuery.isError && <div role="alert">审批记录加载失败，请先核实结果，避免重复提交。
+          <button type="button" className="crm-text-action" onClick={() => void approvalsQuery.refetch()}>重新加载</button>
+        </div>}
+        {approvalRows.length > 0 && !approvalsQuery.isError && <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
+          {canManage && approvalRows.some(row => row.provider === 'self_oa' && row.instance_id) && '可点击「立即同步」查询最新进度。'}
+          展开记录可查看节点、处理意见和时间。结果未知时先核对审批系统，避免重复发起。
+        </div>}
 
         <Table<OaApprovalInstance>
+          empty={approvalsQuery.isError ? '暂时无法获取审批记录' : approvalsQuery.isLoading ? '加载中…' : '尚未提交审批'}
           columns={[
             { title: '轮次', dataIndex: 'submit_round', width: 60, render: (v: number) => v ?? 1 },
             {
@@ -1339,7 +1355,7 @@ export default function KnowledgePage() {
                 const isLatest = (row.submit_round ?? 1) === latestApprovalRound
                 const buttons: ReactNode[] = []
                 if (row.provider === 'self_oa' && row.instance_id && can('quote:manage')) {
-                  buttons.push(<SyncOaButton key="sync" oaId={row.id} invalidateKeys={[[ 'inquiry-approvals', approvalTarget?.id ]]} />)
+                  buttons.push(<SyncOaButton key="sync" oaId={row.id} invalidateKeys={[['inquiry-approvals', approvalTarget?.id], ['custom-inquiries'], ['inquiry-history']]} />)
                 }
                 if (actions.includes('resolve_adopt')) {
                   buttons.push(
@@ -1391,7 +1407,7 @@ export default function KnowledgePage() {
                     </Popconfirm>,
                   )
                 }
-                if (isLatest && actions.includes('resubmit')) {
+                if (canManage && isLatest && actions.includes('resubmit')) {
                   buttons.push(
                     <Popconfirm
                       key="resubmit"
