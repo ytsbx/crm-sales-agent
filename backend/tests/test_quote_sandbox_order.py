@@ -566,3 +566,10 @@ async def test_manual_payment_roundtrip(local, monkeypatch, amount, method):
         validate(exact_json_dumps(orders), {'123'})
         assert orders[0]['pay'] == dict(pay, amount=Decimal(amount))
         assert orders[0]['pay_amount'] == 32
+
+
+def test_staff_label_avoids_duplicate_salesperson():
+    from app.modules.quote.jst_order_submit import _staff_label
+    for name in ("张晟源（阿福）", "张晟源 (阿福)", "张晟源"):
+        assert _staff_label(name, "张晟源") == name
+    assert _staff_label("账号A", "张晟源") == "张晟源"

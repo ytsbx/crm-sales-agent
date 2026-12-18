@@ -37,6 +37,13 @@ CANCEL_STATUSES = {"Cancelled", "Delete"}
 UPLOAD = "/open/jushuitan/orders/upload"
 
 
+def _staff_label(name, display):
+    # Older clients prepend the CRM label when it differs from the JST account.
+    if display and re.split(r"[（(]", name, maxsplit=1)[0].strip() == display.strip():
+        return name
+    return display
+
+
 class OrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     lc_id: str | None = Field(default=None, max_length=32)
@@ -334,7 +341,7 @@ async def preview(session, user, quote_id, version_id):
     return {**data, "manual_methods": list(MANUAL_METHODS) if settings.jst_quote_manual_pay_enabled else [],
             "quick_enabled": settings.jst_quote_quick_pay_enabled,
             "buyer_account": customer_account(quote.customer_id), "linked_shop_ids": list(buyers), "sales_names": list(staff),
-            "staff_display": {name: display for name, (_, display) in staff.items()},
+            "staff_display": {name: _staff_label(name, display) for name, (_, display) in staff.items()},
             "default_staff_name": owner_names[0] if len(owner_names) == 1 else None,
             "carriers": CARRIERS, "shops": shops, "record": record, "customer_id": quote.customer_id,
             "cancelled_order_id": cancelled_order_id,
