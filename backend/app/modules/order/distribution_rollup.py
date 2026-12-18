@@ -93,15 +93,18 @@ async def cached_page(session, start, end, page, size, detail_code):
         return None
     dates = "WHERE day BETWEEN :lo AND :hi" if start else ""
     args = {"lo": start, "hi": end, "size": size, "offset": (page-1)*size}
+    facts = """SELECT root,code,day,first_at,batches,net,refund,
+        CASE WHEN net>0 AND cost=0 THEN NULL ELSE net-cost END AS product_gross,
+        CASE WHEN net>0 AND cost=0 THEN NULL ELSE gross END AS gross FROM drp_fact"""
     if detail_code is not None:
         args["code"] = detail_code
         where = "WHERE code=:code" + (" AND day BETWEEN :lo AND :hi" if start else "")
         result = await session.execute(text(f"""
-            SELECT root,day,batches,net,refund,gross FROM drp_fact {where}
+            {facts} {where}
             ORDER BY first_at DESC,root DESC LIMIT :size OFFSET :offset
         """), args)
         items = [dict(id=str(r.root), date=r.day.isoformat(), batches=r.batches,
-                      **money(r)) for r in result]
+                      product_gross=None if r.product_gross is None else str(r.product_gross), **money(r)) for r in result]
         count = await session.scalar(text(f"SELECT count(*) FROM drp_fact {where}"), args)
         return dict(items=items, total=count)
     result = await session.execute(text(f"""
@@ -115,6 +118,26 @@ async def cached_page(session, start, end, page, size, detail_code):
     """), args)
     items = [dict(code=r.code or None, name=r.label, latest=r.latest.isoformat(),
                   count=int(r.quantity), **money(r)) for r in result]
+    if items:
+        # One aggregate for visible distributors only, never load individual orders into Python.
+        fields = ("net", "product_gross", "gross")
+        columns = ", ".join(f"sum({f}) AS {f}, count(*)-count({f}) AS {f}_missing" for f in fields)
+        visible = {item["code"] or "": item for item in items}
+        period = " AND day BETWEEN :lo AND :hi" if start else ""
+        rows = await session.execute(text(f"""
+            SELECT code, {columns} FROM (
+              {facts} WHERE code=ANY(CAST(:codes AS text[])) {period}
+            ) scoped GROUP BY code
+        """), {**args, "codes": list(visible)})
+        for row in rows.mappings():
+            item = visible[row["code"]]
+            for field in fields:
+                missing = row[field + "_missing"]
+                value = None if row[field] is None else str(row[field])
+                item[field] = None if missing else value
+                if missing:
+                    item[field + "_missing"] = missing
+                    item[field + "_known"] = value
     total, count = (await session.execute(text(
         f"SELECT count(DISTINCT code),coalesce(sum(orders),0) FROM drp_daily {dates}"), args)).one()
     return dict(items=items, total=total, count=int(count))

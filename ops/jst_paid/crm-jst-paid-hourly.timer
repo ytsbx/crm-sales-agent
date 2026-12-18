@@ -1,9 +1,10 @@
 [Unit]
-Description=CRM JST hourly supply gaps outside daily reconciliation
+Description=CRM JST half-hourly amount and cost checks
 
 [Timer]
-OnCalendar=*-*-* 00..06:30:00 Asia/Shanghai
-OnCalendar=*-*-* 08..23:30:00 Asia/Shanghai
+OnCalendar=*-*-* 00..06:00,30:00 Asia/Shanghai
+OnCalendar=*-*-* 07:30:00 Asia/Shanghai
+OnCalendar=*-*-* 08..23:00,30:00 Asia/Shanghai
 Persistent=false
 
 [Install]

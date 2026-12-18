@@ -350,7 +350,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   optionList={data.manual_methods?.map(value => ({ value, label: value }))}
                   onChange={v => updatePay('payment', String(v ?? ''))} /></label>
                 <label><span>实付金额（元）{requiredMark}</span><Input aria-label="实付金额" inputMode="decimal" value={pay.amount}
-                  placeholder="实际收款金额" onChange={v => updatePay('amount', v)} /></label>
+                  placeholder="只收到定金就填定金金额" onChange={v => updatePay('amount', v)} /></label>
                 <label><span>付款时间（北京时间）{requiredMark}</span><input type="datetime-local" step="1" value={pay.pay_date}
                   onChange={e => updatePay('pay_date', e.target.value)} /></label>
                 <label><span>支付流水号{requiredMark}</span><Input maxLength={50} value={pay.outer_pay_id} onChange={v => updatePay('outer_pay_id', v)} /></label>

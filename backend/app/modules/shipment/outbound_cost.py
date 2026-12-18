@@ -89,8 +89,8 @@ def verified_web_costs(rows, expected_due):
     return verified
 
 
-async def single_batch_dues(session, keys):
-    """一张有效出库，非拆合单，所有已知应付必须一致。实付不用于代推。"""
+async def single_batch_dues(session, keys, *, splits=None):
+    """一张有效出库，拆单须有独立凭证，排除合单，所有已知应付必须一致。实付不用于代推。"""
     from collections import Counter
     from sqlalchemy import select
     from app.modules.order.jst_order_store import JstOrder, original_order_id
@@ -107,10 +107,19 @@ async def single_batch_dues(session, keys):
     parents = set((await session.scalars(select(original_order_id())
         .where(original_order_id().in_(keys)))).all())
     exported = await exported_supply_totals(session, keys)
+    from app.modules.shipment.service import _verified_split_dues
+    eligible = {b.o_id: b.id for b in batches if counts[b.o_id] == 1
+                and b.o_id not in parents and "供销" in (b.order_type or "")
+                and (snapshots.get(b.o_id) or {}).get("is_split")}
+    verified = await _verified_split_dues(session, [b for b in batches if b.o_id in eligible],
+                                          snapshots, eligible, set(eligible))
+    if splits is not None:
+        splits.update(verified)
     expected = {}
     for b in batches:
         data = snapshots.get(b.o_id) or {}
-        if (counts[b.o_id] != 1 or b.o_id in parents or data.get("is_split") or data.get("is_merge")
+        if (counts[b.o_id] != 1 or b.o_id in parents or data.get("is_merge")
+                or (data.get("is_split") and b.o_id not in verified)
                 or data.get("merged_split") or data.get("original_order_id") or data.get("unsupported_currency")
                 or data.get("currency") not in (None, "", "CNY", "RMB")
                 or str((b.raw or {}).get("currency") or "").upper() not in ("", "CNY", "RMB")
@@ -132,9 +141,12 @@ async def web_totals(session, ships):
     result = {}
     for start in range(0, len(pending), 1000):
         chunk = pending[start:start+1000]
-        dues = await single_batch_dues(session, {s.o_id for s in chunk})
+        splits = set()
+        dues = await single_batch_dues(session, {s.o_id for s in chunk}, splits=splits)
         for ship in chunk:
             proof = ship.raw["_web_cost"]
+            if ship.o_id in splits and not proof.get("sku_checked"):
+                continue
             if dues.get(ship.o_id) == (ship.io_id, number(proof.get("due"))):
                 cost = number(proof.get("cost"))
                 if cost is not None and (cost > 0 or not any(map(zero_cost_sale, ship.raw["items"]))):
@@ -142,7 +154,7 @@ async def web_totals(session, ships):
     return result
 
 
-async def reconcile_costs(session, rows, *, verified=None):
+async def reconcile_costs(session, rows, *, verified=None, sku_checked=False, export_only=None):
     """按出库单更新成本快照，不触碰客户归属、订单金额或商品主档。"""
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment
@@ -172,21 +184,29 @@ async def reconcile_costs(session, rows, *, verified=None):
             b.raw, b.raw_digest = raw, _digest(raw)
         if needs_cost(raw) and needs_cost(ref):
             candidates[b.o_id] = b
-    dues = await single_batch_dues(session, set(candidates))
+    splits = set()
+    dues = await single_batch_dues(session, set(candidates), splits=splits)
+    if export_only is not None:
+        export_only.update(splits)
     result = {}
     for oid, b in candidates.items():
         if oid not in dues or dues[oid][0] != b.io_id:
             continue
         due = dues[oid][1]
         if verified is not None:
+            if oid in splits and not sku_checked:
+                continue
             proof = verified.get(oid)
             if not proof or proof[:3] != (b.io_id, b.raw_digest, due):
                 continue
             if number(proof[3]) is None or (not number(proof[3]) and any(map(zero_cost_sale, b.raw["items"]))):
                 continue
             raw = {**b.raw, "_web_cost": {"cost": str(proof[3]), "due": str(due)}}
+            if sku_checked:
+                raw["_web_cost"]["sku_checked"] = True
             b.raw, b.raw_digest = raw, _digest(raw)
-        elif (number((b.raw.get("_web_cost") or {}).get("due")) != due
+        elif ((oid in splits and not (b.raw.get("_web_cost") or {}).get("sku_checked"))
+              or number((b.raw.get("_web_cost") or {}).get("due")) != due
               or not number((b.raw.get("_web_cost") or {}).get("cost"))):
             result[oid] = (b.io_id, b.raw_digest, due)
     return result

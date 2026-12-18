@@ -114,12 +114,15 @@ def test_sku_margin_by_outbound_line():
     from types import SimpleNamespace
     from app.modules.order.sku_margin import line_index, sku_margin
 
-    def margin(cost, currency="CNY", duplicate=False, amount="100"):
-        line = dict(ioi_id=12, sku_id="A", qty=2, sale_amount=amount, cost_price=cost)
+    def margin(cost, currency="CNY", duplicate=False, amount="100", verified=None, bundle=None):
+        line = dict(ioi_id=12, sku_id="A", qty=2, sale_amount=amount, cost_price=cost, combine_sku_id=bundle)
         batch = SimpleNamespace(status="Confirmed", raw=dict(currency=currency, items=[line] * (2 if duplicate else 1)))
         item = SimpleNamespace(ioi_id=12, sku_id="A", qty=Decimal(2), sale_amount=Decimal(amount), line_ok=True)
-        return sku_margin(item, line_index(batch))
+        return sku_margin(item, line_index(batch), verified)
 
+    assert margin(0, verified="60") == "40.0%"
+    assert margin(0, verified="60", bundle="KIT") == "成本待核实"
+    assert margin(30, verified="83") == "40.0%"
     assert margin(30) == "40.0%"
     assert margin(55) == "-10.0%"
     assert margin(50) == "0.0%"
@@ -149,3 +152,13 @@ async def test_zero_outbound_cost_not_full_customer_profit(board, monkeypatch):
     assert item["zero_cost"] and item["product_gross"] is None and item["net"] == "100"
     summary = await read(True)
     assert summary["product_gross_missing"] == 1 and summary["product_gross"] is None
+
+
+def test_known_subtotals_do_not_replace_incomplete_totals():
+    from app.modules.order.distribution import summarize
+    orders = [dict(net='817', gross=None, product_gross='0', refund='0', date='2026-12-17'),
+              dict(net=None, gross=None, product_gross=None, refund='0', date='2026-12-17')]
+    item = summarize({'a': dict(orders=orders)}, 1, 10, True, 2)['items'][0]
+    assert item['net'] is None and item['net_known'] == '817' and item['net_missing'] == 1
+    assert item['product_gross_known'] == '0'
+    assert item['gross_known'] is None and item['gross_missing'] == 2

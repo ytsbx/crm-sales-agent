@@ -76,17 +76,22 @@ def watch(queue, keys):
             Path(out.name).unlink(missing_ok=True)
 
 
-async def schedule_costs(factory, lower, end, queue):
+async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
     from sqlalchemy import select
     from app.core.timebase import business_day_start
     from app.modules.shipment.model import JstShipment as S
 
     async with factory() as session:
-        ids = set((await session.scalars(select(S.io_id).where(
-            S.io_date >= business_day_start(lower.year, lower.month, lower.day),
-            S.io_date < business_day_start(end.year, end.month, end.day),
-            S.status == "Confirmed", S.o_id.is_not(None)))).all())
-        if queue:
+        scope = select(S.io_id).where(S.status == "Confirmed", S.o_id.is_not(None),
+                                      S.io_date.is_not(None))
+        if changed_since is None:
+            scope = scope.where(S.io_date >= business_day_start(lower.year, lower.month, lower.day),
+                                S.io_date < business_day_start(end.year, end.month, end.day))
+        else:
+            # Includes late imports regardless of the original shipment date.
+            scope = scope.where(S.updated_at >= changed_since)
+        ids = set((await session.scalars(scope)).all())
+        if queue and changed_since is None:
             # A changed snapshot can drop the proof even years after shipment.
             # Include existing proofs too: a split or corrected due can invalidate one.
             current = set(await session.scalars(select(S.io_id).where(
@@ -101,7 +106,8 @@ async def schedule_costs(factory, lower, end, queue):
         return sorted(missing)
     due = queue.schedule("cost", missing)
     # Persist retries before forgetting lost proofs, even on process interruption.
-    watch(queue, current)
+    if changed_since is None:
+        watch(queue, current)
     return due
 
 
@@ -135,7 +141,8 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                 or sorted(int(r["io_id"]) for r in rows) != ids):
             raise ValueError("出库成本补查返回范围不完整")
         async with factory.begin() as session:
-            expected = await reconcile_costs(session, rows)
+            export_only = set()
+            expected = await reconcile_costs(session, rows, export_only=export_only)
         web_checked = False
         if expected and not api_only and not await browser_available(deadline):
             print("浏览器仍在使用，保留待查单号，本轮继续核对接口成本", flush=True)
@@ -146,12 +153,12 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                 break
             # Only a separately verified cost template may be used. Never switch
             # the shared payments template or retry a failed browser login.
-            async def store_proofs(costs):
+            async def store_proofs(costs, *, sku_checked=False):
                 if not costs:
                     return
                 proofs = {k: (*expected[k], cost) for k, cost in costs.items()}
                 async with factory.begin() as session:
-                    await reconcile_costs(session, rows, verified=proofs)
+                    await reconcile_costs(session, rows, verified=proofs, sku_checked=sku_checked)
                 if queue:
                     watch(queue, watched(queue) | {proof[0] for proof in proofs.values()})
 
@@ -166,9 +173,9 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                         return export_totals(path, expected, rows, cny_orders=cny_orders)
 
                 costs = await asyncio.to_thread(read_batch)
-                await store_proofs(costs)
+                await store_proofs(costs, sku_checked=True)
                 print(f"导出成本核验 {len(costs)} 笔", flush=True)
-            unresolved = {k: v[2] for k, v in expected.items() if k not in costs}
+            unresolved = {k: v[2] for k, v in expected.items() if k not in costs and k not in export_only}
             web_checked = not unresolved
             if unresolved and (deadline is None or time.monotonic() + 210 < deadline):
                 data = await asyncio.to_thread(web or read_costs, sorted(unresolved))

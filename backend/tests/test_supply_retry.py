@@ -391,3 +391,73 @@ async def test_old_web_cost_lost_on_sync_is_rechecked_only_once(daily, board):
     assert not await schedule_costs(factory, *late, q)
     assert web.call_count == 2
     q.close()
+
+
+@pytest.mark.anyio
+async def test_half_hour_checks_late_shipments_once_and_respects_lock(daily, board, monkeypatch):
+    from datetime import datetime, UTC, timedelta
+    from app.modules.shipment import service
+    from test_outbound_margin import outbound
+    db, session = board
+    now = datetime.now(UTC)
+    for key in (91, 92, 93):
+        await service.upsert_shipment(session, outbound(key, 0 if key != 93 else 8), now=NOW)
+        db.query(service.JstShipment).filter_by(io_id=key).one().updated_at = (
+            now - timedelta(hours=4) if key == 92 else now)
+        db.add(JstOrder(order_id=key, ordered_at=NOW, synced_at=NOW,
+                        payload=dict(amount=100, paid_amount=100)))
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    monkeypatch.setattr(database, "SessionLocal", factory)
+    monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
+    monkeypatch.setattr(guard, "SessionLocal", factory)
+    monkeypatch.setattr(daily, "load_crm_environment", Mock())
+    monkeypatch.setattr(daily, "wait_capacity", Mock())
+    monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "hourly")))
+    monkeypatch.setattr(sys, "argv", ["run", "--hourly"])
+    monkeypatch.setattr(daily, "verify_adjusted_sales", AsyncMock(side_effect=AssertionError()))
+    monkeypatch.setattr(daily, "export_batch", Mock(side_effect=AssertionError()))
+    api = AsyncMock(return_value=dict(records=[outbound(91, 12)], page=1, has_next=False))
+    monkeypatch.setattr(service, "_read_page_default", api)
+    locked = daily.RetryQueue(daily.RETRY_DIR)
+    try:
+        await daily.main()
+        api.assert_not_awaited()
+    finally:
+        locked.close()
+    await daily.main()
+    await daily.main()
+    api.assert_awaited_once_with(dict(io_ids=[91], page_index=1))
+    assert json.loads((daily.RETRY_DIR / 'missing.json').read_text())['cost'] == []
+
+
+@pytest.mark.anyio
+async def test_recent_offline_only_missing_and_not_repeated_in_same_day(daily, board, monkeypatch):
+    from datetime import datetime, UTC, timedelta
+    db, session = board
+    now = datetime.now(UTC)
+    for key in (61, 62, 63):
+        item = await _seed(db, session, key, o_id=key, shop_name='线下批发-测试')
+        item.updated_at = now if key != 63 else now - timedelta(days=10)
+    db.add(JstOrder(order_id=62, ordered_at=NOW, synced_at=NOW, payload=dict(amount=30, paid_amount=30)))
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    evidence = AsyncMock(return_value=0)
+    monkeypatch.setattr(guard, 'refresh_receivable_evidence', evidence)
+    q = daily.RetryQueue(daily.RETRY_DIR, today=date(2026, 12, 18))
+    try:
+        for _ in range(2):
+            await daily.check_recent_offline(factory, q, now - timedelta(hours=2))
+        evidence.assert_awaited_once_with([61], check=daily.wait_capacity)
+        assert q.data['offline'] == [61]
+    finally:
+        q.close()

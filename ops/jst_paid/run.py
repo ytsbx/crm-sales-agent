@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 from collections import deque
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from resource_guard import check_capacity
 
 APP = Path("/opt/crm-sales-agent/app/backend").resolve()
@@ -284,6 +284,28 @@ async def missing_offline(factory, ids):
     return missing
 
 
+async def check_recent_offline(factory, queue, since):
+    from sqlalchemy import select
+    from app.modules.shipment.model import JstShipment as S
+    from jst_paid_preflight import refresh_receivable_evidence
+
+    async with factory() as session:
+        ids = set((await session.scalars(select(S.o_id).where(
+            S.updated_at >= since, S.shop_name.startswith("线下批发"),
+            S.o_id.is_not(None), S.status == "Confirmed").distinct())).all())
+    ids.update(queue.data.get("offline", []))
+    if not ids:
+        return
+    missing = await missing_offline(factory, sorted(ids))
+    ready = queue.schedule("offline", missing)[:100]
+    if ready:
+        queue.rotate("offline", ready)
+        await refresh_receivable_evidence(ready, check=wait_capacity)
+        left = await missing_offline(factory, ready)
+        queue.checked("offline", left)
+        queue.keep("offline", (missing - set(ready)) | left)
+
+
 async def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--hourly", action="store_true")
@@ -294,9 +316,10 @@ async def main():
     cli.add_argument("--verify-window", action="store_true")
     args = cli.parse_args()
     if args.hourly and (args.verify_window or args.through or args.plan or args.verify is not None or args.defer_first):
-        cli.error("小时任务不可与其他模式混用")
+        cli.error("半小时任务不可与其他模式混用")
     started = time.monotonic()
-    budget = 8 * 60 if args.hourly else 30 * 60
+    budget = 6 * 60 if args.hourly else 30 * 60
+    cost_deadline = started + (15 if args.hourly else 40) * 60
     if args.verify_window and (args.through or args.verify is not None or args.plan):
         cli.error("只读核验只能使用日常窗口")
     readonly = args.verify_window or args.verify is not None
@@ -326,18 +349,31 @@ async def main():
         today = today_business()
         lower, end = ((today, today + timedelta(days=1)) if args.hourly else
                       supply_window(today, settings.jst_shipment_lookback_days, args.through))
-        print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
+        if args.hourly:
+            # Include late arrivals and overlap a missed tick or the 07:00 daily run.
+            since = datetime.now(UTC) - timedelta(hours=2)
+            scope = (JstShipment.updated_at >= since, JstShipment.io_date.is_not(None))
+            print("核对最近两小时有变动的出库单和待查队列")
+        else:
+            scope = (JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
+                     JstShipment.io_date < business_day_start(end.year, end.month, end.day))
+            print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
         async with SessionLocal() as session:
             ids = set((await session.scalars(select(JstShipment.o_id).where(
-                JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
-                JstShipment.io_date < business_day_start(end.year, end.month, end.day),
+                *scope,
                 JstShipment.status == "Confirmed", JstShipment.order_type.contains("供销"),
                 JstShipment.o_id.is_not(None),
             ).distinct())).all())
         if args.verify:
             ids &= {args.verify}
         if not (readonly or args.plan or args.through):
-            queue = RetryQueue(RETRY_DIR, today=today)
+            try:
+                queue = RetryQueue(RETRY_DIR, today=today)
+            except BlockingIOError:
+                if not args.hourly:
+                    raise
+                print("日常核对正在运行，本轮跳过，下轮继续", flush=True)
+                return
             if args.hourly and (RETRY_DIR / "login-required").exists():
                 raise RuntimeError("等待管理员恢复聚水潭网页登录")
             # Revalidate prior IDs locally, including pending orders since confirmed.
@@ -345,8 +381,12 @@ async def main():
             ids.update(queue.data["pending"])
             missing = await gaps(ids, unresolved)
             keys = queue.schedule("confirmed", missing)
-            if not args.hourly:
-                from check_cost import schedule_costs, refresh_costs
+            from check_cost import schedule_costs, refresh_costs
+            if args.hourly:
+                await schedule_costs(SessionLocal, lower, end, queue, changed_since=since)
+                costs_ready = True
+                await check_recent_offline(SessionLocal, queue, since)
+            else:
                 await schedule_costs(SessionLocal, lower, end, queue)
                 costs_ready = True
                 from jst_paid_preflight import refresh_receivable_evidence, refresh_split_tracking
@@ -488,9 +528,9 @@ async def main():
             if not args.hourly:
                 # A 45-minute service budget includes login, resource waits and final cleanup.
                 await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
-                costs_ready = False
-                await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
-                                    deadline=started + 40 * 60, export_reader=cost_download)
+            costs_ready = False
+            await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
+                                deadline=cost_deadline, export_reader=cost_download)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:
@@ -514,7 +554,7 @@ async def main():
         if costs_ready and queue.data.get("cost"):
             try:
                 await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
-                                    deadline=started + 40 * 60, api_only=True)
+                                    deadline=cost_deadline, api_only=True)
             except Exception as exc:
                 print("出库成本接口补查中止，已保留续查队列", type(exc).__name__, flush=True)
         raise

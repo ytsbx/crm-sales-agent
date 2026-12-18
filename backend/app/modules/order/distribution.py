@@ -103,11 +103,10 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             net, first, refunds = await grouped_amounts(session, batches.values())
         costs, fees, _ = await shipment_costs(session, ships)
         unverified = set()
-        if 'missing_cost' in selected[part[0]]:
-            zero_sales = [s for s in ships if has_zero_cost_sale(s)]
-            if zero_sales:
-                verified = await web_totals(session, zero_sales)
-                unverified = {s.id for s in zero_sales if s.id not in verified}
+        zero_sales = [s for s in ships if has_zero_cost_sale(s)]
+        if zero_sales:
+            verified = await web_totals(session, zero_sales)
+            unverified = {s.id for s in zero_sales if s.id not in verified}
         for root in part:
             rows = batches[root]
             if not rows:
@@ -127,19 +126,19 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             goods = [costs.get(s.id) for s in rows]
             freight = [fees.get(s.id) for s in rows]
             product_gross = None if sales is None or None in goods else sales - sum(goods)
-            # Only the customer view flags positive sales with recorded zero cost.
             # Do not turn a fully refunded order or a free gift into missing sales.
-            if ('missing_cost' in group and sales is not None and sales > 0
+            if (sales is not None and sales > 0
                     and any(ship.id in unverified for ship in rows)):
-                group['zero_cost'] = True
+                if 'missing_cost' in group:
+                    group['zero_cost'] = True
                 product_gross = None
             gross = None if product_gross is None or None in freight else product_gross - sum(freight)
             group['orders'].append(dict(id=str(root), batches=len(rows),
                 date=to_business(rows[0].io_date).date().isoformat(),
                 net=None if sales is None else str(sales), gross=None if gross is None else str(gross),
                 refund=str(sum(refunds.get(s.id, Decimal(0)) for s in rows))))
+            group['orders'][-1]['product_gross'] = None if product_gross is None else str(product_gross)
             if 'missing_cost' in group:
-                group['orders'][-1]['product_gross'] = None if product_gross is None else str(product_gross)
                 group['orders'][-1]['freight'] = None if None in freight else str(sum(freight))
                 group['missing_cost'] += goods.count(None)
                 group['missing_freight'] += freight.count(None)
@@ -147,21 +146,25 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
                 group['orders'][-1].update(first_at=to_business(rows[0].io_date).isoformat(), source_name=group['name'])
                 for field, values in (('cost', costs), ('freight', fees)):
                     parts = [values.get(s.id) for s in rows]
-                    group['orders'][-1][field] = None if None in parts else str(sum(parts))
+                    unknown = field == 'cost' and any(ship.id in unverified for ship in rows) and sales is not None and sales > 0
+                    group['orders'][-1][field] = None if unknown or None in parts else str(sum(parts))
 
 
 def summarize(groups, page, size, summary_only, count):
     items = list(groups.values())[(page-1)*size:page*size]
     for item in items:
-        for field in ('net', 'gross', 'refund'):
+        for field in ('net', 'gross', 'refund', 'product_gross'):
             item[field] = total(item['orders'], field)
+            if item[field] is None:
+                known = [Decimal(r[field]) for r in item['orders'] if r[field] is not None]
+                item[field + '_missing'] = len(item['orders']) - len(known)
+                item[field + '_known'] = str(sum(known)) if known else None
         if summary_only:
             rows = item.pop('orders')
             if 'latest_order' in item:
                 shops = item['shops']
                 item['shops'] = [label or f'店铺 {key}' for key, label in shops.items()]
                 item['freight'] = total(rows, 'freight')
-                item['product_gross'] = total(rows, 'product_gross')
                 item.update(batch_count=sum(r['batches'] for r in rows),
                             refund_count=sum(Decimal(r['refund']) != 0 for r in rows))
             item.update(count=len(rows), latest=rows[0]['date'] if rows else None)

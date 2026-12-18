@@ -585,3 +585,29 @@ async def test_review_pages_skip_verified_balances(ledger):
     assert second['items'][0]['jst_order_id'] == '1'
     assert second['next_offset'] is None
     assert (await review(0, '2'))['items'] == []
+
+
+@pytest.mark.anyio
+async def test_split_cost_requires_matching_export_and_unique_receipt(ledger):
+    from app.modules.shipment.outbound_cost import reconcile_costs, web_totals
+    from app.modules.shipment.model import JstShipment
+    db, session = ledger
+    JstOrder.__table__.create(session.get_bind(), checkfirst=True)
+    ref = row(81, o_id=81, l_id="81", order_type="供销Plus")
+    await upsert_shipment(session, ref, now=MOMENT)
+    payload = dict(amount="100", paid_amount="100", is_split=True, status="Sent", shop_id="1001",
+                   split_tracking="81", split_receipt="81", source_group="group")
+    db.add(JstOrder(order_id=81, ordered_at=MOMENT, synced_at=MOMENT, payload=payload))
+    db.commit()
+    export_only = set()
+    expected = await reconcile_costs(session, [ref], export_only=export_only)
+    assert export_only == {81}
+    proof = {81: (*expected[81], Decimal("46"))}
+    ship = db.query(JstShipment).one()
+    await reconcile_costs(session, [ref], verified=proof)
+    assert not await web_totals(session, [ship])
+    await reconcile_costs(session, [ref], verified=proof, sku_checked=True)
+    assert await web_totals(session, [ship]) == {ship.id: Decimal("46")}
+    db.add(JstOrder(order_id=82, ordered_at=MOMENT, synced_at=MOMENT, payload=payload))
+    db.commit()
+    assert not await web_totals(session, [ship])

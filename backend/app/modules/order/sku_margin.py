@@ -16,7 +16,7 @@ def line_index(batch):
     return lines
 
 
-def sku_margin(item, lines):
+def sku_margin(item, lines, verified_total=None):
     line = lines.get(str(item.ioi_id))
     if (not line or not item.sku_id or str(line.get("sku_id")) != item.sku_id
             or not item.qty or number(line.get("qty")) != item.qty
@@ -24,9 +24,12 @@ def sku_margin(item, lines):
             or item.line_ok is False):
         return None
     cost = number(line.get("cost_price"))
-    if not cost:
+    total = cost * item.qty if cost else None
+    if total is None and len(lines) == 1 and not line.get("combine_sku_id"):
+        total = number(verified_total)
+    if not total:
         return "成本待核实"
-    rate = (item.sale_amount - cost * item.qty) * 100 / item.sale_amount
+    rate = (item.sale_amount - total) * 100 / item.sale_amount
     return f"{rate.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
 
 

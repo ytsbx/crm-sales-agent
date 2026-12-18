@@ -42,6 +42,9 @@ const RECEIVED_LABEL = {
   jst_legacy_readonly: '聚水潭已付',
 }
 
+const isMonthly = (row?: JstReceivable) =>
+  row?.payment_status === '已结清' || row?.payment_status === '未结清'
+
 const receivedLabel = (row?: JstReceivable) =>
   row?.received_source ? RECEIVED_LABEL[row.received_source] : '已收'
 
@@ -86,8 +89,8 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   useEffect(() => {
     if (total != null && page > Math.max(1, Math.ceil(total / pageSize))) setPage(1)
   }, [page, pageSize, total])
-  const hint = review ? '月结未结清或付款信息不完整，暂不计入待收金额'
-    : tab === 'due' ? '只显示已核实、仍有欠款的订单' : '包含已付清的历史订单'
+  const hint = review ? '月结单看财务收款标签，其他订单看缺少的付款信息。这里的订单不计入待收金额。'
+    : tab === 'due' ? '按聚水潭应付减去已付计算待收金额，月结单不计入' : '包含已付清的历史订单'
   const detail = query.data?.items.find((row) => row.jst_order_id === selectedOrder)
 
   function search() {
@@ -132,15 +135,15 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
           <><strong>{value == null ? '待核实' : money(value)}</strong>
             {row?.quote_tax && <div style={{ fontSize: 12 }}>报价含税 {money(row.quote_tax.gross_total)}</div>}</> },
         { title: '聚水潭已付', dataIndex: 'received_amount', align: 'right',
-          render: (value: string | null, row?: JstReceivable) => row?.payment_status === '未结清' ? '—' : money(value) },
+          render: (value: string | null, row?: JstReceivable) => isMonthly(row) ? '—' : money(value) },
         { title: '待收金额', dataIndex: 'outstanding_amount', align: 'right',
-          render: (value: string | null) => value == null ? '待核实' : <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
+          render: (value: string | null, row?: JstReceivable) => isMonthly(row) || value == null ? '—' : <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
         { title: '结算状态', dataIndex: 'payment_status', render: (status: string) =>
-          status === '已结清' ? <span style={{ color: 'var(--semi-color-success)' }}>财务已结清</span>
+          status === '已结清' ? <span style={{ color: 'var(--semi-color-success)' }}>月结已结清</span>
             : status === '未结清' ? '月结未结清' : status || '—' },
         { title: '数据状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note
-            ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>查看说明</Button>
+            ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>{issues[0]?.split('，')[0] || '查看运费说明'}</Button>
             : '—' },
       ]}
     />
@@ -153,8 +156,9 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">
-        {detail.payment_status}　应付 {detail.amount == null ? '待核实' : money(detail.amount)}{detail.payment_status !== '未结清' && <>　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}</>}
+        {detail.payment_status}　应付 {detail.amount == null ? '待核实' : money(detail.amount)}{!isMonthly(detail) && <>　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}</>}
       </p>
+      {detail.payment_status === '未结清' && <p>这笔订单按月结算，聚水潭原单还没有「已收款（财务用）」标签。</p>}
       {detail.payment_status === '已结清' && <p>结清依据　聚水潭原单「已收款（财务用）」标签</p>}
       {detail.quote_tax && <p className="workflow-guide">
         原报价含税应收 {money(detail.quote_tax.gross_total)}　其中税额 {money(detail.quote_tax.tax_amount)}

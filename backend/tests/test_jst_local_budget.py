@@ -107,6 +107,8 @@ async def test_hourly_rechecks_api_and_pauses_login(monkeypatch, tmp_path):
     monkeypatch.setattr(preflight, "browser_candidates", api)
     job.export_batch = Mock(side_effect=job.LoginRequired("登录已失效"))
     job.verify_adjusted_sales = AsyncMock()
+    job.check_recent_offline = AsyncMock()
+    monkeypatch.setitem(sys.modules, "check_cost", Mock(schedule_costs=AsyncMock(), refresh_costs=AsyncMock()))
     with pytest.raises(RuntimeError, match="限流"):
         await job.main()
     job.export_batch.assert_not_called()

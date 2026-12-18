@@ -1,3 +1,4 @@
+import { subtotal, type PartialTotals } from './OrderSubtotal'
 import DistributorOrders from './DistributorOrders'
 import { useEffect, useState } from 'react'
 import {
@@ -24,7 +25,7 @@ import StatusDot from '../../shared/components/StatusDot'
 import HelpTip from '../../shared/components/HelpTip'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
-type CustomerGroup = {
+type CustomerGroup = PartialTotals & {
   code: string; name: string; latest: string; count: number
   zero_cost?: boolean; freight?: string | null; product_gross?: string | null; missing_cost?: number; missing_freight?: number
   latest_buyer?: string | null; latest_order?: string; shop?: string; shops?: string[]; staff?: string
@@ -40,6 +41,8 @@ type Overview = {
 function groupMargin(row: CustomerGroup, actual: boolean) {
   const amount = actual ? row.gross : row.product_gross
   if (amount != null) return orderMoney(amount)
+  const partial = subtotal(row, actual ? 'gross' : 'product_gross')
+  if (partial) return partial
   const reasons = [
     row.net == null && '缺销售净额',
     (row.zero_cost || row.missing_cost) && '成本待核实',
@@ -441,7 +444,7 @@ export default function JstOrdersPage() {
                 {title:'业务员',width:142,render:(_,row)=>row.staff || <span className="drp-muted">待确认</span>},
                 {title:'订单数',width:88,render:(_,row)=>row.count.toLocaleString('zh-CN')},
                 {title:'销售净额',width:155,render:(_,row)=>
-                  <>{row.net == null ? <span className="drp-muted">待核实</span> : <strong>{orderMoney(row.net)}</strong>}
+                  <>{row.net == null ? subtotal(row, "net") ?? <span className="drp-muted">待补销售额</span> : <strong>{orderMoney(row.net)}</strong>}
                     {Number(row.refund) > 0 && <small>已退 {orderMoney(row.refund)}</small>}</>},
                 {title:<Tooltip content="销售净额 ÷ 订单数"><span>单均销售额</span></Tooltip>,width:130,
                   render:(_,row)=>row.net == null || !row.count ? '—' : orderMoney(String(Number(row.net) / row.count))},
@@ -471,7 +474,7 @@ export default function JstOrdersPage() {
         {customerSummary.isError && <Banner type="warning" description="客户金额汇总加载失败，请重新查询" />}
         {current && <div className="customer-overview">
           <div>下单店铺<strong className="customer-shop-names">{current.shops?.join('、') || '待确认'}</strong></div>
-          <div>销售净额<strong>{orderMoney(current.net)}</strong></div>
+          <div>销售净额<strong>{subtotal(current, "net") ?? orderMoney(current.net)}</strong></div>
           <div>商品毛利<strong>{groupMargin(current,false)}</strong></div>
           <div>实际运费<strong>{current.freight == null ? '待运费结算' : orderMoney(current.freight)}</strong></div>
           <div>实际毛利<strong>{groupMargin(current,true)}</strong></div>
