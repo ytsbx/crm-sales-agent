@@ -39,6 +39,7 @@ interface JstOrder {
   customer_name: string | null
   distributor_name?: string | null
   distributor_id?: string | null
+  buyer_accounts?: string[]
   receiver_hints?: { name: string; phone_tail: string }[]
   salesperson_name: string | null
   /** 聚水潭「导入订单」操作账号：只作待认领提示，不代表业绩归属。 */
@@ -107,9 +108,11 @@ function orderCustomerHints(order: JstOrder) {
     if (order.distributor_name) return [`分销商：${order.distributor_name}`]
     return order.distributor_id ? [`分销商编号：${order.distributor_id}`] : []
   }
-  return (order.receiver_hints ?? []).map(({ name, phone_tail }) =>
+  const recipients = (order.receiver_hints ?? []).map(({ name, phone_tail }) =>
     [name && `收件人：${name}`, phone_tail && `尾号 ${phone_tail}`].filter(Boolean).join(' · '),
   )
+  const buyers = order.buyer_accounts ?? []
+  return buyers.length ? [`买家：${buyers.join('、')}`, ...recipients] : recipients
 }
 
 function claimableBatches(order: JstOrder) {
@@ -354,12 +357,17 @@ export default function JstOrdersPage() {
                   </div>
                 }
                 const hints = orderCustomerHints(row)
+                const hasBuyer = row.channel !== '供销分销' && Boolean(row.buyer_accounts?.length)
+                const secondary = hasBuyer ? hints.slice(1) : hints
                 const hasBatch = claimableBatches(row).length > 0
                 return (
                   <div className="jst-orders-customer-context">
-                    <span className="jst-orders-customer-hint" title={hints.length ? hints.join('、') : undefined}>
-                      {hints[0] || '暂无客户线索'}{hints.length > 1 ? `（另 ${hints.length - 1} 条）` : ''}
-                    </span>
+                    {hasBuyer && <strong className="jst-orders-customer-hint" title={hints[0]}>{hints[0]}</strong>}
+                    {(!hasBuyer || secondary.length > 0) && (
+                      <span className="jst-orders-customer-hint" title={secondary.join('、')}>
+                        {secondary[0] || '暂无客户线索'}{secondary.length > 1 ? `（另 ${secondary.length - 1} 条）` : ''}
+                      </span>
+                    )}
                     {canClaim && hasBatch
                       ? <button type="button" className="jst-orders-claim-link" onClick={() => openClaim([row])}>认领客户</button>
                       : <span className="jst-orders-muted">{hasBatch ? '待认领' : '暂无可认领批次'}</span>}

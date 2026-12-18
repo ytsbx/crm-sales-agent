@@ -395,6 +395,7 @@ async def list_jst_orders(
         )).scalars())
         linked = {key: value for key, value in linked.items() if value[0] in allowed_crm_ids}
     shipments, customer_ids, sales_ids, confirmed_goods, first_batches = {}, {}, {}, {}, {}
+    buyer_accounts: dict[str, dict[str, None]] = {}
     receiver_hints: dict[str, dict[tuple[str, str], dict[str, str]]] = {}
     staff_hints = {}
     if batches:
@@ -413,6 +414,9 @@ async def list_jst_orders(
                  "internal_order_no": str(batch.o_id),
                  "customer_id": batch.customer_id, "attribution_status": batch.attribution_status},
             )
+            account = (batch.shop_buyer_id or "").strip()
+            if account and account != "0":
+                buyer_accounts.setdefault(key, {})[account] = None
             name = (batch.receiver_name or "").strip()
             mobile = (batch.receiver_mobile or "").strip()
             tail = mobile[-4:] if len(mobile) == 11 and mobile.isascii() and mobile.isdecimal() else ""
@@ -498,6 +502,10 @@ async def list_jst_orders(
             crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
             confirmed_goods=[{"sku": sku, "name": name, "quantity": format(quantity.normalize(), "f")}
                              for (sku, name), quantity in confirmed_goods.get(order_id, {}).items()],
+            buyer_accounts=(
+                [] if row.get("channel") == "供销分销" or (customer and customer.deleted_at is None)
+                else list(buyer_accounts.get(order_id, {}))
+            ),
             receiver_hints=(
                 [] if row.get("channel") == "供销分销" else list(receiver_hints.get(order_id, {}).values())
             ),
