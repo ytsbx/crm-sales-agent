@@ -20,7 +20,7 @@ import { useAuthStore } from '../../shared/store/auth'
 import { listSkusForPricing } from '../../shared/api/pricing'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { quoteSkuLabel } from '../../shared/sku-label'
-import { archiveQuotes, deleteQuote, createQuote, listQuotes, type Quote } from '../../shared/api/quote'
+import { archiveQuotes, batchDeleteQuotes, deleteQuote, createQuote, listQuotes, type Quote } from '../../shared/api/quote'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
 import { optionMatcher, optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
@@ -67,7 +67,7 @@ export default function QuoteListPage() {
   const { can, isAdmin } = usePermissions()
   const userId = useAuthStore(state => state.user?.id)
   const [lines, setLines] = useState([blankLine()])
-  const [action, setAction] = useState<{kind: '归档' | '恢复' | '删除'; ids: number[]; label: string}>()
+  const [action, setAction] = useState<{kind: '归档' | '恢复' | '删除'; ids: number[]; label: string; skipped?: number}>()
   const [reason, setReason] = useState('')
   const [other, setOther] = useState('')
   const canViewCustomers = can('customer:view')
@@ -183,13 +183,18 @@ export default function QuoteListPage() {
   const select = (ids: number[]) => setSelection({key: selectionKey, ids})
   const selected = selection?.key === selectionKey
     ? selection.ids.filter(id => query.data?.items.some(row => row.id === id)) : []
+  const selectedDraftIds = (query.data?.items ?? [])
+    .filter(row => selected.includes(row.id) && row.deletable)
+    .map(row => row.id)
   const archiveReason = reason === '其他' ? other.trim() : reason
   const resetAction = () => { setAction(undefined); setReason(''); setOther('') }
   const change = useMutation({
     mutationFn: async () => {
       if (!action) return
-      if (action.kind === '删除') await deleteQuote(action.ids[0])
-      else await archiveQuotes(action.ids, action.kind === '恢复', action.kind === '归档' ? archiveReason : undefined)
+      if (action.kind === '删除') {
+        if (action.ids.length === 1) await deleteQuote(action.ids[0])
+        else await batchDeleteQuotes(action.ids)
+      } else await archiveQuotes(action.ids, action.kind === '恢复', action.kind === '归档' ? archiveReason : undefined)
     },
     onSuccess: async () => {
       Toast.success('已' + action?.kind)
@@ -198,7 +203,10 @@ export default function QuoteListPage() {
       resetAction()
       await queryClient.invalidateQueries({queryKey: ['quotes']})
     },
-    onError: (err: Error) => Toast.error(err.message),
+    onError: (err: Error) => {
+      Toast.error(err.message)
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+    },
   })
   const archiveAction = listScope === 'active' ? '归档' : '恢复'
   const cell = (value?: string | null) => (
@@ -289,7 +297,7 @@ export default function QuoteListPage() {
     ...(listScope === 'history' ? [{title: '归档原因', width: 180, render: (_: unknown, row: Quote) => cell(row.archive_reason)}] : []),
     ...(can('quote:manage') ? [{title: '操作', width: 136, fixed: 'right' as const, render: (_: unknown, row: Quote) => (
       <>
-        {listScope === 'active' && row.status === 'draft' && (isAdmin || row.owner_id === userId) &&
+        {listScope === 'active' && row.deletable &&
           <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
         {row.submitted_jst_order_id && (can('order:view')
           ? <Link to={`/orders/jst/${row.submitted_jst_order_id}`}>已下单 {row.submitted_jst_order_id}</Link>
@@ -356,6 +364,18 @@ export default function QuoteListPage() {
           {selected.length > 0 && <Button theme="light" onClick={() => setAction({kind:archiveAction, ids:selected, label:selected.length + ' 份报价'})}>
             批量{archiveAction}（{selected.length}）
           </Button>}
+          {listScope === 'active' && selected.length > 0 && can('quote:manage') && (
+            <Button type="danger" theme="outline" disabled={!selectedDraftIds.length}
+              title={selectedDraftIds.length ? undefined : '所选报价中没有可删除的草稿'}
+              onClick={() => setAction({
+                kind: '删除',
+                ids: selectedDraftIds,
+                label: `${selectedDraftIds.length} 份报价草稿`,
+                skipped: selected.length - selectedDraftIds.length,
+              })}>
+              批量删除（{selectedDraftIds.length}）
+            </Button>
+          )}
           <div style={{ flex: 1 }} />
           {can('quote:manage') && (
             <Button type="primary"
@@ -412,7 +432,12 @@ export default function QuoteListPage() {
           <Select aria-label="归档原因" placeholder="请选择归档原因" optionList={reasons.map(value => ({value,label:value}))}
             value={reason || undefined} onChange={v => setReason(String(v))}/>
           {reason === '其他' && <Input placeholder="填写其他原因" maxLength={300} value={other} onChange={setOther}/>}
-        </div> : action.kind === '删除' ? '确认删除这份报价草稿？历史记录将保留。' : '恢复到「报价中」，原报价状态保持不变。'}
+        </div> : action.kind === '删除' ? (
+          <div>
+            <div>确认删除 {action.ids.length} 份报价草稿？历史记录将保留</div>
+            {Boolean(action.skipped) && <div>其余 {action.skipped} 份报价将保留</div>}
+          </div>
+        ) : '恢复到「报价中」，原报价状态保持不变。'}
       </Modal>}
       <Modal
         title={

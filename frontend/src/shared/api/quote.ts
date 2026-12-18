@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Quote {
+  deletable?: boolean
   submitted_jst_order_id?: string | null
   sandbox_order_enabled?: boolean
   archive_reason?: string | null
@@ -355,6 +356,10 @@ export function createQuote(payload: {
   return createWithRetry<WithMasterWarnings<{ quote_id: number; version_id: number; warnings?: string[] }>>(
     '/quotes', payload, payload.opportunity_id ?? payload.customer_id,
   )
+}
+
+export function batchDeleteQuotes(ids: number[]) {
+  return api.post<{ deleted_count: number }>('/quotes/batch-delete', { ids })
 }
 
 export function deleteQuote(quoteId: number) {

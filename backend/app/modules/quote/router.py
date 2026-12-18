@@ -49,6 +49,7 @@ from app.modules.quote.schema import (
     QuoteClone,
     QuoteCreate,
     QuoteArchive,
+    QuoteBatchDelete,
     SandboxOrderConfirm,
     QuoteExpire,
     QuoteItemInput,
@@ -267,7 +268,9 @@ async def list_quotes(
     jst_orders = await jst_order_submit.confirmed_order_ids(
         session, {quote.id: quote.current_version_id for quote in rows if quote.current_version_id is not None},
     )
+    eligible_drafts = await _deletable_draft_ids(session, user, rows)
     for item, quote in zip(items, rows):
+        item["deletable"] = quote.id in eligible_drafts
         item["submitted_jst_order_id"] = jst_orders.get(quote.id)
         if _can_preview_sandbox_order(quote, user):
             item["sandbox_order_enabled"] = True
@@ -584,6 +587,50 @@ async def archive_quotes(payload: QuoteArchive, request: Request,
     return ok(None)
 
 
+def _has_customer_evidence():
+    return or_(QuoteVersion.sent_at.is_not(None), QuoteVersion.accepted_at.is_not(None),
+               QuoteVersion.declined_at.is_not(None))
+
+
+async def _deletable_draft_ids(session, user, rows):
+    from app.modules.order.jst_order_store import JstOrder
+
+    candidates = [row.id for row in rows if row.status == "draft" and not row.in_archive
+                  and ("admin" in user.roles or row.owner_id == user.id)]
+    if not candidates or not user.has("quote:manage"):
+        return set()
+    versions = select(QuoteVersion.id).where(QuoteVersion.quote_id == Quote.id).correlate(Quote)
+    return set((await session.scalars(select(Quote.id).where(
+        Quote.id.in_(candidates),
+        ~select(QuoteVersion.id).where(QuoteVersion.quote_id == Quote.id, _has_customer_evidence()).exists(),
+        ~select(SalesOrder.id).where(or_(
+            SalesOrder.quote_id == Quote.id, SalesOrder.quote_version_id.in_(versions),
+        )).exists(),
+        ~select(JstOrder.order_id).where(JstOrder.quote_version_id.in_(versions)).exists(),
+    ))).all())
+
+
+@router.post("/quotes/batch-delete")
+async def batch_delete_quotes(
+    payload: QuoteBatchDelete,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("quote:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    # Validate the whole selection under locks before writing any deletion.
+    rows = [await svc.get_visible_quote(session, user, qid, for_update=True)
+            for qid in sorted(set(payload.ids))]
+    for row in rows:
+        try:
+            await _check_quote_deletion(session, user, row)
+        except AppError as exc:
+            raise AppError(exc.code, f"{row.quote_no} 无法删除，{exc.message}", exc.http_status) from exc
+    for row in rows:
+        await _soft_delete_quote(session, user, row, request)
+    await session.commit()
+    return ok({"deleted_count": len(rows)})
+
+
 @router.delete("/quotes/{quote_id}")
 async def delete_quote(
     quote_id: int,
@@ -597,6 +644,13 @@ async def delete_quote(
     失去来源。其余情况软删，历史版本与审计都保留。
     """
     quote = await svc.get_visible_quote(session, user, quote_id, for_update=True)
+    await _check_quote_deletion(session, user, quote)
+    await _soft_delete_quote(session, user, quote, request)
+    await session.commit()
+    return ok(None, "报价单已删除")
+
+
+async def _check_quote_deletion(session, user, quote):
     order_id = (
         await session.execute(
             select(SalesOrder.id).where(SalesOrder.quote_id == quote.id)
@@ -624,11 +678,7 @@ async def delete_quote(
             select(QuoteVersion.id)
             .where(
                 QuoteVersion.quote_id == quote.id,
-                or_(
-                    QuoteVersion.sent_at.is_not(None),
-                    QuoteVersion.accepted_at.is_not(None),
-                    QuoteVersion.declined_at.is_not(None),
-                ),
+                _has_customer_evidence(),
             )
             .limit(1)
         )
@@ -648,6 +698,9 @@ async def delete_quote(
     if (await session.scalar(select(JstOrder.order_id).where(JstOrder.quote_version_id.in_(versions)).limit(1)) is not None
             or await session.scalar(select(SalesOrder.id).where(SalesOrder.quote_version_id.in_(versions)).limit(1)) is not None):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该报价已关联订单，不能删除", 422)
+
+
+async def _soft_delete_quote(session, user, quote, request):
     before = svc.serialize_quote(quote)
     quote.deleted_at = datetime.now(UTC)
     await write_audit(
@@ -659,8 +712,6 @@ async def delete_quote(
         before=before,
         ip=client_ip(request),
     )
-    await session.commit()
-    return ok(None, "报价单已删除")
 
 
 @router.post("/quotes/{quote_id}/void")

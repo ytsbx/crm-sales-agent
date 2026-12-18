@@ -252,3 +252,30 @@ async def test_archive_visibility_and_delete_policy(source_case):
     with pytest.raises(AppError, match="关联订单"):
         await quote.delete_quote(20, REQUEST, ACTOR, session)
     assert row.deleted_at is None
+
+
+@pytest.mark.anyio
+async def test_batch_delete_preserves_protected_quotes_and_is_atomic(source_case):
+    from app.modules.quote.schema import QuoteBatchDelete
+
+    db, session = source_case
+    db.add_all([
+        Quote(id=21, quote_no="QA-21", customer_id=1, owner_id=1, status="accepted"),
+        Quote(id=22, quote_no="QA-22", customer_id=1, owner_id=1, status="draft"),
+    ])
+    db.commit()
+    db.add(QuoteVersion(id=22, quote_id=22, created_at=datetime.now(UTC), sent_at=datetime.now(UTC), total_amount=0))
+    db.commit()
+    actor = make_user(1, roles=("admin",), permissions=("quote:manage",), data_scope="all")
+    rows = (await quote.list_quotes(scope="active", page=1, page_size=20, user=actor, session=session))["data"]["items"]
+    assert {row["id"]: row["deletable"] for row in rows} == {20: True, 21: False, 22: False}
+    for protected in (21, 22):
+        with pytest.raises(AppError, match=f"QA-{protected}"):
+            await quote.batch_delete_quotes(QuoteBatchDelete(ids=[20, protected]), REQUEST, actor, session)
+        assert db.get(Quote, 20).deleted_at is None
+    db.add(Quote(id=23, quote_no="QA-23", customer_id=1, owner_id=1, status="draft"))
+    db.commit()
+    result = await quote.batch_delete_quotes(QuoteBatchDelete(ids=[23, 20, 20]), REQUEST, actor, session)
+    assert result["data"]["deleted_count"] == 2
+    assert all(db.get(Quote, qid).deleted_at is not None for qid in (20, 23))
+    assert all(db.get(Quote, qid).deleted_at is None for qid in (21, 22))

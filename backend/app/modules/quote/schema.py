@@ -25,6 +25,10 @@ class StockQuoteLine(BaseModel):
     quoted_price: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=4)
 
 
+class QuoteBatchDelete(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=100)
+
+
 class QuoteArchive(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=100)
     restore: bool = False
