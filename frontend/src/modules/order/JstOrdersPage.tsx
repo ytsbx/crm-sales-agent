@@ -449,8 +449,6 @@ export default function JstOrdersPage() {
                 {title:'销售净额',width:155,render:(_,row)=>
                   <>{row.net == null ? subtotal(row, "net") ?? <span className="drp-muted">待补销售额</span> : <strong>{orderMoney(row.net)}</strong>}
                     {Number(row.refund) > 0 && <small>已退 {orderMoney(row.refund)}</small>}</>},
-                {title:<Tooltip content="销售净额 ÷ 订单数"><span>单均销售额</span></Tooltip>,width:130,
-                  render:(_,row)=>row.net == null || !row.count ? '—' : orderMoney(String(Number(row.net) / row.count))},
                 {title:<Tooltip content="销售净额减去商品成本，尚未扣除运费"><span>商品毛利</span></Tooltip>,
                   width:145,render:(_,row)=>groupMargin(row,false)},
                 {title:'操作',width:146,render:(_,row)=>

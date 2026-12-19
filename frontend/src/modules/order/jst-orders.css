@@ -445,9 +445,9 @@
 .jst-group-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; white-space:nowrap; }
 
 .customer-ledger { overflow-x:auto; font-variant-numeric:tabular-nums; }
-.customer-ledger .semi-table { min-width:1120px; }
+.customer-ledger .semi-table { min-width:990px; }
 .customer-ledger :is(th,td):nth-child(-n+2) { text-align:left !important; }
-.customer-ledger :is(th,td):nth-child(n+3):nth-child(-n+6) { text-align:right !important; white-space:nowrap; }
+.customer-ledger :is(th,td):nth-child(n+3):nth-child(-n+5) { text-align:right !important; white-space:nowrap; }
 .customer-ledger :is(th,td):last-child { text-align:right !important; }
 .customer-ledger .semi-table-row-cell { padding-block:12px; line-height:21px; }
 .customer-ledger small { display:block; color:var(--crm-text-3); font-size:12px; line-height:18px; margin-top:3px; }
