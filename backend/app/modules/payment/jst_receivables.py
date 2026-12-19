@@ -370,6 +370,9 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         if root not in unlinked_roots and needs_supply_export(data, slips):
             export_ids.add(root)
     exports = await exported_supply_totals(session, export_ids)
+    from app.modules.order.jst_paid import monthly_web_dues
+    web_due = await monthly_web_dues(session, [oid for oid in ids if oid not in snapshots
+                                              and len(batch_map[oid]) == 1 and monthly_order({}, batch_map[oid])])
 
     rows = []
     from app.modules.order.jst_after_sales import order_deductions
@@ -388,6 +391,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         if invalid_currency:
             amount = None
             issues.append("订单币种不支持，仅接受人民币")
+        elif root in web_due:
+            amount = web_due[root]
         elif snapshot.get("amount") is None and root in exports:
             amount = exports[root][1]
         if amount is None and not issues:

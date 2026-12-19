@@ -2112,6 +2112,9 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     await apply_sales(session, snapshots, amounts)
     from app.modules.order.pending_sales import apply_pending
     await apply_pending(session, rows, first_shipments, snapshots, amounts)
+    from app.modules.order.jst_paid import monthly_web_dues
+    web_due = await monthly_web_dues(session, [r.o_id for r in rows if r.o_id and r.o_id not in order_keys
+                                              and "拼多多" in (r.shop_name or "") and r.pay_amount is None])
     for row in rows:
         if str((row.raw or {}).get("currency") or "").strip().upper() not in ("", "CNY", "RMB"):
             continue
@@ -2120,6 +2123,8 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
                 amount = amounts[order_keys[row.o_id]]
                 if amount is not None:
                     counted_amounts[row.id] = amount
+        elif row.o_id in web_due and row.status == "Confirmed":
+            counted_amounts[row.id] = web_due[row.o_id]
         elif SUPPLY_KEYWORD not in (row.order_type or "") and row.pay_amount is not None:
             counted_amounts[row.id] = row.pay_amount
     from app.modules.order.jst_after_sales import performance_deductions

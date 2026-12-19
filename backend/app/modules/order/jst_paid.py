@@ -206,3 +206,42 @@ async def sync_supply_paid() -> None:
             await refresh_supply_orders()
         except Exception:
             logger.exception("聚水潭供销已付接口同步失败")
+
+
+MONTHLY_WEB_KIND = "monthly_web_order_due"
+
+
+async def monthly_web_dues(session, ids):
+    """Verified monthly order totals only. Never substitute them for receipts."""
+    if not ids:
+        return {}
+    result = {}
+    for offset in range(0, len(ids), 3000):
+        part = ids[offset:offset+3000]
+        facts = (await session.scalars(select(ExternalRecord).where(
+            ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == MONTHLY_WEB_KIND,
+            ExternalRecord.external_id.in_([str(k) for k in part]), ExternalRecord.currency == "CNY",
+            ExternalRecord.external_id == ExternalRecord.dedupe_key))).all()
+        if not facts:
+            continue
+        from collections import defaultdict
+        candidates = defaultdict(list)
+        for ship in await session.scalars(select(JstShipment).where(
+                JstShipment.o_id.in_([int(f.external_id) for f in facts]),
+                JstShipment.status == "Confirmed")):
+            candidates[ship.o_id].append(ship)
+        for fact in facts:
+            oid, proof = int(fact.external_id), fact.payload or {}
+            if len(candidates[oid]) != 1:
+                continue
+            ship = candidates[oid][0]
+            labels = {v.strip() for v in (ship.labels or "").replace("，", ",").split(",")}
+            if (ship.io_id == proof.get("io_id") and str(ship.shop_id) == fact.shop_id
+                    and "拼多多" in (ship.shop_name or "") and ship.order_type == "普通订单"
+                    and "月结（业务用）" in labels and not any("退" in v or "售后" in v or "取消" in v for v in labels)
+                    and proof.get("status") == "已发货" and proof.get("split") is False
+                    and proof.get("merged") is False and proof.get("refund_mark") is False
+                    and paid_value(fact.amount) is not None and ship.pay_amount in (None, fact.amount)
+                    and (ship.raw or {}).get("currency") in (None, "", "CNY", "RMB")):
+                result[oid] = fact.amount
+    return result
