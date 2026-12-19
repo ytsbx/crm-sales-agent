@@ -27,6 +27,13 @@ async def test_customer_groups(board):
     async def read(view, key=None, term=None, owners=None):
         return await read_orders(session,None,None,1,term,owner_ids=owners,sort='newest',
                                  shipped_only=True,group_view=view,group_key=key)
+    for page, owners in [(1, None), (99, None), (1, [])]:
+        async def listing(**kw):
+            return await read_orders(session, None, None, page, None, owner_ids=owners, sort="newest",
+                                     shipped_only=True, group_view="all", page_size=1, **kw)
+        combined = await listing(include_overview=True)
+        assert combined.pop("overview") == await listing(summary_only=True)
+        assert combined == await listing()
     data=await read("customers")
     assert data["count"]==2 and data["total"]==1
     summary = data["items"][0]

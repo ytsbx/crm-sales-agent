@@ -221,17 +221,22 @@ export default function JstOrdersPage() {
   }
   const params = {...filters, online_no: filters.online_no || undefined, mine, sort,
     include_cancelled: includeCancelled, group_view: ownership, page, page_size: pageSize}
+  const overviewParams = {...params, page:1, page_size:1, group_overview:true}
+  const overviewKey = ['jst-orders', 'overview', overviewParams]
   const groups = useQuery({
     enabled: !distribution && !dailyFee && !group,
     queryKey: ['jst-orders', 'groups', params],
-    queryFn: ({signal}) => api.get<{items: CustomerGroup[]; count: number; total: number}>(
-      '/orders/jst', params, {signal, timeout:60000}),
-    retry:false, refetchOnWindowFocus:false,
+    queryFn: async ({signal}) => {
+      const result = await api.get<{items: CustomerGroup[]; count: number; total: number; overview?: Overview}>(
+        '/orders/jst', {...params, include_overview: page === 1}, {signal, timeout:60000})
+      if (result.overview && !signal.aborted) queryClient.setQueryData(overviewKey, result.overview)
+      return result
+    },
+    staleTime:30000, retry:false, refetchOnWindowFocus:false,
   })
-  const overviewParams = {...params, page:1, page_size:1, group_overview:true}
   const overview = useQuery({
-    enabled: !distribution && !dailyFee && !group && !!groups.data?.count,
-    queryKey: ['jst-orders', 'overview', overviewParams],
+    enabled: !distribution && !dailyFee && !group && !!groups.data?.count && !groups.data.overview,
+    queryKey: overviewKey,
     queryFn: ({signal}) => api.get<Overview>('/orders/jst', overviewParams, {signal, timeout:60000}),
     staleTime: 180000, retry:false, refetchOnWindowFocus:false,
   })
@@ -403,7 +408,7 @@ export default function JstOrdersPage() {
               if (distribution) void queryClient.invalidateQueries({queryKey:['jst-distributors']})
               else if (dailyFee) void orders.refetch()
               else if (group) { void orders.refetch(); void customerSummary.refetch() }
-              else { void groups.refetch(); if (groups.data?.count) void overview.refetch() }
+              else { void groups.refetch({cancelRefetch:false}); if (groups.data?.count && !groups.data.overview) void overview.refetch({cancelRefetch:false}) }
             }
             setFilters(next)
             setPage(1)
@@ -451,21 +456,26 @@ export default function JstOrdersPage() {
           </div>}
           {pending && <p className="drp-muted">平台共用账号请先确认实际客户，再认领。</p>}
           <div className="customer-ledger">
-            <Table<CustomerGroup> rowKey="code" loading={groups.isFetching} pagination={false}
+            <Table<CustomerGroup> rowKey="code" loading={groups.isLoading} pagination={false}
               dataSource={groups.data?.items ?? []} empty={pending ? '暂无待认领客户' : '暂无符合条件的业务订单'}
               columns={[
                 {title:pending ? '买家账号' : '客户名称 / 买家账号',render:(_,row) =>
                   <button type="button" className="drp-name" onClick={()=>showGroup(row)}>
                     <strong>{row.name}</strong>
                     {row.latest_buyer && row.latest_buyer !== row.name && <small>买家 {row.latest_buyer}</small>}
-                    {!!row.shops?.length && <small className="customer-shop-names">{row.shops.join('、')}</small>}
                     {row.code.startsWith('order:') && <small>单独核对 · 订单 {row.code.slice(6)}</small>}
                   </button>},
-                {title:'业务员',width:142,render:(_,row)=>row.staff || <span className="drp-muted">待确认</span>},
-                {title:'订单数',width:88,render:(_,row)=>row.count.toLocaleString('zh-CN')},
-                {title:'销售净额',width:155,render:(_,row)=>
-                  <>{row.net == null ? subtotal(row, "net") ?? <span className="drp-muted">待补销售额</span> : <strong>{orderMoney(row.net)}</strong>}
-                    {Number(row.refund) > 0 && <small>已退 {orderMoney(row.refund)}</small>}</>},
+                {title:'下单店铺',width:'21%',render:(_,row)=>
+                  <span className="customer-shop-names">{row.shops?.join('、') || row.shop || '待确认'}</span>},
+                {title:'业务员',width:152,render:(_,row)=>row.staff || <span className="drp-muted">待确认</span>},
+                {title:'订单数',width:90,render:(_,row)=>
+                  <>{row.count.toLocaleString('zh-CN')}
+                    {row.batch_count != null && row.batch_count > row.count && <small>出库 {row.batch_count.toLocaleString('zh-CN')} 批</small>}</>},
+                {title:'销售净额',width:138,render:(_,row)=>
+                  row.net == null ? subtotal(row, "net") ?? <span className="drp-muted">待补销售额</span> : <strong>{orderMoney(row.net)}</strong>},
+                {title:'退款金额',width:116,render:(_,row)=>
+                  <>{row.refund == null ? '待核实' : orderMoney(row.refund)}
+                    {!!row.refund_count && <small>{row.refund_count} 单退款</small>}</>},
                 {title:<Tooltip content="销售净额减去商品成本，尚未扣除运费"><span>商品毛利</span></Tooltip>,
                   width:145,render:(_,row)=>groupMargin(row,false)},
                 {title:'操作',width:146,render:(_,row)=>

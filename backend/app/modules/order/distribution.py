@@ -201,7 +201,7 @@ async def customer_overview(session, roots, owners, cancelled):
     return result
 
 
-async def customer_listing(session, listing, batches, view, key, owners, cancelled, page, size, *, overview=False):
+async def customer_listing(session, listing, batches, view, key, owners, cancelled, page, size, *, overview=False, include_overview=False):
     """Group visible business roots without changing attribution or distribution rules."""
     from sqlalchemy import func, literal, case, cast, String
     from app.modules.customer.model import Customer
@@ -233,20 +233,49 @@ async def customer_listing(session, listing, batches, view, key, owners, cancell
                       func.max(roots.c.record_id).label('tie')).group_by(roots.c.code)
     visible = accounts.order_by(accounts.selected_columns.latest.desc(),
                                 accounts.selected_columns.tie.desc()).offset((page-1)*size).limit(size).cte()
-    total, count = (await session.execute(select(func.count(func.distinct(roots.c.code)),
-                                                  func.count()).select_from(roots))).one()
-    stmt = (select(roots, Customer.name.label('customer_name'))
-            .join(visible, visible.c.code == roots.c.code)
-            .outerjoin(Customer, (Customer.id == roots.c.customer) & Customer.deleted_at.is_(None))
-            .order_by(visible.c.latest.desc(), visible.c.tie.desc(),
-                      roots.c.ordered_at.desc(), roots.c.record_id.desc()))
+    # One statement shares the filtered roots between totals and the page.
+    # Preserve totals even when a concurrent claim empties the last page.
+    from sqlalchemy import true
+    totals = select(func.count(func.distinct(roots.c.code)).label("total"),
+                    func.count().label("count")).select_from(roots).cte()
+    page_rows = (select(roots, visible.c.latest, visible.c.tie)
+                 .join(visible, visible.c.code == roots.c.code)).cte()
+    source = page_rows
+    if include_overview:
+        # Only fold small result sets into a single pass. Large histories retain
+        # the paginated path and the independent chunked overview.
+        source = (select(roots, visible.c.latest, visible.c.tie)
+                  .select_from(roots.join(totals, true()).outerjoin(visible, visible.c.code == roots.c.code))
+                  .where((totals.c["count"] <= 5000) | visible.c.code.is_not(None))).cte()
+    stmt = (select(source, totals.c.total, totals.c["count"].label("order_count"), Customer.name.label('customer_name'))
+            .select_from(totals.outerjoin(source, true()))
+            .outerjoin(Customer, (Customer.id == source.c.customer) & Customer.deleted_at.is_(None))
+            .order_by(source.c.latest.desc(), source.c.tie.desc(),
+                      source.c.ordered_at.desc(), source.c.record_id.desc()))
     groups, selected = {}, {}
+    other = dict(orders=[], missing_cost=0, missing_freight=0)
+    total = count = 0
     for row in await session.execute(stmt):
+        total, count = row.total, row.order_count
+        if row.record_id is None:
+            continue
+        if row.tie is None:
+            selected[row.record_id] = other
+            continue
         name = (row.customer_name or '客户名称待核实') if row.code.startswith('customer:') else (
             row.account or '买家账号待核实')
         selected[row.record_id] = groups.setdefault(row.code, dict(code=row.code, name=name, orders=[], latest_order=None, shops={},
                                                                  missing_cost=0, missing_freight=0))
     await calculate_groups(session, selected, owners, cancelled)
+    summary = {}
+    if include_overview and count <= 5000:
+        orders = [order for g in [other, *groups.values()] for order in g['orders']]
+        for field in ('net', 'refund', 'product_gross'):
+            values = [Decimal(r[field]) for r in orders if r[field] is not None]
+            summary[field] = str(sum(values)) if values or not count else None
+            summary[field + '_missing'] = count - len(values)
     result = summarize(groups, 1, size, True, count)
     result['total'] = total
+    if summary:
+        result['overview'] = summary
     return result

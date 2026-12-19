@@ -371,6 +371,7 @@ async def list_jst_orders(
     daily_fee: bool = False,
     group_view: Literal["all", "customers", "pending"] | None = None,
     group_overview: bool = False,
+    include_overview: bool = False,
     claim_order_id: int | None = Query(None, gt=0, le=2**63 - 1),
     group_key: str | None = Query(None, min_length=1, max_length=100),
     sort: Literal["newest", "oldest"] = "newest",
@@ -390,7 +391,7 @@ async def list_jst_orders(
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
         include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, business_only=business_only, daily_fee=daily_fee,
-        group_view=group_view, group_key=group_key, summary_only=group_overview,
+        group_view=group_view, group_key=group_key, summary_only=group_overview, include_overview=include_overview,
         refresh_roots=([claim_order_id] if group_view == "pending" and group_key
                        and isinstance(claim_order_id, int) and not group_overview else None),
     )

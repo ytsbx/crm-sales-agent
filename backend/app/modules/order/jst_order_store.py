@@ -294,7 +294,7 @@ async def read_orders(
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
     page_size: int = 20, shipped_only: bool = False, business_only: bool = False, daily_fee: bool = False, distribution: bool = False,
     group_view: Literal["all", "customers", "pending"] | None = None, group_key: str | None = None,
-    summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
+    include_overview: bool = False, summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
 ) -> dict:
     if start is None or end is None:
         if not shipped_only or start is not None or end is not None:
@@ -354,6 +354,10 @@ async def read_orders(
         )
     else:
         crm_match = None
+    if shipped_only and group_view and session.get_bind().dialect.name == "postgresql":
+        # Compiling the grouping expressions costs more than running them.
+        from sqlalchemy import text
+        await session.execute(text("SET LOCAL jit = off"))
     if shipped_only:
         # Apply the date range after picking the first batch so a later batch cannot re-list the order.
         key = shipment_order_key()
@@ -422,7 +426,8 @@ async def read_orders(
         if group_view:
             from .distribution import customer_listing
             listing = await customer_listing(session, listing, batch_rows, group_view, group_key,
-                                             owner_ids, include_cancelled, page, page_size, overview=summary_only)
+                                             owner_ids, include_cancelled, page, page_size, overview=summary_only,
+                                             include_overview=include_overview and group_key is None)
             if group_key is None or summary_only:
                 return listing
     else:
