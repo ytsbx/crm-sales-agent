@@ -44,7 +44,7 @@ class RetryQueue:
                 data = json.loads(self.path.read_text())
                 if isinstance(data, dict):
                     self.attempts = data.pop("_retry", {})
-                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline", "exceptions"})
+                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline", "exceptions", "pending_retry"})
                         or any(not isinstance(ids, list) or any(type(k) is not int or not 0 < k < 2**63
                                for k in ids) for ids in data.values())):
                     raise ValueError("供销续查清单格式异常")
@@ -121,6 +121,19 @@ class RetryQueue:
             keys.extend(old[i:i+width])
         self.save(kind, keys)
         return self.due(kind)
+
+    def pending_retry(self, limit):
+        # One extra pass on the first day only, behind never-checked orders.
+        if not self.today or limit <= 0:
+            return []
+        records = self.attempts.get("pending", {})
+        first = [k for k in self.data["pending"]
+                 if records.get(str(k)) == [1, self.today.toordinal()]]
+        if not first and "pending_retry" not in self.data:
+            return []
+        keys = self.schedule("pending_retry", first)[:limit]
+        self.checked("pending_retry", keys)
+        return keys
 
     def rotate(self, kind, batch):
         # A timeout must not make the same first group block every following day.
@@ -576,7 +589,7 @@ async def main():
                     await check_pending_lines(SessionLocal, recent)
                     stats = await pending_sales(SessionLocal, recent, end, deadline=min(
                         time.monotonic() + 180, cost_deadline - 330),
-                        queue=queue, confirmed=missing, limit=FALLBACK_BATCH_SIZE)
+                        queue=queue, confirmed=missing, limit=2 * FALLBACK_BATCH_SIZE)
                     print("待出库业绩", stats, flush=True)
                 except (LoginRequired, subprocess.TimeoutExpired, subprocess.CalledProcessError):
                     raise
@@ -758,6 +771,8 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
         todo.pop(oid, None)
     keys = queue.schedule("pending", todo) if queue else sorted(todo, reverse=True)
     keys = keys[:limit]
+    if queue and limit and len(keys) < limit:
+        keys += queue.pending_retry(limit - len(keys))
     completed = set()
     written = split = missing = reviewed = checked_web = 0
     for offset in range(0, len(keys), 100):
@@ -792,6 +807,7 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
             try:
                 dues = await asyncio.to_thread(pending_export, raw, set(batch), verify_scope=pending_web_scope)
                 checked_web += len(batch)
+                print(f"待出库网页核验 {len(batch)} 笔，凭证齐全 {len(dues)} 笔", flush=True)
                 async with factory() as session:
                     async with session.begin():
                         for k in dues:

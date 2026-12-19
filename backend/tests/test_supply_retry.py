@@ -599,3 +599,23 @@ async def test_changed_shipment_not_counted_as_saved(daily, board, capsys):
         assert '入库复核通过 0 笔' in capsys.readouterr().out
     finally:
         q.close()
+
+
+def test_pending_second_pass_only_once_and_never_ahead_of_new_orders(daily):
+    q = daily.RetryQueue(daily.RETRY_DIR, today=date(2026, 12, 19))
+    try:
+        q.schedule("pending", range(1, 33))
+        q.checked("pending", range(1, 19))
+        fresh = q.schedule("pending", range(1, 33))
+        assert len(fresh) == 14
+        second = q.pending_retry(40 - len(fresh))
+        assert set(second) == set(range(1, 19))
+        assert not set(fresh).intersection(second)
+    finally:
+        q.close()
+    q = daily.RetryQueue(daily.RETRY_DIR, today=date(2026, 12, 19))
+    try:
+        assert q.pending_retry(40) == []
+        assert len(q.due("pending")) == 14
+    finally:
+        q.close()

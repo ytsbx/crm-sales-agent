@@ -41,6 +41,7 @@ async function verify(page) {
           return []
         }
         const counts=[...document.body.innerText.matchAll(/总共\s*1\s*页\s*(\d+)\s*条记录/g)]
+        if(counts.length===1 && cells.length && cells.length<Number(counts[0][1])) return null
         if(counts.length!==1 || !cells.length || cells.length!==Number(counts[0][1])) return []
         const hits=[]
         for(const el of cells){
@@ -52,6 +53,8 @@ async function verify(page) {
         }
         return hits
       },{ids,mark}).catch(()=>[])
+      // The virtual table only mounts rows inside its viewport. Fit the entire batch.
+      await page.setViewportSize({width:1280,height:Math.max(840, 480 + ids.length * 155)})
       await filter.fill(ids.join(','))
       for(const name of required) await check(name).check()
       if(!await valid()) throw Error('筛选条件无效')
@@ -60,7 +63,13 @@ async function verify(page) {
       await filter.press('Enter')
       for(let n=0;n<40;n++) {
         await page.waitForTimeout(350)
-        const results=(await Promise.all(page.frames().map(grid=>readGrid(grid)))).filter(ids=>ids.length)
+        const grids=await Promise.all(page.frames().map(grid=>readGrid(grid)))
+        if(grids.includes(null)){
+          if(n===18) await page.setViewportSize({width:1280,height:4200})
+          if(n===39) throw Error('订单未全部加载')
+          continue
+        }
+        const results=grids.filter(ids=>ids.length)
         if(results.length===1 && await valid()) return results[0]
       }
       return []
