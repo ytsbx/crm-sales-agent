@@ -188,21 +188,23 @@ export default function JstOrdersPage() {
         {orders.data && <div className="jst-orders-meta">
           <span>共 <strong>{orders.data.total}</strong> 单</span>
         </div>}
-        {!orders.isError && <div className="jst-orders-scroll"><Table<JstOrder> className="jst-orders-table" size="small" rowKey="order_id" dataSource={orders.data?.items ?? []}
+        {!orders.isError && <div className="jst-orders-scroll"><Table<JstOrder> className={showQuoteLinks ? "jst-orders-table jst-orders-with-quotes" : "jst-orders-table"} size="small" rowKey="order_id" dataSource={orders.data?.items ?? []}
           loading={orders.isLoading} pagination={false} empty={mine || scope === 'self'
             ? '当前条件下没有归属给你的订单'
             : filters.online_no || filters.date_from ? '没有符合条件的订单' : quoteTab === 'matched' ? '暂无已匹配报价的订单' : '暂无未匹配报价的订单'}
           columns={[
-            { title: showQuoteLinks ? '订单号 / 对应报价' : '订单号', dataIndex: 'order_id', width: showQuoteLinks ? 184 : 120,
-              render: (value: string, row: JstOrder) =>
-                <div>
-                  <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link>
-                  {showQuoteLinks && (row.quote_refs?.length ? row.quote_refs.map(ref =>
-                      <div key={ref.version_id}><Link to={`/quotes/${ref.quote_id}?version=${ref.version_id}`}>
-                        {ref.quote_no} · V{ref.version_no}
-                      </Link></div>)
-                    : <div className="jst-orders-muted">报价详情不可用</div>)}
-                </div> },
+            { title: '订单号', dataIndex: 'order_id', width: showQuoteLinks ? 104 : 120, align: 'center',
+              render: (value: string) =>
+                <Link className="jst-orders-number-link" to={`/orders/jst/${value}`}>{value}</Link> },
+            ...(showQuoteLinks ? [{
+              title: '对应报价', width: 188, align: 'center' as const,
+              render: (_: unknown, row: JstOrder) => row.quote_refs?.length ? row.quote_refs.map(ref =>
+                <div key={ref.version_id}>
+                  <Link className="jst-orders-quote-link" to={`/quotes/${ref.quote_id}?version=${ref.version_id}`}>
+                    {ref.quote_no}<small>V{ref.version_no}</small>
+                  </Link>
+                </div>) : <span className="jst-orders-muted">报价详情不可用</span>,
+            }] : []),
             { title: '客户', dataIndex: 'customer_name',
               render: (_: string | null, row: JstOrder) => {
                 if (row.customer_name) {

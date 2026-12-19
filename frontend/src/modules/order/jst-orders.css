@@ -125,6 +125,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+.jst-orders-table.jst-orders-with-quotes {
+  min-width: 1340px;
+}
+
+.jst-orders-quote-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jst-orders-quote-link small {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .jst-orders-number-link {
   font-variant-numeric: tabular-nums;
   padding: 0;
