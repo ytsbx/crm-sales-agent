@@ -36,6 +36,9 @@ async def test_web_price_and_freight(ledger,tmp_path):
         assert await ingest(session,path,[700],{'700':PROOF})=={700}
     assert db.get(JstOrder,700) is None
     assert (await lookup(session,[700]))[700]['items'][0]['price']=='36.5'
+    from app.modules.analytics.customer_orders import order_prices
+    *_, times, rates = await order_prices(session,[700],31,None,True)
+    assert '700' in times and rates['700']['SKU-1']==[Decimal('36.5')]
     detail=dict(created='2026-12-08',io_id='1',net_sales='78.50',cost='30.70',gross=None,freight=None)
     async def report():
         return (await customer_orders(session,[ship],[detail],31,None,SimpleNamespace(has=lambda k:False)))['distribution_fees']
@@ -64,3 +67,14 @@ def test_multiple_skus_repeat_fee_once():
     lines[1]['运费']=42
     lines[1]['商品单价']=10
     assert verify() is None
+
+
+def test_kit_quantity_once_per_original_line():
+    from app.modules.order.distribution_evidence import sale_quantities
+    raw = dict(items=[dict(sku_id=k, qty=q, combine_sku_id='KIT', combine_sku_qty=1, oi_id=13)
+                      for k,q in [('BAG',2),('TUB',1)]])
+    physical = dict(BAG=2,TUB=1)
+    assert sale_quantities(raw,physical)==dict(KIT=1)
+    assert sale_quantities(raw,dict(TUB=1)) is None
+    raw['items'][1]['combine_sku_qty']=2
+    assert sale_quantities(raw,physical) is None

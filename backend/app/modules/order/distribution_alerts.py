@@ -3,7 +3,6 @@ from collections import defaultdict
 from types import SimpleNamespace
 
 from sqlalchemy import select
-from sqlalchemy.orm import aliased
 
 from app.core.data_scope import scoped_owner_ids
 from app.modules.analytics.customer_orders import order_prices
@@ -13,7 +12,7 @@ from app.modules.customer.visibility import customer_scope_clause_from
 from app.modules.notification.model import Notification
 from app.modules.notification.service import channel_settings, notify
 from app.modules.quote.model import Quote, QuoteVersion
-from app.modules.shipment.model import JstShipment, JstShipmentItem
+from app.modules.shipment.model import JstShipment
 from app.modules.shipment.service import _board_filters
 from app.modules.user.model import Role, User, user_roles
 from app.modules.user.service import get_user_roles_and_permissions, resolve_data_scope
@@ -37,18 +36,30 @@ async def _owner_scope(session, uid, cid):
 
 
 async def _low_prices(session, cid, index, owners):
-    line = aliased(JstShipmentItem)
-    stmt = (select(shipment_order_key(), line.sku_id).select_from(JstShipment)
+    stmt = (select(shipment_order_key(), JstShipment.id, JstShipment.raw).select_from(JstShipment)
             .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-            .join(line, line.shipment_id == JstShipment.id)
             .where(*confirmed_outbound_filters(), *_board_filters(owners),
                    JstShipment.customer_id == cid, supply_flag() == 1,
-                   JstOrder.quote_version_id.is_(None), daily_fee_flag() == 0).distinct())
+                   JstOrder.quote_version_id.is_(None), daily_fee_flag() == 0))
     codes = defaultdict(set)
-    for root, sku in await session.execute(stmt):
-        code = (sku or '').strip()
-        if root and code in index:
-            codes[root].add(code)
+    # Preserve physical SKUs for ordinary lines, and include a verified kit code once.
+    from app.modules.shipment.model import JstShipmentItem
+    batches = {}
+    for root, sid, raw in await session.execute(stmt):
+        if not root:
+            continue
+        batches[sid] = root
+        for item in (raw or {}).get('items') or []:
+            kit = item.get('combine_sku_id')
+            if kit and kit in index:
+                codes[root].add(kit)
+    ids = list(batches)
+    for offset in range(0, len(ids), 1000):
+        for sid, sku in await session.execute(select(JstShipmentItem.shipment_id, JstShipmentItem.sku_id)
+                .where(JstShipmentItem.shipment_id.in_(ids[offset:offset+1000]))):
+            code = (sku or '').strip()
+            if code in index:
+                codes[batches[sid]].add(code)
     *_, times, rates = await order_prices(session, list(codes), cid, owners, True)
     found = defaultdict(list)
     for oid, by_code in rates.items():

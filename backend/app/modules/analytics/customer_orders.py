@@ -44,7 +44,7 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
         supply.update(o.order_id for o in orders if (o.payload or {}).get("channel") == "供销分销")
         proofs = await lookup(session, chunk)
         existing = {o.order_id for o in orders}
-        orders.extend(SimpleNamespace(order_id=oid, payload=proof, quote_version_id=None,
+        orders.extend(SimpleNamespace(order_id=oid, payload=proof, quote_version_id=None, quote_customer_id=None,
                                       ordered_at=datetime.fromisoformat(proof['ordered_at']))
                       for oid, proof in proofs.items() if oid not in existing)
         supply.update(proofs)
@@ -199,11 +199,19 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                           'product_gross': total(amounts, 'product_gross'),
                           'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
     distribution = [r for r in records if r['id'] in hidden]
+    kits = defaultdict(list)
+    for rec in distribution:
+        physical = {p['code'] for p in rec['products']}
+        for code in rates.get(rec['id'], {}):
+            if code in index and code not in physical:
+                kits[code].append((rec, dict(code=code, price=None)))
+    checks = [dict(code=code, name=code, price_check=check_prices(pairs, hidden, times, index, rates))
+              for code, pairs in kits.items()]
     def coverage(field):
         known = [r for r in distribution if r[field] is not None
                  and (field != 'gross' or (r['product_gross'] is not None and r['freight'] is not None))]
         return dict(amount=total(known, field), missing=len(distribution)-len(known), count=len(known))
-    return dict(distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
+    return dict(kit_checks=[c for c in checks if c["price_check"]], distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
                 latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
                 product_gross=total(records, 'product_gross'),

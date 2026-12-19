@@ -45,6 +45,31 @@ def read_lines(path, expected):
         book.close()
 
 
+def sale_quantities(raw, physical):
+    """Group components by the original sale line, never by dividing a kit price."""
+    lines = (raw or {}).get('items') or []
+    if not any(line.get('combine_sku_id') for line in lines):
+        return physical
+    components, sold, kits = defaultdict(Decimal), defaultdict(Decimal), {}
+    for line in lines:
+        sku, qty = line.get('sku_id'), paid_value(line.get('qty'))
+        if not sku or not qty:
+            return
+        components[sku] += qty
+        kit = line.get('combine_sku_id')
+        if not kit:
+            sold[sku] += qty
+            continue
+        key, count = line.get('oi_id'), paid_value(line.get('combine_sku_qty'))
+        if not key or not count or kits.setdefault(key, (kit, count)) != (kit, count):
+            return
+    if components != physical:
+        return
+    for kit, count in kits.values():
+        sold[kit] += count
+    return sold
+
+
 def verified(lines, shop, quantities, due, estimate):
     items = []
     counts = defaultdict(Decimal)
@@ -123,7 +148,8 @@ async def ingest(session, path, expected, estimates, *, dry=False):
         web_due = dues.get(oid, (None,None))[1]
         if due is not None and web_due is not None and due != web_due:
             continue
-        payload = verified(lines, rows[0].shop_id, quantities[oid], due if due is not None else web_due,
+        sold = sale_quantities(rows[0].raw, quantities[oid])
+        payload = verified(lines, rows[0].shop_id, sold, due if due is not None else web_due,
                            estimates.get(str(oid)))
         if not payload:
             continue
