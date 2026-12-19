@@ -479,6 +479,10 @@ export default function QuoteListPage() {
             Toast.warning('请选择客户')
             return
           }
+          if (distributionPricing && lines.some(line => !(Number(line.price) > 0))) {
+            Toast.warning('请逐款填写含基础运费的分销单价')
+            return
+          }
           if (lines.some(l => !l.sku || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
             Toast.warning('请选择商品，数量和已填写的单价须大于零')
             return
@@ -544,7 +548,7 @@ export default function QuoteListPage() {
           </section>
           <section className="form-card">
             <div className="form-card-title">商品明细</div>
-            <p className="workflow-guide">单价留空时按客户约定价或基本售价取价，无可用价格时请手填。</p>
+            <p className="workflow-guide">{distributionPricing ? '每款填一件代发的含运单价。偏远地区另收的运费不填在这里。' : '单价留空时按客户约定价或基本售价取价，无可用价格时请手填。'}</p>
             {lines.map((line, i) => {
               const patch = (values: Partial<typeof line>) => setLines(prev => prev.map((item, n) => n === i ? {...item,...values} : item))
               return <div key={i} className="quote-new-line">
@@ -553,7 +557,7 @@ export default function QuoteListPage() {
                     optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined})}/>
                 </div>
                 <label style={{minWidth:0}}>数量<Input value={line.qty} onChange={qty => patch({qty})}/></label>
-                <QuoteItemPrices sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
+                <QuoteItemPrices distributionPricing={distributionPricing} sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
                   quantity={line.qty} value={line.price} onChange={price => patch({price})}/>
                 <Button className="quote-new-remove" type="danger" theme="borderless" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>移除</Button>
               </div>

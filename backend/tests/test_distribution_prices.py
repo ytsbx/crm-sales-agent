@@ -7,10 +7,10 @@ from app.modules.analytics.distribution_prices import price_index, check_prices
 now = datetime(2026, 12, 1, tzinfo=UTC)
 
 
-def line(code='A', freight='700', day=0):
+def line(code='A', freight='0', day=0):
     version = SimpleNamespace(id=day, accepted_at=now + timedelta(days=day),
                               valid_until_snapshot=None, logistics_amount=Decimal(freight))
-    return version, 'Q1', SimpleNamespace(sku_code_snapshot=code, quantity=100, quoted_price=42)
+    return version, 'Q1', SimpleNamespace(sku_code_snapshot=code, quantity=100, quoted_price=Decimal('49.00'))
 
 
 def check(rows, values):
@@ -31,8 +31,8 @@ def test_no_quote_no_alert():
 
 
 def test_shared_freight_not_guessed():
-    assert check([line(), line('B')], ['49'])['unavailable'] == 1
-    assert check([line('A', '0'), line('B', '0')], ['42'])['checked'] == 1
+    assert check([line(freight='700')], ['49'])['unavailable'] == 1
+    assert check([line(), line('B')], ['49'])['mismatches'] == 0
 
 
 def test_missing_price_and_non_distribution():
@@ -52,8 +52,8 @@ def test_quote_lookup_in_isolated_db():
         for table in (Quote, QuoteVersion, QuoteItem):
             table.__table__.create(db.get_bind(), checkfirst=True)
         db.add(Quote(id=1, quote_no='Q1', current_version_id=1, customer_id=3, owner_id=4, status='accepted'))
-        db.add(QuoteVersion(id=1, quote_id=1, version_no=1, created_at=now, accepted_at=now, logistics_amount=700))
-        db.add(QuoteItem(id=1, quote_version_id=1, sku_code_snapshot='A', quantity=100, quoted_price=42))
+        db.add(QuoteVersion(id=1, quote_id=1, version_no=1, created_at=now, accepted_at=now, logistics_amount=0))
+        db.add(QuoteItem(id=1, quote_version_id=1, sku_code_snapshot='A', quantity=100, quoted_price=Decimal('49.00')))
         db.flush()
         session = SyncSessionAsAsync(db)
         assert not asyncio.run(customer_prices(session, 3, [4]))
@@ -69,3 +69,19 @@ def test_display_both_prices_and_signed_per_unit_difference():
     rows = check([line()], ['47.50', '49', '49.30'])['differences']
     assert [(r['order'], r['number'], r['actual'], r['expected'], r['delta']) for r in rows] == [
         ('0', 'Q1', '47.50', '49.00', '-1.50'), ('2', 'Q1', '49.30', '49.00', '0.30')]
+
+
+def test_each_sku_uses_its_own_price_without_regional_fees():
+    a, b = line(), line('B')
+    b[2].quoted_price = Decimal('36.50')
+    pairs = [
+        ({'id': '1', 'freight': '3'}, {'code': 'A', 'qty': '1', 'price': '49'}),
+        ({'id': '2', 'freight': '5'}, {'code': 'B', 'qty': '2', 'price': '35.50'}),
+    ]
+    times = {'1': now, '2': now}
+    result = check_prices(pairs, set(times), times, price_index([a, b]))
+    assert result['checked'] == 2 and result['unavailable'] == 0
+    assert result['differences'] == [dict(order='2', number='Q1', actual='35.50',
+                                          expected='36.50', delta='-1.00')]
+    b[2].quoted_price = None
+    assert check([a, b], ['49'])['checked'] == 1

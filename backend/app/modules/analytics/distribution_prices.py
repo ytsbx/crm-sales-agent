@@ -1,6 +1,6 @@
 """分销核价只读报价，不占用报价、不建立订单关联。"""
 from collections import defaultdict
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 
 from sqlalchemy import select
 
@@ -16,15 +16,17 @@ def price_index(rows):
     index = defaultdict(list)
     for group in grouped.values():
         version, number, _ = group[0]
-        lines = priced_quantities((i.sku_code_snapshot, i.quantity, i.quoted_price)
-                                  for _, _, i in group)
-        freight = version.logistics_amount
-        for code in {str(i.sku_code_snapshot or '').strip() for _, _, i in group} - {''}:
-            rates = [(price, qty) for (sku, price), qty in (lines or {}).items() if sku == code]
+        by_sku = defaultdict(list)
+        for _, _, item in group:
+            code = str(item.sku_code_snapshot or '').strip()
+            if code:
+                by_sku[code].append((code, item.quantity, item.quoted_price))
+        for code, rows_for_sku in by_sku.items():
+            rates = priced_quantities(rows_for_sku)
             unit = None
-            if len(rates) == 1 and freight is not None and freight >= 0 and (not freight or len(lines) == 1):
-                price, qty = rates[0]
-                unit = (price + freight / qty).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            # 一款多价或旧报价另收运费时，不猜测应核单价。
+            if rates and len(rates) == 1 and version.logistics_amount == 0:
+                unit = next(iter(rates))[1]
             index[code].append((to_business(version.accepted_at), version.valid_until_snapshot, number, unit))
     for values in index.values():
         values.sort(key=lambda v: v[0], reverse=True)
