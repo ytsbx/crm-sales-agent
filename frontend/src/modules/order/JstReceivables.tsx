@@ -6,7 +6,8 @@ import { AppPagination, useRememberedPageSize } from '../../shared/components/Ap
 import { api } from '../../shared/api/client'
 import { emptyTextNode } from '../../shared/components/EmptyState'
 import { formatMoney } from '../../shared/components/money'
-type ReceivablePage = { items: JstReceivable[]; total?: number; next_offset?: number | null }
+type MonthlyGroup = { key: string; name: string; count: number; amount: string }
+type ReceivablePage = { groups?: MonthlyGroup[]; items: JstReceivable[]; total?: number; next_offset?: number | null }
 
 interface Batch {
   outbound_no: string
@@ -48,14 +49,14 @@ const isMonthly = (row?: JstReceivable) =>
 const receivedLabel = (row?: JstReceivable) =>
   row?.received_source ? RECEIVED_LABEL[row.received_source] : '已收'
 
-export function useJstReceivables(orderNo: string, page: number, enabled = true, outstandingOnly = false, reviewOffset?: number, pageSize = 20) {
+export function useJstReceivables(orderNo: string, page: number, enabled = true, outstandingOnly = false, reviewOffset?: number, pageSize = 20, channel?: string, ledger?: string, groupKey?: string) {
   return useQuery({
     enabled: enabled,
     staleTime: outstandingOnly || reviewOffset != null ? 180_000 : 0,
-    queryKey: ['jst-receivables', orderNo, page, outstandingOnly, reviewOffset, pageSize],
+    queryKey: ['jst-receivables', orderNo, page, outstandingOnly, reviewOffset, pageSize, channel, ledger, groupKey],
     queryFn: ({signal}) => api.get<ReceivablePage>('/receivables/jst', {
-      review_offset: reviewOffset, outstanding_only: outstandingOnly, order_no: orderNo || undefined, page, page_size: pageSize,
-    }, {signal}),
+      channel, ledger_tab: ledger, group_key: groupKey, review_offset: reviewOffset, outstanding_only: outstandingOnly, order_no: orderNo || undefined, page, page_size: pageSize,
+    }, {signal, timeout: 60000}),
   })
 }
 
@@ -69,45 +70,52 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   const [tab, setTab] = useState(initial ? 'all' : 'due')
   const [pageSize, setPageSize] = useRememberedPageSize()
   const review = tab === 'review'
-  const index = useQuery({
-    queryKey: ['jst-receivables', 'review-index', orderNo, pageSize],
-    enabled: review,
-    staleTime: 180_000,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const result = await api.get<{ offsets: number[]; total: number }>('/receivables/jst', {
-        review_index: true, order_no: orderNo || undefined, page_size: pageSize,
-      }, { signal, timeout: 60000 })
-      if (!Array.isArray(result.offsets)) throw new Error('待核实页码不可用')
-      return result
-    },
-  })
-  const offset = page === 1 ? 0 : index.data?.offsets[page - 1]
-  const query = useJstReceivables(orderNo, page, !review || offset != null, tab === 'due',
-    review ? offset : undefined, pageSize)
-  const total = review ? index.data?.total : query.data?.total
+  const [channel, setChannel] = useState('business')
+  const [group, setGroup] = useState<MonthlyGroup>()
+  const monthly = tab === 'monthly'
+  const query = useJstReceivables(orderNo, page, true, tab === 'due', undefined, pageSize,
+    orderNo ? undefined : channel, review || monthly ? tab : undefined, group?.key)
+  const total = query.data?.total
+  function changeView(key: string) {
+    setTab(key)
+    setGroup(undefined)
+    setPage(1)
+    setOrderNo('')
+    setInput('')
+    setSelectedOrder(null)
+  }
   useEffect(() => {
     if (total != null && page > Math.max(1, Math.ceil(total / pageSize))) setPage(1)
   }, [page, pageSize, total])
-  const hint = review ? '月结单看财务收款标签，其他订单看缺少的付款信息。这里的订单不计入待收金额。'
+  const hint = monthly ? '仅显示财务尚未标记结清的月结单。应付合计不代表欠款。'
+    : review ? '应付、实付或拆单信息不完整，暂不计入待收金额。'
     : tab === 'due' ? '按聚水潭应付减去已付计算待收金额，月结单不计入' : '包含已付清的历史订单'
   const detail = query.data?.items.find((row) => row.jst_order_id === selectedOrder)
 
   function search() {
     if (input.trim()) setTab('all')
+    setGroup(undefined)
+    setSelectedOrder(null)
     setOrderNo(input.trim())
     setPage(1)
     if (input.trim() === orderNo && page === 1) {
       void query.refetch({ cancelRefetch: false })
-      if (review) void index.refetch({ cancelRefetch: false })
+
     }
   }
 
   return <>
-    <Tabs activeKey={tab} onChange={key => {
-      setTab(key); setPage(1); setOrderNo(''); setInput(''); setSelectedOrder(null)
-    }}>
+    <div style={{display:'flex', gap:6, alignItems:'center', marginBottom:12}}>
+      {['business', 'distribution'].map(key =>
+        <Button key={key} theme={channel === key && !orderNo ? 'solid' : 'borderless'}
+          onClick={() => {setChannel(key); changeView(tab)}}>
+          {key === 'business' ? '线下业务' : '分销'}
+        </Button>)}
+      {orderNo && <span>跨渠道查询 · {orderNo}</span>}
+    </div>
+    <Tabs activeKey={tab} onChange={changeView}>
       <Tabs.TabPane itemKey="due" tab="待收款" />
+      <Tabs.TabPane itemKey="monthly" tab="月结" />
       <Tabs.TabPane itemKey="review" tab="待核实" />
       <Tabs.TabPane itemKey="all" tab="全部" />
     </Tabs>
@@ -117,7 +125,20 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
         onEnterPress={search} maxLength={19} style={{ width: 220 }} />
       <Button onClick={search} loading={query.isFetching && input.trim() === orderNo}>查询</Button>
     </div>
-    <Table<JstReceivable>
+    {group && <div className="toolbar" style={{marginBottom:12}}>
+      <Button theme="borderless" onClick={() => {setGroup(undefined); setPage(1); setSelectedOrder(null)}}>← 返回月结汇总</Button>
+      <strong>{group.name}</strong>
+    </div>}
+    {monthly && !group ? <Table<MonthlyGroup> rowKey="key" pagination={false}
+      dataSource={query.data?.groups ?? []} loading={query.isLoading}
+      empty={emptyTextNode(query, '月结汇总加载失败', '暂无未结清月结单')}
+      columns={[
+        { title: channel === 'distribution' ? '分销商' : '客户 / 买家', dataIndex:'name' },
+        { title:'未结清订单数', dataIndex:'count', align:'center' },
+        { title:'订单应付合计', dataIndex:'amount', align:'right', render:(value:string) => <strong>{money(value)}</strong> },
+        { title:'操作', align:'center', render:(_,row) => <Button size="small" theme="borderless"
+          onClick={() => { setGroup(row); setPage(1) }}>查看订单</Button> },
+      ]} /> : <Table<JstReceivable>
       rowKey="jst_order_id"
       dataSource={query.data?.items ?? []}
       loading={query.isLoading}
@@ -146,10 +167,8 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
             ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>{issues[0]?.split('，')[0] || '查看运费说明'}</Button>
             : '—' },
       ]}
-    />
+    />}
     <div style={{display:'flex', alignItems:'center', justifyContent:'flex-end', flexWrap:'wrap', gap:12, marginTop:16}}>
-      {review && index.isError && <Button theme="borderless" onClick={() => void index.refetch()}>页码加载失败，点击重试</Button>}
-      {review && index.isLoading && <span role="status">正在统计待核实订单</span>}
       {total != null && total > 0 && <AppPagination page={page} pageSize={pageSize} total={total}
         showTotal onPageChange={setPage} onPageSizeChange={setPageSize} />}
     </div>

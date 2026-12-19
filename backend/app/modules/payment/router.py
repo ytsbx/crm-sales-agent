@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from typing import Literal
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -48,6 +49,9 @@ logger = logging.getLogger(__name__)
 @jst_router.get("/receivables/jst")
 async def list_jst_receivables(
     outstanding_only: bool = False,
+    channel: Literal["business", "distribution"] | None = None,
+    ledger_tab: Literal["monthly", "review"] | None = None,
+    group_key: str | None = Query(None, max_length=200),
     review_index: bool = False,
     review_offset: int | None = Query(None, ge=0, le=2147483647),
     order_no: str | None = Query(None, max_length=19),
@@ -58,7 +62,7 @@ async def list_jst_receivables(
 ):
     from app.modules.payment.jst_receivables import list_order_receivables
 
-    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size, outstanding_only=outstanding_only, review_offset=review_offset, review_index=review_index))
+    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size, outstanding_only=outstanding_only, review_offset=review_offset, review_index=review_index, channel=channel, ledger_tab=ledger_tab, group_key=group_key))
 
 
 @router.get("/receivables")

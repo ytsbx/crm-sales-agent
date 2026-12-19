@@ -113,7 +113,7 @@ def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str
     return amount, issues, entries
 
 
-def _visible_roots(owner_ids, order_no=None):
+def _visible_roots(owner_ids, order_no=None, channel=None):
     key = shipment_order_key()
     physical_status = JstOrder.q_status
     batches = (select(
@@ -127,6 +127,11 @@ def _visible_roots(owner_ids, order_no=None):
                  & (JstOrder.q_service_parent_id.is_not(None))
                  & (JstOrder.q_service_case_id.is_not(None))),
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
+    if channel:
+        supply = ((func.coalesce(JstOrder.q_channel, "") == "供销分销") |
+                  func.coalesce(JstShipment.order_type, "").contains("供销Plus"))
+        batches = batches.add_columns(case((supply, 1), else_=0).label("supply"),
+                                      case((JstOrder.quote_version_id.is_not(None), 1), else_=0).label("quoted"))
     if order_no:
         batches = batches.where(key == int(order_no))
 
@@ -136,6 +141,11 @@ def _visible_roots(owner_ids, order_no=None):
              .outerjoin(JstOrder, JstOrder.order_id == batch_rows.c.root)
              .where(root_status.is_(None) | root_status.not_in(CANCELLED))
              .group_by(batch_rows.c.root))
+    if channel:
+        quoted = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None)).correlate(None)
+        distribution = ((func.max(batch_rows.c.supply) == 1) & (func.max(batch_rows.c.quoted) == 0)
+                        & batch_rows.c.root.not_in(quoted))
+        roots = roots.having(distribution if channel == "distribution" else ~distribution)
     if owner_ids is not None:
         # Showing a partial order would disclose or understate the full balance.
         allowed = case((batch_rows.c.sales_owner_id.in_(owner_ids), 1), else_=0)
@@ -197,13 +207,33 @@ async def _pending_candidates(session, ordered, groups, owner_ids, order_no):
             running.set_result(None)
 
 
-async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None, review_index: bool = False) -> dict:
+async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None, review_index: bool = False, channel=None, ledger_tab=None, group_key=None) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
-    batch_rows, groups = _visible_roots(owner_ids, order_no)
+    batch_rows, groups = _visible_roots(owner_ids, order_no, channel)
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size
+    if ledger_tab:
+        candidates = (await session.scalars(ordered)).all()
+        buckets, selected = {}, []
+        for pos in range(0, len(candidates), 4000):
+            matches = await _resolve_orders(session, batch_rows, candidates[pos:pos+4000], owner_ids,
+                                            details=False, ledger=ledger_tab, channel=channel)
+            for root, key, name, amount in matches:
+                if ledger_tab == "review" or group_key == key:
+                    selected.append(root)
+                elif not group_key:
+                    group = buckets.setdefault(key, dict(key=key, name=name, count=0, amount=ZERO))
+                    group["count"] += 1
+                    group["amount"] += Decimal(display(amount))
+        if ledger_tab == "monthly" and not group_key:
+            page_groups = list(buckets.values())[start:start+page_size]
+            return dict(items=[], groups=[dict(g, amount=display(g["amount"])) for g in page_groups],
+                        total=len(buckets), page=page, page_size=page_size)
+        ids = selected[start:start+page_size]
+        rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True) if ids else []
+        return dict(items=rows, total=len(selected), page=page, page_size=page_size)
     if review_index:
         # Return page boundaries only. Detail requests recheck scope and balances.
         candidates = (await session.scalars(ordered)).all()
@@ -241,7 +271,8 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True) if ids else []
         return {"items": rows, "next_offset": next_offset, "page": page, "page_size": page_size}
     if outstanding_only:
-        candidates = await _pending_candidates(session, ordered, groups, owner_ids, order_no)
+        candidates = (await _possible_pending(session, ordered, groups) if channel else
+                      await _pending_candidates(session, ordered, groups, owner_ids, order_no))
         pending = []
         for offset in range(0, len(candidates), 1000):
             pending.extend(await _resolve_orders(session, batch_rows, candidates[offset:offset + 1000],
@@ -258,7 +289,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
-async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False, review_ids=False):
+async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False, review_ids=False, ledger=None, channel=None):
     batch_map = defaultdict(list)
     customer_ids = set()
     unlinked_roots = set()
@@ -266,6 +297,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
     projection = [JstShipment] if details else [
         JstShipment.customer_id, JstShipment.order_type, JstShipment.labels, JstShipment.q_currency.label("currency"),
     ]
+    if ledger == "monthly":
+        projection.extend([JstShipment.drp_co_id_from, JstShipment.buyer_id, JstShipment.shop_buyer_id])
     roots = ids
     if len(ids) > 100 and session.get_bind().dialect.name == "postgresql":
         # A semi-join avoids checking every parameter for every computed root.
@@ -294,6 +327,13 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         .where(JstOrder.order_id.in_(ids), JstOrder.quote_version_id.is_not(None))
     )).all()}
 
+    partners = {}
+    if ledger == "monthly" and channel == "distribution":
+        from app.modules.shipment.model import JstDrpPartner
+        codes = {b.drp_co_id_from for slips in batch_map.values() for b in slips if b.drp_co_id_from}
+        if codes:
+            partners = dict((await session.execute(select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
+                               .where(JstDrpPartner.drp_co_id.in_(codes)))).all())
     # Only accept the same independent payment and tracking proof as the sales board.
     # A real parent link always takes priority. Never add up child or shipment payments.
     if unlinked_roots:
@@ -412,7 +452,25 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                 # Partial monthly payments are not registered in JST.
                 settlement, balance = "未结清", None
         if not details:
-            if review_ids:
+            if ledger:
+                if balance is not None:
+                    continue
+                if ledger == "review":
+                    if settlement != "未结清" or issues:
+                        rows.append((root, None, None, None))
+                elif settlement == "未结清" and not issues:
+                    key, name = f"order:{root}", f"未匹配 · {root}"
+                    codes = {str(b.drp_co_id_from or "") for b in source}
+                    buyers = {str(b.buyer_id or "") for b in source}
+                    if channel == "distribution" and len(codes) == 1 and not codes.intersection({"", "0"}):
+                        code = next(iter(codes))
+                        key, name = "drp:" + code, partners.get(code) or f"分销商 {code}"
+                    elif customer_name:
+                        key, name = f"customer:{customer_id}", customer_name
+                    elif len(buyers) == 1 and not buyers.intersection({"", "0"}):
+                        key, name = "buyer:" + next(iter(buyers)), source[0].shop_buyer_id or name
+                    rows.append((root, key, name, amount))
+            elif review_ids:
                 if balance is None:
                     rows.append(root)
             elif not pending_ids:
