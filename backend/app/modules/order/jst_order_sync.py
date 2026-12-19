@@ -33,6 +33,7 @@ _last_success_at: datetime | None = None
 _last_after_sale_success_at: datetime | None = None
 _quote_cursor = 0
 _missing_order_cursor = 0
+_supply_cursor = 0
 _sync_lock = asyncio.Lock()
 # Only supplementary ID searches use this cooldown. Modified orders bypass it.
 _recent_misses: dict[int, float] = {}
@@ -53,6 +54,37 @@ def _sync_window(now: datetime) -> tuple[datetime, datetime]:
         begin = min(now, _last_success_at) - timedelta(minutes=2)
     earliest = now - timedelta(days=7)  # 聚水潭接口单次时间窗上限
     return max(begin, earliest), now
+
+
+async def _fetch_missing_supply(shops: set[str]) -> int:
+    """One bounded internal-ID page per sync. The regular recovery pass retries omissions."""
+    global _supply_cursor
+    async with SessionLocal() as session:
+        ids = list(await session.scalars(
+            select(JstShipment.o_id).where(
+                *confirmed_outbound_filters(), JstShipment.order_type.contains("供销Plus"),
+                JstShipment.o_id > _supply_cursor, JstShipment.o_id.not_in(_cooling_ids()),
+                ~exists(select(JstOrder.order_id).where(JstOrder.order_id == JstShipment.o_id)),
+            ).distinct().order_by(JstShipment.o_id).limit(100)
+        ))
+    _supply_cursor = ids[-1] if len(ids) == 100 else 0
+    if not ids:
+        return 0
+    captured = datetime.now(UTC)
+    response = await read_page({"o_ids": ids, "page_index": 1, "page_size": 100})
+    rows = response["items"]
+    received = [int(r["order_id"]) for r in rows]
+    if response["has_next"] or len(set(received)) != len(rows) or not set(received).issubset(ids):
+        raise ValueError("供销原单批查返回不完整或单号不符")
+    # A partial internal-ID lookup cannot establish a parent-child relationship.
+    rows = [r for r in rows if "供销Plus" in (r.get("order_type") or "")
+            and not r.get("unsupported_currency") and r.get("currency") in (None, "", "RMB", "CNY")]
+    if not rows:
+        return 0
+    async with SessionLocal.begin() as session:
+        return (await import_shipped_orders(
+            session, rows, captured_at=captured, offline_shop_ids=shops,
+        ))["changed"]
 
 
 async def _fetch_missing_orders(shops: set[str]) -> int:
@@ -120,7 +152,12 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
     if online_nos:
         group = []
         for page in range(1, 6):
-            response = await read_page({"so_ids": online_nos, "page_index": page, "page_size": 100})
+            try:
+                response = await read_page({"so_ids": online_nos, "page_index": page, "page_size": 100})
+            except (ValueError, TimeoutError):
+                logger.warning("线上单号查询失败，改按内部编号复核")
+                group = []
+                break
             group.extend(row for row in response["items"] if row.get("online_order_no") in online_nos
                          or int(row["order_id"]) in order_ids)
             if not response["has_next"]:
@@ -132,11 +169,15 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
 
     # A split order may not be in the first response for a shared online number.
     empty = set()
+    failures = 0
     for order_id in sorted(order_ids - records.keys()):
         try:
             response = await read_page({"o_id": order_id, "page_index": 1, "page_size": 20})
         except (ValueError, TimeoutError):
             logger.warning("聚水潭单号补查暂未成功，稍后重试：%s", order_id)
+            failures += 1
+            if failures >= 2:
+                break
             continue
         if not response["items"] and not response["has_next"]:
             empty.add(order_id)
@@ -227,6 +268,10 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
     else:
         raise ValueError("聚水潭订单分页超出上限，本轮未跑完")
     _last_success_at = now
+    try:
+        changed += await _fetch_missing_supply(shops)
+    except Exception:
+        logger.exception("供销原单批查失败，保留原有逐笔补查")
     try:
         changed += await _fetch_missing_orders(shops)
     except Exception:

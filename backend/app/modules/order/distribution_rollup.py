@@ -98,6 +98,10 @@ async def refresh():
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             if not await refresh_batch(session):
                 break
+    from .distribution_alerts import review_distribution
+    async with SessionLocal() as session, session.begin():
+        if await session.scalar(text("SELECT pg_try_advisory_xact_lock(121218002)")):
+            await review_distribution(session)
 
 
 async def service_roots(session, where, args):

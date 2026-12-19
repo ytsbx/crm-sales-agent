@@ -49,9 +49,9 @@ function PriceComparison({ item }: { item: Summary }) {
       </div>
       {check.mismatches > 0 && <small>订单 {row.order} · 报价 {row.number}</small>}
       {check.mismatches > 1 && <>
-        <button type="button" className="co-link" onClick={() => setOpen(true)}>查看全部 {check.mismatches} 笔价差</button>
+        <button type="button" className="co-link" onClick={() => setOpen(true)}>查看全部 {check.mismatches} 处价差</button>
         {open && <Modal visible width={780} title={item.name + ' · 分销价差'} footer={null} onCancel={() => setOpen(false)}>
-          <Table<PricePair> size="small" rowKey="order" dataSource={check.differences}
+          <Table<PricePair> size="small" rowKey={pair => pair?.order + "/" + pair?.actual} dataSource={check.differences}
             pagination={{pageSize: 8}} columns={[
               {title:'聚水潭订单号', dataIndex:'order'},
               {title:'报价单号', dataIndex:'number'},
@@ -62,7 +62,7 @@ function PriceComparison({ item }: { item: Summary }) {
         </Modal>}
       </>}
     </>}
-    {check.unavailable > 0 && <small>{check.unavailable} 单无法确定单价</small>}
+    {check.unavailable > 0 && <small>{check.unavailable} 单待确认单价</small>}
   </div>
 }
 const figures = [
@@ -147,7 +147,7 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
         ]} />
       <small>{d.has_distribution
         ? <>商品毛利为销售净额减去商品成本，未扣实际运费。多款商品同单时，无法分摊的金额只计入总览。
-          {quotes && ' 分销只核对含基础运费的单价，另收运费不计。优先展示最近有价差的一单，同价时展示最近核对的一单。'}</>
+          {quotes && ' 分销只核对含基础运费的单价，另收运费不计。优先展示最近低于报价的一单，同价时展示最近核对的一单。'}</>
         : <>多款商品同单时，销售净额和毛利计入总览{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</>}</small>
       {!!d.orders.length && <>
       <div className="co-row" id="co-records"><strong>{d.has_distribution ? '非分销订单记录' : '订单记录'}{active && ' · '+active.name}</strong>
