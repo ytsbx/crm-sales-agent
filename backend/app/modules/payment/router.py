@@ -62,7 +62,7 @@ async def list_jst_receivables(
 ):
     from app.modules.payment.jst_receivables import list_order_receivables
 
-    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size, outstanding_only=outstanding_only, review_offset=review_offset, review_index=review_index, channel=channel, ledger_tab=ledger_tab, group_key=group_key))
+    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size, outstanding_only=outstanding_only, review_offset=review_offset, review_index=review_index, channel="quote", ledger_tab=ledger_tab, group_key=group_key))
 
 
 @router.get("/receivables")

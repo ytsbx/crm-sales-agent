@@ -1,3 +1,4 @@
+import ShipmentClaimQueue from '../shipment/ShipmentClaimQueue'
 import { UNRATED_OPTION, customerLevelLabel } from '../../shared/customer-level'
 import { useEffect, useState } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
@@ -116,6 +117,7 @@ export default function CustomerListPage() {
 
   // 「导出」这一路的两处说明，共用同一个判据（判据本身没动，只是把原因写出来）：
   // 工具栏和确认弹窗各自解释权限或缺少的输入。
+  const [claimOpen, setClaimOpen] = useState(false)
   const canExport = can('customer:export')
   // 与回收复核接口使用同一权限，管理员由 can 统一放行。
   const canPoolReview = can('customer:pool_review')
@@ -518,6 +520,7 @@ export default function CustomerListPage() {
 
   return (
     <div className="page-container">
+      {claimOpen && <ShipmentClaimQueue initial={{kind:'customer'}} onClose={() => setClaimOpen(false)} />}
       <PageHeader title="客户中心" subtitle="客户、联系人与归属都在这里统一管理" />
 
       <SectionCard>
@@ -608,6 +611,8 @@ export default function CustomerListPage() {
           {/* 查询统一空心蓝边（主人 2026-12-08：不要实心、不用图标）；输入即查后它是立即查一次的兜底 */}
           <Button type="primary" theme="outline" onClick={handleSearch}>查询</Button>
           <div style={{ flex: 1 }} />
+          {can('order:view') && (can('customer:update') || can('customer:assign')) &&
+            <Button onClick={() => setClaimOpen(true)}>关联历史订单</Button>}
           {/* 导出独立授权；提示统一由 GuardedButton 渲染，整行显示在按钮下方。 */}
           <GuardedButton
             type="tertiary"

@@ -70,11 +70,10 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   const [tab, setTab] = useState(initial ? 'all' : 'due')
   const [pageSize, setPageSize] = useRememberedPageSize()
   const review = tab === 'review'
-  const [channel, setChannel] = useState('business')
   const [group, setGroup] = useState<MonthlyGroup>()
   const monthly = tab === 'monthly'
   const query = useJstReceivables(orderNo, page, true, tab === 'due', undefined, pageSize,
-    orderNo ? undefined : channel, review || monthly ? tab : undefined, group?.key)
+    undefined, review || monthly ? tab : undefined, group?.key)
   const total = query.data?.total
   function changeView(key: string) {
     setTab(key)
@@ -105,14 +104,6 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   }
 
   return <>
-    <div style={{display:'flex', gap:6, alignItems:'center', marginBottom:12}}>
-      {['business', 'distribution'].map(key =>
-        <Button key={key} theme={channel === key && !orderNo ? 'solid' : 'borderless'}
-          onClick={() => {setChannel(key); changeView(tab)}}>
-          {key === 'business' ? '线下业务' : '分销'}
-        </Button>)}
-      {orderNo && <span>跨渠道查询 · {orderNo}</span>}
-    </div>
     <Tabs activeKey={tab} onChange={changeView}>
       <Tabs.TabPane itemKey="due" tab="待收款" />
       <Tabs.TabPane itemKey="monthly" tab="月结" />
@@ -121,7 +112,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     </Tabs>
     <div className="toolbar" style={{marginBlock:16, flexWrap:'wrap'}}>
       <span style={{color:'var(--crm-text-3)', fontSize:13, marginRight:'auto'}}>{hint}</span>
-      <Input aria-label="聚水潭订单号" placeholder="按原订单号查全部记录" value={input} onChange={setInput}
+      <Input aria-label="聚水潭订单号" placeholder="搜索报价转单的原订单号" value={input} onChange={setInput}
         onEnterPress={search} maxLength={19} style={{ width: 220 }} />
       <Button onClick={search} loading={query.isFetching && input.trim() === orderNo}>查询</Button>
     </div>
@@ -133,7 +124,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       dataSource={query.data?.groups ?? []} loading={query.isLoading}
       empty={emptyTextNode(query, '月结汇总加载失败', '暂无未结清月结单')}
       columns={[
-        { title: channel === 'distribution' ? '分销商' : '客户 / 买家', dataIndex:'name' },
+        { title: '客户 / 买家', dataIndex:'name' },
         { title:'未结清订单数', dataIndex:'count', align:'center' },
         { title:'订单应付合计', dataIndex:'amount', align:'right', render:(value:string) => <strong>{money(value)}</strong> },
         { title:'操作', align:'center', render:(_,row) => <Button size="small" theme="borderless"

@@ -127,7 +127,10 @@ def _visible_roots(owner_ids, order_no=None, channel=None):
                  & (JstOrder.q_service_parent_id.is_not(None))
                  & (JstOrder.q_service_case_id.is_not(None))),
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
-    if channel:
+    if channel == "quote":
+        from app.modules.order.jst_order_store import quote_submission_filter
+        batches = batches.where(quote_submission_filter(key))
+    elif channel:
         supply = ((func.coalesce(JstOrder.q_channel, "") == "供销分销") |
                   func.coalesce(JstShipment.order_type, "").contains("供销Plus"))
         batches = batches.add_columns(case((supply, 1), else_=0).label("supply"),
@@ -141,7 +144,7 @@ def _visible_roots(owner_ids, order_no=None, channel=None):
              .outerjoin(JstOrder, JstOrder.order_id == batch_rows.c.root)
              .where(root_status.is_(None) | root_status.not_in(CANCELLED))
              .group_by(batch_rows.c.root))
-    if channel:
+    if channel and channel != "quote":
         quoted = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None)).correlate(None)
         distribution = ((func.max(batch_rows.c.supply) == 1) & (func.max(batch_rows.c.quoted) == 0)
                         & batch_rows.c.root.not_in(quoted))

@@ -75,6 +75,7 @@ async def test_verified_jst_split_counts_original_once_and_keeps_visible_batches
         monkeypatch.setattr(jst_order_sync.settings, "jst_order_sync_enabled", False)
         full = SimpleNamespace(id=2, data_scope="all")
         scoped = SimpleNamespace(id=2, data_scope="self")
+        _quote_receipts(raw, root)
         later = DAY + timedelta(days=1)
 
         listing = (await list_jst_orders(DAY, DAY, page=1, page_size=1, online_no=str(second),
@@ -168,6 +169,7 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
                             captured_at=datetime.now(UTC), offline_shop_ids={"7"})
         self_user = SimpleNamespace(id=2, data_scope="self")
         company_user = SimpleNamespace(id=2, data_scope="all", has=lambda _: False)
+        _quote_receipts(session, 123, 124, 125, 127, 128)
         response = await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=self_user, session=db)
         row, = response["data"]["items"]
         assert row["order_id"] == "123"
@@ -449,6 +451,7 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
         db = SyncSessionAsAsync(raw)
         first_shipped_at = datetime(2026, 12, 10, 5, tzinfo=UTC)
         second_shipped_at = first_shipped_at + timedelta(days=1)
+        _quote_receipts(raw, 7169517)
         order_id = 7169517
         raw.add_all([
             JstShipment(id=61, io_id=13839417, drp_co_id_from="11180715", o_id=order_id, shop_id="7", shop_name="供销验收店",
@@ -549,6 +552,7 @@ async def test_unassigned_offline_staff_hint_requires_consistent_visible_batches
         model.__table__.create(engine, checkfirst=True)
     with Session(engine) as raw:
         db = SyncSessionAsAsync(raw)
+        _quote_receipts(raw, 501, 502)
         await import_orders(db, [_business_order(501), _business_order(502)],
                             captured_at=datetime.now(UTC), offline_shop_ids={"7"})
         for i, (oid, name) in enumerate([(501, "甲"), (502, "甲"), (502, "乙")], 1):
@@ -676,3 +680,12 @@ def test_creator_is_not_evidence_of_sales_assignment(staff):
     parsed = jst_order_read.parse_page(dict(code=0, page_index=1, has_next=False, orders=[row]), 1)["items"][0]
     assert parsed["creator_name"] == "创建甲"
     assert parsed["sales_staff_name"] == staff
+
+
+def _quote_receipts(session, *ids):
+    from app.core.audit import AuditLog
+    AuditLog.__table__.create(session.get_bind(), checkfirst=True)
+    for oid in ids:
+        session.add(AuditLog(business_type="quote", business_id=oid,
+                             action="jst_order_submission_verified", after_data={"order_id": str(oid)}))
+    session.flush()

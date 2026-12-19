@@ -390,7 +390,7 @@ async def list_jst_orders(
         visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
-        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, business_only=business_only, daily_fee=daily_fee,
+        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, quote_only=True, business_only=business_only, daily_fee=daily_fee,
         group_view=group_view, group_key=group_key, summary_only=group_overview, include_overview=include_overview,
         refresh_roots=([claim_order_id] if group_view == "pending" and group_key
                        and isinstance(claim_order_id, int) and not group_overview else None),

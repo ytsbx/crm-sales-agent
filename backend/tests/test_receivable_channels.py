@@ -56,3 +56,36 @@ async def test_monthly_web_due_only(ledger):
         order_no=None, page=1, page_size=10, channel='business', ledger_tab='monthly')
     assert result['total'] == 1
     assert result['groups'][0]['amount'] == '28.90'
+
+
+@pytest.mark.anyio
+async def test_quote_centers_require_verified_receipt(ledger):
+    from app.core.audit import AuditLog
+    from app.modules.order.jst_order_store import read_orders
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan, AuditLog):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    for oid in (1, 2, 3):
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+                        payload=dict(amount="100", paid_amount="0")))
+        await upsert_shipment(session, row(oid, o_id=oid), now=MOMENT)
+    for oid, action in [(1, "verified"), (1, "verified"), (2, "reserved")]:
+        db.add(AuditLog(business_type="quote", business_id=5,
+                        action="jst_order_submission_" + action, after_data={"order_id": str(oid)}))
+    db.commit()
+
+    async def orders(only, owners=None):
+        return await read_orders(session, None, None, 1, None, owner_ids=owners,
+                                 sort="newest", shipped_only=True, quote_only=only)
+
+    async def bills(no=None, **kwargs):
+        return await list_order_receivables(session, SimpleNamespace(id=99, data_scope="all"),
+            order_no=no, page=1, page_size=10, channel="quote", **kwargs)
+
+    assert (await orders(False))["total"] == 3
+    assert [x["order_id"] for x in (await orders(True))["items"]] == ["1"]
+    assert (await orders(True, []))["total"] == 0
+    assert [x["jst_order_id"] for x in (await bills())["items"]] == ["1"]
+    assert (await bills("2"))["total"] == 0
+    assert (await bills("3"))["total"] == 0
+    assert (await bills(outstanding_only=True))["total"] == 1

@@ -289,12 +289,22 @@ def shipment_order_fields(batch: JstShipment) -> dict:
     return fields
 
 
+def quote_submission_filter(root):
+    """Only verified CRM submissions. A later manual quote link is not a submission."""
+    from app.core.audit import AuditLog
+    receipts = select(cast(AuditLog.after_data["order_id"].as_string(), String)).where(
+        AuditLog.business_type == "quote", AuditLog.business_id.is_not(None),
+        AuditLog.action == "jst_order_submission_verified",
+    ).correlate(None)
+    return cast(root, String).in_(receipts)
+
+
 async def read_orders(
     session, start: date | None, end: date | None, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
     page_size: int = 20, shipped_only: bool = False, business_only: bool = False, daily_fee: bool = False, distribution: bool = False,
     group_view: Literal["all", "customers", "pending"] | None = None, group_key: str | None = None,
-    include_overview: bool = False, summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
+    quote_only: bool = False, include_overview: bool = False, summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
 ) -> dict:
     if start is None or end is None:
         if not shipped_only or start is not None or end is not None:
@@ -364,6 +374,8 @@ async def read_orders(
         batches = (select(key.label("order_key"), JstShipment.o_id, JstShipment.io_date)
                    .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
                    .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), *external_scope))
+        if quote_only:
+            batches = batches.where(quote_submission_filter(key))
         if refresh_roots is not None:
             batches = batches.where(key.in_(refresh_roots))
         if assigned_ids is not None:
