@@ -19,3 +19,7 @@
 .co-prices {display:grid;grid-template-columns:repeat(3,minmax(82px,1fr));align-items:center;text-align:center}
 .co-prices span {display:grid;gap:3px;padding:0 8px}
 .co-prices span + span {border-left:1px solid var(--semi-color-border)}
+
+.co-freight {display:grid;gap:8px}
+.co-freight .co-metrics {background:transparent;border:1px solid var(--semi-color-border)}
+.co-freight .co-metrics b {font-size:17px;margin-bottom:4px}

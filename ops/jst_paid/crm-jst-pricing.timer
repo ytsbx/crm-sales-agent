@@ -1,0 +1,11 @@
+[Unit]
+Description=CRM bounded historical supply evidence export
+
+[Timer]
+OnCalendar=*-*-* *:40:00
+Persistent=false
+AccuracySec=30s
+Unit=crm-jst-pricing.service
+
+[Install]
+WantedBy=timers.target

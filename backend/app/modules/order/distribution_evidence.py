@@ -1,0 +1,140 @@
+"""Verified order lines for price checks only. Never overwrite payments or stock."""
+import re
+from collections import defaultdict
+from datetime import datetime, UTC
+from decimal import Decimal
+from openpyxl import load_workbook
+from sqlalchemy import select
+
+from app.core.timebase import BUSINESS_TZ
+from app.modules.erp.collection import record_digest
+from app.modules.integration.model import ExternalRecord as Fact
+from app.modules.shipment.model import JstShipment as Ship, JstShipmentItem as Item
+from .jst_paid import paid_value, exported_supply_totals, SYSTEM
+from .jst_order_store import JstOrder
+
+KIND = 'supply_price_export'
+FIELDS = '内部订单号 店铺编号 下单时间 应付金额 运费 币种 订单类型 商品编码 数量 商品单价 商品金额 是否赠品 原组合装商品编码'.split()
+
+
+def read_lines(path, expected):
+    book = load_workbook(path, read_only=True, data_only=False)
+    try:
+        result = defaultdict(list)
+        matches = 0
+        for sheet in book:
+            rows = sheet.iter_rows(values_only=True)
+            header = next(rows, ())
+            if not all(header.count(k) == 1 for k in FIELDS):
+                continue
+            matches += 1
+            for row in rows:
+                if not any(v is not None for v in row):
+                    continue
+                line = dict(zip(header, row))
+                key = str(line['内部订单号']).strip()
+                if not key.isdecimal() or int(key) not in expected:
+                    raise ValueError('核价导出含范围外订单')
+                if str(line['币种'] or '').strip().upper() not in ('', 'CNY', '人民币', 'RMB'):
+                    raise ValueError('核价仅支持人民币')
+                result[int(key)].append(line)
+        if matches != 1 or set(result) != set(expected):
+            raise ValueError('核价明细表或订单范围不完整')
+        return result
+    finally:
+        book.close()
+
+
+def verified(lines, shop, quantities, due, estimate):
+    items = []
+    counts = defaultdict(Decimal)
+    first = lines[0]
+    fee = paid_value(first['运费'])
+    if due is None or fee is None or not first['下单时间']:
+        return
+    try:
+        ordered = datetime.fromisoformat(str(first['下单时间']).replace('/', '-'))
+    except ValueError:
+        return
+    if not ordered.tzinfo:
+        ordered = ordered.replace(tzinfo=BUSINESS_TZ)
+    for line in lines:
+        if (str(line['店铺编号']).strip() != shop or paid_value(line['应付金额']) != due
+                or paid_value(line['运费']) != fee or line['下单时间'] != first['下单时间']
+                or line['原组合装商品编码']):
+            return
+        sku = str(line['商品编码'] or '').strip()
+        qty, price, amount = [paid_value(line[k]) for k in ('数量','商品单价','商品金额')]
+        gift = str(line['是否赠品']).strip()
+        if (not sku or not qty or price is None or amount is None or abs(qty*price-amount) > Decimal('0.01')
+                or gift not in ('是','否','0','1','True','False')):
+            return
+        counts[sku] += qty
+        items.append(dict(sku=sku, quantity=str(qty), price=str(price), gift=gift in ('是','1','True')))
+    if counts != quantities:
+        return
+    estimated = None
+    if estimate and '_jt_cell_orderProfit' in estimate.get('field', '').split():
+        match = re.fullmatch(r'(-?\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)', estimate.get('formula', ''))
+        if match:
+            profit, base, cost, value = map(Decimal, match.groups())
+            if base == due and abs(base - cost - value - profit) <= Decimal('0.01'):
+                estimated = str(value)
+    return dict(shop_id=shop, ordered_at=ordered.isoformat(), freight=str(fee), estimated_freight=estimated,
+                amount=str(due), items=items, channel='供销分销')
+
+
+async def lookup(session, roots):
+    if not roots:
+        return {}
+    return {int(r.external_id):r.payload for r in await session.scalars(select(Fact).where(
+        Fact.system_type == SYSTEM, Fact.shop_id == '*', Fact.object_type == KIND,
+        Fact.currency == 'CNY', Fact.external_id == Fact.dedupe_key,
+        Fact.external_id.in_([str(k) for k in roots])))}
+
+
+async def ingest(session, path, expected, estimates, *, dry=False):
+    groups = read_lines(path, expected)
+    dues = await exported_supply_totals(session, set(groups))
+    orders = {o.order_id:o.payload for o in await session.scalars(select(JstOrder).where(JstOrder.order_id.in_(expected)))}
+    ships = defaultdict(list)
+    for ship in await session.scalars(select(Ship).where(Ship.o_id.in_(expected), Ship.status=='Confirmed')):
+        ships[ship.o_id].append(ship)
+    quantities = defaultdict(lambda: defaultdict(Decimal))
+    for oid, code, qty in await session.execute(select(Ship.o_id, Item.sku_id, Item.qty).join(
+            Item, Item.shipment_id == Ship.id).where(Ship.o_id.in_(expected), Ship.status=='Confirmed')):
+        quantities[oid][code] += qty or 0
+    now = datetime.now(UTC)
+    saved = set()
+    existing = await lookup(session, expected)
+    for oid, lines in groups.items():
+        rows = ships[oid]
+        if len(rows)!=1 or '供销Plus' not in (rows[0].order_type or ''):
+            continue
+        api = orders.get(oid) or {}
+        if (str((rows[0].raw or {}).get('currency') or '').strip().upper() not in ('','CNY','RMB','人民币')
+                or any('供销' not in str(row['订单类型']) for row in lines)):
+            continue
+        if (api.get('unsupported_currency') or api.get('original_order_id')
+                or api.get('currency') not in (None, 'RMB', 'CNY')
+                or api.get('status') in ('Cancelled','SentCancelled','Delete','Merged')):
+            continue
+        due = paid_value(api.get('amount'))
+        web_due = dues.get(oid, (None,None))[1]
+        if due is not None and web_due is not None and due != web_due:
+            continue
+        payload = verified(lines, rows[0].shop_id, quantities[oid], due if due is not None else web_due,
+                           estimates.get(str(oid)))
+        if not payload:
+            continue
+        payload['file_name'] = path.name
+        if payload['estimated_freight'] is not None:
+            payload['estimate_source'] = estimates[str(oid)]['formula']
+        record = dict(system_type=SYSTEM, shop_id='*', object_type=KIND, external_id=str(oid),
+                      dedupe_key=str(oid), currency='CNY', payload=payload, first_seen_at=now, last_seen_at=now)
+        if not dry and oid not in existing:
+            session.add(Fact(**record, raw_digest=record_digest(record)))
+        saved.add(oid)
+    if not dry:
+        await session.flush()
+    return saved

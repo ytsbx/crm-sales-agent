@@ -231,7 +231,8 @@ export default function QuoteDetailPage() {
   const saveDistributionPricing = useMutation({
     mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
       updateQuoteVersion(id, { distribution_pricing: enabled }),
-    onSuccess: async (_, { id }) => {
+    onSuccess: async (_, { id, enabled }) => {
+      Toast.success(enabled ? '已勾选分销核价，请填写含基础运费的单价' : '已恢复普通报价')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['quote-version', id] }),
         queryClient.invalidateQueries({ queryKey: ['quote-versions', quoteId] }),
@@ -1536,6 +1537,10 @@ export default function QuoteDetailPage() {
                 <span>{version.delivery_terms}</span>
               </span>}
             </div>
+            {distribution && detailView === 'quote' && <div className="workflow-guide" role="status">
+              <strong>分销核价 · {quote.status === 'accepted' ? '客户已接受' : '客户接受后生效'}</strong>
+              <span>　单价包含基础运费，偏远地区加收的运费另列。每天按商品核价，低于报价时发送站内提醒。</span>
+            </div>}
             {detailView === 'quote' && !!detail.cancelled_jst_orders?.length && (
               <div className="quote-meta-row quote-cancel-history">
                 <span className="quote-meta-label">已取消订单</span>
@@ -1958,7 +1963,7 @@ export default function QuoteDetailPage() {
         <section id="quote-items" className="quote-empty-draft" aria-labelledby="quote-empty-draft-title">
           <h2 id="quote-empty-draft-title">当前报价暂无商品</h2>
           {canManage && <>
-            <p>添加商品和数量后，即可核对单价、运费和税费</p>
+            <p>{distribution ? '每款填一件代发的含运单价。客户接受报价后，系统每天自动核价。' : '添加商品和数量后，即可核对单价、运费和税费'}</p>
             <Button type="primary" theme="solid" onClick={openItemsEditor}>添加明细</Button>
           </>}
         </section>
@@ -2489,7 +2494,10 @@ export default function QuoteDetailPage() {
               ) : (
                 <>新增明细将追加至当前报价</>
               )}<br />
-              选择商品可查看图片及参考价，报价可修改，定制件需填写成本和报价
+              {distribution ? <>
+                <strong>每款填含运单价</strong>　例如商品 36 元、基础运费 7 元，这里填 43 元。<br />
+                偏远地区另收的运费不用填，核价时会单独列出。公司预计运费仅用于估算利润。
+              </> : '选择商品可查看图片及参考价，报价可修改，定制件需填写成本和报价'}
             </p>
           </div>
           <div className="qie-list">
@@ -2596,7 +2604,7 @@ export default function QuoteDetailPage() {
                     />
                   ) : (
                     <ItemField label={distribution ? '含运单价（元）' : version.price_includes_tax ? '含税对客单价（元）' : '对客单价（元）'} className="qie-field-price">
-                      <Input placeholder="对客单价" inputMode="decimal" value={row.quoted_price}
+                      <Input placeholder={distribution ? "含基础运费" : "对客单价"} inputMode="decimal" value={row.quoted_price}
                         onChange={(value) => patchRow(index, { quoted_price: value })} />
                     </ItemField>
                   )}

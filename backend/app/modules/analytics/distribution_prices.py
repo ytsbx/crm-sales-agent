@@ -99,6 +99,8 @@ def check_prices(pairs, hidden, times, index, rates=None):
             checked += 1
             pair = dict(order=oid, number=number, actual=str(actual), expected=str(expected),
                         delta=str(actual - expected))
+            if 'extra' in record:
+                pair['extra'] = record['extra']
             if actual != expected:
                 differences.append((when, pair))
             if latest_time is None or when > latest_time:

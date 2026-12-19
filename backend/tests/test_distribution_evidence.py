@@ -1,0 +1,66 @@
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from openpyxl import Workbook
+from app.modules.analytics.customer_orders import customer_orders
+from app.modules.order.distribution_evidence import FIELDS, ingest, lookup, verified
+from app.modules.order.jst_paid import ingest_export
+from app.modules.order.jst_order_store import JstOrder
+from app.modules.quote.model import QuoteItem
+from test_shipment_ledger import ledger, row, svc, NOW
+
+SAMPLE = dict(zip(FIELDS,[700,'1001','2026-12-08 10:00:00',78.5,42,None,'普通订单,供销+',
+                          'SKU-1',1,36.5,36.5,'否',None]))
+PROOF = dict(field='_jt_cell _jt_cell_orderProfit',formula='17.2(78.5-30.7-30.6)')
+
+
+@pytest.mark.anyio
+async def test_web_price_and_freight(ledger,tmp_path):
+    db,session=ledger
+    for m in (JstOrder,QuoteItem):
+        m.__table__.create(db.get_bind(),checkfirst=True)
+    ship,_=await svc.upsert_shipment(session,row(1,o_id=700,order_type='普通订单,供销Plus',
+        items=[dict(ioi_id=11,sku_id='SKU-1',qty=1,sale_price=None,sale_amount=None,cost_price=30.7)]),now=NOW)
+    ship.customer_id=31
+    db.flush()
+    path=tmp_path/'order.xlsx'
+    w=Workbook()
+    w.active.append(FIELDS+['已付金额'])
+    w.active.append([*SAMPLE.values(),78.5])
+    w.save(path)
+    await ingest_export(session,path)
+    assert await ingest(session,path,[700],{'700':PROOF},dry=True)=={700}
+    assert not await lookup(session,[700])
+    for _ in range(2):
+        assert await ingest(session,path,[700],{'700':PROOF})=={700}
+    assert db.get(JstOrder,700) is None
+    assert (await lookup(session,[700]))[700]['items'][0]['price']=='36.5'
+    detail=dict(created='2026-12-08',io_id='1',net_sales='78.50',cost='30.70',gross=None,freight=None)
+    async def report():
+        return (await customer_orders(session,[ship],[detail],31,None,SimpleNamespace(has=lambda k:False)))['distribution_fees']
+    fees=await report()
+    assert Decimal(fees['extra']['amount'])==42
+    assert Decimal(fees['estimated']['amount'])==Decimal('30.6')
+    assert Decimal(fees['estimated_gross']['amount'])==Decimal('17.20')
+    assert fees['gross']['amount'] is None
+    detail.update(freight='32',gross='15.80')
+    fees=await report()
+    assert fees['gross']['amount']=='15.80' and fees['estimated_gross']['amount']=='17.20'
+    w.active.cell(2,FIELDS.index('币种')+1,'USD')
+    w.save(path)
+    with pytest.raises(ValueError,match='人民币'):
+        await ingest(session,path,[700],{})
+
+
+def test_multiple_skus_repeat_fee_once():
+    lines=[{**SAMPLE,'商品单价':20,'商品金额':20},{**SAMPLE,'商品编码':'B','商品单价':16.5,'商品金额':16.5}]
+    def verify():
+        return verified(lines,'1001',{'SKU-1':1,'B':1},Decimal('78.5'),PROOF)
+    assert verify()['freight']=='42'
+    assert [i['price'] for i in verify()['items']]==['20','16.5']
+    lines[1]['运费']=0
+    assert verify() is None
+    lines[1]['运费']=42
+    lines[1]['商品单价']=10
+    assert verify() is None

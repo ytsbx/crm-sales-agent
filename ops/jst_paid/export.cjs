@@ -5,8 +5,9 @@ const { chromium } = require('/opt/crm-jst-browser-login/playwright')
 const profile = '/var/lib/crm-jst-browser/profile'
 const downloads = '/var/lib/crm-jst-browser/exports'
 const checkOnly = process.argv.includes('--check-only')
+const pricing = process.argv.includes('--pricing')
 const costMode = process.argv.includes('--cost')
-const orders = process.argv.slice(2).filter(arg => !['--check-only','--cost'].includes(arg))
+const orders = process.argv.slice(2).filter(arg => !['--check-only','--cost','--pricing'].includes(arg))
 if (!orders.length || orders.length > 50 || new Set(orders).size !== orders.length || orders.some(id => !/^\d{1,16}$/.test(id))) {
   console.error('Provide 1–50 distinct internal order IDs')
   process.exit(2)
@@ -74,13 +75,32 @@ async function hideIntro(page) {
     await filter.fill(orders.join(','))
     await filter.press('Enter')
     await scope(page,orders)
+    const estimates = {}
+    if (pricing) {
+      await page.setViewportSize({width:1800,height:Math.min(4600,550+orders.length*160)})
+      await page.waitForTimeout(900)
+      for (const f of page.frames()) {
+        const rows = await f.evaluate(ids=>Array.from(document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id'))
+          .filter(x=>ids.includes(x.innerText.trim()) && x.getClientRects().length)
+          .map(x=>[x.innerText.trim(),Array.from(x.closest('._jt_row').querySelectorAll('._jt_cell'))
+            .filter(c=>c.getClientRects().length && /^-?[\d.]+\([\d.]+-[\d.]+-[\d.]+\)$/.test(c.innerText.trim()))
+            .map(c=>[c.className,c.innerText.trim()])]),orders).catch(()=>[])
+        for (const [id, matches] of rows) {
+          if (matches.length!==1) continue
+          const [field,formula]=matches[0]
+          estimates[id]={field,formula}
+        }
+      }
+      await page.setViewportSize({width:1280,height:840})
+      await page.waitForTimeout(500)
+    }
     await page.mouse.click(793,105)
     await hideIntro(page)
     await scope(page,orders)
     const option=await need(page,text('导出所有符合条件的订单',false),'导出已筛订单')
     await option.click({timeout:8000})
     await need(page,text(/正在操作导出订单/,false),'导出确认说明')
-    const template = costMode ? 'CRM成本核对' : 'CRM供销金额核对'
+    const template = pricing ? 'CRM分销核价' : costMode ? 'CRM成本核对' : 'CRM供销金额核对'
     const box = await need(page, f => f.locator('#template_dom:visible'), '导出模板', 5000)
     const frame = await (await box.elementHandle()).ownerFrame()
     const dialog = frame.locator('._dialog_toolbar:visible .tool_blue').filter({hasText:/^确定$/})
@@ -115,6 +135,6 @@ async function hideIntro(page) {
     if (!/^订单_[\d_]+\.xlsx$/.test(name)) throw Error('导出文件名异常')
     const target=path.join(downloads,name)
     await file.saveAs(target)
-    console.log(target)
+    console.log(pricing ? JSON.stringify({target,estimates}) : target)
   }finally{await context.close()}
 })().catch(e=>{console.error(e.message.split('\n')[0]);process.exitCode=1})

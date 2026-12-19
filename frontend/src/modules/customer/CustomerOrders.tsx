@@ -11,7 +11,7 @@ import './customer-orders.css'
 type Amount = string | null
 type Figures = { product_gross: Amount; net_sales: Amount; gross: Amount }
 type Product = { code: string; name: string; qty: Amount; price: Amount; quote: Amount; difference: Amount }
-type PricePair = { order: string; number: string; actual: string; expected: string; delta: string }
+type PricePair = { extra?: Amount; order: string; number: string; actual: string; expected: string; delta: string }
 type PriceCheck = {
   checked: number; mismatches: number; unavailable: number
   example: PricePair | null
@@ -19,7 +19,7 @@ type PriceCheck = {
 }
 type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
 type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
-type Report = Figures & { latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
+type Report = Figures & { distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
 const qty = (n: Amount) => n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
 const price = (n: Amount) => n == null ? '—' : formatUnitPrice(n, 'CNY')
@@ -47,6 +47,7 @@ function PriceComparison({ item }: { item: Summary }) {
         <span><small>CRM 含运报价</small><b>{price(row.expected)}</b></span>
         <span><small>每件价差</small>{unitGap(row)}</span>
       </div>
+      {row.extra != null && Number(row.extra) > 0 && <small>本单另收运费 {money(row.extra)}，不参与比价</small>}
       {check.mismatches > 0 && <small>订单 {row.order} · 报价 {row.number}</small>}
       {check.mismatches > 1 && <>
         <button type="button" className="co-link" onClick={() => setOpen(true)}>查看全部 {check.mismatches} 处价差</button>
@@ -57,6 +58,7 @@ function PriceComparison({ item }: { item: Summary }) {
               {title:'报价单号', dataIndex:'number'},
               {title:'聚水潭单价', dataIndex:'actual', render:price},
               {title:'CRM 含运报价', dataIndex:'expected', render:price},
+              {title:'整单另收运费',dataIndex:'extra',render:money},
               {title:'每件价差', render:(_, pair) => unitGap(pair)},
             ]} />
         </Modal>}
@@ -112,6 +114,16 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
         <div>订单数<b>{d.order_count}</b></div>
         <div>最近建单<b>{d.latest}</b></div>
       </div>
+      {d.has_distribution && d.distribution_fees && <section className="co-freight">
+        <strong>分销运费与毛利</strong>
+        <div className="co-metrics">{[['extra','向客户另收运费'],['estimated','公司预估运费'],['estimated_gross','预估毛利'],['freight','账单实际运费'],['gross','实际毛利']].map(([key,label]) => {
+          const stat = d.distribution_fees![key]
+          return <div key={key}>{label}<b>{money(stat.amount)}</b>
+            <small>{stat.count > 0 ? '已计 ' + stat.count + ' 单' : '暂无数据'}{stat.missing > 0 && ' · ' + stat.missing + ' 单待补'}</small>
+          </div>
+        })}</div>
+        <small>向客户另收的运费已含在订单应付中。预估毛利扣预估运费，实际毛利按物流账单扣费。各项仅合计有凭证的订单。</small>
+      </section>}
       <div className="co-row"><strong>月度销售净额</strong><small>按出库单建单日统计 · 含待出库</small></div>
       <div className="co-trend">{d.months.map(m => <div key={m.month}>
         <span>{money(m.value)}</span>
