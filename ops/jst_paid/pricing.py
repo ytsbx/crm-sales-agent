@@ -12,6 +12,36 @@ from resource_guard import check_capacity
 
 HERE = Path(__file__).resolve().parent
 BATCH = 20
+MAX_BATCHES = 6
+EXPORT_TIMEOUT = 205
+RESERVE = EXPORT_TIMEOUT + 45
+
+
+async def acquire_writer(lock, deadline):
+    stop = min(time.monotonic() + 180, deadline - RESERVE)
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            remaining = stop - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('分销补查等待写锁超时')
+            print('其他补查进行中，等待写锁', flush=True)
+            await asyncio.sleep(min(15, remaining))
+
+
+async def record_failure(factory):
+    from app.modules.notification.service import notify_roles
+    marker = RETRY_DIR / 'pricing-failures'
+    if not marker.exists():
+        marker.write_text('1')
+    elif marker.read_text() == '1':
+        async with factory.begin() as session:
+            await notify_roles(session, role_codes=['admin'], type_='system_alert',
+                               title='聚水潭分销补查连续失败',
+                               content='分销补查连续两轮未完成，请检查任务日志、写锁及网页登录状态。')
+        marker.write_text('notified')
 
 
 def export(keys):
@@ -20,7 +50,7 @@ def export(keys):
         raise RuntimeError('等待恢复网页登录')
     result = subprocess.run(['runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
                              '/usr/bin/node', str(HERE/'export.cjs'), '--pricing', *map(str, keys)],
-                            text=True, capture_output=True, timeout=205)
+                            text=True, capture_output=True, timeout=EXPORT_TIMEOUT)
     if result.returncode:
         if '登录已失效' in result.stderr or '短信验证' in result.stderr:
             raise PermissionError('登录需要验证')
@@ -34,7 +64,7 @@ def export(keys):
     return path, data['estimates']
 
 
-async def refresh(factory, dry):
+async def refresh(factory, dry, deadline):
     from sqlalchemy import text
     from app.modules.order.distribution_evidence import ingest
     # Rotate failed batches so one incomplete order cannot block the entire queue.
@@ -62,7 +92,13 @@ async def refresh(factory, dry):
         """)))
     ready = [i for i in ids if str(i) not in state]
     print('待导出',len(ids),'冷却中',len(ids)-len(ready), flush=True)
-    for pos in range(0,min(len(ready), BATCH*(1 if dry else 3)),BATCH):
+    limit = min(len(ready), BATCH * (1 if dry else MAX_BATCHES))
+    for pos in range(0, limit, BATCH):
+        if time.monotonic() + RESERVE >= deadline:
+            if not pos:
+                raise TimeoutError('距离下一轮核对时间不足')
+            print('剩余时间不足，未开始的批次留到下轮', flush=True)
+            break
         keys = ready[pos:pos+BATCH]
         if not dry:
             state.update({str(k):now+86400 for k in keys})
@@ -89,23 +125,27 @@ async def refresh(factory, dry):
                 raise ValueError('没有通过核验的订单')
         finally:
             path.unlink(missing_ok=True)
-        if pos+BATCH < len(ready) and not dry:
+        if pos+BATCH < limit:
             await asyncio.sleep(5)
 
 
 async def main():
     from app.core.database import SessionLocal, engine
     from app.main import app  # register ORM models
-    with (RETRY_DIR/'writer.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:
-            print('其他补查进行中，保留下轮')
-            return
-        try:
-            await refresh(SessionLocal,Path('/proc/self/cgroup').read_text().strip().endswith('/crm-jst-pricing-probe.service'))
-        finally:
-            await engine.dispose()
+    dry = Path('/proc/self/cgroup').read_text().strip().endswith('/crm-jst-pricing-probe.service')
+    deadline = time.monotonic() + min(675, 1800 - time.time() % 1800 - 30)
+    try:
+        with (RETRY_DIR/'writer.lock').open('a') as lock:
+            await acquire_writer(lock, deadline)
+            await refresh(SessionLocal, dry, deadline)
+        if not dry:
+            (RETRY_DIR / 'pricing-failures').unlink(missing_ok=True)
+    except Exception:
+        if not dry:
+            await record_failure(SessionLocal)
+        raise
+    finally:
+        await engine.dispose()
 
 
 if __name__=='__main__':

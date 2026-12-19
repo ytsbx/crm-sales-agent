@@ -2,9 +2,9 @@
 Description=CRM bounded historical supply evidence export
 
 [Timer]
-OnCalendar=*-*-* *:40:00
+OnCalendar=*-*-* *:48:00 Asia/Shanghai
 Persistent=false
-AccuracySec=30s
+AccuracySec=1s
 Unit=crm-jst-pricing.service
 
 [Install]
