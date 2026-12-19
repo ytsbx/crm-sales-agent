@@ -13,11 +13,17 @@ async def eligible_cny_orders(session, expected):
     """Reuse the order reader's domestic-currency decision for blank ERP export cells."""
     from sqlalchemy import select
     from app.modules.order.jst_order_store import JstOrder
-    rows = await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
-        JstOrder.order_id.in_(expected)))
-    return {oid for oid, data in rows if data and data.get("unsupported_currency") is False
+    from app.modules.order.jst_paid import exported_supply_totals
+    snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+        JstOrder.order_id.in_(expected)))).all())
+    valid = {oid for oid, data in snapshots.items() if data and data.get("unsupported_currency") is False
             and data.get("currency") in (None, "", "CNY", "RMB")
             and number(data.get("amount")) == expected[oid][2]}
+    # Only missing originals can use the independent CNY receipt. Never infer
+    # the payable amount from the payment or override a conflicting snapshot.
+    receipts = await exported_supply_totals(session, expected.keys() - snapshots.keys())
+    valid.update(oid for oid, (_, due) in receipts.items() if due and due == expected[oid][2])
+    return valid
 
 
 def export_totals(path, expected, records, *, cny_orders=(), reasons=None):
@@ -68,9 +74,17 @@ def export_totals(path, expected, records, *, cny_orders=(), reasons=None):
         io, _, due = expected[oid]
         ship = by_io[io]
         items = ship.get("items") or []
-        if (int(ship["o_id"]) != oid or not items or any(i.get("combine_sku_id") for i in items)
+        if (int(ship["o_id"]) != oid or not items
                 or not due or any(not i.get("sku_id") for i in items)):
             continue
+        # No allocation of a parent price. Accept only fully expanded, unique
+        # component rows, with the same quantities and amounts on both sides.
+        parents = {str(i["combine_sku_id"]) for i in items if i.get("combine_sku_id")}
+        if parents:
+            codes = {str(i["sku_id"]) for i in items}
+            if len(codes) != len(items) or parents & (codes | {p[2] for p in parts}):
+                reasons.setdefault(oid, "套装明细无法唯一对应")
+                continue
         if any(shop != str(ship["shop_id"]) or value != due or not qty or amount is None
                or cost is None or (amount and not cost) for shop, value, _, qty, amount, cost in parts):
             continue

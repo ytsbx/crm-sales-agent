@@ -36,8 +36,49 @@ def outbound_total(ship):
     return sum(qty * cost for _, qty, cost in lines) if lines else None
 
 
-def returned_cost(batches, cases, costs):
+def _whole_bundle(batches, cases, costs, originals):
+    """Only reverse a single complete kit against its unique confirmed shipment."""
+    if len(batches) != 1 or len(cases) != 1:
+        return False
+    ship = batches[0]
+    oid, case = cases[0]
+    lines = case.get("return_lines") or []
+    order = originals.get(oid) or {}
+    sold = order.get("items") or []
+    if (ship.o_id != oid or ship.status != "Confirmed" or costs.get(ship.id) is None
+            or case.get("goods_status") != "SELLER_RECEIVED"
+            or order.get("unsupported_currency") or order.get("currency") not in (None, "", "CNY", "RMB")
+            or order.get("is_split") or order.get("is_merge") or order.get("original_order_id")
+            or order.get("status") in ("Cancelled", "SentCancelled", "Delete", "Split", "Merged")
+            or len(sold) != 1 or number(sold[0].get("quantity")) != 1):
+        return False
+    parent = sold[0].get("sku")
+    items = (ship.raw or {}).get("items") or []
+    if not parent or not items or len(items) != len(lines):
+        return False
+    expected = {}
+    for item in items:
+        sku = item.get("sku_id")
+        qty = number(item.get("qty"))
+        if (not sku or not qty or str(sku) in expected
+                or str(item.get("combine_sku_id") or parent) != str(parent)):
+            return False
+        expected[str(sku)] = qty
+    for line in lines:
+        sku = line.get("sku")
+        if (not sku or str(sku) not in expected or str(line.get("bundle") or "") != str(parent)
+                or number(line.get("received")) != expected[str(sku)]
+                or line.get("defective") not in (None, "") and number(line["defective"]) != 0):
+            return False
+        del expected[str(sku)]
+    costs[ship.id] = Decimal(0)
+    return True
+
+
+def returned_cost(batches, cases, costs, *, originals=None):
     """无法确定实际退回哪批时不按查询顺序猜测，超量或冲突不出毛利。"""
+    if any(line.get("bundle") for _, case in cases for line in case.get("return_lines") or []):
+        return _whole_bundle(batches, cases, costs, originals or {})
     returned = defaultdict(Decimal)
     for oid, case in cases:
         if case.get("goods_status") != "SELLER_RECEIVED" or not case.get("return_lines"):
@@ -131,8 +172,12 @@ async def apply_after_sales(session, ships, costs, freight):
         for key, ship in await session.execute(grouped_outbound(list(affected), include_cancelled=False)):
             if not service_kind(ship.order_type):
                 batches[key].append(ship)
+        kits = {oid for cases in returns.values() for oid, case in cases
+                if any(line.get("bundle") for line in case.get("return_lines") or [])}
+        originals = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
+                          .where(JstOrder.order_id.in_(kits)))).all()) if kits else {}
         for key, cases in returns.items():
-            if not returned_cost(batches[key], cases, costs):
+            if not returned_cost(batches[key], cases, costs, originals=originals):
                 for ship in batches[key]:
                     if ship.id in costs:  # 不向查询范围引入其他月份或其他业务员的批次
                         costs[ship.id] = None
