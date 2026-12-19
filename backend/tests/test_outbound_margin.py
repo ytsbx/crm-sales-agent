@@ -303,9 +303,17 @@ async def test_customer_order_view(board):
     db.commit()
     summary = await view()
     assert summary['has_sales'] and summary['has_distribution']
+    assert Decimal(summary['product_gross']) == 40 and summary['gross'] is None
+    assert summary['products'][0]['count'] == 1
+    assert summary['products'][0]['product_gross'] is None
     assert summary['orders'] == [] and summary['order_count'] == 1
     for key in ('products', 'months', 'net_sales', 'gross', 'latest'):
         assert summary[key] == mixed[key]
+    original.payload = {'amount': '200', 'items': [{'sku': 'SKU-1', 'price': '50', 'quantity': 4}]}
+    db.commit()
+    single = await view()
+    assert Decimal(single['products'][0]['product_gross']) == 40
+    assert single['products'][0]['count'] == 1
     extra, _ = await upsert_shipment(session, dict(outbound(3, 40), order_type='普通订单'), now=NOW)
     extra.customer_id = 71
     db.commit()

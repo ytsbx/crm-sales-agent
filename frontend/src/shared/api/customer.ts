@@ -160,6 +160,7 @@ export function listCustomers(query: CustomerQuery) {
 }
 
 export interface CustomerStageCount {
+  total: number
   stage: string
   label: string
   count: number

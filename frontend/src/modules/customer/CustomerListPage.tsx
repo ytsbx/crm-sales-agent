@@ -408,7 +408,7 @@ export default function CustomerListPage() {
       title: (
         <span className="crm-help-label">
           阶段
-          <HelpTip forLabel="阶段" text="客户阶段根据业务记录自动更新，依次为了解、报价、打样、首单、返单、稳定复购" />
+          <HelpTip forLabel="阶段" text="这里显示客户达到的最高阶段。上方按各项记录独立筛选" />
         </span>
       ),
       dataIndex: 'stage',
@@ -637,12 +637,12 @@ export default function CustomerListPage() {
           </div>
         )}
 
-        <div role="group" aria-label="客户阶段筛选"
+        <div role="group" aria-label="客户业务筛选"
           style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-          <span style={{ color: 'var(--crm-text-2)', marginRight: 6 }}>客户阶段</span>
+          <span style={{ color: 'var(--crm-text-2)', marginRight: 6 }}>客户记录 <HelpTip forLabel="客户记录" text="同一客户可出现在多项中，全部按客户去重。报价含可见草稿，打样含寄样。近365天有效订单达到1、2、3单，分别计入首单、返单、稳定复购。了解表示暂无上述记录。" /></span>
           <Button size="small" theme={!stage ? 'solid' : 'borderless'} aria-pressed={!stage}
             onClick={() => selectStage()}>
-            全部 {stageDistQuery.data?.reduce((sum, item) => sum + item.count, 0)}
+            全部 {stageDistQuery.data?.[0]?.total}
           </Button>
           {stageDistQuery.data?.map(item => (
             <Button key={item.stage} size="small" theme={stage === item.stage ? 'solid' : 'light'}
@@ -655,7 +655,7 @@ export default function CustomerListPage() {
           ))}
           {stageDistQuery.isError && (
             <Button size="small" theme="borderless" onClick={() => void stageDistQuery.refetch()}>
-              重新加载阶段分布
+              重新加载客户统计
             </Button>
           )}
         </div>

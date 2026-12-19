@@ -173,11 +173,11 @@ async def filtered_customers(session, user, *, mine=False, stage=None, activity=
         remark_owner_userid=await my_wecom_userid(session, user.id) if keyword else None,
     )), user, session)
     if stage is not None:
-        from app.modules.customer.stage import derive_stage, stage_counts_map
+        from app.modules.customer.stage import customer_stages, stage_counts_map
         ids = await session.scalars(stmt.with_only_columns(Customer.id).order_by(None))
-        counts = await stage_counts_map(session, list(ids))
+        counts = await stage_counts_map(session, list(ids), user)
         stmt = stmt.where(Customer.id.in_([cid for cid, facts in counts.items()
-                                          if derive_stage(*facts) == stage]))
+                                          if stage in customer_stages(*facts)]))
     return stmt
 
 

@@ -93,7 +93,7 @@ async def list_customers(
     counts = await svc.contact_counts(session, [c.id for c in rows])
     tag_map = await tag_svc.tags_of_customers(session, [c.id for c in rows])
     # 领导六阶段：算出来的字段（订单/打样/报价事实推导），不占人一分钟
-    stage_map = await stages.stage_counts_map(session, [c.id for c in rows])
+    stage_map = await stages.stage_counts_map(session, [c.id for c in rows], user)
     historical_orders = await stages.historical_order_counts_map(session, [c.id for c in rows])
     current_opportunities = await stages.current_opportunity_counts_map(session, [c.id for c in rows])
     from app.modules.customer.followers import followers_map
@@ -158,7 +158,7 @@ async def customers_stage_distribution(
         owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
     )
     ids = list(await session.scalars(stmt.with_only_columns(Customer.id).order_by(None)))
-    return ok(await stages.stage_distribution(session, ids))
+    return ok(await stages.stage_distribution(session, ids, user))
 
 
 @router.post("/customers")

@@ -6,6 +6,8 @@ from sqlalchemy import select
 
 from app.modules.order.jst_order_store import JstOrder, grouped_outbound
 from app.modules.order.jst_quotes import priced_quantities, quantities
+from app.modules.order.sku_margin import has_zero_cost_sale
+from app.modules.shipment.outbound_cost import web_totals
 from app.modules.product.model import Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.shipment.model import JstShipmentItem
@@ -103,6 +105,9 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
     records = []
     attributable = set()
     by_io = {str(s.io_id): s.id for s in by_id.values()}
+    zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s)] if hidden else []
+    verified = await web_totals(session, zero_sales) if zero_sales else {}
+    unverified = {s.id for s in zero_sales if s.id not in verified}
     for root, rows in orders.items():
         products = defaultdict(list)
         for r in rows:
@@ -119,7 +124,13 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                               price=str(price) if price is not None else None,
                               difference=str(price - quote) if price is not None and quote is not None else None,
                               quote=str(quote) if quote is not None and price is not None else None))
-        records.append(dict(id=str(root), date=min(r['created'] for r in rows)[:10], batches=len(rows),
+        sales, cost = total(rows, 'net_sales'), total(rows, 'cost')
+        product_gross = None
+        if hidden and sales is not None and cost is not None:
+            uncertain = Decimal(sales) > 0 and any(by_io[r['io_id']] in unverified for r in rows)
+            if not uncertain:
+                product_gross = str(Decimal(sales) - Decimal(cost))
+        records.append(dict(id=str(root), product_gross=product_gross, date=min(r['created'] for r in rows)[:10], batches=len(rows),
                             products=goods, **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
     records.sort(key=lambda r: (r['date'], r['id']), reverse=True)
     grouped = defaultdict(list)
@@ -140,9 +151,11 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         amounts = [rec for rec, _ in pairs] if standalone else []
         summaries.append({**product, 'source_image_url': images.get(product['code']), 'date': latest['date'], 'count': len(pairs),
                           'qty': total([item for _, item in pairs], 'qty'),
+                          'product_gross': total(amounts, 'product_gross'),
                           'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
     return dict(latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
+                product_gross=total(records, 'product_gross'),
                 order_count=sum(isinstance(k, int) for k in orders),
                 has_sales=bool(records), has_distribution=bool(hidden),
                 orders=[r for r in records if r["id"] not in hidden])

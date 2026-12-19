@@ -56,28 +56,11 @@ class TestDeriveStage:
             assert result == expected
 
 
-def test_stage_distribution_counts_all_stages_in_order():
-    """分布统计：给一批计数，按从了解到稳定复购的固定顺序输出。"""
-
-    class _FakeSession:
-        async def execute(self, stmt):
-            raise AssertionError("distribution 不应再查库")
-
-    # 直接测纯逻辑部分：stage_distribution 内部调用 stage_counts_map（要查库），
-    # 所以这里绕过它，用与实现相同的推导链路验证排序与计数
-    from collections import Counter
-
-    from app.modules.customer.stage import STAGE_LABELS
-
-    fact_rows = [(0, 0, 0), (0, 0, 2), (0, 1, 1), (1, 0, 0), (2, 0, 0), (3, 0, 0), (5, 9, 9)]
-    dist = Counter(derive_stage(*v) for v in fact_rows)
-    result = [
-        {"stage": s, "label": l, "count": dist.get(s, 0)} for s, l in STAGE_LABELS.items()
-    ]
-    assert [r["stage"] for r in result] == [
-        "understanding", "quote", "sample", "first_order", "repeat", "stable",
-    ]
-    assert [r["count"] for r in result] == [1, 1, 1, 1, 1, 2]
+def test_independent_customer_records():
+    from app.modules.customer.stage import customer_stages
+    assert customer_stages(3, 1, 5) == ("quote", "sample", "first_order", "repeat", "stable")
+    assert customer_stages(0, 0, 0) == ("understanding",)
+    assert customer_stages(0, 1, 3) == ("quote", "sample")
 
 
 @pytest.mark.anyio
@@ -88,7 +71,7 @@ async def test_stage_filters_before_paging_and_preserves_scope(monkeypatch):
     from app.modules.customer.model import Customer, CustomerFollower
 
     facts = [(0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)]
-    async def counts(session, ids):
+    async def counts(session, ids, user):
         return {cid: facts[(cid - 1) % 6] for cid in ids}
     monkeypatch.setattr(stage, 'stage_counts_map', counts)
     from app.core.base import Base
@@ -112,12 +95,42 @@ async def test_stage_filters_before_paging_and_preserves_scope(monkeypatch):
             dist = (await router.customers_stage_distribution(**args))["data"]
             assert len(dist) == 6
             for i, entry in enumerate(dist, 1):
-                assert entry["count"] == 2
+                assert entry["total"] == 12
+                expected = [cid for cid in range(12, 0, -1)
+                            if entry["stage"] in stage.customer_stages(*facts[(cid-1) % 6])]
+                assert entry["count"] == len(expected)
                 for page in (1, 2):
                     data = (await router.list_customers(**args, stage=entry["stage"], page=page, page_size=1))["data"]
                     assert data["total"] == entry["count"]
-                    assert [item["id"] for item in data["items"]] == [i + (6 if page == 1 else 0)]
+                    assert [item["id"] for item in data["items"]] == [expected[page-1]]
             args["keyword"] = "其他"
             assert (await router.list_customers(**args, stage="quote", page=1, page_size=20))["data"]["total"] == 0
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_quote_customer_counts_visible_drafts_once():
+    from sqlalchemy.orm import Session
+    from conftest import make_engine, make_user, SyncSessionAsAsync
+    from app.modules.customer import stage
+    from app.modules.customer.model import Customer, CustomerFollower
+    from app.modules.quote.model import Quote, QuoteVersion
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment
+    from app.modules.sample.model import SampleRequest
+    engine = make_engine()
+    try:
+        for model in (Customer, CustomerFollower, Quote, QuoteVersion, SampleRequest, JstOrder, JstShipment):
+            model.__table__.create(engine, checkfirst=True)
+        with Session(engine) as raw:
+            raw.add_all([Customer(id=1, name="甲"), Customer(id=2, name="乙")])
+            for i, owner in enumerate([1, 1, 2], 1):
+                raw.add(Quote(id=i, quote_no=f"Q{i}", customer_id=owner, owner_id=owner, status="draft"))
+            raw.flush()
+            user = make_user(1, permissions=("customer:view", "quote:view"), data_scope="all")
+            data = await stage.stage_distribution(SyncSessionAsAsync(raw), [1, 2], user)
+            assert [r['count'] for r in data] == [1, 1, 0, 0, 0, 0]
+            assert data[0]['total'] == 2
     finally:
         engine.dispose()

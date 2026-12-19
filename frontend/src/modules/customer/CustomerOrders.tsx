@@ -9,7 +9,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import './customer-orders.css'
 
 type Amount = string | null
-type Figures = { net_sales: Amount; gross: Amount }
+type Figures = { product_gross: Amount; net_sales: Amount; gross: Amount }
 type Product = { code: string; name: string; qty: Amount; price: Amount; quote: Amount; difference: Amount }
 type Summary = Product & Figures & { source_image_url?: string | null; date: string; count: number }
 type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
@@ -65,7 +65,7 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
       !d ? <p role="status">正在汇总订单</p> : !d.has_sales ? <p>所选期间暂无销售记录</p> : <>
       <div className="co-metrics">
         <div>销售净额<b>{money(d.net_sales)}</b></div>
-        <div>毛利<b>{money(d.gross)}</b></div>
+        <div>{d.has_distribution ? '商品毛利' : '毛利'}<b>{money(d.has_distribution ? d.product_gross : d.gross)}</b></div>
         <div>订单数<b>{d.order_count}</b></div>
         <div>最近建单<b>{d.latest}</b></div>
       </div>
@@ -86,13 +86,23 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
               document.getElementById('co-records')?.scrollIntoView({block:'center'})
             }}>{product}</button> : product
           }},
-          {title:'累计数量',dataIndex:'qty',render:qty},
-          {title:'最近建单',dataIndex:'date'},
-          {title:'最近下单单价',render:(_,p) => unit(p)},
-          ...(quotes ? [{title:'对应报价单价',render:(_: unknown,p: Product) => <>{price(p.quote)} {difference(p)}</>}] : []),
-          ...figures,
+          ...(d.has_distribution ? [
+            {title:'累计销量',dataIndex:'qty',render:qty},
+            {title:'订单数',dataIndex:'count'},
+            figures[0],
+            {title:'商品毛利',dataIndex:'product_gross',render:money,align:'right' as const},
+            {title:'最近建单',dataIndex:'date'},
+          ] : [
+            {title:'累计数量',dataIndex:'qty',render:qty},
+            {title:'最近建单',dataIndex:'date'},
+            {title:'最近下单单价',render:(_: unknown,p: Product) => unit(p)},
+            ...(quotes ? [{title:'对应报价单价',render:(_: unknown,p: Product) => <>{price(p.quote)} {difference(p)}</>}] : []),
+            ...figures,
+          ]),
         ]} />
-      <small>多款商品同单时，销售净额和毛利计入总览{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</small>
+      <small>{d.has_distribution
+        ? '商品毛利为销售净额减去商品成本，未扣实际运费。多款商品同单时，无法分摊的金额只计入总览。'
+        : <>多款商品同单时，销售净额和毛利计入总览{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</>}</small>
       {!!d.orders.length && <>
       <div className="co-row" id="co-records"><strong>{d.has_distribution ? '非分销订单记录' : '订单记录'}{active && ' · '+active.name}</strong>
         {active && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}</div>
@@ -101,7 +111,7 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
           {title:'首批建单日',dataIndex:'date'},
           {title:'原订单号',render:(_,o) => o.id.startsWith('io-') ? '出库单 '+o.id.slice(3) : <Link to={'/orders/jst/'+o.id}>{o.id}</Link>},
           {title:'产品 × 数量',render:(_,o) => o.products.filter(p=>!active || p.code===active.code).map(p=>
-            <div key={p.code}>{p.name} × {qty(p.qty)}{active && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
+            <div key={p.code}>{p.name} × {qty(p.qty)}{(active || d.has_distribution) && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
           {title:'批次',dataIndex:'batches'},
           {title:'实际运费',dataIndex:'freight',render:money,align:'right'},
           ...figures.map(c => ({...c,title:(period ? '期间' : '订单')+c.title})),
