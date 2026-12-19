@@ -20,6 +20,8 @@ from test_shipment_board import board, _seed, NOW
 def daily(monkeypatch, tmp_path):
     folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
     monkeypatch.syspath_prepend(str(folder))
+    import check_cost
+    monkeypatch.setattr(check_cost, "PROFILE_LOCK", tmp_path / "SingletonLock")
     monkeypatch.setitem(sys.modules, "jst_paid_preflight", guard)
     spec = importlib.util.spec_from_file_location("daily_retry", folder / "run.py")
     run = importlib.util.module_from_spec(spec)

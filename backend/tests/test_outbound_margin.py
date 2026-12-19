@@ -421,6 +421,7 @@ async def test_order_cost_template_then_page_only_for_missing(board, monkeypatch
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'ops/jst_paid'))
     from check_cost import refresh_costs
     from cost_export import FIELDS, export_totals, eligible_cny_orders
+    monkeypatch.setattr("check_cost.PROFILE_LOCK", tmp_path / "SingletonLock")
     from app.modules.order.jst_order_store import JstOrder
     db, session = board
     source = [outbound(i, 0) for i in [1, 2, 3]]
