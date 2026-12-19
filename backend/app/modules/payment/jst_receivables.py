@@ -4,7 +4,7 @@ import asyncio
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from sqlalchemy import Boolean, cast, case, func, select
+from sqlalchemy import Boolean, cast, case, func, select, text
 
 from app.core.data_scope import scoped_owner_ids
 from app.core.timebase import to_business
@@ -113,7 +113,10 @@ def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str
     return amount, issues, entries
 
 
-def _visible_roots(owner_ids, order_no=None, channel=None):
+def _visible_roots(owner_ids, order_no=None, channel=None, *, page_ids=None):
+    from app.modules.order.jst_order_store import (
+        center_scope, daily_fee_flag, offline_flag, quote_submission_filter, supply_flag,
+    )
     key = shipment_order_key()
     physical_status = JstOrder.q_status
     batches = (select(
@@ -127,8 +130,11 @@ def _visible_roots(owner_ids, order_no=None, channel=None):
                  & (JstOrder.q_service_parent_id.is_not(None))
                  & (JstOrder.q_service_case_id.is_not(None))),
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
-    if channel == "quote":
-        from app.modules.order.jst_order_store import quote_submission_filter
+    if page_ids is not None:
+        batches = batches.where(key.in_(page_ids))
+    if channel == "center":
+        batches = batches.add_columns(supply_flag(), offline_flag(), daily_fee_flag())
+    elif channel == "quote":
         batches = batches.where(quote_submission_filter(key))
     elif channel:
         supply = ((func.coalesce(JstOrder.q_channel, "") == "供销分销") |
@@ -144,7 +150,9 @@ def _visible_roots(owner_ids, order_no=None, channel=None):
              .outerjoin(JstOrder, JstOrder.order_id == batch_rows.c.root)
              .where(root_status.is_(None) | root_status.not_in(CANCELLED))
              .group_by(batch_rows.c.root))
-    if channel and channel != "quote":
+    if channel == "center":
+        roots = roots.having(center_scope(batch_rows, quote_submission_filter(batch_rows.c.root).is_(True)))
+    elif channel and channel != "quote":
         quoted = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None)).correlate(None)
         distribution = ((func.max(batch_rows.c.supply) == 1) & (func.max(batch_rows.c.quoted) == 0)
                         & batch_rows.c.root.not_in(quoted))
@@ -210,10 +218,24 @@ async def _pending_candidates(session, ordered, groups, owner_ids, order_no):
             running.set_result(None)
 
 
+async def page_payment_statuses(session, owner_ids, order_ids):
+    """Resolve the visible page in one batch with the same checks as the payment center."""
+    if not order_ids:
+        return {}
+    batches, groups = _visible_roots(owner_ids, channel="center", page_ids=order_ids)
+    ids = list(await session.scalars(select(groups.c.root)))
+    if not ids:
+        return {}
+    rows = await _resolve_orders(session, batches, ids, owner_ids, details=True)
+    return {row["jst_order_id"]: row["payment_status"] for row in rows}
+
+
 async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None, review_index: bool = False, channel=None, ledger_tab=None, group_key=None) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
+    if channel == "center" and session.get_bind().dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL jit = off"))
     batch_rows, groups = _visible_roots(owner_ids, order_no, channel)
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size

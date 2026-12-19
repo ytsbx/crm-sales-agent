@@ -130,21 +130,8 @@
 }
 
 .jst-orders-quote-link {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
   white-space: nowrap;
-  gap: 6px;
   font-variant-numeric: tabular-nums;
-}
-
-.jst-orders-quote-link small {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--semi-color-fill-0);
-  color: var(--semi-color-text-2);
-  font-size: 12px;
-  line-height: 16px;
 }
 
 .jst-orders-number-link {
@@ -189,29 +176,6 @@
 
 .jst-orders-detail-summary strong {
   font-variant-numeric: tabular-nums;
-}
-
-.jst-orders-progress {
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.jst-orders-products {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  text-align: left;
-}
-
-.jst-orders-products span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.jst-orders-products small {
-  flex: none;
-  color: var(--crm-text-3);
 }
 
 .jst-orders-table .semi-table-row-cell {
@@ -452,7 +416,6 @@
   font-size: 12px;
 }
 
-.jst-orders-table .jst-orders-products,
 .jst-orders-table .jst-orders-customer-context {
   justify-content: center;
   align-items: center;
@@ -484,12 +447,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.jst-orders-products b {
-  flex: none;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
 .jst-order-actions {
   display: flex;
   flex-wrap: wrap;
@@ -531,3 +488,23 @@
   line-height:1.5;
 }
 .customer-overview .customer-shop-names { font-size:14px; }
+
+.jst-shipped-lines > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.jst-shipped-lines :is(span, small) {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jst-shipped-lines small {
+  font-size: 12px;
+  color: var(--crm-text-3);
+}

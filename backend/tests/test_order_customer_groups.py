@@ -194,3 +194,25 @@ def test_service_orders_do_not_hide_sales(unpriced):
         assert result["net"] == "81.90" and result["product_gross"] == "15"
     only = summarize({"d": dict(orders=[service])}, 1, 20, True, 1)["items"][0]
     assert only["net"] is None and only.get("net_missing", 0) == 0 and only["service_count"] == 1
+
+
+@pytest.mark.anyio
+async def test_order_center_sales_and_product_gross(board):
+    from decimal import Decimal
+    from types import SimpleNamespace
+    from app.modules.order.router import list_jst_orders
+    from app.modules.order.jst_order_store import JstOrder
+
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    for oid, cost in [(1, 40), (2, 0)]:
+        db.add(JstOrder(order_id=oid, ordered_at=NOW, synced_at=NOW, payload={"amount": "100"}))
+        await upsert_shipment(session, outbound(oid, cost), now=NOW)
+    db.commit()
+    response = await list_jst_orders(page=1, page_size=20, online_no=None, quote_matched=False,
+        user=SimpleNamespace(id=1, data_scope="all"), session=session)
+    orders = {row["order_id"]: row for row in response["data"]["items"]}
+    assert orders["1"]["confirmed_goods"] == [{"sku": "SKU-1", "name": "桶", "quantity": "2"}]
+    assert orders["1"]["amount"] == "100"
+    assert Decimal(orders["1"]["product_gross"]) == 20
+    assert orders["2"]["product_gross"] is None
