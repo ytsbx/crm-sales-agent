@@ -2310,7 +2310,7 @@ async def daily_board(
         # unless a source identity changed and amounts must be recomputed.
         ship = JstShipment
         rows = (await session.execute(select(
-            ship.id, ship.o_id, ship.q_created, ship.q_currency, ship.status,
+            ship.id, ship.io_id, ship.o_id, ship.q_created, ship.q_currency, ship.status,
             ship.customer_id, ship.order_type, ship.drp_co_id_from, ship.sales_owner_id,
             ship.sales_staff_name, ship.shop_name, ship.shop_id, ship.amount_status,
             ship.pay_amount, ship.freight, ship.free_amount, ship.so_id, ship.buyer_paid_amount,

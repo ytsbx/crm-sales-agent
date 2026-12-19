@@ -16,7 +16,7 @@ def eligible(row, *, reuse=False):
     return ((row.status == "WaitConfirm" or (reuse and row.status == "Confirmed")) and row.o_id and row.shop_id
             and "供销" in (row.order_type or "")
             and not any(k in row.order_type for k in ("拆单", "合并", "补发", "换货", "退货"))
-            and str((row.raw or {}).get("currency") or "").strip().upper() in ("", "CNY", "RMB"))
+            and str(source_fields(row).get("currency") or "").strip().upper() in ("", "CNY", "RMB"))
 
 
 def verified(row, data):
@@ -32,8 +32,15 @@ def verified(row, data):
     return due if row.pay_amount is None or due == row.pay_amount else None
 
 
+def source_fields(row):
+    # The cached leaderboard projects just the two JSON fields it needs.
+    if hasattr(row, "_mapping"):
+        return {"created": row.q_created, "currency": row.q_currency}
+    return row.raw or {}
+
+
 def identity(row):
-    return dict(io_id=str(row.io_id), shop=str(row.shop_id), created=(row.raw or {}).get("created"))
+    return dict(io_id=str(row.io_id), shop=str(row.shop_id), created=source_fields(row).get("created"))
 
 
 async def save(session, row, due, source):
@@ -104,7 +111,7 @@ async def line_evidence(session, candidates, orders):
     for key, due, payload in records:
         row = wanted[key]
         if (payload.get("order_id") == str(row.o_id) and payload.get("source") == "api"
-                and str((row.raw or {}).get("currency") or "").strip().upper() in ("", "CNY", "RMB")
+                and str(source_fields(row).get("currency") or "").strip().upper() in ("", "CNY", "RMB")
                 and all(v and payload.get(k) == v for k, v in identity(row).items())):
             result[row.id] = dict(shop_id=row.shop_id, amount=due, verification_lines=payload["verification_lines"])
     return result

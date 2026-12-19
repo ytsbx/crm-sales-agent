@@ -41,7 +41,7 @@ async def test_pending_sales(board):
 
 
 @pytest.mark.anyio
-async def test_verified_extra_line_only_explains_difference(board):
+async def test_verified_extra_line_only_explains_difference(board, monkeypatch):
     from app.modules.order.pending_sales import save_lines
     from app.modules.shipment import service as svc
     db, session = board
@@ -58,5 +58,11 @@ async def test_verified_extra_line_only_explains_difference(board):
     assert not await save_lines(session, row, items, order)
     assert await svc._board_reconciled(session, [row]) == {row.id}
     assert (await _board_amounts(session, [row]))[0] == {row.id: 9600}
+    from app.modules.analytics import performance_snapshot as snapshot
+    from test_shipment_board import DAY8, DAY9, NOW
+    data = await snapshot.build(session, NOW)
+    monkeypatch.setattr(snapshot, "current", lambda *args: data)
+    result = await svc.daily_board(session, start=DAY8, end=DAY9)
+    assert result["items"][0]["counted_review_count"] == 0
     row.pay_amount = 9700
     assert not await svc._board_reconciled(session, [row])
