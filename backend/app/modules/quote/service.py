@@ -496,6 +496,7 @@ def serialize_version(version: QuoteVersion, items_total_profit: Decimal | None 
         # 页面上要能看出"版本入口改了有效期之后，快照跟着走了没有"。
         "valid_until_snapshot": version.valid_until_snapshot,
         "payment_terms": version.payment_terms,
+        "distribution_pricing": bool(version.distribution_pricing),
         "delivery_terms": version.delivery_terms,
         "remark": version.remark,
         "approval_status": version.approval_status,
@@ -805,6 +806,7 @@ async def create_quote(
     exchange_rate: Decimal | None = None,
     valid_until=None,
     payment_terms: str | None = None,
+    distribution_pricing: bool = False,
     delivery_terms: str | None = None,
     remark: str | None = None,
     enforce_opportunity: bool = False,
@@ -896,6 +898,7 @@ async def create_quote(
         # 显式写出来而不是靠列默认值 —— 口径是业务决定，该在代码里看得见。
         pricing_basis=PRICING_BASIS_ACTUAL_PASS_THROUGH,
         payment_terms=payment_terms or default_payment,
+        distribution_pricing=distribution_pricing,
         delivery_terms=delivery_terms or default_delivery,
         # 抬头与有效期在这里**定格**（审查 2026-10-07 修）：出对客文件时不再实时读
         # `customers.name` / `contacts.name` / `quotes.valid_until`，否则客户改名、
@@ -1028,6 +1031,7 @@ async def create_version(
         # 历史那份外币原件一个字不动，照旧看得到。
         currency=CNY,
         payment_terms=source.payment_terms,
+        distribution_pricing=source.distribution_pricing,
         delivery_terms=source.delivery_terms,
         customer_name_snapshot=customer.name if customer else None,
         contact_name_snapshot=contact.name if contact else None,

@@ -1,3 +1,4 @@
+import { Checkbox } from '@douyinfe/semi-ui'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
@@ -227,6 +228,17 @@ export default function QuoteDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
   const [deliveryTermsDraft, setDeliveryTermsDraft] = useState<{ versionId: number; text: string } | null>(null)
+  const saveDistributionPricing = useMutation({
+    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
+      updateQuoteVersion(id, { distribution_pricing: enabled }),
+    onSuccess: async (_, { id }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['quote-version', id] }),
+        queryClient.invalidateQueries({ queryKey: ['quote-versions', quoteId] }),
+      ])
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const saveDeliveryTerms = useMutation({
     mutationFn: ({ versionId, text }: { versionId: number; text: string }) =>
       updateQuoteVersion(versionId, { delivery_terms: text }),
@@ -1497,6 +1509,12 @@ export default function QuoteDetailPage() {
                   </button>
                 )}
               </span>
+              {canManage && editable ? (
+                <Checkbox checked={!!version.distribution_pricing} disabled={saveDistributionPricing.isPending}
+                  onChange={e => saveDistributionPricing.mutate({ id: version.id, enabled: !!e.target.checked })}>
+                  用于分销核价
+                </Checkbox>
+              ) : version.distribution_pricing && <span className="quote-meta-field">用于分销核价</span>}
               {version.delivery_terms && <span className="quote-meta-field quote-meta-delivery">
                 <span className="quote-meta-label">交付条款</span>
                 <span>{version.delivery_terms}</span>

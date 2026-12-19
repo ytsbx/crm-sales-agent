@@ -27,7 +27,7 @@ def test_reuse_inclusive_price_without_order_freight_or_quantity_match():
 
 
 def test_no_quote_no_alert():
-    assert check([line('B')], ['49']) == dict(checked=0, unavailable=0, mismatches=0, example=None)
+    assert check([line('B')], ['49']) == dict(checked=0, unavailable=0, mismatches=0, example=None, differences=[])
 
 
 def test_shared_freight_not_guessed():
@@ -51,11 +51,21 @@ def test_quote_lookup_in_isolated_db():
     with Session(make_engine()) as db:
         for table in (Quote, QuoteVersion, QuoteItem):
             table.__table__.create(db.get_bind(), checkfirst=True)
-        db.add(Quote(id=1, quote_no='Q1', customer_id=3, owner_id=4, status='accepted'))
+        db.add(Quote(id=1, quote_no='Q1', current_version_id=1, customer_id=3, owner_id=4, status='accepted'))
         db.add(QuoteVersion(id=1, quote_id=1, version_no=1, created_at=now, accepted_at=now, logistics_amount=700))
         db.add(QuoteItem(id=1, quote_version_id=1, sku_code_snapshot='A', quantity=100, quoted_price=42))
         db.flush()
         session = SyncSessionAsAsync(db)
+        assert not asyncio.run(customer_prices(session, 3, [4]))
+        db.get(QuoteVersion, 1).distribution_pricing = True
+        db.flush()
         assert not asyncio.run(customer_prices(session, 3, [5]))
         assert not asyncio.run(customer_prices(session, 2, None))
         assert asyncio.run(customer_prices(session, 3, [4]))['A'][0][-1] == 49
+
+def test_display_both_prices_and_signed_per_unit_difference():
+    same = check([line()], ['49'])['example']
+    assert same['actual'] == '49' and same['expected'] == '49.00' and Decimal(same['delta']) == 0
+    rows = check([line()], ['47.50', '49', '49.30'])['differences']
+    assert [(r['order'], r['number'], r['actual'], r['expected'], r['delta']) for r in rows] == [
+        ('0', 'Q1', '47.50', '49.00', '-1.50'), ('2', 'Q1', '49.30', '49.00', '0.30')]

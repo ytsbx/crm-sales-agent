@@ -17,6 +17,8 @@ from test_quote_invoice import setup, invoice
 @pytest.mark.anyio
 async def test_internal_freight_profit_and_switch(case):
     db, session, quote, version, item = await setup(case)
+    from app.modules.order.jst_order_store import JstOrder
+    JstOrder.__table__.create(db.get_bind(), checkfirst=True)
     charge = db.scalar(select(QuoteCharge))
     assert charge.company_freight is None
     version.delivery_terms = service.settings_service.DEFAULT_DELIVERY_TERMS

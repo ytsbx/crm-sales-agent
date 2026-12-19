@@ -1,3 +1,4 @@
+import { Checkbox } from '@douyinfe/semi-ui'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
@@ -94,6 +95,7 @@ export default function QuoteListPage() {
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
 
+  const [distributionPricing, setDistributionPricing] = useState(false)
   const [validUntil, setValidUntil] = useState('')
 
   const query = useQuery({
@@ -136,6 +138,7 @@ export default function QuoteListPage() {
   const closeCreate = () => {
     setLines([blankLine()])
     setQuoteOwnerId(undefined)
+    setDistributionPricing(false)
     setValidUntil('')
     setCreateVisible(false)
     setSelectedCustomer(null)
@@ -157,6 +160,7 @@ export default function QuoteListPage() {
         customer_id: customerId,
         owner_id: quoteOwnerId,
         stock_lines: lines.map(line => ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
+        distribution_pricing: distributionPricing,
         valid_until: validUntil || undefined,
       }),
     onSuccess: (data) => {
@@ -530,6 +534,12 @@ export default function QuoteListPage() {
                 <div className="form-field-label">有效期至（选填）</div>
                 <Input type="date" aria-label="报价有效期至" value={validUntil} onChange={setValidUntil} />
               </label>
+              <div className="full">
+                <Checkbox checked={distributionPricing} onChange={e => setDistributionPricing(!!e.target.checked)}>
+                  用于分销核价
+                </Checkbox>
+                <p className="workflow-guide">客户接受后，用这份报价核对聚水潭分销单价。</p>
+              </div>
             </div>
           </section>
           <section className="form-card">

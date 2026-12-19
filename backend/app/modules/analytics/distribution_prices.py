@@ -37,6 +37,8 @@ async def customer_prices(session, customer_id, owners):
             .join(QuoteItem, QuoteItem.quote_version_id == QuoteVersion.id)
             .where(Quote.customer_id == customer_id, Quote.deleted_at.is_(None),
                    Quote.status == 'accepted', Quote.archived.is_not(True),
+                   QuoteVersion.distribution_pricing.is_(True),
+                   Quote.current_version_id == QuoteVersion.id,
                    QuoteVersion.accepted_at.is_not(None), QuoteVersion.currency == 'CNY'))
     if owners is not None:
         stmt = stmt.where(Quote.owner_id.in_(owners))
@@ -44,8 +46,10 @@ async def customer_prices(session, customer_id, owners):
 
 
 def check_prices(pairs, hidden, times, index):
-    checked = unavailable = mismatches = 0
-    example = None
+    checked = unavailable = 0
+    differences = []
+    latest = None
+    latest_time = None
     for record, item in pairs:
         oid = record['id']
         if oid not in hidden or oid not in times:
@@ -62,8 +66,14 @@ def check_prices(pairs, hidden, times, index):
             continue
         checked += 1
         actual = Decimal(item['price'])
-        if actual != expected:
-            mismatches += 1
-            if example is None:
-                example = dict(order=oid, number=number, actual=str(actual), expected=str(expected))
-    return dict(checked=checked, unavailable=unavailable, mismatches=mismatches, example=example)
+        if actual != expected or latest_time is None or when > latest_time:
+            pair = dict(order=oid, number=number, actual=str(actual), expected=str(expected),
+                        delta=str(actual - expected))
+            if actual != expected:
+                differences.append((when, pair))
+            if latest_time is None or when > latest_time:
+                latest_time, latest = when, pair
+    differences.sort(key=lambda entry: entry[0], reverse=True)
+    rows = [pair for _, pair in differences]
+    return dict(checked=checked, unavailable=unavailable, mismatches=len(rows),
+                example=rows[0] if rows else latest, differences=rows)

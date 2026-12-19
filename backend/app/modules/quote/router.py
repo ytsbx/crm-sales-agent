@@ -303,6 +303,8 @@ async def create_quote(
     from app.core import idempotency
 
     data = payload.model_dump()
+    if not payload.distribution_pricing:
+        data.pop("distribution_pricing", None)  # 保持旧客户端的幂等请求摘要
     if payload.stock_lines and payload.stock_line:
         raise AppError(ErrorCode.PARAM_ERROR, "不能重复提交商品明细", 422)
     if payload.stock_lines is None:
@@ -370,6 +372,7 @@ async def create_quote(
             exchange_rate=payload.exchange_rate,
             valid_until=payload.valid_until,
             payment_terms=payload.payment_terms,
+            distribution_pricing=payload.distribution_pricing,
             delivery_terms=payload.delivery_terms,
             remark=payload.remark,
             unconfirmed_out=unconfirmed_master,
