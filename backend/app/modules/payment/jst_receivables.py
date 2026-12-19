@@ -501,7 +501,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         quoted_freight = None
         order_freight = None
         freight_note = None
-        if may_read_payment and root not in monthly_splits and not snapshot.get("unsupported_currency"):
+        if may_read_payment and not snapshot.get("unsupported_currency"):
             order_freight = money(snapshot.get("freight"))
             quote_customer, frozen_freight = linked_quotes.get(root, (None, None))
             legacy_quote = legacy_order_id and order.quote_version_id
