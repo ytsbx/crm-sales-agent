@@ -13,7 +13,7 @@ def zero_evidence(row):
     if (row.get("status") != "Sent" or row.get("unsupported_currency")
             or row.get("currency") not in (None, "", "CNY", "RMB")
             or any(row.get(k) for k in ("original_order_id", "invalid_payment_fields", "payment_conflict",
-                                        "merged_split", "has_merge_or_payment"))
+                                        "merged_split", "is_merge", "has_merge_or_payment"))
             or paid_value(row.get("amount")) != 0
             or (row.get("paid_amount") is not None and paid_value(row["paid_amount"]) != 0)):
         return
@@ -136,3 +136,29 @@ async def charged_replacements(session, slips, snapshots):
         if sum(paid_value(v["amount"]) for v in items.values()) == paid_value(data.get("amount")):
             allowed.update(items.keys() & children)
     return allowed
+
+
+async def adjusted_monthly(session, unresolved, snapshots):
+    """Release only a complete, reconciled set with explicit order-level monthly tags."""
+    from app.modules.order.jst_sales_review import by_ref, eligible
+    refs = {(snapshots[k].get("sales_review") or {}).get("ref") for k in unresolved
+            if snapshots.get(k, {}).get("monthly_billing") is True}
+    refs.discard(None)
+    if not refs:
+        return set()
+    verified_ids = set()
+    for ref, members in (await by_ref(session, refs)).items():
+        if not ref or len(members) < 2:
+            continue
+        group = [obj.payload for obj in members.values()]
+        if len({v.get("shop_id") for v in group}) != 1 or not group[0].get("shop_id"):
+            continue
+        for v in group:
+            proof = v.get("verified_sales") or {}
+            if (not eligible(v) or not v.get("is_split") or v.get("is_merge") or v.get("payment_conflict")
+                    or v.get("monthly_billing") is not True or proof.get("members") != sorted(members)
+                    or not paid_value(v.get("amount")) or paid_value(proof.get("amount")) != paid_value(v["amount"])):
+                break
+        else:
+            verified_ids.update(k for k in members if k in unresolved and snapshots[k] == members[k].payload)
+    return verified_ids

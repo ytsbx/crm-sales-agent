@@ -347,6 +347,10 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                                               {row.o_id: row.id for row in slips}, singles, receivables=True)
         unlinked_roots.difference_update(verified)
 
+    from app.modules.payment.jst_exceptions import adjusted_monthly
+    monthly_splits = await adjusted_monthly(session, unlinked_roots, snapshots)
+    unlinked_roots.difference_update(monthly_splits)
+
     # Explicit historical links are the only basis for including CRM-confirmed receipts.
     # A child previously linked by finance resolves to the same root as its shipments.
     linked_root = func.coalesce(original_order_id(), JstOrder.order_id)
@@ -428,7 +432,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             else:
                 legacy_order_id = order.id
                 legacy_amount = plans.get(order.id)
-        if may_read_payment and not snapshot.get("unsupported_currency"):
+        if may_read_payment and root not in monthly_splits and not snapshot.get("unsupported_currency"):
             jst_source = "jst_legacy_readonly"
             if jst_legacy_sandbox.is_test_order(root, snapshot):
                 jst_source = "jst_legacy_sandbox"
@@ -497,7 +501,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         quoted_freight = None
         order_freight = None
         freight_note = None
-        if may_read_payment and not snapshot.get("unsupported_currency"):
+        if may_read_payment and root not in monthly_splits and not snapshot.get("unsupported_currency"):
             order_freight = money(snapshot.get("freight"))
             quote_customer, frozen_freight = linked_quotes.get(root, (None, None))
             legacy_quote = legacy_order_id and order.quote_version_id

@@ -100,3 +100,30 @@ async def test_paid_splits_stay_out_of_board_and_dedupe(ledger):
     assert await resolve(True)=={4:10}
     j.payload=dict(j.payload,split_receipt='1',split_tracking='4')
     assert 1 not in await resolve(True)
+
+
+@pytest.mark.anyio
+async def test_verified_monthly_split_hides_repeated_payment(ledger):
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(),checkfirst=True)
+    for oid in (1,2):
+        p = dict(shop_id='1001', status='Sent', is_split=True, monthly_billing=True,
+                 amount='36.5', paid_amount='12998.7', sales_review=dict(ref='monthly'),
+                 verified_sales=dict(amount='36.50',members=[1,2]))
+        db.add(JstOrder(order_id=oid,ordered_at=MOMENT,synced_at=MOMENT,payload=p))
+        await upsert_shipment(session,row(oid,o_id=oid,order_type='普通订单,供销Plus',pay_amount='36.5'),now=MOMENT)
+    db.commit()
+    async def load(**kw):
+        return await list_order_receivables(session,SimpleNamespace(id=99,data_scope='all'),
+            order_no=None,page=1,page_size=10,channel="distribution",**kw)
+    result=(await load())['items']
+    assert len(result)==2 and all(v['payment_status']=='未结清' and v['amount']=='36.50'
+        and v['received_amount'] is None and v['outstanding_amount'] is None for v in result)
+    assert (await load(ledger_tab='review'))['total']==0
+    obj=db.get(JstOrder,1)
+    saved=obj.payload
+    for change in [dict(monthly_billing=False),dict(verified_sales=None),dict(amount='999'),dict(is_merge=True)]:
+        obj.payload=dict(saved,**change)
+        db.commit()
+        assert (await load(ledger_tab='review'))['total']==2
