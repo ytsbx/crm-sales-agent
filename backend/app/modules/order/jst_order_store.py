@@ -365,7 +365,7 @@ async def read_orders(
         )
     else:
         crm_match = None
-    if shipped_only and group_view and session.get_bind().dialect.name == "postgresql":
+    if shipped_only and (group_view or order_center) and session.get_bind().dialect.name == "postgresql":
         # Compiling the grouping expressions costs more than running them.
         from sqlalchemy import text
         await session.execute(text("SET LOCAL jit = off"))
