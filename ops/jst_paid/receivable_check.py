@@ -23,17 +23,38 @@ async def refresh(factory, check, *, queue=None, only=None):
     stmt = select(S.o_id, S.shop_id, S.pay_amount).outerjoin(JstOrder, JstOrder.order_id == S.o_id).where(
         S.status == "Confirmed", S.io_date.is_not(None), S.o_id.is_not(None), or_(zero, monthly),
         or_(S.q_currency.is_(None), S.q_currency.in_(["", "CNY", "RMB"])))
+    parents = select(JstOrder.q_service_parent_id).join(S, S.o_id == JstOrder.order_id).where(
+        S.status == "Confirmed", S.order_type.contains("补发订单"), S.order_type.contains("供销"),
+        JstOrder.q_service_parent_id.is_not(None), JstOrder.q_split_receipt.is_not(None))
     if only is not None:
+        parents = parents.where(S.o_id.in_(only))
         stmt = stmt.where(S.o_id.in_(only))
     async with factory() as session:
         known = set(await session.scalars(select(E.external_id).where(
             E.system_type == SYSTEM, E.object_type.in_([KIND, MONTHLY_WEB_KIND]))))
+        done = set(await session.scalars(select(E.external_id).where(
+            E.system_type == SYSTEM, E.object_type == "cancelled_replacement")))
+        needed = {int(k) for k in await session.scalars(parents.distinct()) if k.isdigit() and k not in done}
         candidates = {}
         for oid, shop, amount in await session.execute(stmt.distinct()):
             if str(oid) not in known:
                 candidates.setdefault(oid, set()).add((str(shop), amount))
     rows = {k: next(iter(v)) for k,v in candidates.items() if len(v)==1}
-    keys = queue.schedule("exceptions", rows) if queue else list(rows)
+    wanted = rows.keys() | needed
+    keys = queue.schedule("exceptions", wanted) if queue else list(wanted)
+    check_parents = [k for k in keys if k in needed][:30]
+    if check_parents:
+        found = await lookup({"o_ids":check_parents}, set(check_parents), check)
+        async with factory.begin() as session:
+            for oid, item in found.items():
+                if (item.get("status") == "Cancelled" and item.get("source_group")
+                        and "补发订单" in (item.get("order_type") or "") and item.get("shop_id")
+                        and item.get("amount") and item.get("amount") == item.get("paid_amount")):
+                    proof = dict(status="Cancelled", group=item["source_group"], amount=item["amount"])
+                    await save(session,oid,item["shop_id"],proof,"cancelled_replacement")
+        if queue:
+            queue.checked("exceptions", check_parents)
+    keys = [k for k in keys if k in rows]
     free = [k for k in keys if rows[k][1] == 0][:50]
     refunds = [k for k in keys if rows[k][1] is None][:6]
     proofs = {}
@@ -63,5 +84,5 @@ async def refresh(factory, check, *, queue=None, only=None):
         if queue:
             queue.checked("exceptions", refunds)
     if queue:
-        queue.keep("exceptions", rows.keys() - proofs.keys())
+        queue.keep("exceptions", wanted - proofs.keys())
     print("回款特殊单核验", len(free)+len(refunds), "笔，取得凭证", len(proofs), "笔", flush=True)

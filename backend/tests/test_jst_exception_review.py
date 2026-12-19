@@ -65,3 +65,38 @@ def test_export_cooldown_retains_queue(monkeypatch, tmp_path):
     q = daily.RetryQueue(tmp_path / 'retry', today=date.today())
     assert q.due("cost")==[2] and q.due("exceptions")==[1]
     q.close()
+
+
+@pytest.mark.anyio
+async def test_paid_splits_stay_out_of_board_and_dedupe(ledger):
+    from app.modules.shipment.service import _verified_split_dues, JstShipment
+    db, session = ledger
+    JstOrder.__table__.create(session.get_bind(), checkfirst=True)
+    for oid in (1,2,3,4):
+        parent = oid == 3
+        kind = '普通订单,供销Plus' if parent else '补发订单,供销Plus'
+        data = dict(shop_id='1001',status='Sent',order_type=kind,is_split=not parent,
+                    source_group='a' if oid>2 else 'b',amount='10',paid_amount='10')
+        if not parent:
+            data.update(split_receipt=str(oid),split_tracking=str(oid))
+        if oid<3:
+            data.update(service_parent_id='55',service_case_id='789')
+        db.add(JstOrder(order_id=oid,ordered_at=MOMENT,synced_at=MOMENT,payload=data))
+        await upsert_shipment(session,row(oid,o_id=oid,order_type=kind,labels='收费补发',
+            pay_amount='10',l_id=str(oid)),now=MOMENT)
+    db.commit()
+    async def resolve(flag):
+        db.commit()
+        slips=db.query(JstShipment).all()
+        return await _verified_split_dues(session, slips,{j.order_id:j.payload for j in db.query(JstOrder)},
+            {s.o_id:s.id for s in slips},{1,2,3,4},receivables=flag)
+    assert await resolve(False)=={}
+    assert await resolve(True)=={4:10}
+    await save(session,55,'1001',dict(status='Cancelled',group='b',amount='20'),'cancelled_replacement')
+    assert await resolve(True)=={1:10,2:10,4:10}
+    assert await resolve(False)=={}
+    j=db.get(JstOrder,1)
+    j.payload=dict(j.payload,split_receipt='2')
+    assert await resolve(True)=={4:10}
+    j.payload=dict(j.payload,split_receipt='1',split_tracking='4')
+    assert 1 not in await resolve(True)

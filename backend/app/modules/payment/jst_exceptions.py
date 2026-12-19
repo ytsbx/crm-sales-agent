@@ -39,13 +39,13 @@ def refund_evidence(grid, report):
                 amount=str(amount), refund=str(refund), report=report, grid=grid)
 
 
-async def save(session, oid, shop, proof):
+async def save(session, oid, shop, proof, kind=KIND):
     now = datetime.now(UTC)
     key = str(oid)
-    fact = dict(system_type=SYSTEM, shop_id=str(shop), object_type=KIND, order_key=key,
+    fact = dict(system_type=SYSTEM, shop_id=str(shop), object_type=kind, order_key=key,
                 external_id=key, dedupe_key=key, currency="CNY", payload=proof,
                 first_seen_at=now, last_seen_at=now)
-    exists = await session.scalar(select(E.id).where(E.system_type == SYSTEM, E.object_type == KIND,
+    exists = await session.scalar(select(E.id).where(E.system_type == SYSTEM, E.object_type == kind,
                                                      E.external_id == key))
     if exists is None:
         session.add(E(**fact, raw_digest=record_digest(fact)))
@@ -89,3 +89,50 @@ async def verified(session, ids, snapshots, exports):
             continue
         result[k] = p
     return result
+
+
+async def charged_replacements(session, slips, snapshots):
+    """Only for receivables. The sales board still applies its own parent rules."""
+    from app.modules.order.jst_order_store import JstOrder
+    allowed, parents, children = set(), set(), set()
+    for slip in slips:
+        k = slip.o_id
+        d = snapshots.get(k, {})
+        if (set((slip.order_type or "").split(",")) != {"补发订单", "供销Plus"}
+                or set((d.get("order_type") or "").split(",")) != {"补发订单", "供销Plus"}
+                or d.get("merged_split") or d.get("payment_conflict") or d.get("original_order_id")
+                or not d.get("split_receipt") or not d.get("split_tracking") or not d.get("source_group")
+                or not slip.pay_amount or slip.pay_amount != paid_value(d.get("amount"))
+                or slip.pay_amount != paid_value(d.get("paid_amount"))):
+            continue
+        parent = d.get("service_parent_id")
+        if parent and d.get("service_case_id") and str(parent).isdigit():
+            parents.add(str(parent))
+            children.add(k)
+        elif not parent and "收费补发" in (slip.labels or "").replace("，", ",").split(","):
+            allowed.add(k)
+    if not parents:
+        return allowed
+    facts = (await session.scalars(select(E).where(E.system_type == SYSTEM,
+        E.object_type == "cancelled_replacement", E.currency == "CNY", E.external_id.in_(parents)))).all()
+    for fact in facts:
+        parent, data = int(fact.external_id), fact.payload
+        if not data.get("group") or data.get("status") != "Cancelled":
+            continue
+        if await session.scalar(select(S.id).where(S.o_id == parent, S.status == "Confirmed").limit(1)):
+            continue
+        items = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+            JstOrder.q_source_group == data["group"]))).all())
+        current = items.pop(parent, None)
+        if current and current.get("status") != "Cancelled":
+            continue
+        if (not items or len({v.get("service_case_id") for v in items.values()}) != 1
+                or not all(v.get("service_case_id") and str(v.get("service_parent_id")) == str(parent)
+                    and str(v.get("shop_id")) == fact.shop_id and v.get("is_split") and v.get("status") == "Sent"
+                    and not v.get("original_order_id") and v.get("split_receipt") and v.get("split_tracking")
+                    and paid_value(v.get("amount")) and paid_value(v.get("amount")) == paid_value(v.get("paid_amount"))
+                    and not v.get("unsupported_currency") for v in items.values())):
+            continue
+        if sum(paid_value(v["amount"]) for v in items.values()) == paid_value(data.get("amount")):
+            allowed.update(items.keys() & children)
+    return allowed

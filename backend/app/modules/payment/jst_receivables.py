@@ -344,7 +344,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             JstShipment.order_type.contains("供销"),
         ))).all()
         verified = await _verified_split_dues(session, slips, snapshots,
-                                              {row.o_id: row.id for row in slips}, singles)
+                                              {row.o_id: row.id for row in slips}, singles, receivables=True)
         unlinked_roots.difference_update(verified)
 
     # Explicit historical links are the only basis for including CRM-confirmed receipts.

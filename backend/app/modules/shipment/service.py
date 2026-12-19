@@ -1964,16 +1964,20 @@ async def _zero_replacement_group(session, oid, sale, siblings):
     return not cases
 
 
-async def _verified_split_dues(session, rows, snapshots, first, supply):
+async def _verified_split_dues(session, rows, snapshots, first, supply, *, receivables=False):
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.order.jst_paid import paid_value
+    charged = set()
+    if receivables:
+        from app.modules.payment.jst_exceptions import charged_replacements
+        charged = await charged_replacements(session, rows, snapshots)
     candidates = {}
     for r in rows:
         d = snapshots.get(r.o_id, {})
         if (r.o_id in supply and first.get(r.o_id) == r.id and r.status == "Confirmed"
                 and r.io_date and d.get("is_split") and not d.get("original_order_id")
                 and d.get("status") == "Sent" and not d.get("unsupported_currency")
-                and d.get("currency") in (None, "", "CNY", "RMB") and not d.get("service_parent_id")
+                and d.get("currency") in (None, "", "CNY", "RMB") and (not d.get("service_parent_id") or r.o_id in charged)
                 and d.get("source_group") and d.get("split_receipt") and d.get("split_tracking")
                 and d["split_tracking"] == str((r.raw or {}).get("l_id") or "")
                 and str(r.shop_id) == str(d.get("shop_id"))
@@ -2019,7 +2023,7 @@ async def _verified_split_dues(session, rows, snapshots, first, supply):
         if siblings and d.get("merged_split"):
             if not await _zero_replacement_group(session, oid, d, siblings):
                 continue
-        elif any(v.get("merged_split") or v.get("original_order_id") or other in shipped_parents
+        elif any(v.get("merged_split") or v.get("original_order_id") or (other in shipped_parents and oid not in charged)
                  for other, v in siblings):
             continue
         result[oid] = paid_value(d["amount"])
