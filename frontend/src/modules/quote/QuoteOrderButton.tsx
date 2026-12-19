@@ -16,7 +16,7 @@ const receiverFields = [
   ['province', '省'], ['city', '市'], ['district', '区县'], ['address', '详细地址'],
 ] as const
 type Receiver = Record<typeof receiverFields[number][0], string>
-type Receipt = { manual_amount?: string; manual_method?: string; so_id: string; order_id?: string; carrier_mismatch?: boolean; staff_name?: string; order_name_verified?: boolean; staff_mismatch?: boolean; staff_verified?: boolean; quick?: boolean; monthly?: boolean }
+type Receipt = { review_status?: string; observed_order_id?: string; manual_amount?: string; manual_method?: string; so_id: string; order_id?: string; carrier_mismatch?: boolean; staff_name?: string; order_name_verified?: boolean; staff_mismatch?: boolean; staff_verified?: boolean; quick?: boolean; monthly?: boolean }
 type Preview = {
   customer_id: number
   specs?: (string | null)[]
@@ -211,11 +211,11 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         {preview.error && <p role="alert">{preview.error.message}</p>}
         {receipt && <div className="qo-receipt" role="status">
           {!receipt.order_id && <div className="qo-review">
-            <strong>{mutation.isPending ? '正在查询聚水潭订单' : '订单状态待确认'}</strong>
-            <div role={mutation.error ? 'alert' : undefined}>{mutation.error?.message || '请按提交编号查询下单结果'}</div>
+            <strong>{mutation.isPending ? '正在查询聚水潭订单' : receipt.review_status || '订单状态待确认'}</strong>
+            <div role={mutation.error ? 'alert' : undefined}>{mutation.error?.message || (receipt.review_status ? '仅回查原单，不会重新提交' : '请按提交编号查询下单结果')}</div>
           </div>}
-          <div className="qo-reference"><span>{receipt.order_id ? '聚水潭单号' : '提交编号'}</span>
-            <strong>{receipt.order_id || receipt.so_id}</strong>
+          <div className="qo-reference"><span>{receipt.order_id || receipt.observed_order_id ? '聚水潭单号' : '提交编号'}</span>
+            <strong>{receipt.order_id || receipt.observed_order_id || receipt.so_id}</strong>
           </div>
           {receipt.order_id && receipt.manual_amount && <p>已核对{receipt.manual_method}付款 {formatMoney(receipt.manual_amount, 'CNY')}</p>}
           {receipt.order_id && receipt.quick && <p>已核对聚水潭快速支付记录</p>}

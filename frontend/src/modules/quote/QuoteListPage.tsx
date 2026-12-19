@@ -317,7 +317,7 @@ export default function QuoteListPage() {
         {listScope === 'active' && row.deletable &&
           <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
         {listScope === 'active' && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id && row.order_progress !== '已关联订单' &&
-          <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress === '下单结果待确认' ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
+          <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
       </>
     )}] : []),

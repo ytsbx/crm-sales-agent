@@ -28,5 +28,5 @@ def test_fixed_direct_routes(monkeypatch):
         monkeypatch.setattr(sys, 'argv', ['crm-jst-writer', *args])
         assert direct.main() == 0
         assert run.call_args.kwargs['env']['SSH_ORIGINAL_COMMAND'] == command
-        assert run.call_args.args[0][-1].endswith('/quote/jst_quote_upload.py')
+        assert Path(run.call_args.args[0][-1]).as_posix().endswith('/quote/jst_quote_upload.py')
     assert run.call_count == 3

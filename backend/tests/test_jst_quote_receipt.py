@@ -1,3 +1,4 @@
+import sys
 import pytest
 from app.core.audit import AuditLog
 from app.modules.order.jst_order_store import JstOrder
@@ -119,7 +120,7 @@ async def test_cancelled_order_can_resubmit_same_version(cancellable_order, monk
     db.add(AuditLog(business_type="quote", business_id=20, action=jst.CANCELLED,
                     after_data={"order_id": "55", "version_id": 20, "so_id": "CRM-Q20-V20"}))
     db.commit()
-    monkeypatch.setattr(jst.settings, "jst_quote_writer_python", "/bin/sh")
+    monkeypatch.setattr(jst.settings, "jst_quote_writer_python", sys.executable)
     sent = []
 
     async def gateway(path, orders):
@@ -130,7 +131,7 @@ async def test_cancelled_order_can_resubmit_same_version(cancellable_order, monk
     async def read(_):
         order = sent[-1]
         return {"has_next": False, "items": [{
-            "order_id": "56", "online_order_no": order["so_id"], "shop_id": "123",
+            "order_id": "56", "status": "WaitPay", "online_order_no": order["so_id"], "shop_id": "123",
             "shop_buyer_id": order["shop_buyer_id"], "amount": "32", "freight": "2",
             "items": [{"sku": item["sku_id"], "quantity": item["qty"], "price": item["price"]}
                       for item in order["items"]],

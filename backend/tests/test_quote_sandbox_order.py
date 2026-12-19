@@ -2,6 +2,8 @@
 from datetime import datetime, UTC
 from decimal import Decimal
 
+import sys
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -186,14 +188,14 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
         events[action] = after
 
     mocked_upload = AsyncMock(side_effect=AppError(ErrorCode.EXTERNAL_ERROR, "timeout", 502))
-    match = dict(shop_buyer_id="CRM000008", order_id="55", shop_id="123", online_order_no="CRM-Q7-V9", amount="12", freight="2",
+    match = dict(status="WaitPay", shop_buyer_id="CRM000008", order_id="55", shop_id="123", online_order_no="CRM-Q7-V9", amount="12", freight="2",
                  items=[dict(sku="SKU-1", quantity="1", price="10")])
     mocked_read = AsyncMock(side_effect=[dict(items=[], has_next=False), dict(items=[dict(match, shop_buyer_id="CRM000009")], has_next=False), dict(items=[match], has_next=False)])
     monkeypatch.setattr(formal, "preview", AsyncMock(side_effect=lambda *a: {
         **draft, "record": events.get(formal.RESERVED),
     }))
     monkeypatch.setattr(formal, "configured_shops", lambda: {"123"})
-    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", "/bin/sh")
+    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", sys.executable)
     monkeypatch.setattr(formal, "gateway", mocked_upload)
     monkeypatch.setattr(formal, "read_page", mocked_read)
     monkeypatch.setattr(formal, "write_audit", audit)
@@ -246,12 +248,12 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed, 
         version.total_amount = Decimal("35")
         db.commit()
     path = "/quotes/20/versions/20/jst-order-submission"
-    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", "/bin/sh")
+    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", sys.executable)
     monkeypatch.setattr(formal.settings, "jst_quote_write_shop_ids", "123")
     monkeypatch.setattr(formal.settings, "jst_quote_write_shop_names", {"123": "验收线下店铺"})
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
     monkeypatch.setattr(formal, "read_page", AsyncMock(return_value={"items": [{
-        "order_id": "55", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
+        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
         "items": [{"sku": SKU, "quantity": "3", "price": "10"}],
     }], "has_next": False}))
     body = dict(kind="custom", shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
@@ -319,11 +321,11 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
         db.add(JstShipment(io_id=i+1, shop_id=shop, buyer_id=buyer, customer_id=1,
                            shop_buyer_id=name, sales_owner_id=owner))
     db.commit()
-    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", "/bin/sh")
+    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", sys.executable)
     monkeypatch.setattr(formal.settings, "jst_quote_write_shop_ids", "123")
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
     monkeypatch.setattr(formal, "read_page", AsyncMock(return_value={"items": [{
-        "order_id": "55", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
+        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
         "items": [{"sku": SKU, "quantity": "3", "price": "10"}],
     }], "has_next": False}))
     path = "/quotes/20/versions/20/jst-order-submission"
@@ -377,11 +379,11 @@ async def test_quote_quick_monthly_staff_replay(local, monkeypatch, quick, month
                 JstSalesLink(jst_name="停用", user_id=2),
                 JstSalesLink(jst_name="未绑定", user_id=None)])
     db.commit()
-    for k, v in dict(jst_quote_writer_python="/bin/sh", jst_quote_write_shop_ids="123",
+    for k, v in dict(jst_quote_writer_python=sys.executable, jst_quote_write_shop_ids="123",
                      jst_quote_quick_pay_enabled=False).items():
         monkeypatch.setattr(formal.settings, k, v)
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
-    src = dict(shop_buyer_id="CRM000001", o_id=901, shop_id=123, so_id="CRM-Q20-V20", pay_amount=32, freight=2, creator_name="模拟业务",
+    src = dict(shop_buyer_id="CRM000001", o_id=901, status="WaitConfirm", shop_id=123, so_id="CRM-Q20-V20", pay_amount=32, freight=2, creator_name="模拟业务",
                paid_amount=32 if quick else 0, labels="月结（业务用）" if monthly else None,
                pays=[dict(status="Confirmed", payment="快速支付", amount=32, outer_pay_id="CRM-Q20-V20-PAY",
                           is_order_pay=True)] if quick else [],
@@ -525,7 +527,7 @@ async def test_manual_payment_roundtrip(local, monkeypatch, amount, method):
     from app.modules.quote.jst_quote_upload import validate
     from app.core.jsonio import exact_json_dumps
     db, session, _ = local
-    for k, val in dict(jst_quote_writer_python="/bin/sh", jst_quote_write_shop_ids="123",
+    for k, val in dict(jst_quote_writer_python=sys.executable, jst_quote_write_shop_ids="123",
                        jst_quote_manual_pay_enabled=True).items():
         monkeypatch.setattr(formal.settings, k, val)
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
@@ -535,7 +537,7 @@ async def test_manual_payment_roundtrip(local, monkeypatch, amount, method):
         entry = dict(order['pay'], status='Confirmed', is_order_pay=True)
         entry.update(changes)
         return parse_page(dict(code=0, page_index=1, has_next=False, orders=[
-            dict(order, o_id=912, paid_amount=amount, pays=[entry])]), 1)
+            dict(order, o_id=912, status="WaitConfirm", paid_amount=amount, pays=[entry])]), 1)
     monkeypatch.setattr(formal, "read_page", read)
     path = "/quotes/20/versions/20/jst-order-submission"
     pay = dict(payment=method, amount=amount, outer_pay_id='PAY-TEST-123', buyer_account='test-payer',

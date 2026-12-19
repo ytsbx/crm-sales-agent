@@ -1422,6 +1422,9 @@ export default function QuoteDetailPage() {
           return (
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
+              {detailView === 'quote' && !detail.submitted_jst_order_id && detail.order_progress && detail.order_progress !== '已关联订单' && (
+                <span role="status">{detail.order_progress}</span>
+              )}
               {detailView === 'quote' && detail.submitted_jst_order_id && (
                 <>
                   <span className="quote-order-state quote-order-state--submitted">
@@ -1437,7 +1440,7 @@ export default function QuoteDetailPage() {
               )}
               {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' &&
                 guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
-                  <QuoteOrderButton prominent label={detail.order_progress === '下单结果待确认' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
+                  <QuoteOrderButton prominent label={detail.order_progress && detail.order_progress !== '订单已取消' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
                     quoteId={quote.id} versionId={version.id} />
                 )}

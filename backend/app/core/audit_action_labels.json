@@ -222,6 +222,7 @@
   "add_media_link": "添加合同媒体链接",
   "delete_media_link": "删除合同媒体链接",
   "shipment_price_change": "出货改价",
+  "jst_order_submission_review": "下单回查待核对",
   "jst_order_submission_reserved": "发起下单",
   "jst_order_submission_verified": "下单成功",
   "jst_order_submission_cancelled": "取消订单",
