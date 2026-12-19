@@ -1,3 +1,4 @@
+import { amountGap } from './verification'
 import { useEffect, useState } from 'react'
 import {
   Banner, Button, Checkbox, DatePicker, Input, Table, Tabs,
@@ -61,8 +62,8 @@ const orderMoney = (value: string | null | undefined, unsupported = false) => {
   return value == null ? '未提供' : formatMoney(toTwoDecimals(value), 'CNY')
 }
 
-const orderAmount = (order: JstOrder) => order.amount != null || order.unsupported_currency
-  ? orderMoney(order.amount, order.unsupported_currency) : '待核实'
+const orderAmount = (order: JstOrder) => order.amount != null
+  ? orderMoney(order.amount, order.unsupported_currency) : amountGap(order)
 const assignee = (name: string | null) => name || <span className="jst-orders-muted">待确认</span>
 
 function orderCustomerHints(order: JstOrder) {
@@ -233,15 +234,15 @@ export default function JstOrdersPage() {
                   ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
                   : assignee(null) },
             { title: <span className="jst-orders-column-title">总金额 <HelpTip forLabel="总金额"
-              text="按聚水潭整单应付计算，分批出库只计一次。未取得金额的订单标为待核实" /></span>, width: 130, align: 'center',
+              text="按聚水潭整单应付计算，分批出库只计一次。缺少应付金额时标明缺项" /></span>, width: 130, align: 'center',
               render: (_: unknown, row: JstOrder) => (
                 ['Cancelled', 'SentCancelled', 'Delete', 'cancelled'].includes(row.status ?? '') ? '—' : orderAmount(row)
               ) },
             { title: <span className="jst-orders-column-title">商品毛利 <HelpTip forLabel="商品毛利"
-              text="销售净额减去商品成本，未扣实际运费。金额或成本不全时显示待核实。" /></span>,
+              text="销售净额减去商品成本，未扣实际运费。缺少净额或商品成本时无法计算。" /></span>,
               width: 126, render: (_: unknown, row: JstOrder) =>
                 CANCELLED_STATUS[row.status ?? ''] ? '—' : row.product_gross == null
-                  ? <span className="jst-orders-muted">待核实</span>
+                  ? <span className="jst-orders-muted">{row.unsupported_currency ? '仅支持人民币' : '净额或成本待核'}</span>
                   : orderMoney(row.product_gross, row.unsupported_currency) },
             ...(can('payment:view') ? [{
               title: '回款', width: 110, render: (_: unknown, row: JstOrder) =>

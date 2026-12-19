@@ -47,7 +47,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         p.fcntl.flock.side_effect = BlockingIOError()
         with patch.object(Path, 'read_text', autospec=True, side_effect=self.read_file):
             for expected in (0, 1, 1):
-                p.time.monotonic.side_effect = [0, 0, 180]
+                p.time.monotonic.side_effect = [0, 0, 0, 180]
                 with self.assertRaises(TimeoutError):
                     await p.main()
                 self.assertEqual(self.notify.await_count, expected)
@@ -62,6 +62,18 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def read_file(path):
         return 'crm-jst-pricing.service' if path.name == 'cgroup' else path.read_bytes().decode()
+
+    async def test_late_start_preserves_failure_streak_without_export(self):
+        marker = self.folder / 'pricing-failures'
+        marker.write_text('1')
+        self.p.time.time.return_value = 1660
+        with patch.object(Path, 'read_text', autospec=True, side_effect=self.read_file):
+            await self.p.main()
+        self.assertEqual(marker.read_text(), '1')
+        self.p.fcntl.flock.assert_not_called()
+        self.p.asyncio.to_thread.assert_not_awaited()
+        self.notify.assert_not_awaited()
+        self.db.engine.dispose.assert_awaited_once()
 
     async def test_time_budget_leaves_next_batch_eligible(self):
         self.p.time.monotonic.side_effect = [0, 430]

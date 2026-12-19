@@ -135,6 +135,11 @@ async def main():
     dry = Path('/proc/self/cgroup').read_text().strip().endswith('/crm-jst-pricing-probe.service')
     deadline = time.monotonic() + min(675, 1800 - time.time() % 1800 - 30)
     try:
+        # A timer reload can trigger a late start outside the export window.
+        # Do not touch the queue or failure streak when no batch can fit.
+        if time.monotonic() + RESERVE >= deadline:
+            print('本轮启动过晚，保留队列至下次定时补查', flush=True)
+            return
         with (RETRY_DIR/'writer.lock').open('a') as lock:
             await acquire_writer(lock, deadline)
             await refresh(SessionLocal, dry, deadline)
