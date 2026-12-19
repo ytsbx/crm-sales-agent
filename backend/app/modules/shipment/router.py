@@ -403,7 +403,7 @@ async def claim_shipment(
 ):
     result = await svc.claim_shipment(session, shipment_id=shipment_id, customer_id=body.customer_id,
                                       sales_owner_id=body.sales_owner_id, operator_id=user.id,
-                                      preserve_sales_owner=body.preserve_sales_owner,
+                                      preserve_sales_owner=True,
                                       backfill_ids=body.backfill_ids)
     await session.commit()
     return ok(result)

@@ -79,6 +79,7 @@ interface JstOrder {
   items: { sku: string | null; name: string | null; quantity: string | null }[]
   shipments: {
     id: number
+    has_sales_owner?: boolean
     outbound_no: string
     status: string
     customer_id: number | null
@@ -107,7 +108,7 @@ function CustomerSelect({ value, created, onChange }: {
 }) {
   const [keyword, setKeyword] = useState('')
   const query = useQuery({
-    queryKey: ['jst-order-customer-search', keyword],
+    queryKey: ['jst-order-customer-search', keyword], staleTime: 30000,
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
   })
   const options = (query.data?.items ?? []).map((customer) => ({ label: customer.name, value: customer.id }))
@@ -193,21 +194,27 @@ export default function JstOrdersPage() {
   const { can } = usePermissions()
   const canClaim = can('customer:update') || can('customer:assign')
   // 认领：可以单张点「待确认」，也可以勾选多张一次挂同一个客户
-  const [claimRows, setClaimRows] = useState<JstOrder[] | null>(null)
+  const [selectedOrders, setSelectedOrders] = useState<JstOrder[] | null>(null)
+  const [claimBuyer, setClaimBuyer] = useState<CustomerGroup | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const [queueOpen, setQueueOpen] = useState(false)
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
   const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
-  const [claimOwner, setClaimOwner] = useState<number | null>(null)
+  const [chosenOwner, setClaimOwner] = useState<number | null>(null)
   const [claimOwnerEdited, setClaimOwnerEdited] = useState(false)
   const [createdCustomer, setCreatedCustomer] = useState<{ id: number; name: string } | null>(null)
   const [claimNewOpen, setClaimNewOpen] = useState(false)
   const [claimResultLink, setClaimResultLink] = useState<string>()
 
-  function openClaim(rows: JstOrder[]) {
-    setClaimRows(rows)
+  function closeClaim() {
+    setSelectedOrders(null)
+    setClaimBuyer(null)
+  }
+  function openClaim(rows: JstOrder[], buyer: CustomerGroup | null = null) {
+    setSelectedOrders(rows)
+    setClaimBuyer(buyer)
     setClaimCustomer(null)
-    setClaimOwner(rows.some((row) => !row.salesperson_name) ? currentUser?.id ?? null : null)
+    setClaimOwner(null)
     setClaimOwnerEdited(false)
     setCreatedCustomer(null)
     setClaimNewOpen(false)
@@ -245,20 +252,30 @@ export default function JstOrdersPage() {
     return <>{value == null ? '待核实' : orderMoney(value)}
       {missing > 0 && <small>{missing} 单未计入</small>}</>
   }
-  const prepareClaim = useMutation({
-    mutationFn: async (row: CustomerGroup) => {
+  const prepareClaim = useQuery({
+    queryKey: ['buyer-claim-order', claimBuyer?.code, claimBuyer?.latest_order, params],
+    enabled: !!claimBuyer,
+    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
       const result = await api.get<{items: JstOrder[]}>('/orders/jst', {
-        ...params, group_view:'pending', group_key:row.code, page:1, page_size:1,
-      })
+        ...params, group_view: 'pending', group_key: claimBuyer!.code,
+        claim_order_id: claimBuyer!.latest_order, page: 1, page_size: 1,
+      }, { signal })
       const order = result.items[0]
-      if (!order || order.customer_name || !claimableBatches(order).length) {
-        throw new Error('客户归属已变化，请刷新后再试')
+      if (!order || (claimBuyer?.latest_order && String(order.order_id) !== claimBuyer.latest_order)
+          || order.customer_name || !claimableBatches(order).length) {
+        throw new Error('订单归属已变化，请刷新列表后再试')
       }
-      return order
+      return [order]
     },
-    onSuccess: order => openClaim([order]),
-    onError: (error: Error) => { Toast.error(error.message); void groups.refetch() },
   })
+  const claimRows = claimBuyer ? (prepareClaim.data ?? []) : selectedOrders
+  const claimReady = !claimBuyer || prepareClaim.isSuccess && !prepareClaim.isFetching
+  const ownerNames = [...new Set((claimRows ?? []).map(row =>
+    row.salesperson_name || row.unmatched_staff_name).filter(Boolean))]
+  const canFillOwner = claimReady && claimRows?.some(row => claimableBatches(row).some(batch =>
+    !(batch.has_sales_owner ?? !!(row.salesperson_name || row.unmatched_staff_name))))
+  const claimOwner = !canFillOwner ? null : claimOwnerEdited ? chosenOwner : currentUser?.id ?? null
   function showGroup(row: CustomerGroup) {
     setSummaryPage(page)
     setGroup(row)
@@ -304,9 +321,9 @@ export default function JstOrdersPage() {
   const preview = useCustomerClaim((claimRows ?? []).flatMap(row => claimableBatches(row).map(batch => batch.id)))
 
   const users = useQuery({
-    queryKey: ['jst-order-owner-options'],
+    queryKey: ['jst-order-owner-options'], staleTime: 60000,
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
-    enabled: claimRows != null && (can('user:manage') || can('customer:assign') || can('lead:assign')),
+    enabled: !!canFillOwner && (can('user:manage') || can('customer:assign') || can('lead:assign')),
   })
   const ownerOptions = (users.data?.items ?? []).map((user) => ({ label: user.name || user.username, value: user.id }))
   if (currentUser && !ownerOptions.some((option) => option.value === currentUser.id)) {
@@ -318,7 +335,7 @@ export default function JstOrdersPage() {
       const payload = {
         customer_id: claimCustomer as number,
         sales_owner_id: claimOwner,
-        preserve_sales_owner: !claimOwnerEdited,
+        preserve_sales_owner: true,
       }
       const { done, backfilled } = await preview.confirm(payload)
       const sourceOrderId = rows.length === 1 && rows[0].origin === 'jst' && !backfilled ? rows[0].order_id : undefined
@@ -332,7 +349,7 @@ export default function JstOrdersPage() {
       void queryClient.invalidateQueries({ queryKey: ['analysis-board'] })
       const orderFilter = sourceOrderId ? `&jst_order=${encodeURIComponent(sourceOrderId)}` : ''
       setClaimResultLink(done && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
-      setClaimRows(null)
+      closeClaim()
       setGroup(undefined)
       setPage(1)
       setSelectedKeys([])
@@ -454,8 +471,7 @@ export default function JstOrdersPage() {
                 {title:'操作',width:146,render:(_,row)=>
                   <div className="jst-group-actions">
                     {canClaim && row.code.startsWith('buyer:') && <Button theme="borderless" size="small"
-                      loading={prepareClaim.isPending && prepareClaim.variables?.code===row.code}
-                      disabled={prepareClaim.isPending} onClick={()=>prepareClaim.mutate(row)}>认领</Button>}
+                      onClick={() => openClaim([], row)}>认领</Button>}
                     <Button theme="borderless" size="small" onClick={()=>showGroup(row)}>查看订单</Button>
                   </div>},
               ]} />
@@ -575,43 +591,56 @@ export default function JstOrdersPage() {
         </>}
       </SectionCard>
       <Modal
-        title={group?.code.startsWith('buyer:') ? `认领买家 · ${group.name}` : claimRows && claimRows.length > 1
-          ? `认领 ${claimRows.length} 张订单的客户`
-          : `认领订单 ${claimRows?.[0]?.order_id ?? ''} 的客户`}
+        width="min(580px, calc(100vw - 24px))"
+        title={(claimRows?.length ?? 0) > 1 ? `认领客户 · ${claimRows!.length} 张订单` : '认领客户'}
         visible={claimRows != null}
         okText="确认认领"
         confirmLoading={claim.isPending}
-        okButtonProps={{ disabled: !preview.ready || claimNewOpen || claimCustomer == null }}
+        okButtonProps={{ disabled: !claimReady || !preview.ready || claimNewOpen || claimCustomer == null }}
         onOk={() => {
-          if (preview.ready && !claimNewOpen && claimCustomer != null) claim.mutate()
+          if (claimReady && preview.ready && !claimNewOpen && claimCustomer != null) claim.mutate()
         }}
         onCancel={() => {
-          if (!claimNewOpen && !claim.isPending) setClaimRows(null)
+          if (!claimNewOpen && !claim.isPending) closeClaim()
         }}
       >
         <div className="jst-orders-claim">
-          {claimRows?.length === 1 && (
-            <div className="jst-orders-claim-context">
-              {claimRows[0].shop && <strong>{claimRows[0].shop}</strong>}
-              {orderCustomerHints(claimRows[0]).map((hint) => <span key={hint}>{hint}</span>)}
-              {!orderCustomerHints(claimRows[0]).length && <span>暂无客户线索，请核对原订单</span>}
-            </div>
-          )}
+          {claimBuyer && prepareClaim.isError
+            ? <Banner type="warning" closeIcon={null} description={<>{prepareClaim.error.message}
+                <Button theme="borderless" onClick={() => void prepareClaim.refetch()}>重试</Button></>} />
+            : (claimBuyer || claimRows?.length === 1) && (
+              <div className="jst-orders-claim-context">
+                <div className="jst-claim-identity">
+                  <strong>{claimRows?.[0]?.buyer_accounts?.join('、') || claimBuyer?.name ||
+                    claimRows?.[0]?.distributor_name || '订单信息'}</strong>
+                  <span>订单 {claimRows?.[0]?.order_id ?? claimBuyer?.latest_order}</span>
+                </div>
+                <dl>
+                  <div><dt>下单店铺</dt><dd>{claimRows?.[0]?.shop || claimBuyer?.shop || '未填写'}</dd></div>
+                  <div><dt>业务员</dt><dd>{ownerNames.join('、') || (!claimReady ? '核对中…' :
+                    canFillOwner ? '未填写' : '保留原归属')}</dd></div>
+                  {claimRows?.[0]?.receiver_hints?.length ? <div className="jst-claim-recipient">
+                    <dt>收件人</dt><dd>{claimRows[0].receiver_hints.map(h =>
+                      [h.name, h.phone_tail && `尾号 ${h.phone_tail}`].filter(Boolean).join(' · ')).join('、')}</dd>
+                  </div> : null}
+                </dl>
+              </div>
+            )}
           {(claimRows?.length ?? 0) > 1 && (
             <p className="jst-orders-claim-hint">请确认选中的订单属于同一个客户</p>
           )}
           <div className="jst-orders-claim-field">
             <div className="jst-orders-claim-field-heading">
-              <span>客户</span>
+              <strong>关联客户 <span className="jst-claim-required">*</span></strong>
               {can('customer:create') && (
                 <Button theme="borderless" type="primary" size="small"
-                  onClick={() => setClaimNewOpen(true)}>新建客户</Button>
+                  onClick={() => setClaimNewOpen(true)}>＋ 新建客户</Button>
               )}
             </div>
             <CustomerSelect value={claimCustomer} created={createdCustomer} onChange={setClaimCustomer} />
           </div>
-          <div className="jst-orders-claim-field">
-            <span>业务员</span>
+          {canFillOwner && <div className="jst-orders-claim-field">
+            <strong>补充业务员</strong>
             <Select aria-label="业务员" showClear filter placeholder="保留原归属"
               value={claimOwner ?? undefined}
               onChange={(value) => {
@@ -620,11 +649,11 @@ export default function JstOrdersPage() {
               }}
               optionList={ownerOptions} />
             {!claimOwnerEdited && claimOwner != null && (
-              <span className="jst-orders-claim-hint">默认本人，已填写的业务员照常保留</span>
+              <span className="jst-orders-claim-hint">仅补充空缺的业务员，已有归属不变</span>
             )}
-          </div>
-          {claimRows?.[0]?.buyer_accounts?.length ? <p className="jst-orders-claim-hint">请先核对下方关联范围。若多人共用此买家账号，请勿直接认领。</p> : null}
-          {preview.notice}
+          </div>}
+          {claimReady ? preview.compactNotice : !prepareClaim.isError &&
+            <div className="jst-orders-claim-scope" role="status">正在核对订单和关联范围…</div>}
         </div>
       </Modal>
       {can('customer:create') && (

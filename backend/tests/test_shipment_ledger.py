@@ -1105,3 +1105,24 @@ async def test_daily_partner_archive_customer_orders(ledger):
     assert db.scalar(select(JstShipment.customer_id).where(JstShipment.o_id == 3)) == 55
     items, count, _ = await svc.list_shipments(session, customer_id=cid)
     assert count == len(items) == 3
+
+
+@pytest.mark.anyio
+async def test_customer_claim_only_fills_missing_staff(ledger):
+    from types import SimpleNamespace
+    db, session = ledger
+    db.add(Customer(id=55, name='认领客户'))
+    db.add(User(id=9, username='owner',name='新业务员',password_hash='x'))
+    for oid in (1, 2, 3):
+        await svc.upsert_shipment(session,row(oid, buyer_id=str(oid)),now=NOW)
+    rows = db.query(JstShipment).order_by(JstShipment.io_id).all()
+    rows[0].sales_staff_name='刘倩倩（主管号）'
+    rows[1].sales_owner_id=8
+    rows[2].sales_staff_name=None
+    db.commit()
+    ids=[r.id for r in rows]
+    plan,_=await svc.customer_claim_plan(session,ids)
+    await svc.confirm_customer_claim(session,SimpleNamespace(ids=ids,version=plan['version'],
+        customer_id=55,sales_owner_id=9,preserve_sales_owner=False),9)
+    assert [r.sales_owner_id for r in rows]==[None,8,9]
+    assert rows[0].sales_staff_name=='刘倩倩（主管号）'

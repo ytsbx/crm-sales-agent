@@ -46,5 +46,15 @@ export function useCustomerClaim(ids: number[]) {
         {!!(plan.buyers || plan.distributors) && <div>确认后，相同{label}编号的后续订单将自动关联到该客户</div>}
         {!!plan.unkeyed && <div>其中 {plan.unkeyed} 批缺少编号，仅关联所选记录</div>}
       </> : '正在核对历史出库数量…'} />
-  return { ready, confirm, notice, version: plan?.version, refresh: query.refetch }
+  const compactNotice = query.isError ? notice : (
+    <div className="jst-orders-claim-scope" role="status">
+      {ready && plan ? <>
+        <strong>本次关联 {plan.selected + plan.history} 批出库</strong>
+        {plan.history > 0 && <div>已选 {plan.selected} 批，另含 {plan.history} 批未关联客户的历史出库。已有归属不变</div>}
+        {!!(plan.buyers || plan.distributors) && <div>同一{label}的后续订单将自动关联{plan.buyers > 0 && '，多人共用的账号请勿认领'}</div>}
+        {!!plan.unkeyed && <div>其中 {plan.unkeyed} 批缺少编号，仅关联所选记录</div>}
+      </> : '正在核对关联范围…'}
+    </div>
+  )
+  return { ready, confirm, notice, compactNotice, version: plan?.version, refresh: query.refetch }
 }

@@ -828,7 +828,7 @@ async def confirm_customer_claim(session, body, operator_id):
     for sid in sorted(set(body.ids)):
         result = await claim_shipment(
             session, shipment_id=sid, customer_id=body.customer_id, operator_id=operator_id,
-            sales_owner_id=body.sales_owner_id, preserve_sales_owner=body.preserve_sales_owner,
+            sales_owner_id=body.sales_owner_id, preserve_sales_owner=True,
             backfill_ids=history,
         )
         count += result["backfilled"]

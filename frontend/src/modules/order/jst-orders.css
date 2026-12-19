@@ -223,13 +223,45 @@
 }
 
 .jst-orders-claim-context {
+  padding: 14px 16px;
+  background: var(--crm-surface-low, #f5f7fb);
+  border: 1px solid var(--crm-border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.jst-claim-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.jst-claim-identity strong { font-size: 17px; color: var(--semi-color-text-0); }
+.jst-claim-identity span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--crm-text-3); }
+.jst-orders-claim-context dl {
+  margin: 12px 0 0;
   display: grid;
-  gap: 4px;
-  padding: 0 0 12px;
-  border-bottom: 1px solid var(--crm-border);
+  grid-template-columns: 1.2fr 1fr;
+  gap: 9px 16px;
+}
+.jst-orders-claim-context dt { font-size: 12px; color: var(--crm-text-3); }
+.jst-orders-claim-context dd { margin: 2px 0 0; font-size: 13px; color: var(--semi-color-text-0); }
+.jst-claim-recipient { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; }
+.jst-claim-recipient dt { flex: none; }
+.jst-claim-required { color: var(--semi-color-danger); }
+.jst-orders-claim-scope {
+  border-top: 1px solid var(--crm-border);
+  padding-top: 12px;
   font-size: 13px;
+  line-height: 1.7;
   color: var(--crm-text-2);
 }
+.jst-orders-claim-scope strong {
+  display: block;
+  color: var(--semi-color-primary);
+  margin-bottom: 2px;
+}
+.jst-orders-claim-field .semi-select { width: 100%; }
 
 .jst-orders-claim-link:hover {
   text-decoration: underline;

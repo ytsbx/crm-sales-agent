@@ -40,6 +40,12 @@ async def test_customer_groups(board):
     pending=await read("pending",term="京喜")
     assert pending["total"]==4 and pending["count"]==5
     assert (await read("pending","buyer:c"))["total"]==2
+    async def targeted(oid, owners=None):
+        return await read_orders(session,None,None,1,None,owner_ids=owners,sort='newest',
+            shipped_only=True,group_view='pending',group_key='buyer:c',refresh_roots=[oid])
+    assert [str(o["order_id"]) for o in (await targeted(3))["items"]] == ["3"]
+    assert (await targeted(5))["total"] == 0
+    assert (await targeted(3, []))["total"] == 0
     assert (await read("customers","buyer:c"))["total"]==0
     assert (await read("pending",owners=[]))["count"]==0
     mixed = await read("all")
