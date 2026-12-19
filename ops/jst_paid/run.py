@@ -343,7 +343,7 @@ async def main():
     from app.modules.order.jst_paid import ingest_export, read_export
     from app.modules.shipment.model import JstShipment
     from jst_paid_preflight import browser_candidates, unresolved
-    from app.modules.order.jst_order_store import RelayConnectTimeout
+    from jst_paid_preflight import RelayConnectTimeout
 
     if args.verify_window:
         check_probe_time(now_business().hour)

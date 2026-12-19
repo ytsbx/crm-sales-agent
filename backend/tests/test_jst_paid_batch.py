@@ -533,7 +533,7 @@ async def test_pending_sales_api_only_and_timeout(monkeypatch):
 @pytest.mark.anyio
 async def test_relay_unreachable_fallback_is_explicit_and_never_accepts_partial_pages(monkeypatch):
     from scripts import jst_paid_preflight as guard
-    from app.modules.order.jst_order_store import RelayConnectTimeout, relay_connect_timeout
+    from scripts.jst_paid_preflight import RelayConnectTimeout, relay_connect_timeout
 
     assert relay_connect_timeout(b"Connection timed out during banner exchange\r\nConnection to relay port 22 timed out")
     assert relay_connect_timeout(b"ssh: connect to host relay port 22: Connection timed out")

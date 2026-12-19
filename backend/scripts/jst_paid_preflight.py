@@ -1,5 +1,9 @@
 """Verify missing supply payments against JST before opening any browser."""
 import asyncio
+import json
+import os
+from pathlib import Path
+from app.modules.order import jst_order_read
 from datetime import UTC, datetime
 from openpyxl import load_workbook
 
@@ -8,11 +12,44 @@ from sqlalchemy import select, or_
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.order.jst_order_read import business_channel, service_order_filter
-from app.modules.order.jst_order_store import RelayConnectTimeout, JstOrder, import_shipped_orders, read_page
+from app.modules.order.jst_order_store import JstOrder, import_shipped_orders
 from app.modules.order.jst_paid import paid_value, exported_supply_totals
 from app.modules.shipment.model import JstShipment
 # Standalone systemd runs do not import the API router. Register the order FK target before flushing.
 from app.modules.quote import model as _quote_model  # noqa: F401
+
+
+class RelayConnectTimeout(ValueError):
+    """SSH failed before an order query could reach the relay."""
+
+
+def relay_connect_timeout(stderr):
+    return bool(stderr) and (
+        stderr.startswith(b"Connection timed out during banner exchange") or
+        (stderr.startswith(b"ssh: connect to host ") and stderr.strip().endswith(b"Connection timed out"))
+    )
+
+
+async def read_page(params, *, after_sales=False):
+    helper = Path(jst_order_read.__file__)
+    process = await asyncio.create_subprocess_exec(
+        settings.jst_product_reader_python, str(helper), settings.jst_product_bridge_root,
+        json.dumps(params), *(("--after-sales",) if after_sales else ()),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode and not stdout and relay_connect_timeout(stderr):
+        raise RelayConnectTimeout("聚水潭转发连接超时")
+    if process.returncode or len(stdout) > 2_000_000:
+        raise ValueError("聚水潭订单页读取失败，未导入本批")
+    return json.loads(stdout)
 
 
 def validate_web_scope(path, expected, replacements=()):
