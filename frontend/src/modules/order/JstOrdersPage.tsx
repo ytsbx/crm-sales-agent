@@ -112,6 +112,7 @@ export default function JstOrdersPage() {
   const [includeCancelled, setIncludeCancelled] = useState(false)
   const sort = 'newest'
   const { can } = usePermissions()
+  const showQuoteLinks = quoteTab === 'matched' && can('quote:view')
   const orders = useQuery({
     queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, 'quote-match', quoteTab, currentUser?.id],
     queryFn: ({signal}) => api.get<{
@@ -192,13 +193,11 @@ export default function JstOrdersPage() {
             ? '当前条件下没有归属给你的订单'
             : filters.online_no || filters.date_from ? '没有符合条件的订单' : quoteTab === 'matched' ? '暂无已匹配报价的订单' : '暂无未匹配报价的订单'}
           columns={[
-            { title: can('quote:view') ? '订单号 / 对应报价' : '订单号', dataIndex: 'order_id', width: can('quote:view') ? 184 : 120,
+            { title: showQuoteLinks ? '订单号 / 对应报价' : '订单号', dataIndex: 'order_id', width: showQuoteLinks ? 184 : 120,
               render: (value: string, row: JstOrder) =>
                 <div>
                   <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link>
-                  {can('quote:view') && (quoteTab === 'unmatched'
-                    ? <div><Link to={`/orders/jst/${row.order_id}`}>核对报价</Link></div>
-                    : row.quote_refs?.length ? row.quote_refs.map(ref =>
+                  {showQuoteLinks && (row.quote_refs?.length ? row.quote_refs.map(ref =>
                       <div key={ref.version_id}><Link to={`/quotes/${ref.quote_id}?version=${ref.version_id}`}>
                         {ref.quote_no} · V{ref.version_no}
                       </Link></div>)
