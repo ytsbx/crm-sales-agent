@@ -24,21 +24,34 @@ from app.modules.shipment.model import JstShipment
 from app.modules.user.model import User
 
 
+class RelayConnectTimeout(ValueError):
+    """SSH failed before an order query could reach the relay."""
+
+
+def relay_connect_timeout(stderr):
+    return bool(stderr) and (
+        stderr.startswith(b"Connection timed out during banner exchange") or
+        (stderr.startswith(b"ssh: connect to host ") and stderr.strip().endswith(b"Connection timed out"))
+    )
+
+
 async def read_page(params, *, after_sales=False):
     helper = Path(__file__).with_name("jst_order_read.py")
     process = await asyncio.create_subprocess_exec(
         settings.jst_product_reader_python, str(helper), settings.jst_product_bridge_root,
         json.dumps(params), *(("--after-sales",) if after_sales else ()),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
     )
     try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
     except BaseException:
         if process.returncode is None:
             process.kill()
         await process.wait()
         raise
+    if process.returncode and not stdout and relay_connect_timeout(stderr):
+        raise RelayConnectTimeout("聚水潭转发连接超时")
     if process.returncode or len(stdout) > 2_000_000:
         raise ValueError("聚水潭订单页读取失败，未导入本批")
     return json.loads(stdout)

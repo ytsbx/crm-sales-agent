@@ -343,6 +343,7 @@ async def main():
     from app.modules.order.jst_paid import ingest_export, read_export
     from app.modules.shipment.model import JstShipment
     from jst_paid_preflight import browser_candidates, unresolved
+    from app.modules.order.jst_order_store import RelayConnectTimeout
 
     if args.verify_window:
         check_probe_time(now_business().hour)
@@ -393,7 +394,11 @@ async def main():
             if args.hourly:
                 await schedule_costs(SessionLocal, lower, end, queue, changed_since=since)
                 costs_ready = True
-                await check_recent_offline(SessionLocal, queue, since)
+                try:
+                    await check_recent_offline(SessionLocal, queue, since)
+                except RelayConnectTimeout:
+                    print("线下原单连接超时，保留队列，继续核对供销", flush=True)
+                    pending_failed = True
             else:
                 await schedule_costs(SessionLocal, lower, end, queue)
                 costs_ready = True
@@ -424,8 +429,13 @@ async def main():
                     pending_failed = True
                     print("待出库业绩核对中止", type(exc).__name__, flush=True)
                 for offset in range(0, len(history), 1000):
-                    changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
-                    changed += await refresh_split_tracking(history[offset:offset+1000], check=wait_capacity)
+                    try:
+                        changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
+                        changed += await refresh_split_tracking(history[offset:offset+1000], check=wait_capacity)
+                    except RelayConnectTimeout:
+                        pending_failed = True
+                        print("线下凭证连接超时，保留队列，继续核对供销", flush=True)
+                        break
                     queue.checked("offline", offline.intersection(history[offset:offset+1000]))
                     if changed:
                         print(f"核实线下订单或拆单凭证 {changed} 笔", flush=True)
@@ -442,6 +452,7 @@ async def main():
             groups.rotate(-1)
         batches = deque()
         deferred = 0
+        offline_web = set()
         while groups or batches:
             # Leave time for the final export and the sales/cost checks.
             if not (readonly or args.plan) and time.monotonic() - started >= budget:
@@ -454,13 +465,18 @@ async def main():
                 if queue:
                     queue.rotate("confirmed", group)
                 pending = await browser_candidates(set(group), persist=not (args.plan or readonly),
-                                                   check=wait_capacity, reuse_client=True)
+                                                   check=wait_capacity, reuse_client=True,
+                                                   offline_web=offline_web if queue else None)
                 print(f"接口核实后待网页补查 {len(pending)} 笔", flush=True)
                 if queue:
                     queue.checked("confirmed", set(group) - set(pending))
                 if args.plan or not pending:
                     continue
-                batches.extend(pending[i:i+BATCH_SIZE] for i in range(0, len(pending), BATCH_SIZE))
+                size = BATCH_SIZE
+                if offline_web.intersection(pending):
+                    print("转发连接超时，改用网页导出和拆合单核验", flush=True)
+                    size = FALLBACK_BATCH_SIZE
+                batches.extend(pending[i:i+size] for i in range(0, len(pending), size))
             batch = sorted(await unresolved(set(batches.popleft())))
             if not batch:
                 continue
@@ -508,8 +524,16 @@ async def main():
                 validate_web_scope(raw, set(batch), replacements)
                 if any(dues.get(k) != amounts[k] for k in replacements):
                     raise ValueError("补发金额不一致，不自动计入待收")
+                eligible = set(batch)
+                if offline_web.intersection(batch):
+                    # Require independent web evidence even if the workbook lacks status columns.
+                    wait_capacity(browser=True)
+                    checked_web = await asyncio.to_thread(pending_web_scope, eligible)
+                    eligible &= (checked_web & dues.keys()) - replacements
+                    deferred += len(batch) - len(eligible)
+                    print(f"网页确认普通供销 {len(eligible)} 笔，其余保留待查", flush=True)
                 cached = {}
-                remaining = await unresolved(set(batch), cached=cached)
+                remaining = await unresolved(eligible, cached=cached)
                 if not remaining:
                     continue
                 with tempfile.TemporaryDirectory(prefix='crm-verified-paid-') as folder:
@@ -532,7 +556,7 @@ async def main():
                                     raise ValueError("网页与已核金额冲突，未写入")
                         count = await ingest_export(session, output)
                     if queue:
-                        queue.checked("confirmed", batch)
+                        queue.checked("confirmed", remaining)
                     print(f"核对 {len(batch)} 笔，写入 {count} 笔", flush=True)
             finally:
                 raw.unlink(missing_ok=True)

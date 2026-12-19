@@ -8,7 +8,7 @@ from sqlalchemy import select, or_
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.order.jst_order_read import business_channel, service_order_filter
-from app.modules.order.jst_order_store import JstOrder, import_shipped_orders, read_page
+from app.modules.order.jst_order_store import RelayConnectTimeout, JstOrder, import_shipped_orders, read_page
 from app.modules.order.jst_paid import paid_value, exported_supply_totals
 from app.modules.shipment.model import JstShipment
 # Standalone systemd runs do not import the API router. Register the order FK target before flushing.
@@ -113,6 +113,10 @@ async def lookup(params, wanted, check):
             try:
                 response = await read_page({**params, 'page_index': page, 'page_size': 100})
                 break
+            except RelayConnectTimeout as exc:
+                if page != 1:
+                    raise ValueError("订单接口分页未完成，禁止转网页") from exc
+                raise
             except ValueError as exc:
                 if attempt == 2 or "订单页读取失败" not in str(exc):
                     raise
@@ -201,7 +205,7 @@ async def split_snapshots(session, found, missing, shops):
     return verified
 
 
-async def browser_candidates(ids, *, persist=True, check=lambda: None, reuse_client=False):
+async def browser_candidates(ids, *, persist=True, check=lambda: None, reuse_client=False, offline_web=None):
     """Recheck every candidate, including explicit CLI IDs. Zero is a valid payment."""
     cached = {}
     missing = await unresolved(ids, cached=cached)
@@ -211,7 +215,15 @@ async def browser_candidates(ids, *, persist=True, check=lambda: None, reuse_cli
     for start in range(0, len(keys), 100):
         group = keys[start:start + 100]
         captured = datetime.now(UTC)
-        found = await lookup({'o_ids': group}, set(group), check)
+        try:
+            found = await lookup({'o_ids': group}, set(group), check)
+        except RelayConnectTimeout:
+            # Only a first-page transport failure is eligible. No partial API results.
+            if offline_web is None:
+                raise
+            offline_web.update(group)
+            candidates.update(group)
+            continue
 
         def needs_lookup(oid):
             row = found.get(oid, {})

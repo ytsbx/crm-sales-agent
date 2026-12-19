@@ -528,3 +528,27 @@ async def test_pending_sales_api_only_and_timeout(monkeypatch):
     assert expired["deferred"] == expired["remaining"] == 41
     assert save.await_count == 19
     web.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_relay_unreachable_fallback_is_explicit_and_never_accepts_partial_pages(monkeypatch):
+    from scripts import jst_paid_preflight as guard
+    from app.modules.order.jst_order_store import RelayConnectTimeout, relay_connect_timeout
+
+    assert relay_connect_timeout(b"Connection timed out during banner exchange\r\nConnection to relay port 22 timed out")
+    assert relay_connect_timeout(b"ssh: connect to host relay port 22: Connection timed out")
+    assert not relay_connect_timeout(b"Permission denied")
+    assert not relay_connect_timeout(b"HTTP read timed out")
+    monkeypatch.setattr(guard, "unresolved", AsyncMock(return_value={42: set()}))
+    monkeypatch.setattr(guard, "read_page", AsyncMock(side_effect=RelayConnectTimeout()))
+    with pytest.raises(RelayConnectTimeout):
+        await guard.browser_candidates({42}, persist=False)
+    web = set()
+    assert await guard.browser_candidates({42}, persist=False, offline_web=web) == [42]
+    assert web == {42}
+    web.clear()
+    monkeypatch.setattr(guard, "read_page", AsyncMock(side_effect=[
+        {"items": [{"order_id": "42", "amount": "50"}], "has_next": True}, RelayConnectTimeout()]))
+    with pytest.raises(ValueError, match="分页未完成"):
+        await guard.browser_candidates({42}, persist=False, offline_web=web)
+    assert not web
