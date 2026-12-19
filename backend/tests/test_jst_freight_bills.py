@@ -104,7 +104,12 @@ def test_isolated_migration():
 
 
 @pytest.mark.anyio
-async def test_scheduled_sync_to_order_detail(ledger, monkeypatch):
+@pytest.mark.parametrize("run_day,configured,first,last", [
+    (date(2027,1,15), NOW.date(), NOW.date(), date(2026,12,31)),
+    (date(2026,12,25), date(2026,11,1), date(2026,11,1), date(2026,11,30)),
+    (date(2027,1,1), date(2026,11,1), date(2026,12,1), date(2026,12,31)),
+])
+async def test_scheduled_sync_to_order_detail(ledger, monkeypatch, run_day, configured, first, last):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
     from app.core import database, timebase
@@ -132,12 +137,12 @@ async def test_scheduled_sync_to_order_detail(ledger, monkeypatch):
 
     def reader(browser,start,end):
         assert browser=='isolated'
-        assert (start,end)==(NOW.date(),date(2026,12,31))
+        assert (start,end)==(first,last)
         return [(i,700+i,str(i),'1001',start,Decimal('4')) for i in (1,2)]
 
-    monkeypatch.setattr(settings,'jst_freight_start',NOW.date().isoformat())
+    monkeypatch.setattr(settings,'jst_freight_start',configured.isoformat())
     monkeypatch.setattr(settings,'jst_freight_browser','isolated')
-    monkeypatch.setattr(timebase,'today_business',lambda:date(2027,1,15))
+    monkeypatch.setattr(timebase,'today_business',lambda:run_day)
     monkeypatch.setattr(database,'SessionLocal',SimpleNamespace(begin=isolated))
     monkeypatch.setattr(jst_freight_report,'read_report',reader)
     for _ in range(2):

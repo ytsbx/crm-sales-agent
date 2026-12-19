@@ -25,7 +25,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.session.scalars = AsyncMock(return_value=list(range(200)))
         self.session.commit = AsyncMock()
         self.session.rollback = AsyncMock()
-        self.session.execute = AsyncMock()
+        self.session.execute = AsyncMock(return_value=[(i, True, False) for i in range(200)])
         modules['app.modules.order.distribution_evidence'].ingest = AsyncMock(return_value=[1])
         self.enterContext(patch.dict(sys.modules, modules))
         spec = importlib.util.spec_from_file_location('pricing', Path(__file__).with_name('pricing.py'))
@@ -80,6 +80,90 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         await self.p.refresh(self.db.SessionLocal, False, 675)
         self.assertEqual(self.session.commit.await_count, 1)
         self.assertEqual(len(json.loads((self.folder / 'pricing-position.json').read_text())), 20)
+
+    async def test_failed_export_does_not_consume_a_day(self):
+        p = self.p
+        p.asyncio.to_thread.side_effect = [(Mock(), []), RuntimeError('主机负载过高')]
+        with self.assertRaisesRegex(RuntimeError, '负载'):
+            await p.refresh(self.db.SessionLocal, False, 675)
+        state = json.loads((self.folder / 'pricing-position.json').read_text())
+        self.assertEqual(set(state), set(map(str, range(20))))
+        self.session.commit.assert_awaited_once()
+
+    async def test_failed_commit_does_not_consume_a_day(self):
+        self.session.commit.side_effect = RuntimeError('commit failed')
+        with self.assertRaisesRegex(RuntimeError, 'commit failed'):
+            await self.p.refresh(self.db.SessionLocal, False, 675)
+        self.assertFalse((self.folder / 'pricing-position.json').exists())
+
+    def test_transient_pressure_waits_without_relaxing_limits(self):
+        p = self.p
+        p.check_capacity.side_effect = [RuntimeError("主机负载过高"), None]
+        with patch.object(p, "subprocess") as proc:
+            proc.run.return_value = Mock(returncode=1, stderr="登录已失效")
+            with self.assertRaises(PermissionError):
+                p.export([42], 675)
+            proc.run.assert_called_once()
+            p.time.sleep.assert_called_once_with(15)
+
+    def test_no_browser_start_if_short_on_time_or_unsafe(self):
+        p = self.p
+        with patch.object(p, "subprocess") as proc:
+            for reason, deadline in (("主机负载过高", 260), ("浏览器内存上限未生效", 675)):
+                p.check_capacity.side_effect = RuntimeError(reason)
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    p.export([42], deadline)
+            p.time.sleep.assert_not_called()
+            proc.run.assert_not_called()
+
+    async def test_recent_and_backlog_share_the_slot_even_with_cooldown(self):
+        self.session.execute.return_value = [(i, i < 150, False) for i in range(200)]
+        (self.folder / 'pricing-position.json').write_text('{"0":9999,"150":9999}')
+        await self.p.refresh(self.db.SessionLocal, False, 675)
+        batches = [c.args[1] for c in self.p.asyncio.to_thread.await_args_list]
+        self.assertEqual(batches[0], list(range(1, 21)))
+        self.assertEqual(batches[1], list(range(151, 171)))
+        self.assertEqual(set(sum(batches, [])), set(range(1, 101)) | set(range(151, 171)))
+
+    async def test_backlog_uses_free_capacity(self):
+        self.session.execute.return_value = [(i, i < 3, False) for i in range(200)]
+        await self.p.refresh(self.db.SessionLocal, False, 675)
+        self.assertEqual(sum([c.args[1] for c in self.p.asyncio.to_thread.await_args_list], []),
+                         list(range(120)))
+
+    async def test_scope_failure_splits_without_blocking_later_batches(self):
+        p = self.p
+        self.session.execute.return_value = [(i, i < 20, False) for i in range(40)]
+        def export(fn, keys, deadline):
+            if 3 in keys:
+                raise p.ScopeMismatch('未找到：指定订单的结果数')
+            return Mock(), []
+        p.asyncio.to_thread.side_effect = export
+        await p.refresh(self.db.SessionLocal, False, 675)
+        groups = [call.args[1] for call in p.asyncio.to_thread.await_args_list]
+        self.assertEqual(groups[:2], [list(range(20)), list(range(20,40))])
+        self.assertEqual(len(groups), 6)
+        checked = set(json.loads((self.folder / 'pricing-position.json').read_text()))
+        self.assertEqual(checked, set(map(str, range(5,40))))
+
+    async def test_scope_mismatch_separates_split_children_before_bisection(self):
+        p = self.p
+        self.session.execute.return_value = [(i, True, i in {4,5,6}) for i in range(1,21)]
+        p.asyncio.to_thread.side_effect = [p.ScopeMismatch('范围'), (Mock(), []), (Mock(), [])]
+        await p.refresh(self.db.SessionLocal, False, 675)
+        groups = [c.args[1] for c in p.asyncio.to_thread.await_args_list]
+        self.assertEqual(groups[1], [k for k in range(1,21) if k not in (4,5,6)])
+        self.assertEqual(groups[2], [4,5,6])
+        self.assertEqual(self.session.commit.await_count, 2)
+
+    async def test_total_scope_failure_is_bounded_and_alertable(self):
+        p = self.p
+        p.asyncio.to_thread.side_effect = p.ScopeMismatch('范围')
+        with self.assertRaises(p.ScopeMismatch):
+            await p.refresh(self.db.SessionLocal, False, 675)
+        self.assertEqual(p.asyncio.to_thread.await_count, 6)
+        self.assertFalse((self.folder / 'pricing-position.json').exists())
+        self.session.commit.assert_not_awaited()
 
     async def test_probe_is_read_only(self):
         await self.p.refresh(self.db.SessionLocal, True, 675)

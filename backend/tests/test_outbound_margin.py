@@ -157,6 +157,90 @@ def test_web_formula_checks_order_due_without_using_template_freight():
 
 
 @pytest.mark.anyio
+async def test_recovery_window_uses_beijing_boundaries_and_preserves_old_queue(board, monkeypatch):
+    from contextlib import asynccontextmanager
+    from datetime import date, timedelta
+    from pathlib import Path
+    from unittest.mock import Mock, AsyncMock
+    from app.core.timebase import business_day_start
+    from app.modules.shipment.model import JstShipment
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "ops/jst_paid"))
+    import check_cost
+    db, session = board
+    first, end = business_day_start(2026, 11), business_day_start(2027, 1)
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2026, 12, 31))
+    second = timedelta(seconds=1)
+    dates = [first - second, first, end - second, end]
+    for idx, stamp in enumerate(dates, 1):
+        await upsert_shipment(session, outbound(idx, None), now=NOW)
+        db.query(JstShipment).filter_by(io_id=idx).one().io_date = stamp
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+    factory.begin = factory
+    assert await check_cost.missing_costs(factory, [1, 2, 3, 4]) == {2, 3}
+    queue = Mock(data={"cost": [1, 2, 3, 4]})
+    queue.due.return_value = queue.data["cost"]
+    queue.schedule.return_value = queue.data["cost"]
+    assert await check_cost.schedule_costs(factory, None, None, queue, changed_since=first) == [2, 3]
+    queue.schedule.assert_called_once_with("cost", {1, 2, 3, 4})
+    reader = AsyncMock(return_value=dict(page=1, has_next=False, records=[outbound(i, None) for i in (2, 3)]))
+    await check_cost.refresh_costs(factory, None, None, Mock(), reader=reader, api_only=True, queue=queue)
+    reader.assert_awaited_once_with(dict(io_ids=[2, 3], page_index=1))
+    assert {1, 4} <= queue.keep.call_args.args[1]
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2027, 1, 1))
+    assert await check_cost.missing_costs(factory, [1, 4]) == {4}
+
+
+@pytest.mark.anyio
+async def test_cost_export_split_reserves_time_for_verified_fallback(board, monkeypatch):
+    from contextlib import asynccontextmanager, contextmanager
+    from pathlib import Path
+    from types import SimpleNamespace
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "ops/jst_paid"))
+    import check_cost
+    import cost_export
+    db, session = board
+    for idx in (1, 2):
+        await upsert_shipment(session, outbound(idx, None), now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    clock = [0]
+    monkeypatch.setattr(check_cost, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(check_cost, "PROFILE_LOCK", Path(__file__).with_name("absent-browser-lock"))
+    monkeypatch.setattr(cost_export, "export_totals", lambda *a, **kw: {})
+    calls = []
+
+    async def reader(params):
+        calls.append(("api", params["io_ids"]))
+        return dict(records=[outbound(i, None) for i in params["io_ids"]], page=1, has_next=False)
+
+    @contextmanager
+    def export(keys):
+        calls.append(("export", keys))
+        clock[0] += 150
+        if len(keys) > 1:
+            raise check_cost.ScopeMismatch()
+        yield None
+
+    def web(keys):
+        calls.append(("web", keys))
+        return [[str(k), "63(100-32-5)"] for k in keys]
+
+    left = await check_cost.refresh_costs(factory, DAY8.date(), NOW.date(), lambda **kw: None,
+                                         reader=reader, web=web, export_reader=export, deadline=600)
+    assert calls == [("api", [1, 2]), ("export", [1, 2]), ("export", [1]), ("web", [1])]
+    assert left == {2}
+
+
+@pytest.mark.anyio
 async def test_cost_job_api_first_and_recheck_batch(board, monkeypatch):
     from contextlib import asynccontextmanager
     from pathlib import Path
