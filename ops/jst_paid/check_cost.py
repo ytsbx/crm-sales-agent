@@ -1,5 +1,6 @@
 """定时核对已确认出库商品成本。"""
 import asyncio
+from collections import Counter, deque
 import json
 import os
 import tempfile
@@ -26,13 +27,47 @@ async def browser_available(deadline):
     return True
 
 
+class ScopeMismatch(RuntimeError):
+    """Only a confirmed filter mismatch may be retried with fewer IDs."""
+
+
+async def scoped_batches(keys, fetch, wait_capacity, deadline):
+    pending = deque([sorted(keys)])
+    # Limit subdivision even if a changed ERP page rejects every filter.
+    for _ in range(15):
+        if not pending:
+            return
+        if deadline is not None and time.monotonic() + 210 >= deadline:
+            break
+        wait_capacity(browser=True)
+        if deadline is not None and time.monotonic() + 210 >= deadline:
+            break
+        batch = pending.popleft()
+        try:
+            values = await asyncio.to_thread(fetch, batch)
+        except ScopeMismatch:
+            if len(batch) == 1:
+                print("聚水潭单号单独查询仍未匹配，保留续查", flush=True)
+                yield batch, None
+            else:
+                mid = len(batch) // 2
+                pending.extend((batch[:mid], batch[mid:]))
+            continue
+        yield batch, values
+    if pending:
+        print(f"本轮未完成筛选 {sum(map(len, pending))} 笔，保留续查", flush=True)
+
+
 def read_costs(keys):
     if PROFILE_LOCK.is_symlink():
         raise RuntimeError("聚水潭浏览器使用中")
     run = subprocess.run([
         "/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
         "/usr/bin/node", str(Path(__file__).with_name("outbound_cost.cjs")), *map(str, keys)
-    ], timeout=210, capture_output=True, text=True, check=True)
+    ], timeout=210, capture_output=True, text=True, check=False)
+    if run.returncode == 42:
+        raise ScopeMismatch("网页单号范围不一致")
+    run.check_returncode()
     return json.loads(run.stdout)
 
 
@@ -143,50 +178,76 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
         async with factory.begin() as session:
             export_only = set()
             expected = await reconcile_costs(session, rows, export_only=export_only)
-        web_checked = False
+        # Only completed attempts consume the existing retry cooldown.
+        checked = set(ids) - {v[0] for v in expected.values()}
         if expected and not api_only and not await browser_available(deadline):
             print("浏览器仍在使用，保留待查单号，本轮继续核对接口成本", flush=True)
             api_only = True
         if expected and not api_only and (deadline is None or time.monotonic() + 210 < deadline):
-            wait_capacity(browser=True)
-            if deadline is not None and time.monotonic() + 210 >= deadline:
-                break
-            # Only a separately verified cost template may be used. Never switch
-            # the shared payments template or retry a failed browser login.
             async def store_proofs(costs, *, sku_checked=False):
                 if not costs:
-                    return
+                    return 0
+                from sqlalchemy import select
+                from app.modules.shipment.model import JstShipment
+                from app.modules.shipment.outbound_cost import web_totals
                 proofs = {k: (*expected[k], cost) for k, cost in costs.items()}
                 async with factory.begin() as session:
                     await reconcile_costs(session, rows, verified=proofs, sku_checked=sku_checked)
-                if queue:
-                    watch(queue, watched(queue) | {proof[0] for proof in proofs.values()})
+                # Re-read after commit. Formula validation alone cannot prove adoption.
+                async with factory() as session:
+                    ships = (await session.scalars(select(JstShipment).where(
+                        JstShipment.io_id.in_([p[0] for p in proofs.values()])))).all()
+                    totals = await web_totals(session, ships)
+                    saved = {s.io_id for s in ships if s.o_id in proofs
+                             and s.io_id == proofs[s.o_id][0] and s.id in totals
+                             and totals[s.id] == proofs[s.o_id][3]}
+                if queue and saved:
+                    watch(queue, watched(queue) | saved)
+                return len(saved)
 
-            costs = {}
+            unresolved = {}
             if export_reader is not None:
                 from cost_export import eligible_cny_orders, export_totals
                 async with factory() as session:
                     cny_orders = await eligible_cny_orders(session, expected)
 
-                def read_batch():
-                    with export_reader(sorted(expected)) as path:
-                        return export_totals(path, expected, rows, cny_orders=cny_orders)
+                reasons = {}
 
-                costs = await asyncio.to_thread(read_batch)
-                await store_proofs(costs, sku_checked=True)
-                print(f"导出成本核验 {len(costs)} 笔", flush=True)
-            unresolved = {k: v[2] for k, v in expected.items() if k not in costs and k not in export_only}
-            web_checked = not unresolved
-            if unresolved and (deadline is None or time.monotonic() + 210 < deadline):
-                data = await asyncio.to_thread(web or read_costs, sorted(unresolved))
-                costs = verified_web_costs(data, unresolved)
-                await store_proofs(costs)
-                web_checked = True
-                print(f"网页商品成本核验 {len(costs)} 笔", flush=True)
+                def read_batch(batch):
+                    subset = {k: expected[k] for k in batch}
+                    with export_reader(batch) as path:
+                        return export_totals(path, subset, rows, cny_orders=cny_orders, reasons=reasons)
+
+                async for batch, costs in scoped_batches(expected, read_batch, wait_capacity, deadline):
+                    if costs is None:
+                        checked.update(expected[k][0] for k in batch)
+                        continue
+                    saved = await store_proofs(costs, sku_checked=True)
+                    summary = Counter(reasons[k] for k in batch if k in reasons)
+                    if saved < len(costs):
+                        summary["入库未通过"] = len(costs) - saved
+                    detail = "".join(f"，{reason} {n} 笔" for reason, n in summary.items())
+                    print(f"导出核对 {len(batch)} 笔，入库复核通过 {saved} 笔{detail}", flush=True)
+                    for k in batch:
+                        if k in costs or k in export_only:
+                            checked.add(expected[k][0])
+                        else:
+                            unresolved[k] = expected[k][2]
+            else:
+                unresolved = {k: v[2] for k, v in expected.items() if k not in export_only}
+
+            if unresolved:
+                async for batch, data in scoped_batches(unresolved, web or read_costs, wait_capacity, deadline):
+                    if data is not None:
+                        costs = verified_web_costs(data, {k: unresolved[k] for k in batch})
+                        saved = await store_proofs(costs)
+                        print(f"网页核对 {len(batch)} 笔，入库复核通过 {saved} 笔，"
+                              f"返回零成本 {sum(v == 0 for v in costs.values())} 笔", flush=True)
+                    checked.update(expected[k][0] for k in batch)
         remaining.difference_update(set(ids) - await missing_costs(factory, ids))
         if queue:
             queue.keep("cost", remaining)
-            if not api_only and (not expected or web_checked):
-                queue.checked("cost", remaining.intersection(ids))
-    print(f"商品成本待查 {initial} 张，本轮解决 {initial-len(remaining)} 张，剩余 {len(remaining)} 张", flush=True)
+            if not api_only:
+                queue.checked("cost", remaining.intersection(checked))
+    print(f"商品成本待查 {initial} 张，本轮移出队列 {initial-len(remaining)} 张，剩余 {len(remaining)} 张", flush=True)
     return remaining

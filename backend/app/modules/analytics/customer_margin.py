@@ -63,6 +63,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         scope.append((JstShipment.customer_id == customer_id) | JstShipment.id.in_(related))
     ships = (await session.scalars(select(JstShipment).where(
         *scope, *_board_date_filters(start, end)).order_by(JstShipment.id))).all()
+    from app.modules.shipment.service import daily_fee_ids
+    excluded = await daily_fee_ids(session, ships)
+    ships = [s for s in ships if s.id not in excluded]
     if order_view and not ships:
         return await customer_orders(session, [], [], customer_id, owners, user)
     net, first, refunds = await snapshot_amounts(session, ships)

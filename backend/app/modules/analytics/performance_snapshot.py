@@ -70,6 +70,42 @@ async def refresh():
     log.info("业绩统计已更新，共 %d 张出库单", len(result.identity))
 
 
+async def retry_missing(session, data, ids):
+    """Reprice only missing first shipments from local evidence, never call ERP here."""
+    from app.modules.shipment.service import _board_amounts, _board_filters
+    rows = (await session.scalars(select(JstShipment).where(
+        JstShipment.id.in_(ids), *_board_filters(None)))).all()
+    rows = [r for r in rows if data.identity.get(r.id) == identity(r) and r.id not in data.net]
+    if not rows:
+        return
+    net, first, refunds = await _board_amounts(session, rows)
+    # Publish together without yielding. A changed split belongs to a full rebuild.
+    for r in rows:
+        if (r.id in net and first.get(r.o_id, r.id) == r.id
+                and data.first.get(r.o_id, r.id) == r.id):
+            data.net[r.id] = net[r.id]
+            if r.id in refunds:
+                data.refunds[r.id] = refunds[r.id]
+
+
+async def wait_with_retries(data, target):
+    from app.core.database import SessionLocal
+    pending = [sid for sid, (oid, _, _) in data.identity.items()
+               if sid not in data.net and data.first.get(oid, sid) == sid]
+    while (delay := (target - now_business()).total_seconds()) > 0:
+        await asyncio.sleep(min(delay, 60) if pending else delay)
+        if not pending or now_business() >= target:
+            return
+        batch, pending = pending[:200], pending[200:]
+        try:
+            async with SessionLocal() as session, session.begin():
+                await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+                await retry_missing(session, data, batch)
+        except Exception:
+            log.exception("榜单缺额复核失败，稍后重试")
+        pending.extend(sid for sid in batch if sid not in data.net)
+
+
 async def run():
     # The 07:00 payment export has a 45 minute service limit.
     while True:
@@ -85,7 +121,7 @@ async def run():
         target = now.replace(hour=8, minute=0, second=0, microsecond=0)
         if target <= _current.captured:
             target += timedelta(days=1)
-        await asyncio.sleep(max(0, (target - now).total_seconds()))
+        await wait_with_retries(_current, target)
 
 
 def start():

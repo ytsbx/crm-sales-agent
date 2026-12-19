@@ -10,7 +10,21 @@ def number(value):
     return n if n.is_finite() and 0 <= n < 10**14 else None
 
 
+DAILY_FEE_PREFIX = "【日发快递费】"
+
+
+def daily_fee_item(item):
+    return str(item.get("name") or "").startswith(DAILY_FEE_PREFIX)
+
+
+def daily_fee_only(raw):
+    lines = (raw or {}).get("items")
+    return bool(lines) and all(map(daily_fee_item, lines))
+
+
 def zero_cost_sale(item):
+    if daily_fee_item(item):
+        return False
     amount = number(item.get("sale_amount"))
     if amount is None:
         amount = (number(item.get("sale_price")) or 0) * (number(item.get("qty")) or 0)
@@ -45,7 +59,7 @@ def fill_missing(row, source, *, recheck_zero=False):
 
 async def retry_missing(rows, reader, attempted):
     missing = {int(r["io_id"]) for r in rows if r.get("status") == "Confirmed"
-               and any(i.get("cost_price") is None for i in r.get("items") or [])} - attempted
+               and any(not daily_fee_item(i) and i.get("cost_price") is None for i in r.get("items") or [])} - attempted
     if not missing:
         return rows
     source = {}
@@ -133,7 +147,7 @@ async def single_batch_dues(session, keys, *, splits=None):
 
 
 def needs_cost(row):
-    return bool(row.get("items")) and any(i.get("cost_price") is None or zero_cost_sale(i) for i in row["items"])
+    return bool(row.get("items")) and any(not daily_fee_item(i) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
 
 
 async def web_totals(session, ships):

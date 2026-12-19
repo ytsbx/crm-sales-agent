@@ -10,6 +10,6 @@ export function subtotal(row: PartialTotals, field: Field) {
   if (row[field] != null || known == null || !missing) return null
   return <span style={{display:'inline-grid', gap:2}}>
     <span>已核 {formatMoney(known, 'CNY')}</span>
-    <small className="drp-muted">{missing} 单待补</small>
+    <small className="drp-muted">{missing} 单待核实</small>
   </span>
 }

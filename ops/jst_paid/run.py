@@ -163,7 +163,11 @@ class BatchScopeError(RuntimeError):
 
 @contextmanager
 def cost_download(batch):
-    path = export_batch(batch, cost=True)
+    from check_cost import ScopeMismatch
+    try:
+        path = export_batch(batch, cost=True)
+    except BatchScopeError as exc:
+        raise ScopeMismatch("成本导出筛选范围不一致") from exc
     try:
         yield path
     finally:

@@ -10,7 +10,12 @@ from .sku_margin import has_zero_cost_sale
 from app.modules.shipment.outbound_cost import web_totals
 from app.modules.analytics.performance_snapshot import grouped_amounts
 from app.modules.shipment.model import JstDrpPartner, JstShipment
+from .jst_order_read import SERVICE_TYPES
 from .jst_order_store import JstOrder, grouped_outbound, shipment_order_key
+
+
+def service_type(*types):
+    return any(part.strip() in SERVICE_TYPES for value in types for part in (value or '').split(','))
 
 
 def total(rows, field):
@@ -121,8 +126,10 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             if 'latest_order' in group and not group['orders']:
                 group.update(latest_order=str(root), shop=rows[0].shop_name,
                              staff=rows[0].sales_staff_name, latest_buyer=rows[0].shop_buyer_id)
-            amounts = [net.get(s.id, Decimal(0) if first.get(s.o_id, s.id) != s.id else None) for s in rows]
-            sales = None if None in amounts else sum(amounts)
+            # The board excludes service batches. Do not let one hide a sale in a mixed root.
+            sale_rows = [s for s in rows if not service_type(s.order_type)]
+            amounts = [net.get(s.id, Decimal(0) if first.get(s.o_id, s.id) != s.id else None) for s in sale_rows]
+            sales = None if not amounts or None in amounts else sum(amounts)
             goods = [costs.get(s.id) for s in rows]
             freight = [fees.get(s.id) for s in rows]
             product_gross = None if sales is None or None in goods else sales - sum(goods)
@@ -133,7 +140,7 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
                     group['zero_cost'] = True
                 product_gross = None
             gross = None if product_gross is None or None in freight else product_gross - sum(freight)
-            group['orders'].append(dict(id=str(root), batches=len(rows),
+            group['orders'].append(dict(id=str(root), batches=len(rows), service_only=not sale_rows,
                 date=to_business(rows[0].io_date).date().isoformat(),
                 net=None if sales is None else str(sales), gross=None if gross is None else str(gross),
                 refund=str(sum(refunds.get(s.id, Decimal(0)) for s in rows))))
@@ -153,11 +160,14 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
 def summarize(groups, page, size, summary_only, count):
     items = list(groups.values())[(page-1)*size:page*size]
     for item in items:
+        sales = [r for r in item['orders'] if not r.get('service_only')]
+        item['service_count'] = len(item['orders']) - len(sales)
         for field in ('net', 'gross', 'refund', 'product_gross'):
-            item[field] = total(item['orders'], field)
-            if item[field] is None:
-                known = [Decimal(r[field]) for r in item['orders'] if r[field] is not None]
-                item[field + '_missing'] = len(item['orders']) - len(known)
+            relevant = item['orders'] if field == 'refund' else sales
+            item[field] = total(relevant, field) if relevant else None
+            if item[field] is None and relevant:
+                known = [Decimal(r[field]) for r in relevant if r[field] is not None]
+                item[field + '_missing'] = len(relevant) - len(known)
                 item[field + '_known'] = str(sum(known)) if known else None
         if summary_only:
             rows = item.pop('orders')

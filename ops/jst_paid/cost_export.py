@@ -20,10 +20,12 @@ async def eligible_cny_orders(session, expected):
             and number(data.get("amount")) == expected[oid][2]}
 
 
-def export_totals(path, expected, records, *, cny_orders=()):
+def export_totals(path, expected, records, *, cny_orders=(), reasons=None):
     """Only accept complete single-shipment orders whose entire SKU breakdown agrees."""
     by_io = {int(row["io_id"]): row for row in records}
     lines = defaultdict(list)
+    if reasons is None:
+        reasons = {}
     book = load_workbook(path, read_only=True, data_only=False)
     try:
         sheets = 0
@@ -46,8 +48,15 @@ def export_totals(path, expected, records, *, cny_orders=()):
                     raise ValueError("成本导出仅支持人民币")
                 if not unit and not api_currency and int(oid) not in cny_orders:
                     # No currency evidence. Exclude the entire order from this export.
+                    reasons[int(oid)] = "缺币种凭证"
                     lines[int(oid)].append((None,) * 6)
                     continue
+                if cost is None or not str(cost).strip():
+                    reasons.setdefault(int(oid), "成本空白")
+                elif number(cost) is None:
+                    reasons.setdefault(int(oid), "成本格式异常")
+                elif number(amount) and not number(cost):
+                    reasons.setdefault(int(oid), "销售成本为零")
                 lines[int(oid)].append((str(shop), number(due), str(sku), number(qty),
                                         number(amount), number(cost)))
         if sheets != 1:
@@ -74,4 +83,6 @@ def export_totals(path, expected, records, *, cny_orders=()):
                prices[str(i["sku_id"]), number(i["qty"]), number(i["sale_amount"])] for i in items):
             continue
         result[oid] = sum((qty * cost for _, _, _, qty, _, cost in parts), Decimal(0))
+    for oid in expected.keys() - result.keys():
+        reasons.setdefault(oid, "明细不匹配" if oid in lines else "导出缺单")
     return result

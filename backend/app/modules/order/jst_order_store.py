@@ -292,7 +292,7 @@ def shipment_order_fields(batch: JstShipment) -> dict:
 async def read_orders(
     session, start: date | None, end: date | None, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
-    page_size: int = 20, shipped_only: bool = False, business_only: bool = False, distribution: bool = False,
+    page_size: int = 20, shipped_only: bool = False, business_only: bool = False, daily_fee: bool = False, distribution: bool = False,
     group_view: Literal["all", "customers", "pending"] | None = None, group_key: str | None = None,
     summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
 ) -> dict:
@@ -383,12 +383,20 @@ async def read_orders(
                 case((supply, 1), else_=0).label("supply"),
                 case((JstOrder.quote_version_id.is_not(None), 1), else_=0).label("quoted"),
             )
+        if business_only or distribution or daily_fee:
+            from app.modules.shipment.model import JstShipmentItem as Item
+            from app.modules.shipment.outbound_cost import DAILY_FEE_PREFIX
+            lines = select(Item.id).where(Item.shipment_id == JstShipment.id)
+            fee = lines.exists() & ~lines.where(~func.coalesce(Item.name, "").startswith(DAILY_FEE_PREFIX)).exists()
+            batches = batches.add_columns(case((fee, 1), else_=0).label("daily_fee"))
         batch_rows = batches.cte()
         listing = (
             select(batch_rows.c.order_key.label("record_id"), func.min(batch_rows.c.io_date).label("ordered_at"),
                    literal("jst").label("origin"))
             .group_by(batch_rows.c.order_key)
         )
+        if business_only or distribution or daily_fee:
+            listing = listing.having(func.min(batch_rows.c.daily_fee) == int(daily_fee))
         if start_at is not None:
             listing = listing.having(func.min(batch_rows.c.io_date) >= start_at, func.min(batch_rows.c.io_date) < end_at)
         if business_only or distribution:

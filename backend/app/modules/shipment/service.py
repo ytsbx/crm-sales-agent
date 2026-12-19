@@ -117,6 +117,12 @@ def in_scope(row: dict) -> bool:
 # ---------------------------------------------------------------- 金额关
 
 
+def _zero_service_order(online_no, due, paid):
+    code = str(online_no or "").strip()
+    return (code.startswith("S") and code[1:].isascii() and code[1:].isdigit()
+            and due == 0 and paid in (None, 0))
+
+
 def amount_check(row: dict) -> tuple[str, list[str], dict[int, bool | None]]:
     """单价×数量=明细、明细+运费-优惠=总额。供销整单无价=未结算(正常)；缺输入=待核；算不平=异常。"""
     issues: list[str] = []
@@ -159,6 +165,8 @@ def amount_check(row: dict) -> tuple[str, list[str], dict[int, bool | None]]:
         if abs(total - pay) > TOLERANCE:
             issues.append(f"明细合计+运费-优惠≠应付（{total}≠{pay}）")
             return AMOUNT_ANOMALY, issues, line_ok
+        return AMOUNT_VERIFIED, issues, line_ok
+    if not items and _zero_service_order(row.get("so_id"), pay, buyer_paid):
         return AMOUNT_VERIFIED, issues, line_ok
     issues.append("明细金额不全，无法核总额，待核")
     return AMOUNT_PENDING, issues, line_ok
@@ -1332,13 +1340,19 @@ async def _board_reconciled(session, rows, item_map=None):
     from app.modules.order.jst_order_store import JstOrder
     candidates = [r for r in rows if r.amount_status == AMOUNT_ANOMALY and r.o_id
                   and r.pay_amount is not None and SUPPLY_KEYWORD not in (r.order_type or "")]
+    # Re-evaluate existing empty zero-value after-sales slips without rewriting source rows.
+    zero = {r.id for r in rows if r.amount_status == AMOUNT_PENDING
+            and _zero_service_order(r.so_id, r.pay_amount, r.buyer_paid_amount)}
+    if zero:
+        lines = item_map if item_map is not None else await shipment_items_map(session, list(zero))
+        zero = {sid for sid in zero if not lines.get(sid)}
     if not candidates:
-        return set()
+        return zero
     orders = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
         JstOrder.order_id.in_({r.o_id for r in candidates})))).all())
     if item_map is None:
         item_map = await shipment_items_map(session, [r.id for r in candidates if r.o_id in orders])
-    return {r.id for r in candidates if _matches_non_delivery(r, item_map.get(r.id), orders.get(r.o_id))}
+    return zero | {r.id for r in candidates if _matches_non_delivery(r, item_map.get(r.id), orders.get(r.o_id))}
 
 
 def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
@@ -1915,6 +1929,41 @@ async def _board_rankings(
     return result
 
 
+async def _zero_replacement_group(session, oid, sale, siblings):
+    """The payment proof belongs to the sale. Require a distinct, confirmed free case per sibling."""
+    from app.modules.order.jst_after_sales import after_sales_for_order
+    from app.modules.order.jst_paid import paid_value
+
+    if (not sale.get("merged_split") or sale.get("sales_review")
+            or sale.get("payment_conflict") or not sale.get("shop_id")
+            or {t.strip() for t in (sale.get("order_type") or "").split(",")} != {"普通订单", "供销Plus"}):
+        return False
+    cases = set()
+    for _, child in siblings:
+        case = str(child.get("service_case_id") or "")
+        if (not case.isdecimal() or case in cases or str(child.get("service_parent_id")) != str(oid)
+                or child.get("status") != "Sent" or child.get("shop_id") != sale["shop_id"]
+                or child.get("distributor_id") != sale.get("distributor_id")
+                or {t.strip() for t in (child.get("order_type") or "").split(",")} != {"补发订单", "供销Plus"}
+                or any(child.get(k) for k in ("is_split", "original_order_id", "merged_split", "is_merge",
+                                             "split_receipt", "unsupported_currency", "sales_review", "payment_conflict"))
+                or child.get("currency") not in (None, "", "CNY")
+                or paid_value(child.get("amount")) != 0 or paid_value(child.get("paid_amount")) != 0):
+            return False
+        cases.add(case)
+    records = await after_sales_for_order(session, oid)
+    for record in records:
+        key = str(record.get("case_id"))
+        if (key not in cases or str(record.get("order_id")) != str(oid)
+                or record.get("type") != "补发" or record.get("status") != "Confirmed"
+                or record.get("unsupported_currency") or record.get("currency") not in (None, "", "CNY")
+                or paid_value(record.get("refund_amount")) != 0
+                or (record.get("buyer_received_refund") is not None and paid_value(record["buyer_received_refund"]) != 0)):
+            return False
+        cases.remove(key)
+    return not cases
+
+
 async def _verified_split_dues(session, rows, snapshots, first, supply):
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.order.jst_paid import paid_value
@@ -1952,15 +2001,44 @@ async def _verified_split_dues(session, rows, snapshots, first, supply):
     for oid, d in candidates.items():
         if any(other != oid and number == d["split_tracking"] for other, number in shipments):
             continue
-        if any(other != oid and (v.get("split_receipt") == d["split_receipt"] or
-               (v.get("source_group") == d["source_group"] and
-                (d.get("merged_split") or v.get("merged_split") or v.get("original_order_id") or other in shipped_parents))) for other, v in others):
+        if any(other != oid and v.get("split_receipt") == d["split_receipt"] for other, v in others):
+            continue
+        siblings = [(other, v) for other, v in others
+                    if other != oid and v.get("source_group") == d["source_group"]]
+        if siblings and d.get("merged_split"):
+            if not await _zero_replacement_group(session, oid, d, siblings):
+                continue
+        elif any(v.get("merged_split") or v.get("original_order_id") or other in shipped_parents
+                 for other, v in siblings):
             continue
         result[oid] = paid_value(d["amount"])
     return result
 
 
 _BOARD_ROOT_BATCH = 4000
+
+
+async def daily_fee_ids(session, rows):
+    """Check siblings outside the current day/page before excluding a whole order."""
+    from .outbound_cost import daily_fee_only
+    from app.modules.order.jst_order_store import JstOrder, shipment_order_key
+
+    candidates = [s for s in rows if daily_fee_only(s.raw)]
+    keys = {s.o_id for s in candidates if s.o_id}
+    mixed = set()
+    if keys:
+        key = shipment_order_key()
+        source = JstShipment.__table__.outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+        roots = select(key).select_from(source).where(JstShipment.o_id.in_(keys)).correlate(None)
+        siblings = await session.execute(select(key, JstShipment.o_id, JstShipment.raw)
+            .select_from(source).where(key.in_(roots), *_board_filters(None)))
+        by_id, ordinary = {}, set()
+        for root, oid, raw in siblings:
+            by_id[oid] = root
+            if not daily_fee_only(raw):
+                ordinary.add(root)
+        mixed = {oid for oid, root in by_id.items() if root in ordinary}
+    return {s.id for s in candidates if s.o_id not in mixed}
 
 
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
@@ -2037,6 +2115,12 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     deductions = await performance_deductions(session, rows, counted_amounts, order_keys, first_shipments)
     for sid, deduction in deductions.items():
         counted_amounts[sid] -= deduction
+    excluded = await daily_fee_ids(session, rows)
+    for row in rows:
+        if (row.id in excluded and first_shipments.get(row.o_id, row.id) == row.id
+                and str((row.raw or {}).get("currency") or "").strip().upper() in ("", "CNY", "RMB")):
+            counted_amounts[row.id] = Decimal(0)
+            deductions.pop(row.id, None)
     return counted_amounts, first_shipments, deductions
 
 
@@ -2207,7 +2291,7 @@ async def daily_board(
             ship.id, ship.o_id, ship.q_created, ship.q_currency, ship.status,
             ship.customer_id, ship.order_type, ship.drp_co_id_from, ship.sales_owner_id,
             ship.sales_staff_name, ship.shop_name, ship.shop_id, ship.amount_status,
-            ship.pay_amount, ship.freight, ship.free_amount,
+            ship.pay_amount, ship.freight, ship.free_amount, ship.so_id, ship.buyer_paid_amount,
         ).where(*filters))).all()
         if any(data.identity.get(r.id) != (r.o_id, r.q_created, r.q_currency) for r in rows):
             data = None

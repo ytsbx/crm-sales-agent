@@ -18,6 +18,9 @@ def line_index(batch):
 
 def sku_margin(item, lines, verified_total=None):
     line = lines.get(str(item.ioi_id))
+    from app.modules.shipment.outbound_cost import daily_fee_item
+    if line and daily_fee_item(line):
+        return "不计毛利"
     if (not line or not item.sku_id or str(line.get("sku_id")) != item.sku_id
             or not item.qty or number(line.get("qty")) != item.qty
             or not item.sale_amount or number(line.get("sale_amount")) != item.sale_amount

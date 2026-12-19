@@ -162,3 +162,22 @@ def test_known_subtotals_do_not_replace_incomplete_totals():
     assert item['net'] is None and item['net_known'] == '817' and item['net_missing'] == 1
     assert item['product_gross_known'] == '0'
     assert item['gross_known'] is None and item['gross_missing'] == 2
+
+
+@pytest.mark.parametrize("unpriced", [False, True])
+def test_service_orders_do_not_hide_sales(unpriced):
+    from app.modules.order.distribution import summarize
+    sale = dict(net="81.90", refund="0", product_gross="15", gross=None, date="2026-12-18")
+    service = dict(sale, service_only=True, net=None, product_gross=None, refund="3")
+    orders = [sale, service, service]
+    if unpriced:
+        orders.append(dict(sale, net=None, product_gross=None))
+    result = summarize({"d": dict(orders=orders)}, 1, 20, True, len(orders))["items"][0]
+    assert result["count"] == len(orders) and result["service_count"] == 2
+    assert result["refund"] == "6" and result["gross_missing"] == 1 + int(unpriced)
+    if unpriced:
+        assert result["net"] is None and result["net_known"] == "81.90" and result["net_missing"] == 1
+    else:
+        assert result["net"] == "81.90" and result["product_gross"] == "15"
+    only = summarize({"d": dict(orders=[service])}, 1, 20, True, 1)["items"][0]
+    assert only["net"] is None and only.get("net_missing", 0) == 0 and only["service_count"] == 1

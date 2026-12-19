@@ -461,3 +461,141 @@ async def test_recent_offline_only_missing_and_not_repeated_in_same_day(daily, b
         assert q.data['offline'] == [61]
     finally:
         q.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("source", ["export", "formula"])
+async def test_cost_scope_failure_isolated_and_only_commits_watched(daily, board, source, tmp_path, capsys):
+    from openpyxl import Workbook
+    from cost_export import FIELDS
+    from check_cost import refresh_costs, watched, ScopeMismatch
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    db, session = board
+    for idx in range(1, 52):
+        await upsert_shipment(session, outbound(idx, 0), now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    api_batches = []
+
+    async def reader(params):
+        api_batches.append(len(params['io_ids']))
+        return dict(page=1, has_next=False, records=[outbound(k, 0) for k in params['io_ids']])
+
+    def download(keys, *, cost):
+        assert cost
+        if 1 in keys:
+            raise daily.BatchScopeError('scope')
+        book = Workbook()
+        book.active.append(FIELDS)
+        for k in keys:
+            book.active.append([k, '1001', 100, 'CNY', 'SKU-1', 2, 100, 0 if k == 2 else 30])
+        path = tmp_path / "cost.xlsx"
+        book.save(path)
+        book.close()
+        return path
+
+    def formula(keys):
+        if 1 in keys:
+            if source == "export":
+                pytest.fail("Do not reuse an unverified export scope")
+            raise ScopeMismatch('scope')
+        return [[str(k), '95(100-0-5)' if k == 2 else '35(100-60-5)'] for k in keys]
+
+    daily.export_batch = download
+    q = daily.RetryQueue(daily.RETRY_DIR, today=NOW.date())
+    q.save('cost', list(range(1, 52)))
+    try:
+        left = await refresh_costs(factory, NOW.date(), NOW.date(), Mock(), reader=reader,
+                                   web=formula, queue=q, export_reader=daily.cost_download if source == 'export' else None)
+        assert api_batches == [50, 1]
+        assert left == set(q.data['cost']) == {1, 2}
+        assert watched(q) == set(range(3, 52))
+        assert '返回零成本 1 笔' in capsys.readouterr().out
+    finally:
+        q.close()
+
+
+@pytest.mark.anyio
+async def test_cost_subdivision_deadline_and_auth_stop(daily):
+    from check_cost import scoped_batches, ScopeMismatch
+    fetch = Mock(side_effect=ScopeMismatch())
+    assert [v async for v in scoped_batches([1,2], fetch, Mock(), -1)] == []
+    fetch.assert_not_called()
+    assert [v async for v in scoped_batches(range(50), fetch, Mock(), None)] == []
+    assert fetch.call_count == 15
+    login = Mock(side_effect=daily.LoginRequired())
+    with pytest.raises(daily.LoginRequired):
+        async for _ in scoped_batches([1,2], login, Mock(), None):
+            pytest.fail("login failure must stop all browser requests")
+    login.assert_called_once()
+
+
+@pytest.mark.anyio
+async def test_seven_good_orders_survive_four_invisible_orders(daily):
+    from check_cost import scoped_batches, ScopeMismatch
+    good = set(range(1, 8))
+    invisible = set(range(8, 12))
+
+    def fetch(batch):
+        if invisible.intersection(batch):
+            raise ScopeMismatch()
+        return {k: 30 for k in batch}
+
+    accepted, blocked = set(), set()
+    async for batch, results in scoped_batches(good | invisible, fetch, Mock(), None):
+        if results is None:
+            assert len(batch) == 1
+            blocked.update(batch)
+        else:
+            assert not accepted.intersection(results)
+            accepted.update(results)
+    assert accepted == good
+    assert blocked == invisible
+
+
+@pytest.mark.anyio
+async def test_changed_shipment_not_counted_as_saved(daily, board, capsys):
+    from check_cost import refresh_costs, watched
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    from app.modules.shipment.model import JstShipment
+    db, session = board
+    source = outbound(1, 0)
+    await upsert_shipment(session, source, now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    real_begin = factory.begin
+    calls = 0
+
+    @asynccontextmanager
+    async def changing_begin():
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            db.query(JstShipment).one().raw_digest = 'a' * 64
+            db.commit()
+        async with real_begin() as current:
+            yield current
+
+    factory.begin = changing_begin
+    q = daily.RetryQueue(daily.RETRY_DIR, today=NOW.date())
+    try:
+        q.save('cost', [1])
+        api = AsyncMock(return_value=dict(page=1, has_next=False, records=[source]))
+        left = await refresh_costs(factory, NOW.date(), NOW.date(), Mock(), queue=q, reader=api,
+                                   web=lambda keys: [['1', '35(100-60-5)']])
+        assert left == {1} and not watched(q)
+        assert '入库复核通过 0 笔' in capsys.readouterr().out
+    finally:
+        q.close()

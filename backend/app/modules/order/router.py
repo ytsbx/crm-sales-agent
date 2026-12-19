@@ -368,6 +368,7 @@ async def list_jst_orders(
     session: AsyncSession = Depends(get_db),
     mine: bool = False,
     business_only: bool = False,
+    daily_fee: bool = False,
     group_view: Literal["all", "customers", "pending"] | None = None,
     group_overview: bool = False,
     group_key: str | None = Query(None, min_length=1, max_length=100),
@@ -387,7 +388,7 @@ async def list_jst_orders(
         visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
-        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, business_only=business_only,
+        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, business_only=business_only, daily_fee=daily_fee,
         group_view=group_view, group_key=group_key, summary_only=group_overview,
     )
     if group_view and (group_key is None or group_overview):

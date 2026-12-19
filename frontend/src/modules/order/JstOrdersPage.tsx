@@ -178,6 +178,7 @@ export default function JstOrdersPage() {
   const [onlineNo, setOnlineNo] = useState('')
   const [filters, setFilters] = useState<{date_from?: string; date_to?: string; online_no: string}>({online_no: ''})
   const [view, setView] = useState('customers')
+  const dailyFee = view === 'daily-fee'
   const distribution = view === 'distribution'
   const [ownership, setOwnership] = useState('all')
   const pending = ownership === 'pending'
@@ -214,7 +215,7 @@ export default function JstOrdersPage() {
   const params = {...filters, online_no: filters.online_no || undefined, mine, sort,
     include_cancelled: includeCancelled, group_view: ownership, page, page_size: pageSize}
   const groups = useQuery({
-    enabled: !distribution && !group,
+    enabled: !distribution && !dailyFee && !group,
     queryKey: ['jst-orders', 'groups', params],
     queryFn: ({signal}) => api.get<{items: CustomerGroup[]; count: number; total: number}>(
       '/orders/jst', params, {signal, timeout:60000}),
@@ -222,7 +223,7 @@ export default function JstOrdersPage() {
   })
   const overviewParams = {...params, page:1, page_size:1, group_overview:true}
   const overview = useQuery({
-    enabled: !distribution && !group && !!groups.data?.count,
+    enabled: !distribution && !dailyFee && !group && !!groups.data?.count,
     queryKey: ['jst-orders', 'overview', overviewParams],
     queryFn: ({signal}) => api.get<Overview>('/orders/jst', overviewParams, {signal, timeout:60000}),
     staleTime: 180000, retry:false, refetchOnWindowFocus:false,
@@ -270,15 +271,15 @@ export default function JstOrdersPage() {
     setPage(summaryPage)
   }
   const orders = useQuery({
-    enabled: !distribution && !!group,
-    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, ownership, group?.code],
+    enabled: dailyFee || (!distribution && !!group),
+    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, dailyFee, ownership, group?.code],
     queryFn: () => api.get<{
       items: JstOrder[]
       has_next: boolean
       total: number
     }>('/orders/jst', {
       ...filters, online_no: filters.online_no || undefined, page, page_size: pageSize, mine, sort,
-      include_cancelled: includeCancelled, group_view:ownership, group_key:group?.code,
+      include_cancelled: includeCancelled, daily_fee:dailyFee, group_view:dailyFee ? undefined : ownership, group_key:group?.code,
     }),
     retry: false, refetchOnWindowFocus: false,
   })
@@ -373,6 +374,7 @@ export default function JstOrdersPage() {
         }} style={{marginBottom:16}}>
           <Tabs.TabPane itemKey="customers" tab="业务订单" />
           <Tabs.TabPane itemKey="distribution" tab="分销订单" />
+          <Tabs.TabPane itemKey="daily-fee" tab="日发快递费" />
         </Tabs>
         <form className="jst-orders-filters"
           onSubmit={(event) => {
@@ -382,6 +384,7 @@ export default function JstOrdersPage() {
             const next = { date_from, date_to, online_no }
             if (page === 1 && date_from === filters.date_from && date_to === filters.date_to && online_no === filters.online_no) {
               if (distribution) void queryClient.invalidateQueries({queryKey:['jst-distributors']})
+              else if (dailyFee) void orders.refetch()
               else if (group) { void orders.refetch(); void customerSummary.refetch() }
               else { void groups.refetch(); if (groups.data?.count) void overview.refetch() }
             }
@@ -405,7 +408,7 @@ export default function JstOrdersPage() {
             <Input id="jst-order-search" value={onlineNo} onChange={setOnlineNo}
               maxLength={100} placeholder={distribution ? '分销商名称 / 编号 / 原订单号' : '客户 / 买家账号 / 订单号 / 收件人'} showClear />
           </div>
-          {!distribution && !group && <div className="jst-orders-filter-field">
+          {!distribution && !dailyFee && !group && <div className="jst-orders-filter-field">
             <span>客户归属</span>
             <Select aria-label="客户归属" value={ownership} style={{width:128}}
               optionList={[{value:'all',label:'全部'},{value:'customers',label:'已认领'},{value:'pending',label:'待认领'}]}
@@ -420,7 +423,7 @@ export default function JstOrdersPage() {
         {distribution ? <DistributorOrders params={{date_from:filters.date_from,date_to:filters.date_to,
           keyword:filters.online_no || undefined, mine, include_cancelled:includeCancelled, page, page_size:pageSize}}
           change={setPage} resize={size => {setPageSize(size); setPage(1)}} /> : <>
-        {!group ? <>
+        {!group && !dailyFee ? <>
           {groups.error && <Banner type="warning" description={groups.error.message} />}
           {groups.data && <div className="customer-overview">
             <div>客户及买家（组）<strong>{groups.data.total.toLocaleString('zh-CN')}</strong></div>
@@ -464,13 +467,13 @@ export default function JstOrdersPage() {
               onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size); setPage(1)}} />
           </div>}
         </> : <>
-        <div className="jst-group-heading">
+        {group ? <div className="jst-group-heading">
           <Button theme="borderless" size="small" onClick={backToGroups}>← 返回{pending ? '待认领客户' : '客户汇总'}</Button>
           <strong>{group.name}</strong>
           {canClaim && group.code.startsWith('buyer:') && orders.data?.items[0] &&
             claimableBatches(orders.data.items[0]).length > 0 &&
             <Button size="small" theme="solid" onClick={()=>openClaim([orders.data!.items[0]])}>认领此买家</Button>}
-        </div>
+        </div> : <Banner type="info" description="日发快递费只统计建单数量，不计入销售金额和利润。" />}
         {customerSummary.isError && <Banner type="warning" description="客户金额汇总加载失败，请重新查询" />}
         {current && <div className="customer-overview">
           <div>下单店铺<strong className="customer-shop-names">{current.shops?.join('、') || '待确认'}</strong></div>
@@ -492,7 +495,7 @@ export default function JstOrdersPage() {
           </div>}
         </div>}
         {!orders.isError && <div className="jst-orders-scroll"><Table<JstOrder> className="jst-orders-table" size="small" rowKey="order_id" dataSource={orders.data?.items ?? []}
-          rowSelection={canClaim && !group.code.startsWith('buyer:') ? {
+          rowSelection={canClaim && group && !group.code.startsWith('buyer:') ? {
             selectedRowKeys: selectedKeys,
             onChange: (keys) => setSelectedKeys(keys as (string | number)[]),
             getCheckboxProps: (row: JstOrder) => ({
@@ -528,7 +531,7 @@ export default function JstOrdersPage() {
                         {secondary[0] || '暂无客户线索'}{secondary.length > 1 ? `（另 ${secondary.length - 1} 条）` : ''}
                       </span>
                     )}
-                    {!group.code.startsWith('buyer:') && (canClaim && hasBatch
+                    {group && !group.code.startsWith('buyer:') && (canClaim && hasBatch
                       ? <button type="button" className="jst-orders-claim-link" onClick={() => openClaim([row])}>认领客户</button>
                       : <span className="jst-orders-muted">{hasBatch ? '待认领' : '暂无可认领批次'}</span>)}
                   </div>

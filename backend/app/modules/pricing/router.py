@@ -81,7 +81,7 @@ async def get_packing_cost(
 ):
     sku = (await session.execute(
         select(Sku).join(Product, Product.id == Sku.product_id).where(
-            Sku.id == sku_id, Sku.deleted_at.is_(None), Product.deleted_at.is_(None)
+            Sku.id == sku_id, Sku.in_catalog(), Product.deleted_at.is_(None)
         )
     )).scalar_one_or_none()
     if sku is None:
@@ -367,7 +367,7 @@ async def list_price_rules(
 ):
     stmt = select(PriceRule).join(Sku, Sku.id == PriceRule.sku_id)
     # 软删 SKU 上的价目不再列出（§7.3 复审：与专属价列表同一份有效引用条件）
-    stmt = stmt.where(Sku.deleted_at.is_(None))
+    stmt = stmt.where(Sku.in_catalog())
     if sku_id:
         stmt = stmt.where(PriceRule.sku_id == sku_id)
     if keyword:
@@ -783,7 +783,7 @@ async def list_customer_price_rules(
     stmt = select(CustomerPriceRule)
     # 软删 SKU 上的专属价同样是"失效引用"，与指定客户分支同口径
     stmt = stmt.where(
-        CustomerPriceRule.sku_id.in_(select(Sku.id).where(Sku.deleted_at.is_(None)))
+        CustomerPriceRule.sku_id.in_(select(Sku.id).where(Sku.in_catalog()))
     )
     if customer_id:
         # 指定客户也不能绕过：走与增删改**同一份判据**
@@ -808,7 +808,7 @@ async def list_customer_price_rules(
             .join(Product, Product.id == Sku.product_id)
             .where(
                 Sku.id == CustomerPriceRule.sku_id,
-                Sku.deleted_at.is_(None),
+                Sku.in_catalog(),
                 Product.deleted_at.is_(None),
                 or_(
                     Sku.sku_code.ilike(like),
@@ -1774,7 +1774,7 @@ async def _scope_pricing_history(session, user, stmt, audit_model):
         sku_id = source_id("sku_id", model, model.sku_id)
         source = (select(Sku.id).join(Product, Product.id == Sku.product_id)
                   .where(Sku.id == sku_id,
-                         Sku.deleted_at.is_(None), Product.deleted_at.is_(None)))
+                         Sku.in_catalog(), Product.deleted_at.is_(None)))
         conditions.append(allow(kind, source, [], is_admin or user.has("product:view")))
     return stmt.where(or_(*conditions))
 
@@ -1950,7 +1950,7 @@ async def products_for_pricing(
         await session.execute(
             select(Sku, Product.name, Product.source_image_url)
             .join(Product, Product.id == Sku.product_id)
-            .where(Sku.deleted_at.is_(None), Sku.status == "active")
+            .where(Sku.in_catalog(), Sku.status == "active")
             .order_by(Sku.id.asc())
         )
     ).all()

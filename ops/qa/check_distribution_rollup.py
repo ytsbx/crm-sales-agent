@@ -71,6 +71,17 @@ async def check(n):
         await sql("UPDATE jst_shipments SET status='Cancelled' WHERE io_id=1")
         await drain()
         assert (await fetch(summary_only=True))["count"] == n-1
+        await sql("UPDATE jst_shipments SET order_type='补发订单,供销Plus' WHERE io_id=2")
+        await sql("UPDATE jst_shipments SET order_type='换货订单,供销Plus' WHERE io_id=3")
+        await sql("UPDATE jst_orders SET payload=(payload::jsonb - 'amount')::json WHERE order_id=4")
+        live = await fetch(summary_only=True, page_size=100)
+        await drain()
+        cached = await fetch(summary_only=True, page_size=100)
+        assert live == cached
+        groups = {g["code"]: g for g in cached["items"]}
+        assert groups["3"]["service_count"] == groups["4"]["service_count"] == 1
+        assert groups["5"]["net_missing"] == 1
+        assert any(o["service_only"] for o in (await fetch(detail_code="3"))["items"])
         await s.rollback()
         if n >= 1000:
             # Isolate read performance from source ingestion and the initial backfill.

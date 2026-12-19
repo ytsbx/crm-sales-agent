@@ -150,6 +150,57 @@ async def lookup(params, wanted, check):
     raise ValueError('订单接口分页未完成，禁止转网页')
 
 
+async def split_snapshots(session, found, missing, shops):
+    """Recover missing source rows only. The board still checks siblings before counting."""
+    candidates = {}
+    for oid, row in found.items():
+        if (row.get("is_split") is True and row.get("status") == "Sent"
+                and not any(row.get(k) for k in ("original_order_id", "service_parent_id", "merged_split",
+                                                 "is_merge", "payment_conflict", "unsupported_currency"))
+                and row.get("currency") in (None, "", "CNY")
+                and row.get("source_group") and row.get("split_receipt") and row.get("split_tracking")
+                and row.get("online_order_no") in missing[oid] and row.get("shop_id")
+                and business_channel(row, shops) == "供销分销"
+                and {v.strip() for v in row["order_type"].split(",")} == {"普通订单", "供销Plus"}
+                and paid_value(row.get("amount")) is not None
+                and paid_value(row["amount"]) == paid_value(row.get("paid_amount"))):
+            candidates[oid] = row
+    if not candidates:
+        return []
+    receipts = [r["split_receipt"] for r in candidates.values()]
+    tracking = [r["split_tracking"] for r in candidates.values()]
+    taken = set()
+    for oid, receipt, number in await session.execute(select(
+            JstOrder.order_id, JstOrder.q_split_receipt, JstOrder.payload["split_tracking"].as_string()
+    ).where(or_(JstOrder.order_id.in_(candidates.keys()), JstOrder.q_split_receipt.in_(receipts),
+                JstOrder.payload["split_tracking"].as_string().in_(tracking)))):
+        taken.add(oid)
+        for key, row in candidates.items():
+            if receipt == row["split_receipt"] or number == row["split_tracking"]:
+                taken.add(key)
+    matches = {}
+    for ship in await session.scalars(select(JstShipment).where(
+            JstShipment.status == "Confirmed", JstShipment.io_date.is_not(None),
+            or_(JstShipment.o_id.in_(candidates.keys()), JstShipment.q_l_id.in_(tracking)))):
+        number = str((ship.raw or {}).get("l_id") or "")
+        if number in tracking:
+            matches.setdefault(number, []).append(ship)
+    verified = []
+    for oid, row in candidates.items():
+        number = row["split_tracking"]
+        slips = matches.get(number, [])
+        if (oid in taken or receipts.count(row["split_receipt"]) != 1 or tracking.count(number) != 1
+                or len(slips) != 1):
+            continue
+        ship = slips[0]
+        if (ship.o_id == oid and str(ship.shop_id) == str(row["shop_id"])
+                and ship.so_id == row["online_order_no"]
+                and {v.strip() for v in (ship.order_type or "").split(",")} == {"普通订单", "供销Plus"}
+                and (ship.pay_amount is None or ship.pay_amount == paid_value(row["amount"]))):
+            verified.append(row)
+    return verified
+
+
 async def browser_candidates(ids, *, persist=True, check=lambda: None, reuse_client=False):
     """Recheck every candidate, including explicit CLI IDs. Zero is a valid payment."""
     cached = {}
@@ -192,6 +243,11 @@ async def browser_candidates(ids, *, persist=True, check=lambda: None, reuse_cli
                     raise extra
                 merge_amounts(found, extra)
         found_for_import = [item for item in found.values() if not excluded(item)]
+        if persist and any(r.get("is_split") for r in found.values()):
+            async with SessionLocal.begin() as session:
+                splits = await split_snapshots(session, found, missing, shops)
+                if splits:
+                    await import_shipped_orders(session, splits, captured_at=captured, offline_shop_ids=shops)
         if found_for_import and persist:
             if any(business_channel(row, shops) != '供销分销' for row in found_for_import):
                 raise ValueError('订单渠道与供销出库不符，停止本批')

@@ -12,6 +12,22 @@ async def refresh_batch(session, limit=5000):
     if not events:
         return 0
     roots = {e.oid for e in events}
+    # A later parent, reused payment or waybill can invalidate a previously counted split.
+    siblings = await session.scalars(text("""
+        WITH changed AS (
+            SELECT q_source_group AS grp, q_split_receipt AS receipt
+            FROM jst_orders WHERE order_id=ANY(CAST(:ids AS bigint[]))
+        ), tracks AS (
+            SELECT q_l_id FROM jst_shipments
+            WHERE o_id=ANY(CAST(:ids AS bigint[])) AND q_l_id NOT IN ('', '-', '0')
+        )
+        SELECT order_id FROM jst_orders
+        WHERE q_is_split='true' AND (
+            q_source_group IN (SELECT grp FROM changed WHERE grp IS NOT NULL)
+            OR q_split_receipt IN (SELECT receipt FROM changed WHERE receipt IS NOT NULL)
+            OR payload->>'split_tracking' IN (SELECT q_l_id FROM tracks))
+    """), {"ids": list(roots)})
+    roots.update(siblings)
     # A freight bill may belong to a split or to a replacement shipment.
     for _ in range(2):
         extra = await session.execute(text("""
@@ -84,6 +100,26 @@ async def refresh():
                 break
 
 
+async def service_roots(session, where, args):
+    """Classify only unpriced roots. Require every confirmed batch to be a service."""
+    from .distribution import service_type
+    from .jst_order_store import grouped_outbound, shipment_order_key
+    from app.modules.shipment.model import JstShipment
+
+    missing = dict((await session.execute(text(
+        f"SELECT root,batches FROM drp_fact {where} AND net IS NULL"), args)).all())
+    if not missing:
+        return []
+    counts = {}
+    for pos in range(0, len(missing), 2000):
+        stmt = grouped_outbound(list(missing)[pos:pos+2000], include_cancelled=False)
+        stmt = stmt.with_only_columns(shipment_order_key(), JstShipment.order_type).order_by(None)
+        for root, kind in await session.execute(stmt):
+            if service_type(kind):
+                counts[root] = counts.get(root, 0) + 1
+    return [root for root, count in counts.items() if count == missing[root]]
+
+
 async def cached_page(session, start, end, page, size, detail_code):
     if session.get_bind().dialect.name != 'postgresql':
         return None
@@ -105,6 +141,10 @@ async def cached_page(session, start, end, page, size, detail_code):
         """), args)
         items = [dict(id=str(r.root), date=r.day.isoformat(), batches=r.batches,
                       product_gross=None if r.product_gross is None else str(r.product_gross), **money(r)) for r in result]
+        services = set(await service_roots(session, "WHERE root=ANY(CAST(:ids AS bigint[]))",
+                                            {"ids": [int(item["id"]) for item in items]})) if items else set()
+        for item in items:
+            item["service_only"] = int(item["id"]) in services
         count = await session.scalar(text(f"SELECT count(*) FROM drp_fact {where}"), args)
         return dict(items=items, total=count)
     result = await session.execute(text(f"""
@@ -121,16 +161,20 @@ async def cached_page(session, start, end, page, size, detail_code):
     if items:
         # One aggregate for visible distributors only, never load individual orders into Python.
         fields = ("net", "product_gross", "gross")
-        columns = ", ".join(f"sum({f}) AS {f}, count(*)-count({f}) AS {f}_missing" for f in fields)
+        columns = ", ".join(f"sum({f}) AS {f}, count(*) FILTER (WHERE {f} IS NULL AND NOT service_only) AS {f}_missing" for f in fields)
         visible = {item["code"] or "": item for item in items}
         period = " AND day BETWEEN :lo AND :hi" if start else ""
+        scope = f"WHERE code=ANY(CAST(:codes AS text[])) {period}"
+        params = {**args, "codes": list(visible)}
+        params["services"] = await service_roots(session, scope, params)
         rows = await session.execute(text(f"""
-            SELECT code, {columns} FROM (
-              {facts} WHERE code=ANY(CAST(:codes AS text[])) {period}
-            ) scoped GROUP BY code
-        """), {**args, "codes": list(visible)})
+            SELECT code, count(*) FILTER (WHERE service_only) AS service_count, {columns}
+            FROM (SELECT scoped.*, root=ANY(CAST(:services AS bigint[])) AS service_only
+                  FROM ({facts} {scope}) scoped) classified GROUP BY code
+        """), params)
         for row in rows.mappings():
             item = visible[row["code"]]
+            item["service_count"] = row["service_count"]
             for field in fields:
                 missing = row[field + "_missing"]
                 value = None if row[field] is None else str(row[field])

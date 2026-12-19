@@ -90,4 +90,8 @@ async function main(ids){
      !ids.every(id=>/^[1-9]\d{0,17}$/.test(id))) throw Error('订单范围异常')
   console.log(JSON.stringify(await read(ids)))
 }
-if(require.main===module)main(process.argv.slice(2)).catch(()=>{console.error('聚水潭商品成本核对未完成');process.exitCode=1})
+if(require.main===module)main(process.argv.slice(2)).catch(e=>{
+  const scopeErrors = ['未找到：指定订单的结果数', '内部订单号筛选值不一致',
+    '未找到：对应的可见内部订单号', '订单范围未核实']
+  console.error(e.message.includes('登录已失效') ? '登录已失效' : '聚水潭商品成本核对未完成')
+  process.exitCode = scopeErrors.includes(e.message) ? 42 : 1})
