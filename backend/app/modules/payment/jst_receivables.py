@@ -370,6 +370,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         if root not in unlinked_roots and needs_supply_export(data, slips):
             export_ids.add(root)
     exports = await exported_supply_totals(session, export_ids)
+    from app.modules.payment.jst_exceptions import verified, REFUND
+    exceptions = await verified(session, ids, snapshots, exports)
     from app.modules.order.jst_paid import monthly_web_dues
     web_due = await monthly_web_dues(session, [oid for oid in ids if oid not in snapshots
                                               and len(batch_map[oid]) == 1 and monthly_order({}, batch_map[oid])])
@@ -456,6 +458,14 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             elif monthly:
                 # Partial monthly payments are not registered in JST.
                 settlement, balance = "未结清", None
+        proof = exceptions.get(root)
+        if proof and not invalid_currency and not linked[root] and not settled and root not in unlinked_roots:
+            settlement = proof["status"]
+            amount = Decimal(proof.get("amount", "0"))
+            balance = ZERO
+            issues.clear()
+            if settlement == REFUND:
+                refunds[root] = amount
         if not details:
             if ledger:
                 if balance is not None:

@@ -44,7 +44,7 @@ class RetryQueue:
                 data = json.loads(self.path.read_text())
                 if isinstance(data, dict):
                     self.attempts = data.pop("_retry", {})
-                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline"})
+                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline", "exceptions"})
                         or any(not isinstance(ids, list) or any(type(k) is not int or not 0 < k < 2**63
                                for k in ids) for ids in data.values())):
                     raise ValueError("供销续查清单格式异常")
@@ -157,6 +157,10 @@ class LoginRequired(RuntimeError):
     pass
 
 
+class ExportCooldown(RuntimeError):
+    pass
+
+
 class BatchScopeError(RuntimeError):
     pass
 
@@ -189,7 +193,7 @@ def export_batch(batch, *, cost=False):
                                                 "未找到：对应的可见内部订单号")):
             raise BatchScopeError("聚水潭筛选范围未通过校验")
         if "冷却" in message:
-            raise RuntimeError("聚水潭导出冷却中，本次已停止")
+            raise ExportCooldown("聚水潭导出冷却中，保留队列等下轮重试")
         for reason in ("内部订单号筛选值不一致", "未找到：指定订单的结果数",
                        "未找到：对应的可见内部订单号", "未找到：订单菜单",
                        "未找到：订单表", "未找到：导出已筛订单", "未找到：导出确认说明",
@@ -468,6 +472,13 @@ async def main():
             print(f"开始网页核对 {len(batch)} 笔", flush=True)
             try:
                 raw = await asyncio.to_thread(export_batch, batch)
+            except ExportCooldown as exc:
+                if not queue:
+                    raise
+                print(str(exc), flush=True)
+                if pending_failed or deferred:
+                    raise RuntimeError("另有待核验任务未完成")
+                return
             except BatchScopeError:
                 if len(batch) <= FALLBACK_BATCH_SIZE:
                     if queue:
@@ -532,9 +543,15 @@ async def main():
             if not args.hourly:
                 # A 45-minute service budget includes login, resource waits and final cleanup.
                 await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
+            if args.hourly and time.monotonic() + 260 < cost_deadline:
+                from receivable_check import refresh
+                await refresh(SessionLocal, wait_capacity, queue=queue)
             costs_ready = False
-            await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
-                                deadline=cost_deadline, export_reader=cost_download)
+            try:
+                await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
+                                    deadline=cost_deadline, export_reader=cost_download)
+            except ExportCooldown as exc:
+                print("成本补查", str(exc), flush=True)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:

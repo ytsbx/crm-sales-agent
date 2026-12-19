@@ -189,6 +189,7 @@ def parse_page(result, page):
             **({"crm_tax_note": tax_notes[0]} if len(tax_notes) == 1 and cny else {}),
             **({"lc_id": row["lc_id"]} if isinstance(row.get("lc_id"), str) else {}),
             **service_link(row),
+            **({"has_merge_or_payment": True} if row.get("is_merge") or row.get("pays") else {}),
             **({"replacement_only": True} if replacement_only(row) else {}),
             **split_evidence(row),
             **sales_review(row),
