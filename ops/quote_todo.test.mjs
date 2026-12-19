@@ -150,7 +150,7 @@ test('已发送未答复：等客户，不再提示发送', () => {
   assert.equal(currentStage(todos), 'sent')
 })
 
-test('客户已接受：提示在聚水潭录单', () => {
+test('客户已接受：提示线下大货和定制订单的 CRM 下单入口', () => {
   const { quoteTodos, currentStage } = load()
   const todos = quoteTodos({
     ...base,
@@ -161,7 +161,7 @@ test('客户已接受：提示在聚水潭录单', () => {
   assert.deepEqual(keys(todos), ['record_in_jst'])
   assert.equal(currentStage(todos), 'accepted')
   assert.equal(todos[0].action, null)
-  assert.match(todos[0].reason, /聚水潭/)
+  assert.match(todos[0].reason, /线下大货和定制订单.*CRM 下单.*收货信息.*店铺/)
 })
 
 test('客户已拒绝：终态，不再提示任何推进动作', () => {
