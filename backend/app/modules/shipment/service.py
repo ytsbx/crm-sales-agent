@@ -1997,14 +1997,25 @@ async def _verified_split_dues(session, rows, snapshots, first, supply):
     ))).all()) if parents else set()
     shipments = (await session.execute(select(JstShipment.o_id, JstShipment.q_l_id)
         .where(JstShipment.q_l_id.in_(tracking), *_board_filters(None)))).all()
+    # Each receipt and tracking number must belong to this order alone.
+    # Index once so reviewing thousands of splits does not scan all peers per row.
+    from collections import defaultdict
+    by_tracking, by_receipt, by_group = defaultdict(set), defaultdict(set), defaultdict(list)
+    for other, number in shipments:
+        by_tracking[number].add(other)
+    for other, value in others:
+        receipt, group = value.get("split_receipt"), value.get("source_group")
+        if isinstance(receipt, str):
+            by_receipt[receipt].add(other)
+        if isinstance(group, str):
+            by_group[group].append((other, value))
     result = {}
     for oid, d in candidates.items():
-        if any(other != oid and number == d["split_tracking"] for other, number in shipments):
+        if not isinstance(d["split_receipt"], str) or not isinstance(d["source_group"], str):
             continue
-        if any(other != oid and v.get("split_receipt") == d["split_receipt"] for other, v in others):
+        if by_tracking[d["split_tracking"]] - {oid} or by_receipt[d["split_receipt"]] - {oid}:
             continue
-        siblings = [(other, v) for other, v in others
-                    if other != oid and v.get("source_group") == d["source_group"]]
+        siblings = [(other, v) for other, v in by_group[d["source_group"]] if other != oid]
         if siblings and d.get("merged_split"):
             if not await _zero_replacement_group(session, oid, d, siblings):
                 continue
