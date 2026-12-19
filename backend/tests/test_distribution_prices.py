@@ -1,0 +1,61 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+from app.modules.analytics.distribution_prices import price_index, check_prices
+
+now = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def line(code='A', freight='700', day=0):
+    version = SimpleNamespace(id=day, accepted_at=now + timedelta(days=day),
+                              valid_until_snapshot=None, logistics_amount=Decimal(freight))
+    return version, 'Q1', SimpleNamespace(sku_code_snapshot=code, quantity=100, quoted_price=42)
+
+
+def check(rows, values):
+    pairs = [({'id': str(i), 'freight': '42'}, {'code': 'A', 'qty': '1', 'price': v})
+             for i, v in enumerate(values)]
+    times = {r['id']: now for r, _ in pairs}
+    return check_prices(pairs, set(times), times, price_index(rows))
+
+
+def test_reuse_inclusive_price_without_order_freight_or_quantity_match():
+    result = check([line(), line(day=1, freight='100')], ['49', '48', '50'])
+    assert result['checked'] == 3 and result['mismatches'] == 2
+    assert result['example']['expected'] == '49.00'
+
+
+def test_no_quote_no_alert():
+    assert check([line('B')], ['49']) == dict(checked=0, unavailable=0, mismatches=0, example=None)
+
+
+def test_shared_freight_not_guessed():
+    assert check([line(), line('B')], ['49'])['unavailable'] == 1
+    assert check([line('A', '0'), line('B', '0')], ['42'])['checked'] == 1
+
+
+def test_missing_price_and_non_distribution():
+    assert check([line()], [None])['unavailable'] == 1
+    assert not check_prices([({'id': '1'}, {})], set(), {'1': now}, price_index([line()]))['checked']
+
+
+def test_quote_lookup_in_isolated_db():
+    import asyncio
+    from app.modules.product import model  # noqa: F401
+    from sqlalchemy.orm import Session
+    from conftest import make_engine, SyncSessionAsAsync
+    from app.modules.analytics.distribution_prices import customer_prices
+    from app.modules.quote.model import Quote, QuoteVersion, QuoteItem
+
+    with Session(make_engine()) as db:
+        for table in (Quote, QuoteVersion, QuoteItem):
+            table.__table__.create(db.get_bind(), checkfirst=True)
+        db.add(Quote(id=1, quote_no='Q1', customer_id=3, owner_id=4, status='accepted'))
+        db.add(QuoteVersion(id=1, quote_id=1, version_no=1, created_at=now, accepted_at=now, logistics_amount=700))
+        db.add(QuoteItem(id=1, quote_version_id=1, sku_code_snapshot='A', quantity=100, quoted_price=42))
+        db.flush()
+        session = SyncSessionAsAsync(db)
+        assert not asyncio.run(customer_prices(session, 3, [5]))
+        assert not asyncio.run(customer_prices(session, 2, None))
+        assert asyncio.run(customer_prices(session, 3, [4]))['A'][0][-1] == 49

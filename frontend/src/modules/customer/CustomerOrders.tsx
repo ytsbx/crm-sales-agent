@@ -11,7 +11,11 @@ import './customer-orders.css'
 type Amount = string | null
 type Figures = { product_gross: Amount; net_sales: Amount; gross: Amount }
 type Product = { code: string; name: string; qty: Amount; price: Amount; quote: Amount; difference: Amount }
-type Summary = Product & Figures & { source_image_url?: string | null; date: string; count: number }
+type PriceCheck = {
+  checked: number; mismatches: number; unavailable: number
+  example: { order: string; number: string; actual: string; expected: string } | null
+}
+type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
 type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
 type Report = Figures & { latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
@@ -22,6 +26,19 @@ const difference = (p: Product) => p.difference == null ? null :
   <small className={Number(p.difference) < 0 ? 'co-lower' : ''}>
     {Number(p.difference) === 0 ? '同价' : (Number(p.difference) > 0 ? '高 ' : '低 ') + price(p.difference.replace(/^-/, ''))}
   </small>
+function priceCheck(_: unknown, p: Summary) {
+  const check = p.price_check
+  if (!check || !(check.checked || check.unavailable)) return '—'
+  const e = check.example
+  return <div>
+    {e ? <>
+      <strong className="co-lower">{check.mismatches} 单有价差</strong>
+      <div>成交 {price(e.actual)} · 含运报价 {price(e.expected)}</div>
+      <small>订单 {e.order} · 报价 {e.number}</small>
+    </> : check.checked > 0 && <span>{check.checked} 单同价</span>}
+    {check.unavailable > 0 && <div><small>{check.unavailable} 单无法确定单价</small></div>}
+  </div>
+}
 const figures = [
   { title: '销售净额', dataIndex: 'net_sales', render: money, align: 'right' as const },
   { title: '毛利', dataIndex: 'gross', render: money, align: 'right' as const },
@@ -89,6 +106,8 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
           ...(d.has_distribution ? [
             {title:'累计销量',dataIndex:'qty',render:qty},
             {title:'订单数',dataIndex:'count'},
+            ...(quotes && d.products.some(p => p.price_check?.checked || p.price_check?.unavailable)
+              ? [{title:'分销核价',render:priceCheck}] : []),
             figures[0],
             {title:'商品毛利',dataIndex:'product_gross',render:money,align:'right' as const},
             {title:'最近建单',dataIndex:'date'},
@@ -101,7 +120,8 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
           ]),
         ]} />
       <small>{d.has_distribution
-        ? '商品毛利为销售净额减去商品成本，未扣实际运费。多款商品同单时，无法分摊的金额只计入总览。'
+        ? <>商品毛利为销售净额减去商品成本，未扣实际运费。多款商品同单时，无法分摊的金额只计入总览。
+          {quotes && ' 分销只核对含基础运费的单价，另收运费不计。多笔价差展示最近一例。'}</>
         : <>多款商品同单时，销售净额和毛利计入总览{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</>}</small>
       {!!d.orders.length && <>
       <div className="co-row" id="co-records"><strong>{d.has_distribution ? '非分销订单记录' : '订单记录'}{active && ' · '+active.name}</strong>

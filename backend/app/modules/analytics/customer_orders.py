@@ -4,6 +4,9 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
+from app.core.timebase import to_business
+from .distribution_prices import customer_prices, check_prices
+
 from app.modules.order.jst_order_store import JstOrder, grouped_outbound
 from app.modules.order.jst_quotes import priced_quantities, quantities
 from app.modules.order.sku_margin import has_zero_cost_sale
@@ -29,6 +32,7 @@ def total(rows, key):
 async def order_prices(session, roots, customer_id, owners, can_quote):
     actual, quoted, single = {}, {}, {}
     linked, supply = set(), set()
+    times = {}
     for pos in range(0, len(roots), 500):
         chunk = roots[pos:pos+500]
         orders = (await session.scalars(select(JstOrder).where(JstOrder.order_id.in_(chunk)))).all()
@@ -58,6 +62,8 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
                 lines[line.quote_version_id].append((line.sku_code_snapshot, line.quantity, line.quoted_price))
         for order in orders:
             root, p = order.order_id, order.payload
+            if can_quote and root not in blocked and order.ordered_at:
+                times[str(root)] = to_business(order.ordered_at)
             items = p.get('items') or []
             if (root in blocked or p.get('unsupported_currency') or p.get('currency') not in (None, 'RMB', 'CNY')
                     or p.get('is_split') or p.get('original_order_id')
@@ -72,7 +78,7 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
             if (ref and order.quote_customer_id == customer_id and actual[root]
                     and quantities((k, n) for k, n, _ in goods) == quantities((k, n) for k, n, _ in ref)):
                 quoted[root] = prices(ref)
-    return actual, quoted, single, linked, supply
+    return actual, quoted, single, linked, supply, times
 
 
 async def customer_orders(session, ships, details, customer_id, owners, user):
@@ -98,7 +104,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             supply.add(root)
         orders[root].append(detail)
         months[detail['created'][:7]].append(detail)
-    actual, quoted, single, root_links, root_supply = await order_prices(
+    actual, quoted, single, root_links, root_supply, times = await order_prices(
         session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'))
     # Classify the whole order, keeping linked quotes in business details.
     hidden = {str(k) for k in (supply | root_supply) - linked - root_links}
@@ -144,12 +150,13 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             rows = await session.execute(select(Sku.sku_code, Sku.source_image_url).where(
                 Sku.deleted_at.is_(None), Sku.sku_code.in_(codes[pos:pos + 500])))
             images.update(dict(rows.all()))
+    index = await customer_prices(session, customer_id, owners) if hidden and user.has('quote:view') else {}
     summaries = []
     for pairs in grouped.values():
         latest, product = pairs[0]
         standalone = all(rec['id'] in attributable for rec, _ in pairs)
         amounts = [rec for rec, _ in pairs] if standalone else []
-        summaries.append({**product, 'source_image_url': images.get(product['code']), 'date': latest['date'], 'count': len(pairs),
+        summaries.append({**product, 'price_check': check_prices(pairs, hidden, times, index) if index else None, 'source_image_url': images.get(product['code']), 'date': latest['date'], 'count': len(pairs),
                           'qty': total([item for _, item in pairs], 'qty'),
                           'product_gross': total(amounts, 'product_gross'),
                           'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
