@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Banner, Button, Checkbox, DatePicker, Input, Table,
+  Banner, Button, Checkbox, DatePicker, Input, Table, Tabs,
 } from '@douyinfe/semi-ui'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -25,6 +25,8 @@ interface JstOrder {
   shop: string | null
   ordered_at: string | null
   first_shipped_at: string | null
+  quote_refs?: { quote_id: number; quote_no: string; version_id: number; version_no: number }[]
+  from_quote: boolean
   has_order_snapshot: boolean
   status: string | null
   channel: string
@@ -106,20 +108,21 @@ export default function JstOrdersPage() {
   const [filters, setFilters] = useState<{date_from?: string; date_to?: string; online_no: string}>({online_no: ''})
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useRememberedPageSize()
+  const [quoteTab, setQuoteTab] = useState('matched')
   const [mine, setMine] = useState(false)
   const [includeCancelled, setIncludeCancelled] = useState(false)
   const sort = 'newest'
   const { can } = usePermissions()
   const [linksOpen, setLinksOpen] = useState(false)
   const orders = useQuery({
-    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, 'quote-submissions', currentUser?.id],
+    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, 'quote-match', quoteTab, currentUser?.id],
     queryFn: ({signal}) => api.get<{
       items: JstOrder[]
       has_next: boolean
       total: number
     }>('/orders/jst', {
       ...filters, online_no: filters.online_no || undefined, page, page_size: pageSize, mine, sort,
-      include_cancelled: includeCancelled,
+      include_cancelled: includeCancelled, quote_matched: quoteTab === 'matched',
     }, {signal}),
     staleTime:30000, retry: false, refetchOnWindowFocus: false,
   })
@@ -141,8 +144,12 @@ export default function JstOrdersPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="订单中心" subtitle="仅显示从报价中心下单并已出库的订单，其他交易请在客户档案查看" />
+      <PageHeader title="订单中心" subtitle="查看已出库的线下订单和报价转单，分销数据请到客户档案查看" />
       <SectionCard className="jst-orders-card auto-height">
+        <Tabs activeKey={quoteTab} onChange={key => { setQuoteTab(key); setPage(1) }}>
+          <Tabs.TabPane itemKey="matched" tab="已匹配报价" />
+          <Tabs.TabPane itemKey="unmatched" tab="未匹配报价" />
+        </Tabs>
         <form className="jst-orders-filters"
           onSubmit={(event) => {
             event.preventDefault()
@@ -185,11 +192,20 @@ export default function JstOrdersPage() {
         {!orders.isError && <div className="jst-orders-scroll"><Table<JstOrder> className="jst-orders-table" size="small" rowKey="order_id" dataSource={orders.data?.items ?? []}
           loading={orders.isLoading} pagination={false} empty={mine || scope === 'self'
             ? '当前条件下没有归属给你的订单'
-            : filters.online_no || filters.date_from ? '没有符合条件的报价转单' : '暂无已出库的报价转单。历史交易请到客户档案查看'}
+            : filters.online_no || filters.date_from ? '没有符合条件的订单' : quoteTab === 'matched' ? '暂无已匹配报价的订单' : '暂无未匹配报价的订单'}
           columns={[
-            { title: '订单号', dataIndex: 'order_id', width: 120,
+            { title: can('quote:view') ? '订单号 / 对应报价' : '订单号', dataIndex: 'order_id', width: can('quote:view') ? 184 : 120,
               render: (value: string, row: JstOrder) =>
-                <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link> },
+                <div>
+                  <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link>
+                  {can('quote:view') && (quoteTab === 'unmatched'
+                    ? <div><Link to={`/orders/jst/${row.order_id}`}>核对报价</Link></div>
+                    : row.quote_refs?.length ? row.quote_refs.map(ref =>
+                      <div key={ref.version_id}><Link to={`/quotes/${ref.quote_id}?version=${ref.version_id}`}>
+                        {ref.quote_no} · V{ref.version_no}
+                      </Link></div>)
+                    : <div className="jst-orders-muted">报价详情不可用</div>)}
+                </div> },
             { title: '客户', dataIndex: 'customer_name',
               render: (_: string | null, row: JstOrder) => {
                 if (row.customer_name) {
@@ -240,7 +256,7 @@ export default function JstOrdersPage() {
               width: 116, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
             ...(can('payment:view') ? [{
               title: '回款', width: 98, render: (_: unknown, row: JstOrder) =>
-                row.origin === 'jst' && !CANCELLED_STATUS[row.status ?? '']
+                row.origin === 'jst' && row.from_quote && !CANCELLED_STATUS[row.status ?? '']
                   ? <Link to={`/receivables?order=${row.order_id}`}>查看回款</Link> : '—',
             }] : []),
           ]} /></div>}

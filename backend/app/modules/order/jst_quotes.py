@@ -312,3 +312,60 @@ async def linked_orders(session, version_id, user):
         if (await resolve(session, root, user=user))['linked']:
             result.append(str(root))
     return result
+
+
+async def list_quote_refs(session, batches, owners):
+    """Load visible accepted versions once per page, including verified receipts before snapshot sync."""
+    from sqlalchemy import String, cast
+    from app.core.audit import AuditLog
+
+    groups = defaultdict(list)
+    for root, batch in batches:
+        groups[root].append(batch)
+    if owners is not None and groups:
+        visible = {b.id for _, b in batches}
+        for root, batch in (await session.execute(grouped_outbound(list(groups)))).all():
+            if batch.id not in visible:
+                groups.pop(root, None)
+    if not groups:
+        return {}
+    ids = set(groups) | {b.o_id for group in groups.values() for b in group}
+    links = {oid: (vid, customer) for oid, vid, customer in (await session.execute(
+        select(JstOrder.order_id, JstOrder.quote_version_id, JstOrder.quote_customer_id)
+        .where(JstOrder.order_id.in_(ids), JstOrder.quote_version_id.is_not(None))
+    )).all()}
+    refs = defaultdict(set)
+    for root, group in groups.items():
+        customers = {b.customer_id for b in group}
+        for oid in {root, *(b.o_id for b in group)}:
+            if oid in links:
+                vid, customer = links[oid]
+                if customer and customers == {customer}:
+                    refs[root].add((vid, customer, None))
+    receipt_id = cast(AuditLog.after_data["order_id"].as_string(), String)
+    receipts = select(receipt_id, AuditLog.business_id, AuditLog.after_data["version_id"].as_string()).where(
+        AuditLog.business_type == "quote", AuditLog.action == "jst_order_submission_verified",
+        AuditLog.business_id.is_not(None), receipt_id.in_([str(root) for root in groups]))
+    for oid, qid, vid in (await session.execute(receipts)).all():
+        if str(vid).isdecimal() and 0 < int(vid) < 2**63:
+            refs[int(oid)].add((int(vid), None, qid))
+    if not refs:
+        return {}
+    stmt = (select(QuoteVersion.id, QuoteVersion.version_no, Quote.id, Quote.quote_no, Quote.customer_id)
+            .join(Quote, Quote.id == QuoteVersion.quote_id).join(Customer, Customer.id == Quote.customer_id)
+            .where(QuoteVersion.id.in_({v for values in refs.values() for v, _, _ in values}),
+                   QuoteVersion.accepted_at.is_not(None), QuoteVersion.currency == "CNY",
+                   Quote.deleted_at.is_(None), Customer.deleted_at.is_(None)))
+    if owners is not None:
+        stmt = stmt.where(Quote.owner_id.in_(owners))
+    versions = {v: (n, q, no, c) for v, n, q, no, c in (await session.execute(stmt)).all()}
+    result = {}
+    for root, values in refs.items():
+        found = {}
+        for vid, customer, qid in values:
+            if vid in versions:
+                n, q, no, c = versions[vid]
+                if (qid == q if qid is not None else customer == c):
+                    found[vid] = dict(quote_id=q, quote_no=no, version_id=vid, version_no=n)
+        result[str(root)] = [found[v] for v in sorted(found)]
+    return result

@@ -140,24 +140,79 @@ async def cancelled_orders(session, quote_id, version_id):
             for oid, (ref, timestamp) in history.items()]
 
 
-async def confirmed_order_ids(session, quote_versions):
+async def submission_records(session, quote_versions):
     if not quote_versions:
         return {}
     rows = await session.execute(select(AuditLog.business_id, AuditLog.action, AuditLog.after_data).where(
-        AuditLog.business_type == "quote",
-        AuditLog.business_id.in_(quote_versions),
-        AuditLog.action.in_((VERIFIED, CANCELLED)),
+        AuditLog.business_type == "quote", AuditLog.business_id.in_(quote_versions),
+        AuditLog.action.in_((RESERVED, VERIFIED, CANCELLED)),
     ).order_by(AuditLog.id.desc()))
+    records = {}
+    for qid, action, record in rows:
+        if record and record.get("version_id") == quote_versions[qid] and (action == RESERVED or record.get("order_id")):
+            records.setdefault(qid, (action, record))
+    return records
+
+
+async def confirmed_order_ids(session, quote_versions):
+    records = await submission_records(session, quote_versions)
+    return {qid: str(r["order_id"]) for qid, (action, r) in records.items() if action == VERIFIED}
+
+
+async def order_progress(session, quote_versions):
+    """Batch read local receipts and confirmed shipments. Never submit or reconcile on a page read."""
+    from collections import Counter, defaultdict
+    from app.modules.order.jst_order_store import shipment_order_key, confirmed_outbound_filters
+    from app.modules.shipment.model import JstShipmentItem as Line
+
+    records = await submission_records(session, quote_versions)
     result = {}
-    cancelled = set()
-    for quote_id, action, record in rows:
-        if not record or record.get("version_id") != quote_versions[quote_id] or not record.get("order_id"):
-            continue
-        order_id = str(record["order_id"])
-        if action == CANCELLED:
-            cancelled.add(order_id)
-        elif order_id not in cancelled:
-            result.setdefault(quote_id, order_id)
+    active = {}
+    for qid, (action, record) in records.items():
+        if action == RESERVED:
+            result[qid] = (None, "下单结果待确认")
+        elif action == CANCELLED:
+            result[qid] = (None, "订单已取消")
+        else:
+            oid = str(record["order_id"])
+            result[qid] = (oid, "已下单 · 待出库")
+            if oid.isdecimal():
+                active[int(oid)] = qid
+    remaining = {vid: qid for qid, vid in quote_versions.items() if qid not in records}
+    if remaining:
+        for vid in await session.scalars(select(JstOrder.quote_version_id).where(
+                JstOrder.quote_version_id.in_(remaining)).distinct()):
+            result[remaining[vid]] = (None, "已关联订单")
+    if not active:
+        return result
+    for oid in await session.scalars(select(JstOrder.order_id).where(
+            JstOrder.order_id.in_(active), JstOrder.q_status.in_(("Cancelled", "Delete", "SentCancelled")))):
+        result[active.pop(oid)] = (str(oid), "订单已取消")
+    root = shipment_order_key()
+    lines = (select(root, Line.sku_id, Line.qty)
+             .select_from(JstShipment).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+             .outerjoin(Line, Line.shipment_id == JstShipment.id)
+             .where(root.in_(active), *confirmed_outbound_filters()))
+    shipped = defaultdict(Counter)
+    incomplete = set()
+    for oid, sku, qty in await session.execute(lines):
+        actual = shipped[oid]
+        if not sku or not qty or qty < 0:
+            incomplete.add(oid)
+        else:
+            actual[sku] += qty
+    for oid, actual in shipped.items():
+        qid = active[oid]
+        expected = Counter()
+        for item in records[qid][1].get("items") or []:
+            if not item.get("sku_id") or not str(item.get("qty")).isdecimal() or int(item["qty"]) <= 0:
+                incomplete.add(oid)
+                break
+            expected[item["sku_id"]] += int(item["qty"])
+        state = "出库数量待核对"
+        if expected and oid not in incomplete and actual <= expected:
+            state = "已出库" if actual == expected else "部分出库"
+        result[qid] = (str(oid), state)
     return result
 
 

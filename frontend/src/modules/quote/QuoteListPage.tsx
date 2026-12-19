@@ -98,6 +98,9 @@ export default function QuoteListPage() {
 
   const query = useQuery({
     queryKey: ['quotes', { keyword, status, page, pageSize, scope: listScope }],
+    refetchInterval: query => query.state.data?.items.some(row =>
+      row.submitted_jst_order_id && row.order_progress !== '已出库' && row.order_progress !== '订单已取消'
+    ) ? 60000 : false,
     queryFn: () => listQuotes({
       keyword,
       status: listScope === 'active' ? status : undefined,
@@ -227,7 +230,6 @@ export default function QuoteListPage() {
     { title: '负责人', width: 124, render: (row: Quote) => cell(row.owner_name) },
     { title: '有效期至', width: 116, render: (row: Quote) => cell(row.valid_until) },
     { title: '创建日期', width: 116, render: (row: Quote) => cell(formatBeijingDate(row.created_at)) },
-    { title: '客户档案地址', width: 210, render: (row: Quote) => cell(row.customer_address) },
   ]
   const columns = [
     {
@@ -289,6 +291,17 @@ export default function QuoteListPage() {
         </div>
       ),
     },
+    {
+      title: '订单进度', width: 146,
+      render: (_: unknown, row: Quote) => {
+        const id = row.submitted_jst_order_id
+        const label = row.order_progress ?? (row.status === 'accepted' ? '待下单' : null)
+        return label ? <div style={{ display: 'grid', justifyItems: 'center', gap: 2 }}>
+          <span>{label}</span>
+          {id && (can('order:view') ? <Link to={`/orders/jst/${id}`}>{id}</Link> : <span>{id}</span>)}
+        </div> : null
+      },
+    },
     ...fields.map(field => ({
       title: field.title, width: field.width,
       align: 'center' as const,
@@ -299,11 +312,8 @@ export default function QuoteListPage() {
       <>
         {listScope === 'active' && row.deletable &&
           <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
-        {row.submitted_jst_order_id && (can('order:view')
-          ? <Link to={`/orders/jst/${row.submitted_jst_order_id}`}>已下单 {row.submitted_jst_order_id}</Link>
-          : <span>已下单 {row.submitted_jst_order_id}</span>)}
-        {listScope === 'active' && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id &&
-          <QuoteOrderButton quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
+        {listScope === 'active' && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id && row.order_progress !== '已关联订单' &&
+          <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress === '下单结果待确认' ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
       </>
     )}] : []),

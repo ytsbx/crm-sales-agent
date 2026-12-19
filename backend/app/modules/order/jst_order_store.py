@@ -304,7 +304,8 @@ async def read_orders(
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
     page_size: int = 20, shipped_only: bool = False, business_only: bool = False, daily_fee: bool = False, distribution: bool = False,
     group_view: Literal["all", "customers", "pending"] | None = None, group_key: str | None = None,
-    quote_only: bool = False, include_overview: bool = False, summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
+    quote_only: bool = False, order_center: bool = False, quote_matched: bool | None = None,
+    include_overview: bool = False, summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
 ) -> dict:
     if start is None or end is None:
         if not shipped_only or start is not None or end is not None:
@@ -388,7 +389,7 @@ async def read_orders(
                 func.coalesce(JstShipment.customer_id, JstOrder.quote_customer_id,
                               JstBuyerLink.customer_id).label("customer"),
                 buyer.label("buyer"), JstShipment.shop_buyer_id.label("account"))
-        if business_only or distribution:
+        if business_only or distribution or order_center:
             # 按整单判断，保留首批日期和拆单归并。缺少订单快照时用出库单识别分销。
             supply = or_(
                 func.coalesce(JstOrder.q_channel, "") == "供销分销",
@@ -399,7 +400,15 @@ async def read_orders(
                 case((supply, 1), else_=0).label("supply"),
                 case((JstOrder.quote_version_id.is_not(None), 1), else_=0).label("quoted"),
             )
-        if business_only or distribution or daily_fee:
+        if order_center:
+            prefixes = [p.strip() for p in settings.jst_shipment_offline_prefixes.split(",") if p.strip()]
+            offline = or_(
+                JstOrder.q_channel.in_(("线下批发", "业务月结")),
+                JstShipment.labels.contains("月结（业务用）"),
+                *(JstShipment.shop_name.startswith(p, autoescape=True) for p in prefixes),
+            )
+            batches = batches.add_columns(case((offline, 1), else_=0).label("offline"))
+        if business_only or distribution or daily_fee or order_center:
             from app.modules.shipment.model import JstShipmentItem as Item
             from app.modules.shipment.outbound_cost import DAILY_FEE_PREFIX
             lines = select(Item.id).where(Item.shipment_id == JstShipment.id)
@@ -411,6 +420,17 @@ async def read_orders(
                    literal("jst").label("origin"))
             .group_by(batch_rows.c.order_key)
         )
+        if order_center:
+            # 整单判断，不能先过滤批次导致首批日期变化。报价转单始终保留。
+            receipt = quote_submission_filter(batch_rows.c.order_key).is_(True)
+            offline_order = ((func.max(batch_rows.c.offline) == 1)
+                             & (func.max(batch_rows.c.supply) == 0)
+                             & (func.min(batch_rows.c.daily_fee) == 0))
+            listing = listing.having(receipt | offline_order).add_columns(receipt.label("from_quote"))
+            if quote_matched is not None:
+                linked_roots = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None))
+                matched = receipt | (func.max(batch_rows.c.quoted) == 1) | batch_rows.c.order_key.in_(linked_roots)
+                listing = listing.having(matched if quote_matched else ~matched)
         if business_only or distribution or daily_fee:
             listing = listing.having(func.min(batch_rows.c.daily_fee) == int(daily_fee))
         if start_at is not None:
@@ -502,6 +522,7 @@ async def read_orders(
                 "order_no": str(key.record_id), "online_order_no": order.online_order_no if order else None,
                 "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S") if order else None,
                 "has_order_snapshot": order is not None,
+                **({"from_quote": bool(key.from_quote)} if order_center and shipped_only else {}),
                 **({"first_shipped_at": to_business(key.ordered_at).strftime("%Y-%m-%d %H:%M:%S")}
                    if shipped_only else {}),
             })

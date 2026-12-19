@@ -291,6 +291,8 @@ export default function QuoteDetailPage() {
   const detailQuery = useQuery({
     queryKey: ['quote-version', versionId],
     queryFn: () => getQuoteVersion(versionId!),
+    refetchInterval: query => query.state.data?.submitted_jst_order_id &&
+      !['已出库', '订单已取消'].includes(query.state.data.order_progress ?? '') ? 60000 : false,
     enabled: Boolean(versionId),
   })
   // 页签标题用报价单号，避免多个「报价详情」分不清
@@ -1408,7 +1410,7 @@ export default function QuoteDetailPage() {
               {detailView === 'quote' && detail.submitted_jst_order_id && (
                 <>
                   <span className="quote-order-state quote-order-state--submitted">
-                    <span>已下单</span>
+                    <span>{detail.order_progress ?? '已下单'}</span>
                     {can('order:view')
                       ? <Link to={`/orders/jst/${detail.submitted_jst_order_id}`} aria-label={`查看聚水潭订单 ${detail.submitted_jst_order_id}`}>
                         {detail.submitted_jst_order_id}
@@ -1418,9 +1420,9 @@ export default function QuoteDetailPage() {
                   {submittedOrder.data?.can_cancel && <JstCancelOrderButton orderId={detail.submitted_jst_order_id} />}
                 </>
               )}
-              {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id &&
+              {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' &&
                 guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
-                  <QuoteOrderButton prominent label={detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
+                  <QuoteOrderButton prominent label={detail.order_progress === '下单结果待确认' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
                     quoteId={quote.id} versionId={version.id} />
                 )}
@@ -1446,6 +1448,8 @@ export default function QuoteDetailPage() {
             {/* 版本号原来是个实心蓝标签，跟主按钮抢眼、也把页头压得很重。
                 版本号是次要信息，用描边款就够了（2026-11-16）。 */}
             {allVersionIds.length > 1 && <Tag className="tag-plain">V{version.version_no}</Tag>}
+            {!detail.submitted_jst_order_id && !hasActiveOrder && (detail.order_progress || (isCurrentVersion && quote.status === 'accepted')) &&
+              <Tag color="grey">{detail.order_progress ?? '待下单'}</Tag>}
             {version.approval_required && <Tag color="orange">超出价格权限</Tag>}
           </>
         }
@@ -1583,7 +1587,7 @@ export default function QuoteDetailPage() {
         判据全部来自 `shared/quote-todo.ts`（单一真源），页面只负责渲染与跳转 ——
         别在这里自己判一遍，否则两处会说法不一。
       */}
-      {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && guideTodo && guideTodo.key !== 'approval_rejected' && (
+      {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' && guideTodo && guideTodo.key !== 'approval_rejected' && (
         <div className="quote-document-guide">
           <Tag color={guideTodo.stage === 'master' || guideTodo.stage === 'cost' ? 'orange' : 'blue'} size="small">
             {awaitingFinance && guideTodo.key === 'approval_pending' ? '待财务会签' : STAGE_LABEL[guideTodo.stage]}

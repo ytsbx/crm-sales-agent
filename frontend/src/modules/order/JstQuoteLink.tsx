@@ -37,6 +37,9 @@ export default function JstQuoteLink({ root }: { root: string }) {
       client.setQueryData(key, result)
       void client.invalidateQueries({ queryKey: ['purchase-signals'] })
       void client.invalidateQueries({ queryKey: ['quote-jst-orders'] })
+      void client.invalidateQueries({ queryKey: ['quotes'] })
+      void client.invalidateQueries({ queryKey: ['quote-version'] })
+      void client.invalidateQueries({ queryKey: ['jst-orders'] })
       void client.invalidateQueries({ queryKey: ['jst-receivables'] })
       Toast.success('已关联成交版本')
     },

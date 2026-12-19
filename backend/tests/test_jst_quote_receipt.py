@@ -166,3 +166,49 @@ async def test_cancelled_order_history_by_version(local):
     assert all(r["submitted_at"] and r["cancelled_at"] for r in rows)
     assert data["cancelled_jst_order_id"] == "7194992"
     assert data["submitted_jst_order_id"] is None
+
+
+@pytest.mark.anyio
+async def test_progress_uses_confirmed_sku_totals_and_current_receipt(cancellable_order):
+    from datetime import datetime, UTC
+    from app.modules.quote.jst_order_submit import order_progress, CANCELLED, RESERVED
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
+    from app.modules.order.jst_order_store import read_orders
+    db, session = cancellable_order
+    now = datetime.now(UTC)
+    db.add(JstOrder(order_id=56, ordered_at=now, synced_at=now, payload={"original_order_id": 55}))
+    batches = []
+    for n, qty in enumerate([1, 2], 1):
+        batch = JstShipment(io_id=n, o_id=56, shop_id="123", io_date=now, status="WaitConfirm")
+        batches.append(batch)
+        db.add(batch)
+        db.flush()
+        db.add(JstShipmentItem(shipment_id=batch.id, ioi_id=n, sku_id="QA-1", qty=qty))
+
+    async def progress():
+        db.flush()
+        return (await order_progress(session, {20: 20}))[20]
+
+    async def listed():
+        return (await read_orders(session, None, None, 1, None, owner_ids=None, sort="newest",
+                                  shipped_only=True, order_center=True, quote_matched=True))["total"]
+
+    assert await progress() == ("55", "已下单 · 待出库")
+    assert await listed() == 0
+    batches[0].status = "Confirmed"
+    assert await progress() == ("55", "部分出库")
+    assert await listed() == 1
+    batches[1].status = "Confirmed"
+    assert await progress() == ("55", "已出库")
+    assert await listed() == 1
+    db.query(JstShipmentItem).filter_by(ioi_id=2).one().sku_id = "OTHER"
+    assert await progress() == ("55", "出库数量待核对")
+    for batch in batches:
+        batch.status = "Cancelled"
+    assert await progress() == ("55", "已下单 · 待出库")
+    assert await listed() == 0
+    for action, oid, state in [(CANCELLED, "55", "订单已取消"), (RESERVED, None, "下单结果待确认"),
+                               (VERIFIED, "57", "已下单 · 待出库")]:
+        db.add(AuditLog(business_type="quote", business_id=20, action=action,
+                        after_data={"version_id": 20, "order_id": oid}))
+        assert await progress() == (oid if action == VERIFIED else None, state)

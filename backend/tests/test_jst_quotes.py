@@ -445,3 +445,25 @@ async def test_verified_gross_price_matches_without_taxing_freight(ledger):
     db.commit()
     await match_pending(session)
     assert order.quote_version_id == 12
+
+
+@pytest.mark.anyio
+async def test_order_list_quote_refs(ledger):
+    from app.core.audit import AuditLog
+    from app.modules.order.jst_quotes import list_quote_refs
+    from app.modules.order.jst_order_store import grouped_outbound
+    db, session = await setup_case(ledger)
+    AuditLog.__table__.create(db.get_bind(), checkfirst=True)
+    await match_pending(session)
+    batches = (await session.execute(grouped_outbound([700]))).all()
+    expected = {"700": [dict(quote_id=1, quote_no="Q1", version_id=12, version_no=2)]}
+    assert await list_quote_refs(session, batches, None) == expected
+    assert await list_quote_refs(session, batches[:1], [99]) == {}
+    assert not (await list_quote_refs(session, batches, [98])).get("700")
+    db.add(AuditLog(business_type="quote", business_id=1, action="jst_order_submission_verified",
+                    after_data={"order_id": "700", "version_id": 12}))
+    db.flush()
+    assert await list_quote_refs(session, batches, None) == expected
+    db.get(JstOrder, 700).quote_version_id = None
+    db.flush()
+    assert await list_quote_refs(session, batches, None) == expected

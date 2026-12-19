@@ -89,3 +89,39 @@ async def test_quote_centers_require_verified_receipt(ledger):
     assert (await bills("2"))["total"] == 0
     assert (await bills("3"))["total"] == 0
     assert (await bills(outstanding_only=True))["total"] == 1
+
+
+@pytest.mark.anyio
+async def test_order_center_includes_offline_without_expanding_receivables(ledger):
+    from app.core.audit import AuditLog
+    from app.modules.order.jst_order_store import read_orders
+    db, session = ledger
+    for model in (JstOrder, AuditLog):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    for oid, fields in enumerate([
+        {}, dict(shop_name="{线下}定制"), dict(shop_name="平台", labels="月结（业务用）"),
+        dict(order_type="供销Plus"), dict(shop_name="平台"), dict(status="WaitConfirm"),
+        dict(shop_name="平台"), dict(shop_name="平台"),
+    ], 1):
+        await upsert_shipment(session, row(oid, o_id=oid, **fields), now=MOMENT)
+    db.add(JstOrder(order_id=8, ordered_at=MOMENT, synced_at=MOMENT, payload={"channel": "业务月结"}))
+    for oid in (1, 7):
+        db.add(AuditLog(business_type="quote", business_id=5,
+                        action="jst_order_submission_verified", after_data={"order_id": str(oid)}))
+    db.commit()
+
+    async def load(owners=None, matched=None):
+        return await read_orders(session, None, None, 1, None, owner_ids=owners, sort="newest",
+                                 shipped_only=True, order_center=True, quote_matched=matched)
+
+    result = await load()
+    assert {r["order_id"]: r["from_quote"] for r in result["items"]} == {
+        "1": True, "2": False, "3": False, "7": True, "8": False,
+    }
+    assert result["total"] == 5
+    assert (await load([]))["total"] == 0
+    db.add(JstOrder(order_id=2, ordered_at=MOMENT, synced_at=MOMENT, payload={}, quote_version_id=21))
+    db.add(AuditLog(business_type="quote", business_id=5, action="jst_order_submission_verified", after_data={}))
+    db.commit()
+    assert {r["order_id"] for r in (await load(matched=True))["items"]} == {"1", "2", "7"}
+    assert {r["order_id"] for r in (await load(matched=False))["items"]} == {"3", "8"}

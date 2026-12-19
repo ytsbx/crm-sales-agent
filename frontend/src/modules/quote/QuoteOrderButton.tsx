@@ -168,13 +168,12 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         manual_payment: manual ? { ...pay, pay_date: pay.pay_date.replace('T', ' ') + (pay.pay_date.length === 16 ? ':00' : '') } : undefined,
       }),
     retry: false,
-    onSuccess: receipt => {
-      if (receipt.order_id) {
-        void queryClient.invalidateQueries({ queryKey: ['quote-version', versionId] })
-        void queryClient.invalidateQueries({ queryKey: ['quotes'] })
-      }
+    onSettled: () => {
+      // 请求超时也可能已留下待回查的下单记录。
+      void queryClient.invalidateQueries({ queryKey: ['quote-version', versionId] })
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      void preview.refetch()
     },
-    onSettled: () => { void preview.refetch() },
   })
   const receipt = mutation.data || data?.record
   function close() {

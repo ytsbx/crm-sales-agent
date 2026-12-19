@@ -376,6 +376,7 @@ async def list_jst_orders(
     group_key: str | None = Query(None, min_length=1, max_length=100),
     sort: Literal["newest", "oldest"] = "newest",
     include_cancelled: bool = True,
+    quote_matched: bool | None = None,
 ):
     """按首批已确认出库时间列出聚水潭订单。"""
     from app.modules.order.jst_order_store import fill_distributor_names, grouped_outbound, read_orders, shipment_order_fields
@@ -390,7 +391,8 @@ async def list_jst_orders(
         visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
-        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, quote_only=True, business_only=business_only, daily_fee=daily_fee,
+        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, order_center=True,
+        quote_matched=quote_matched, business_only=business_only, daily_fee=daily_fee,
         group_view=group_view, group_key=group_key, summary_only=group_overview, include_overview=include_overview,
         refresh_roots=([claim_order_id] if group_view == "pending" and group_key
                        and isinstance(claim_order_id, int) and not group_overview else None),
@@ -402,6 +404,11 @@ async def list_jst_orders(
     batches = (await session.execute(grouped_outbound(
         order_ids, owner_ids=visible_ids, include_cancelled=include_cancelled,
     ))).all() if order_ids else []
+    quote_refs = {}
+    can_view_quotes = "admin" in getattr(user, "roles", ()) or (hasattr(user, "has") and user.has("quote:view"))
+    if batches and quote_matched is not False and can_view_quotes:
+        from app.modules.order.jst_quotes import list_quote_refs
+        quote_refs = await list_quote_refs(session, batches, owner_ids)
     linked = await order_link_map(session, {*order_ids, *(batch.o_id for _, batch in batches)})
     if owner_ids is not None and linked:
         allowed_crm_ids = set((await session.execute(
@@ -516,6 +523,7 @@ async def list_jst_orders(
         customer = await session.get(Customer, next(iter(customers))) if len(customers) == 1 else None
         salesperson = await session.get(User, next(iter(salespeople))) if len(salespeople) == 1 else None
         row.update(
+            quote_refs=quote_refs.get(order_id, []),
             crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
             confirmed_goods=[{"sku": sku, "name": name, "quantity": format(quantity.normalize(), "f")}
                              for (sku, name), quantity in confirmed_goods.get(order_id, {}).items()],
