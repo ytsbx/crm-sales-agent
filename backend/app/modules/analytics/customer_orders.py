@@ -26,9 +26,12 @@ def total(rows, key):
 
 async def order_prices(session, roots, customer_id, owners, can_quote):
     actual, quoted, single = {}, {}, {}
+    linked, supply = set(), set()
     for pos in range(0, len(roots), 500):
         chunk = roots[pos:pos+500]
         orders = (await session.scalars(select(JstOrder).where(JstOrder.order_id.in_(chunk)))).all()
+        linked.update(o.order_id for o in orders if o.quote_version_id is not None)
+        supply.update(o.order_id for o in orders if (o.payload or {}).get("channel") == "供销分销")
         if not orders:
             continue
         batches = (await session.execute(grouped_outbound(chunk, include_cancelled=False))).all()
@@ -67,27 +70,36 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
             if (ref and order.quote_customer_id == customer_id and actual[root]
                     and quantities((k, n) for k, n, _ in goods) == quantities((k, n) for k, n, _ in ref)):
                 quoted[root] = prices(ref)
-    return actual, quoted, single
+    return actual, quoted, single, linked, supply
 
 
 async def customer_orders(session, ships, details, customer_id, owners, user):
     by_id = {s.id: s for s in ships if s.customer_id == customer_id}
     orders, months, parents = defaultdict(list), defaultdict(list), {}
+    supply, linked = set(), set()
     ids = list(by_id)
     items = defaultdict(list)
     for pos in range(0, len(ids), 1000):
         chunk = ids[pos:pos+1000]
         for line in await session.scalars(select(JstShipmentItem).where(JstShipmentItem.shipment_id.in_(chunk))):
             items[line.shipment_id].append(line)
-        for oid, payload in await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+        for oid, payload, version in await session.execute(select(JstOrder.order_id, JstOrder.payload, JstOrder.quote_version_id).where(
                 JstOrder.order_id.in_([by_id[k].o_id for k in chunk]))):
             parents[oid] = int(payload.get('original_order_id') or oid)
+            if payload.get("channel") == "供销分销":
+                supply.add(parents[oid])
+            if version is not None:
+                linked.add(parents[oid])
     for ship, detail in zip(by_id.values(), details, strict=True):
         root = parents.get(ship.o_id, ship.o_id) or f'io-{ship.io_id}'
+        if "供销Plus" in (ship.order_type or ""):
+            supply.add(root)
         orders[root].append(detail)
         months[detail['created'][:7]].append(detail)
-    actual, quoted, single = await order_prices(session, [k for k in orders if isinstance(k, int)],
-                                        customer_id, owners, user.has('quote:view'))
+    actual, quoted, single, root_links, root_supply = await order_prices(
+        session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'))
+    # Classify the whole order, keeping linked quotes in business details.
+    hidden = {str(k) for k in (supply | root_supply) - linked - root_links}
     records = []
     attributable = set()
     by_io = {str(s.io_id): s.id for s in by_id.values()}
@@ -131,4 +143,6 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                           'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
     return dict(latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
-                orders=records)
+                order_count=sum(isinstance(k, int) for k in orders),
+                has_sales=bool(records), has_distribution=bool(hidden),
+                orders=[r for r in records if r["id"] not in hidden])

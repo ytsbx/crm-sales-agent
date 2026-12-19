@@ -295,6 +295,23 @@ async def test_customer_order_view(board):
     assert mixed['products'][0]['net_sales'] is None
     assert mixed['products'][0]['quote'] is None
     assert Decimal(mixed['net_sales']) == 200
+    from app.modules.shipment.model import JstShipment
+    db.query(JstShipment).filter_by(io_id=1).update({'order_type': '普通订单,供销Plus'})
+    db.commit()
+    assert (await view())['orders'] == mixed['orders']
+    original.quote_version_id = None
+    db.commit()
+    summary = await view()
+    assert summary['has_sales'] and summary['has_distribution']
+    assert summary['orders'] == [] and summary['order_count'] == 1
+    for key in ('products', 'months', 'net_sales', 'gross', 'latest'):
+        assert summary[key] == mixed[key]
+    extra, _ = await upsert_shipment(session, dict(outbound(3, 40), order_type='普通订单'), now=NOW)
+    extra.customer_id = 71
+    db.commit()
+    both = await view()
+    assert both['order_count'] == 2 and [o['id'] for o in both['orders']] == ['3']
+    assert not (await view(72))['has_sales']
 
 
 @pytest.mark.anyio

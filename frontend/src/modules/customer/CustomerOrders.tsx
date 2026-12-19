@@ -13,7 +13,7 @@ type Figures = { net_sales: Amount; gross: Amount }
 type Product = { code: string; name: string; qty: Amount; price: Amount; quote: Amount; difference: Amount }
 type Summary = Product & Figures & { source_image_url?: string | null; date: string; count: number }
 type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
-type Report = Figures & { latest: string; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
+type Report = Figures & { latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
 const qty = (n: Amount) => n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
 const price = (n: Amount) => n == null ? '—' : formatUnitPrice(n, 'CNY')
@@ -51,20 +51,22 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
   const d = query.data
   const peak = Math.max(1, ...(d?.months ?? []).map(m => Math.abs(Number(m.value))))
   const products = d?.products.filter(p => [p.code,p.name].some(v => v.toLowerCase().includes(search.trim().toLowerCase()))) ?? []
-  const orders = selected ? d?.orders.filter(o => o.products.some(p => p.code === selected.code)) : d?.orders
+  const detailCodes = new Set(d?.orders.flatMap(o => o.products.map(p => p.code)))
+  const active = selected && detailCodes.has(selected.code) ? selected : null
+  const orders = active ? d?.orders.filter(o => o.products.some(p => p.code === active.code)) : d?.orders
   return <div className="co-view">
     <div className="co-row">
       <strong>客户采购概览</strong>
       <Select aria-label="建单期间" value={period} onChange={v => { setPeriod(Number(v)); select(null) }}
         optionList={[{value:0,label:'全部期间'},{value:1,label:'本月'},{value:3,label:'近 3 个月'},{value:6,label:'近 6 个月'},{value:12,label:'近 12 个月'}]} />
-      <Button theme="borderless" onClick={batches}>查看出库记录 →</Button>
+      {!!d?.orders.length && <Button theme="borderless" onClick={batches}>查看出库记录 →</Button>}
     </div>
     {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，重新加载</Button> :
-      !d ? <p role="status">正在汇总订单</p> : !d.orders.length ? <p>所选期间暂无销售记录</p> : <>
+      !d ? <p role="status">正在汇总订单</p> : !d.has_sales ? <p>所选期间暂无销售记录</p> : <>
       <div className="co-metrics">
         <div>销售净额<b>{money(d.net_sales)}</b></div>
         <div>毛利<b>{money(d.gross)}</b></div>
-        <div>订单数<b>{d.orders.filter(o => !o.id.startsWith('io-')).length}</b></div>
+        <div>订单数<b>{d.order_count}</b></div>
         <div>最近建单<b>{d.latest}</b></div>
       </div>
       <div className="co-row"><strong>月度销售净额</strong><small>按出库单建单日统计 · 含待出库</small></div>
@@ -77,26 +79,34 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
         <Input showClear style={{width:220}} placeholder="搜索产品名称或编码" value={search} onChange={setSearch} /></div>
       <Table<Summary> key={period+'-'+search} size="small" rowKey="code" dataSource={products} pagination={products.length > 8 ? {pageSize:8} : false}
         columns={[
-          {title:'产品', render: (_, p) => <button className="co-link" onClick={() => { select(p); document.getElementById('co-records')?.scrollIntoView({block:'center'}) }}><ProductChoice src={p.source_image_url}>{p.name}<small>{p.code}</small></ProductChoice></button>},
+          {title:'产品', render: (_, p) => {
+            const product = <ProductChoice src={p.source_image_url}>{p.name}<small>{p.code}</small></ProductChoice>
+            return detailCodes.has(p.code) ? <button className="co-link" onClick={() => {
+              select(p)
+              document.getElementById('co-records')?.scrollIntoView({block:'center'})
+            }}>{product}</button> : product
+          }},
           {title:'累计数量',dataIndex:'qty',render:qty},
           {title:'最近建单',dataIndex:'date'},
           {title:'最近下单单价',render:(_,p) => unit(p)},
           ...(quotes ? [{title:'对应报价单价',render:(_: unknown,p: Product) => <>{price(p.quote)} {difference(p)}</>}] : []),
           ...figures,
         ]} />
-      <small>多款商品同单时，销售净额和毛利仅在订单中展示{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</small>
-      <div className="co-row" id="co-records"><strong>订单记录{selected && ' · '+selected.name}</strong>
-        {selected && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}</div>
-      <Table<Order> key={period+'-'+selected?.code} size="small" rowKey="id" dataSource={orders} pagination={(orders?.length ?? 0)>10 ? {pageSize:10}:false}
+      <small>多款商品同单时，销售净额和毛利计入总览{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</small>
+      {!!d.orders.length && <>
+      <div className="co-row" id="co-records"><strong>{d.has_distribution ? '非分销订单记录' : '订单记录'}{active && ' · '+active.name}</strong>
+        {active && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}</div>
+      <Table<Order> key={period+'-'+active?.code} size="small" rowKey="id" dataSource={orders} pagination={(orders?.length ?? 0)>10 ? {pageSize:10}:false}
         columns={[
           {title:'首批建单日',dataIndex:'date'},
           {title:'原订单号',render:(_,o) => o.id.startsWith('io-') ? '出库单 '+o.id.slice(3) : <Link to={'/orders/jst/'+o.id}>{o.id}</Link>},
-          {title:'产品 × 数量',render:(_,o) => o.products.filter(p=>!selected || p.code===selected.code).map(p=>
-            <div key={p.code}>{p.name} × {qty(p.qty)}{selected && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
+          {title:'产品 × 数量',render:(_,o) => o.products.filter(p=>!active || p.code===active.code).map(p=>
+            <div key={p.code}>{p.name} × {qty(p.qty)}{active && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
           {title:'批次',dataIndex:'batches'},
           {title:'实际运费',dataIndex:'freight',render:money,align:'right'},
           ...figures.map(c => ({...c,title:(period ? '期间' : '订单')+c.title})),
         ]} />
+      </>}
     </>}
   </div>
 }
