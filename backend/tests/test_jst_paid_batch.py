@@ -527,6 +527,14 @@ async def test_pending_sales_api_only_and_timeout(monkeypatch):
     expired = await daily.pending_sales(*args, deadline=-1)
     assert expired["deferred"] == expired["remaining"] == 41
     assert save.await_count == 19
+    queue = Mock()
+    queue.data = {"pending": []}
+    queue.schedule.return_value = list(range(1, 42))
+    daily.pending_lookup.return_value = ({k: found[k] for k in range(1, 21)}, [])
+    limited = await daily.pending_sales(*args, queue=queue, limit=20)
+    assert limited["written"] == 19
+    assert daily.pending_lookup.await_args.args[0] == list(range(1, 21))
+    queue.keep.assert_called_once_with("pending", set(range(20, 42)))
     web.assert_not_called()
 
 

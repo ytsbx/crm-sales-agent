@@ -570,6 +570,19 @@ async def main():
             if args.hourly and time.monotonic() + 260 < cost_deadline:
                 from receivable_check import refresh
                 await refresh(SessionLocal, wait_capacity, queue=queue)
+            if args.hourly and time.monotonic() + 360 < cost_deadline:
+                try:
+                    recent = today - timedelta(days=2)
+                    await check_pending_lines(SessionLocal, recent)
+                    stats = await pending_sales(SessionLocal, recent, end, deadline=min(
+                        time.monotonic() + 180, cost_deadline - 330),
+                        queue=queue, confirmed=missing, limit=FALLBACK_BATCH_SIZE)
+                    print("待出库业绩", stats, flush=True)
+                except (LoginRequired, subprocess.TimeoutExpired, subprocess.CalledProcessError):
+                    raise
+                except Exception as exc:
+                    pending_failed = True
+                    print("待出库核验未完成", type(exc).__name__, flush=True)
             costs_ready = False
             try:
                 await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
@@ -692,7 +705,37 @@ async def pending_lookup(group, todo):
     return found, sorted(missing())
 
 
-async def pending_sales(factory, lower, end, *, expected=None, deadline=None, queue=None, confirmed=()):
+async def check_pending_lines(factory, lower):
+    from sqlalchemy import select
+    from app.modules.shipment import service as svc
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.pending_sales import save_lines
+    from jst_paid_preflight import lookup
+
+    S = svc.JstShipment
+    async with factory() as session:
+        rows = (await session.scalars(select(S).where(
+            *svc._board_filters(None), S.status == "WaitConfirm", S.shop_name.startswith("线下批发"),
+            ~S.order_type.contains("供销"), S.amount_status == svc.AMOUNT_ANOMALY,
+            S.pay_amount.is_not(None), S.o_id.is_not(None), S.q_created >= lower.isoformat(),
+            ~S.o_id.in_(select(JstOrder.order_id))).order_by(S.id.desc()))).all()
+        done = await svc._board_reconciled(session, rows)
+        todo = [r for r in rows if r.id not in done][:10]
+        if not todo:
+            return
+        items = await svc.shipment_items_map(session, [r.id for r in todo])
+    ids = sorted({r.o_id for r in todo})
+    found = await lookup({"verify_o_ids": ids}, set(ids), wait_capacity)
+    count = 0
+    async with factory() as session:
+        async with session.begin():
+            for row in todo:
+                if row.o_id in found and await save_lines(session, row, items.get(row.id), found[row.o_id]):
+                    count += 1
+    print(f"待出库无需发货项目核实 {count} 笔", flush=True)
+
+
+async def pending_sales(factory, lower, end, *, expected=None, deadline=None, queue=None, confirmed=(), limit=None):
     from sqlalchemy import select, and_, or_
     from app.modules.shipment import service as svc
     from app.modules.shipment.model import JstShipment as S
@@ -714,6 +757,7 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
     for oid in confirmed:
         todo.pop(oid, None)
     keys = queue.schedule("pending", todo) if queue else sorted(todo, reverse=True)
+    keys = keys[:limit]
     completed = set()
     written = split = missing = reviewed = checked_web = 0
     for offset in range(0, len(keys), 100):

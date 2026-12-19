@@ -1350,9 +1350,11 @@ async def _board_reconciled(session, rows, item_map=None):
         return zero
     orders = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
         JstOrder.order_id.in_({r.o_id for r in candidates})))).all())
+    from app.modules.order.pending_sales import line_evidence
+    evidence = await line_evidence(session, candidates, orders)
     if item_map is None:
-        item_map = await shipment_items_map(session, [r.id for r in candidates if r.o_id in orders])
-    return zero | {r.id for r in candidates if _matches_non_delivery(r, item_map.get(r.id), orders.get(r.o_id))}
+        item_map = await shipment_items_map(session, [r.id for r in candidates if r.o_id in orders or r.id in evidence])
+    return zero | {r.id for r in candidates if _matches_non_delivery(r, item_map.get(r.id), orders.get(r.o_id, evidence.get(r.id)))}
 
 
 def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,

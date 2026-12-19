@@ -22,7 +22,41 @@ async def test_pending_sales(board):
     assert await save(session, row, due, "api") == 0
     assert (await _board_amounts(session, [row, second]))[0] == {row.id: 100}
     assert not await exported_supply_totals(session, {55})
-    for status in ("Confirmed", "Cancelled"):
-        row.status = status
-        db.flush()
-        assert not (await _board_amounts(session, [row, second]))[0]
+    row.status = "Confirmed"
+    row.pay_amount = None
+    db.flush()
+    assert (await _board_amounts(session, [row, second]))[0] == {row.id: 100}
+    assert not await exported_supply_totals(session, {55})
+    row.pay_amount = 99
+    db.flush()
+    assert not (await _board_amounts(session, [row, second]))[0]
+    row.pay_amount = None
+    row.shop_id = "other"
+    db.flush()
+    assert not (await _board_amounts(session, [row, second]))[0]
+    row.shop_id = "1001"
+    row.status = "Cancelled"
+    db.flush()
+    assert not (await _board_amounts(session, [row, second]))[0]
+
+
+@pytest.mark.anyio
+async def test_verified_extra_line_only_explains_difference(board):
+    from app.modules.order.pending_sales import save_lines
+    from app.modules.shipment import service as svc
+    db, session = board
+    row = await _seed(db, session, 7, o_id=7196492, status="WaitConfirm", pay_amount="9600",
+                      items=[dict(ioi_id=1, sku_id="3153Q", qty=150, sale_price=53, sale_amount=7950)])
+    items = (await svc.shipment_items_map(session, [row.id]))[row.id]
+    order = dict(order_id="7196492", shop_id="1001", status="Delivering", amount="9600",
+                 is_split=False, verification_lines=[
+                     dict(sku="3153Q", qty=150, price=53, amount=7950, type="normal"),
+                     dict(sku="GSYP", qty=300, price="5.5", amount=1650, type="no_deliver")])
+    for change in [dict(is_split=True), dict(currency="USD"), dict(shop_id="other"), dict(amount=7950)]:
+        assert not await save_lines(session, row, items, {**order, **change})
+    assert await save_lines(session, row, items, order)
+    assert not await save_lines(session, row, items, order)
+    assert await svc._board_reconciled(session, [row]) == {row.id}
+    assert (await _board_amounts(session, [row]))[0] == {row.id: 9600}
+    row.pay_amount = 9700
+    assert not await svc._board_reconciled(session, [row])
