@@ -8,7 +8,6 @@ import './jst-orders.css'
 
 import { api } from '../../shared/api/client'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
-import OrderLinksSheet from './OrderLinksSheet'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 import PageHeader from '../../shared/components/PageHeader'
@@ -113,7 +112,6 @@ export default function JstOrdersPage() {
   const [includeCancelled, setIncludeCancelled] = useState(false)
   const sort = 'newest'
   const { can } = usePermissions()
-  const [linksOpen, setLinksOpen] = useState(false)
   const orders = useQuery({
     queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, 'quote-match', quoteTab, currentUser?.id],
     queryFn: ({signal}) => api.get<{
@@ -235,8 +233,7 @@ export default function JstOrdersPage() {
               render: (name: string | null, row: JstOrder) => name
                 ? <div className="jst-orders-staff" title={name}>{assignee(name)}</div>
                 : row.unmatched_staff_name
-                  ? <div><div className="jst-orders-staff" title={row.unmatched_staff_name}>{row.unmatched_staff_name}</div>
-                    <Button size="small" theme="borderless" onClick={() => setLinksOpen(true)}>待匹配</Button></div>
+                  ? <div className="jst-orders-staff" title="聚水潭业务员，尚未关联 CRM 账号">{row.unmatched_staff_name}</div>
                 : row.import_operator
                   ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
                   : assignee(null) },
@@ -266,7 +263,6 @@ export default function JstOrdersPage() {
             onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
         </div>}
       </SectionCard>
-      <OrderLinksSheet visible={linksOpen} onClose={() => setLinksOpen(false)} />
     </div>
   )
 }
