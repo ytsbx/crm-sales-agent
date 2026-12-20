@@ -30,6 +30,66 @@ def daily(monkeypatch, tmp_path):
     return run
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", ["timeout", "scope", "conflict", "expired", "login"])
+async def test_pending_batches_save_independently(daily, monkeypatch, tmp_path, failure):
+    from app.modules.order import pending_sales as pending
+    from types import SimpleNamespace
+    @asynccontextmanager
+    async def factory():
+        yield Mock(begin=factory)
+    todo = {i:SimpleNamespace(o_id=i, shop_id="3", order_type="普通订单,供销Plus",
+             status="WaitConfirm", raw={}, pay_amount=None) for i in range(1, 142)}
+    saved = {}
+    async def save(session, row, due, source):
+        assert row.o_id not in saved
+        saved[row.o_id] = source
+        return 1
+    monkeypatch.setattr(pending, "save", save)
+    def api(k):
+        return dict(order_id=k, shop_id="3", order_type="普通订单,供销Plus",
+                    status="Delivering", is_split=False, amount=10)
+    async def lookup(batch, _, *, bulk_only=False, initial=None):
+        if bulk_only:
+            return {k:api(k) for k in batch if k>40}, [k for k in batch if k<=40]
+        if 1 in batch and failure == "timeout":
+            raise TimeoutError
+        return {}, sorted(batch)
+    monkeypatch.setattr(daily, "pending_lookup", lookup)
+    monkeypatch.setattr(daily, "wait_capacity", Mock())
+    def export(batch):
+        assert len(batch)<=20
+        if failure=="login":
+            raise daily.LoginRequired
+        if 1 in batch and failure=="scope":
+            raise daily.BatchScopeError
+        raw=tmp_path/"batch.xlsx"
+        raw.touch()
+        return raw
+    def parse(raw, batch, verify_scope):
+        if 1 in batch and failure=="conflict":
+            raise ValueError("invalid")
+        return {k:10 for k in verify_scope(batch)}
+    monkeypatch.setattr(daily, "export_batch", export)
+    monkeypatch.setattr(daily, "pending_export", parse)
+    monkeypatch.setattr(daily, "pending_web_scope", lambda ids: ids)
+    queue=Mock()
+    deadline=daily.time.monotonic()+300
+    if failure=="login":
+        with pytest.raises(daily.LoginRequired):
+            await daily.process_pending(factory,todo,list(todo),deadline,queue)
+        assert len(saved)==101
+        return
+    stats=await daily.process_pending(factory,todo,list(todo),-1 if failure=="expired" else deadline,queue)
+    if failure=="expired":
+        assert stats["deferred"]==141 and not saved
+        return
+    assert stats["written"]==131 and stats["failed"]==10
+    assert saved[141]=="api" and saved[11]==saved[40]=="web"
+    queue.keep.assert_called_once_with("pending",set(range(1,11)))
+    assert not (tmp_path/"batch.xlsx").exists()
+
+
 def test_rotate_persist_and_lock(daily):
     q = daily.RetryQueue(daily.RETRY_DIR)
     keys = q.schedule("confirmed", range(1, 301))

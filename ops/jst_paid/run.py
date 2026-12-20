@@ -122,7 +122,7 @@ class RetryQueue:
         self.save(kind, keys)
         return self.due(kind)
 
-    def pending_retry(self, limit):
+    def pending_retry(self, limit, *, mark=True):
         # One extra pass on the first day only, behind never-checked orders.
         if not self.today or limit <= 0:
             return []
@@ -132,7 +132,8 @@ class RetryQueue:
         if not first and "pending_retry" not in self.data:
             return []
         keys = self.schedule("pending_retry", first)[:limit]
-        self.checked("pending_retry", keys)
+        if mark:
+            self.checked("pending_retry", keys)
         return keys
 
     def rotate(self, kind, batch):
@@ -465,10 +466,13 @@ async def main():
             groups.rotate(-1)
         batches = deque()
         deferred = 0
+        completed_for_budget = False
+        processed = set()
         offline_web = set()
         while groups or batches:
             # Leave time for the final export and the sales/cost checks.
             if not (readonly or args.plan) and time.monotonic() - started >= budget:
+                completed_for_budget = True
                 print("补查达到时间预算，已提交批次保留，剩余按缺额续查", flush=True)
                 break
             if not batches:
@@ -477,9 +481,19 @@ async def main():
                 group = groups.popleft()
                 if queue:
                     queue.rotate("confirmed", group)
-                pending = await browser_candidates(set(group), persist=not (args.plan or readonly),
-                                                   check=wait_capacity, reuse_client=True,
-                                                   offline_web=offline_web if queue else None)
+                try:
+                    pending = await browser_candidates(set(group), persist=not (args.plan or readonly),
+                                                       check=wait_capacity, reuse_client=True,
+                                                       offline_web=offline_web if queue else None)
+                except (TimeoutError, ValueError) as exc:
+                    if not args.hourly or not queue:
+                        raise
+                    print("已出库接口未通过", len(group), type(exc).__name__, flush=True)
+                    if len(group) > FALLBACK_BATCH_SIZE:
+                        groups.extend(group[i:i+FALLBACK_BATCH_SIZE] for i in range(0,len(group),FALLBACK_BATCH_SIZE))
+                    else:
+                        deferred += len(group)
+                    continue
                 print(f"接口核实后待网页补查 {len(pending)} 笔", flush=True)
                 if queue:
                     queue.checked("confirmed", set(group) - set(pending))
@@ -497,7 +511,9 @@ async def main():
                 check_probe_time(now_business().hour)
             wait_capacity(browser=True)
             if queue and time.monotonic() - started >= budget:
+                completed_for_budget = True
                 break
+            processed.update(batch)
             print(f"开始网页核对 {len(batch)} 笔", flush=True)
             try:
                 raw = await asyncio.to_thread(export_batch, batch)
@@ -510,8 +526,6 @@ async def main():
                 return
             except BatchScopeError:
                 if len(batch) <= FALLBACK_BATCH_SIZE:
-                    if queue:
-                        queue.checked("confirmed", batch)
                     deferred += len(batch)
                     print(f"网页返回范围不符，保留 {len(batch)} 笔待核", flush=True)
                     continue
@@ -586,10 +600,15 @@ async def main():
             if args.hourly and time.monotonic() + 360 < cost_deadline:
                 try:
                     recent = today - timedelta(days=2)
-                    await check_pending_lines(SessionLocal, recent)
+                    try:
+                        await check_pending_lines(SessionLocal, recent)
+                    except (TimeoutError, ValueError) as exc:
+                        print("线下待出库明细未完成", type(exc).__name__, flush=True)
+                        pending_failed = True
                     stats = await pending_sales(SessionLocal, recent, end, deadline=min(
-                        time.monotonic() + 180, cost_deadline - 330),
-                        queue=queue, confirmed=missing, limit=2 * FALLBACK_BATCH_SIZE)
+                        time.monotonic() + 360, cost_deadline - 300),
+                        queue=queue, confirmed=missing, adaptive=True)
+                    pending_failed |= bool(stats.get("failed"))
                     print("待出库业绩", stats, flush=True)
                 except (LoginRequired, subprocess.TimeoutExpired, subprocess.CalledProcessError):
                     raise
@@ -613,7 +632,7 @@ async def main():
             return
         if not queue:
             remaining = await gaps(keys, unresolved)
-        if remaining:
+        if remaining and not (args.hourly and queue and completed_for_budget and not remaining.intersection(processed)):
             raise RuntimeError("仍有待补金额，请查看任务日志")
         if pending_failed:
             raise RuntimeError("待出库业绩补查未完成，请查看任务日志")
@@ -692,11 +711,12 @@ def pending_export(path, expected, *, verify_scope=None):
     return dues
 
 
-async def pending_lookup(group, todo):
+async def pending_lookup(group, todo, *, initial=None, bulk_only=False):
     """An API payment without an order total is still missing a sales amount."""
     from jst_paid_preflight import excluded, lookup, merge_amounts
 
-    found = await lookup({"o_ids": group}, set(group), wait_capacity)
+    found = (await lookup({"o_ids": group}, set(group), wait_capacity)
+             if initial is None else {k: dict(initial[k]) for k in group if k in initial})
 
     def missing():
         return {k for k in group if k not in found or (
@@ -708,14 +728,131 @@ async def pending_lookup(group, todo):
             and "供销" in (found[k].get("order_type") or "")
         )}
 
+    if bulk_only:
+        return found, sorted(missing())
     online = sorted({todo[k].so_id for k in missing() if todo[k].so_id})
     for i in range(0, len(online), 20):
         merge_amounts(found, await lookup({"so_ids": online[i:i+20]}, missing(), wait_capacity))
     left = sorted(missing())
-    for i in range(0, len(left), 10):
-        part = left[i:i+10]
+    # A single reader has a 30-second timeout including the relay's rate limiter.
+    for i in range(0, len(left), 5):
+        part = left[i:i+5]
         merge_amounts(found, await lookup({"verify_o_ids": part}, set(part), wait_capacity))
     return found, sorted(missing())
+
+
+async def process_pending(factory, todo, keys, deadline, queue):
+    """First collect bulk evidence, then spend only the remaining window on individual checks."""
+    from app.modules.order.pending_sales import verified, save
+
+    # Share the window with confirmed orders and costs. Never launch parallel browsers.
+    if time.monotonic() >= deadline:
+        return dict(scope=len(todo), written=0, split=0, api_missing=0,
+                    deferred=len(keys), failed=0, remaining=len(todo))
+    cap = min(300, max(1, int((deadline - time.monotonic()) / 60)) * 100)
+    keys = keys[:cap]
+    second_pass = queue.pending_retry(40 - len(keys), mark=False) if len(keys) < 40 else []
+    keys = keys + second_pass
+    initial, completed, checked, failed = {}, set(), set(), set()
+    waiting = []
+    split = 0
+
+    async def commit(dues, source):
+        nonlocal written
+        if not dues:
+            return
+        accepted = set()
+        async with factory() as session:
+            async with session.begin():
+                for k, due in dues.items():
+                    if todo[k].pay_amount is not None and todo[k].pay_amount != due:
+                        failed.add(k)
+                        continue
+                    if await save(session, todo[k], due, source):
+                        accepted.add(k)
+        completed.update(accepted)
+        written += len(accepted)
+
+    async def persist_api(batch, found, left):
+        nonlocal split
+        dues = {}
+        for k in set(batch) - set(left):
+            data = found.get(k, {})
+            due = verified(todo[k], data)
+            if due is not None:
+                dues[k] = due
+            elif data.get("is_split"):
+                split += 1
+        await commit(dues, "api")
+        checked.update(set(batch) - set(left))
+        queue.checked("pending", set(batch) - set(left))
+
+    written = 0
+    bulk = deque(keys[i:i+100] for i in range(0,len(keys),100))
+    while bulk and time.monotonic() + 5 < deadline:
+        batch = bulk.popleft()
+        try:
+            found, left = await pending_lookup(batch, todo, bulk_only=True)
+        except (TimeoutError, ValueError) as exc:
+            print("待出库批量接口未通过", len(batch), type(exc).__name__, flush=True)
+            queue.rotate("pending", batch)
+            if len(batch) > 20:
+                bulk.extend(batch[i:i+20] for i in range(0,len(batch),20))
+            else:
+                failed.update(batch)
+            continue
+        await persist_api(batch, found, left)
+        initial.update(found)
+        wanted = set(left)
+        waiting.extend(k for k in batch if k in wanted)
+    print("待出库批量接口", len(keys), "保存", written, "需逐单核验", len(waiting), flush=True)
+    groups = deque(waiting[i:i+FALLBACK_BATCH_SIZE] for i in range(0,len(waiting),FALLBACK_BATCH_SIZE))
+    # Give another group a turn, then isolate rejected scopes while time remains.
+    retries = deque()
+    fresh_since_error = False
+    while (groups or retries) and time.monotonic() + 80 < deadline:
+        retrying = bool(retries) and (not groups or fresh_since_error)
+        batch = (retries if retrying else groups).popleft()
+        fresh_since_error = not retrying
+        queue.rotate("pending", batch)
+        stage = "逐单接口"
+        try:
+            found, left = await pending_lookup(batch, todo, initial=initial)
+            await persist_api(batch, found, left)
+            if not left:
+                continue
+            batch = left
+            if time.monotonic() + 60 >= deadline:
+                break
+            stage = "网页筛选"
+            wait_capacity(browser=True)
+            if time.monotonic() + 60 >= deadline:
+                break
+            raw = await asyncio.to_thread(export_batch, batch)
+            try:
+                stage = "导出文件"
+                dues = await asyncio.to_thread(pending_export, raw, set(batch),
+                                               verify_scope=pending_web_scope)
+            finally:
+                raw.unlink(missing_ok=True)
+        except (TimeoutError, BatchScopeError, ValueError) as exc:
+            print("待出库", stage, "未通过", len(batch), type(exc).__name__, flush=True)
+            if not retrying and len(batch) > 1:
+                mid = len(batch)//2
+                retries.extend((batch[:mid],batch[mid:]))
+                fresh_since_error = False
+            else:
+                failed.update(batch)
+            continue
+        await commit(dues, "web")
+        checked.update(batch)
+        queue.checked("pending", batch)
+        print("待出库网页核验", len(batch), "凭证齐全", len(dues), flush=True)
+    if second_pass:
+        queue.checked("pending_retry", set(second_pass) & checked)
+    queue.keep("pending", todo.keys() - completed)
+    return dict(scope=len(todo), written=written, split=split, api_missing=len(waiting),
+                deferred=len(set(keys)-checked), failed=len(failed), remaining=len(todo)-written)
 
 
 async def check_pending_lines(factory, lower):
@@ -748,7 +885,8 @@ async def check_pending_lines(factory, lower):
     print(f"待出库无需发货项目核实 {count} 笔", flush=True)
 
 
-async def pending_sales(factory, lower, end, *, expected=None, deadline=None, queue=None, confirmed=(), limit=None):
+async def pending_sales(factory, lower, end, *, expected=None, deadline=None, queue=None, confirmed=(), limit=None,
+                        adaptive=False):
     from sqlalchemy import select, and_, or_
     from app.modules.shipment import service as svc
     from app.modules.shipment.model import JstShipment as S
@@ -770,6 +908,8 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
     for oid in confirmed:
         todo.pop(oid, None)
     keys = queue.schedule("pending", todo) if queue else sorted(todo, reverse=True)
+    if adaptive:
+        return await process_pending(factory, todo, keys, deadline, queue)
     keys = keys[:limit]
     if queue and limit and len(keys) < limit:
         keys += queue.pending_retry(limit - len(keys))
