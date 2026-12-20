@@ -96,6 +96,18 @@ async def test_service_billed_to_original_month(board, kind, source):
             type="换货", labels="质量问题" if source == "case" else None, goods_status="SELLER_RECEIVED",
             return_lines=[dict(sku="SKU-1", received="1")])], captured_at=day)
     db.commit()
+    from app.modules.analytics.customer_margin import shipment_costs
+    from app.modules.order.freight_evidence import store
+    from app.modules.shipment.model import JstShipment
+    original = db.query(JstShipment).filter_by(io_id=1).one()
+    estimates = {}
+    await shipment_costs(session,[original],service_estimates=estimates)
+    assert estimates == {original.id:None}
+    data = dict(发货时间=str(day.date()),物流单号='2',内部订单号='2',出库单号='2',
+                店铺ID='1001',系统运费支出='4.20',运费收入='-')
+    assert await store(session,[data],{'2':2},day.date(),day.date(),NOW)==1
+    await shipment_costs(session,[original],service_estimates=estimates)
+    assert estimates == {original.id:Decimal('4.20')}
     for end in [DAY8, day]:
         result = await margin_report(session, date_from=DAY8.date(), date_to=end.date(),
                                      user=SimpleNamespace(data_scope="all", id=1))

@@ -92,6 +92,10 @@ async def summary(session, order, batches, shipments, *, has_service):
     if order and len(batches) == 1 and batches[0].o_id == order.order_id and not p.get('is_split'):
         proof = (await distribution_evidence.lookup(session, [order.order_id])).get(order.order_id, {})
     fee, estimate, source = freight_evidence.amounts(p, proof, [reports.get(b.io_id, {}) for b in batches])
+    if p.get("is_split"):
+        verified = await freight_evidence.verified_splits(session, {order.order_id: batches}, {order.order_id: p})
+        if order.order_id not in verified:
+            estimate = None
     if estimate is not None:
         result.update(estimated=money(estimate), estimate_source=source)
     if fee is not None:

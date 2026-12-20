@@ -128,7 +128,7 @@ def company_service(*sources):
     return False
 
 
-async def apply_after_sales(session, ships, costs, freight):
+async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
     if not ids:
@@ -184,7 +184,11 @@ async def apply_after_sales(session, ships, costs, freight):
                     if ship.id in costs:  # 不向查询范围引入其他月份或其他业务员的批次
                         costs[ship.id] = None
 
-        service_costs = await web_totals(session, [s for group in services.values() for s, _, _ in group])
+        extra_ships = [s for group in services.values() for s, _, _ in group]
+        service_costs = await web_totals(session, extra_ships)
+        if service_estimates is not None:
+            from app.modules.order.freight_evidence import lookup
+            estimates = await lookup(session, extra_ships)
         for key, extras in services.items():
             dated = [s for s in batches[key] if (s.raw or {}).get("created")]
             if not dated:
@@ -194,6 +198,9 @@ async def apply_after_sales(session, ships, costs, freight):
             if anchor.id not in costs:
                 continue
             # 先保留退货冲回后的原单成本，避免公司承担的缺失账单阻塞个人核算
+            if service_estimates is not None:
+                values = [number(estimates.get(b.io_id, {}).get("estimated")) for b, _, _ in extras]
+                service_estimates[anchor.id] = sum(values) if None not in values else None
             owner_cost, owner_fee = costs[anchor.id], freight[anchor.id]
             for ship, bill, exempt in extras:
                 extra_cost = service_costs.get(ship.id, outbound_total(ship))

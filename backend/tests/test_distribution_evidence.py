@@ -73,6 +73,47 @@ def test_blank_customer_charge_and_zero_formula_are_unknown():
     assert p['freight'] is None and p['estimated_freight'] is None
 
 
+@pytest.mark.anyio
+async def test_split_parcel_requires_verified_receipt_and_unique_tracking(ledger):
+    from app.modules.order.freight_evidence import store
+    from app.modules.analytics.customer_orders import order_prices
+    db, session = ledger
+    JstOrder.__table__.create(db.get_bind(), checkfirst=True)
+    ship, _ = await svc.upsert_shipment(session,row(1,o_id=700,l_id='ABC',order_type='普通订单,供销Plus'),now=NOW)
+    ship.customer_id = 31
+    p = dict(shop_id='1001', is_split=True, source_group='g', split_receipt='r',
+             split_tracking='ABC', amount='30.24',paid_amount='30.24',status='Sent',freight='15')
+    order = JstOrder(order_id=700, ordered_at=NOW, synced_at=NOW, payload=p)
+    db.add(order)
+    db.flush()
+    day = NOW.date()
+    data = dict(发货时间=str(day),物流单号='ABC',内部订单号='700',出库单号='1',
+                店铺ID='1001',系统运费支出='2',运费收入='6')
+    assert await store(session,[data],{'ABC':1},day,day,NOW)==1
+    async def read():
+        db.flush()
+        return (await order_prices(session,[700],31,None,False))[5].get(700)
+    assert await read() == (None,'2')
+    detail=dict(created='2026-12-08',io_id='1',net_sales='30.24',cost='19.50',gross=None,freight=None)
+    async def gross():
+        data=await customer_orders(session,[ship],[detail],31,None,SimpleNamespace(has=lambda _:False))
+        return data['distribution_fees']['estimated_gross']['amount']
+    assert await gross() == '8.74'
+    detail.update(service_estimate=Decimal('1.25'))
+    assert await gross() == '7.49'
+    detail.update(service_estimate=None)
+    assert await gross() is None
+    order.payload = dict(p,paid_amount='29')
+    assert await read() is None
+    order.payload = p
+    db.add(JstOrder(order_id=701,ordered_at=NOW,synced_at=NOW,payload=dict(p,split_tracking='DEF')))
+    assert await read() is None
+    db.get(JstOrder,701).payload=dict(p,split_receipt='other',split_tracking='DEF')
+    assert await read() == (None,'2')
+    await svc.upsert_shipment(session,row(2,o_id=701,l_id='ABC',order_type='普通订单,供销Plus'),now=NOW)
+    assert await read() is None
+
+
 def test_multiple_skus_repeat_fee_once():
     lines=[{**SAMPLE,'商品单价':20,'商品金额':20},{**SAMPLE,'商品编码':'B','商品单价':16.5,'商品金额':16.5}]
     def verify():

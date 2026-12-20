@@ -2,7 +2,7 @@
 from collections import Counter
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.core.timebase import to_business
 from app.modules.erp.collection import record_digest
@@ -38,7 +38,25 @@ async def lookup(session, ships):
             data = record.payload or {}
             if all(data.get(k) == v for k,v in identity(ship).items()):
                 result[ship.io_id] = data
-    return result
+    # A late second parcel can invalidate a previously unique tracking number.
+    tracks = list({data["tracking"] for data in result.values()})
+    shared = set()
+    for pos in range(0, len(tracks), 500):
+        shared.update(await session.scalars(select(Ship.q_l_id).where(
+            Ship.status == "Confirmed", Ship.q_l_id.in_(tracks[pos:pos+500])
+        ).group_by(Ship.q_l_id).having(func.count() > 1)))
+    return {io: data for io, data in result.items() if data["tracking"] not in shared}
+
+
+async def verified_splits(session, groups, payloads):
+    """Reuse the sales checks, including receipt uniqueness outside the current period."""
+    from app.modules.shipment.service import _verified_split_dues
+    candidates = [group[0] for root, group in groups.items()
+                  if len(group) == 1 and group[0].o_id == root
+                  and "供销Plus" in (group[0].order_type or "")
+                  and (payloads.get(root) or {}).get("is_split")]
+    first = {ship.o_id: ship.id for ship in candidates}
+    return await _verified_split_dues(session, candidates, payloads, first, set(first))
 
 
 def amounts(payload, proof, reports):

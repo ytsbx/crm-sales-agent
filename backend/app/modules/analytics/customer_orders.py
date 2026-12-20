@@ -63,9 +63,15 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
                 visible_batches[key].append(batch)
         reports = await freight_evidence.lookup(session, [s for group in visible_batches.values() for s in group])
         payloads = {o.order_id: o.payload for o in orders}
+        verified = await freight_evidence.verified_splits(session, visible_batches, payloads)
         for root, group in visible_batches.items():
             p = payloads.get(root) or {}
-            if (len(group) != 1 or group[0].o_id != root or p.get('is_split') or p.get('original_order_id')
+            if p.get('is_split'):
+                if root in verified:
+                    # Never allocate the parent's income or profit formula across child orders.
+                    charges[root] = (None, reports.get(group[0].io_id, {}).get('estimated'))
+                continue
+            if (len(group) != 1 or group[0].o_id != root or p.get('original_order_id')
                     or p.get('unsupported_currency') or p.get('currency') not in (None, 'RMB', 'CNY')
                     or p.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')):
                 continue
@@ -177,6 +183,10 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         extra, estimated = charges.get(root, (None, None))
         if len(rows) != 1 or by_id[by_io[rows[0]['io_id']]].o_id != root:
             extra = estimated = None
+        elif 'service_estimate' in rows[0]:
+            additional = rows[0]['service_estimate']
+            estimated = (str(Decimal(estimated) + additional)
+                         if estimated is not None and additional is not None else None)
         estimated_gross = (str(Decimal(product_gross) - Decimal(estimated))
                            if product_gross is not None and estimated is not None else None)
         records.append(dict(id=str(root), extra=extra, estimated=estimated, estimated_gross=estimated_gross, product_gross=product_gross, date=min(r['created'] for r in rows)[:10], batches=len(rows),
