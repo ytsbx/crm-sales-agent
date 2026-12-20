@@ -47,7 +47,8 @@ def zero_cost_sale(item, codes=()):
     amount = number(item.get("sale_amount"))
     if amount is None:
         amount = (number(item.get("sale_price")) or 0) * (number(item.get("qty")) or 0)
-    return amount > 0 and number(item.get("cost_price")) == 0
+    return (amount > 0 and number(item.get("cost_price")) == 0
+            and item.get("_verified_zero_cost") is not True)
 
 
 def fill_missing(row, source, *, recheck_zero=False):
@@ -56,6 +57,7 @@ def fill_missing(row, source, *, recheck_zero=False):
             # 供销店铺编号可以是数字 0，双方仍须明确且一致
             or row.get("shop_id") is None or not str(row["shop_id"]).strip()
             or source.get("shop_id") is None or str(row["shop_id"]) != str(source["shop_id"])
+            or str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")
             or str(source.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
         return row
     lines = source.get("items") or []
@@ -63,6 +65,12 @@ def fill_missing(row, source, *, recheck_zero=False):
     items = row.get("items") or []
     if len(lines) != len(by_id) or len({str(i.get("ioi_id")) for i in items}) != len(items):
         return row
+    # A positive web total must not be replaced by an ambiguous zero.
+    same_lines = (len(items) == len(lines) and not row.get("_web_cost") and not source.get("_web_cost")
+                  and all(i.get("ioi_id") and i.get("sku_id") and number(i.get("qty"))
+                          and (old := by_id.get(str(i["ioi_id"])))
+                          and old.get("sku_id") == i["sku_id"]
+                          and number(old.get("qty")) == number(i["qty"]) for i in items))
     result = []
     for item in items:
         prev = by_id.get(str(item.get("ioi_id")))
@@ -70,8 +78,14 @@ def fill_missing(row, source, *, recheck_zero=False):
                 and number(item.get("qty")) and number(prev.get("qty")) == number(item["qty"])
                 and number(prev.get("cost_price")) is not None
                 and (item.get("cost_price") is None or
-                     (recheck_zero and zero_cost_sale(item) and number(prev["cost_price"]) > 0))):
+                     (recheck_zero and (zero_cost_sale(item) or item.get("_verified_zero_cost") is True)
+                      and number(prev["cost_price"]) > 0))):
             item = {**item, "cost_price": prev["cost_price"]}
+        if (same_lines and number(item.get("cost_price")) == number(prev.get("cost_price")) == 0
+                and (recheck_zero or prev.get("_verified_zero_cost") is True)):
+            item = {**item, "_verified_zero_cost": True}
+        elif item.get("_verified_zero_cost") and number(item.get("cost_price")) != 0:
+            item = {k: v for k, v in item.items() if k != "_verified_zero_cost"}
         result.append(item)
     return {**row, "items": result}
 
@@ -94,7 +108,7 @@ async def retry_missing(rows, reader, attempted, codes=()):
                 raise ValueError("出库成本补查返回重复或无关单据")
             source[key] = r
         attempted.update(batch)
-    return [fill_missing(row, source.get(int(row["io_id"]))) for row in rows]
+    return [fill_missing(row, source.get(int(row["io_id"])), recheck_zero=True) for row in rows]
 
 
 def verified_web_costs(rows, expected_due):

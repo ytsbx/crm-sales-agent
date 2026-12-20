@@ -303,6 +303,11 @@ async def missing_offline(factory, ids):
                 S.shop_name.startswith("线下批发"), ~S.order_type.contains("供销"),
                 ~service_order_filter(S.order_type),
                 JstOrder.order_id.is_(None)))).all())
+        if missing:
+            from app.modules.payment.jst_exceptions import verified, FREE
+            from app.modules.order.jst_paid import exported_supply_totals
+            proofs = await verified(session, missing, {}, await exported_supply_totals(session, missing))
+            missing.difference_update(k for k, proof in proofs.items() if proof["status"] == FREE)
     return missing
 
 

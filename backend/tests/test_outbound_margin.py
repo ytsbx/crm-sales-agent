@@ -600,7 +600,7 @@ async def test_order_cost_template_then_page_only_for_missing(board, monkeypatch
 
     async def api(params):
         calls.append(params["io_ids"])
-        return dict(page=1, has_next=False, records=[outbound(i, 30 if i==3 else 0) for i in params["io_ids"]])
+        return dict(page=1, has_next=False, records=[outbound(i, 30 if i==3 else None) for i in params["io_ids"]])
 
     path = tmp_path / "orders.xlsx"
     first = source[0]

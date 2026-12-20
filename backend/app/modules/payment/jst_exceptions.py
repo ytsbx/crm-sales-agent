@@ -13,7 +13,9 @@ def zero_evidence(row):
     if (row.get("status") != "Sent" or row.get("unsupported_currency")
             or row.get("currency") not in (None, "", "CNY", "RMB")
             or any(row.get(k) for k in ("original_order_id", "invalid_payment_fields", "payment_conflict",
-                                        "merged_split", "is_merge", "has_merge_or_payment"))
+                                        "merged_split", "is_merge"))
+            or (row.get("has_merge_or_payment") and not (
+                row.get("order_type") == "普通订单" and row.get("confirmed_zero_payment") is True))
             or paid_value(row.get("amount")) != 0
             or (row.get("paid_amount") is not None and paid_value(row["paid_amount"]) != 0)):
         return
