@@ -51,6 +51,26 @@ async def test_freight_lifecycle(ledger):
 
 
 @pytest.mark.anyio
+async def test_old_report_cannot_restore_withdrawn_pending_bill(ledger):
+    from app.modules.order.jst_freight import reconcile_window
+    db, session = await setup_case(ledger)
+    JstFreightBill.__table__.create(db.get_bind())
+    day = NOW.date()
+    for batch in db.query(JstShipment).all():
+        batch.raw = dict(batch.raw, l_id=str(batch.io_id))
+    valid = (1, 701, '1', '1001', day, Decimal('4'))
+    pending = (2, 702, '2', '1001', day, None)
+    await reconcile_window(session, [valid, pending], day, day, NOW)
+    removed = await reconcile_window(session, [valid], day, day, NOW+timedelta(minutes=2))
+    assert removed['withdrawn'] == 0
+    delayed = (*pending[:-1], Decimal('9'))
+    await reconcile_window(session, [valid, delayed], day, day, NOW+timedelta(minutes=1))
+    assert db.get(JstFreightBill, 2).amount is None
+    await reconcile_window(session, [valid, delayed], day, day, NOW+timedelta(minutes=3))
+    assert db.get(JstFreightBill, 2).amount == 9
+
+
+@pytest.mark.anyio
 async def test_complete_window_and_conflicts(ledger):
     from app.modules.order.jst_freight import reconcile_window
     db, session = await setup_case(ledger)

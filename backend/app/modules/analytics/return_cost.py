@@ -80,6 +80,7 @@ def returned_cost(batches, cases, costs, *, originals=None):
     if any(line.get("bundle") for _, case in cases for line in case.get("return_lines") or []):
         return _whole_bundle(batches, cases, costs, originals or {})
     returned = defaultdict(Decimal)
+    adjustments = {}
     for oid, case in cases:
         if case.get("goods_status") != "SELLER_RECEIVED" or not case.get("return_lines"):
             return False
@@ -110,9 +111,10 @@ def returned_cost(batches, cases, costs, *, originals=None):
                     # 整单成本仅支持唯一商品行整行退回，不猜部分退货分摊
                     if len(ship.raw["items"]) != 1 or qty != number(item.get("qty")):
                         return False
-                    costs[ship.id] = Decimal(0)
+                    adjustments[ship.id] = Decimal(0)
                     continue
-                costs[ship.id] -= price * qty
+                adjustments[ship.id] = adjustments.get(ship.id, costs[ship.id]) - price * qty
+    costs.update(adjustments)
     return True
 
 

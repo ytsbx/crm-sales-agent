@@ -217,6 +217,20 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
             await p.refresh(self.db.SessionLocal, False, 675)
         self.assertEqual(json.loads(retry.read_text()), [[3],[0],[1],[2]])
 
+    async def test_unverified_batch_does_not_block_next_export(self):
+        ingest = sys.modules['app.modules.order.distribution_evidence'].ingest
+        ingest.side_effect = [set(), {21}]
+        self.session.execute.return_value = [(i, True, False) for i in range(1,22)]
+        await self.p.refresh(self.db.SessionLocal, False, 675)
+        self.assertEqual(ingest.await_count, 2)
+        self.assertEqual(self.session.commit.await_count, 2)
+
+    async def test_all_unverified_still_alerts(self):
+        sys.modules['app.modules.order.distribution_evidence'].ingest.return_value = set()
+        with self.assertRaises(self.p.ScopeMismatch):
+            await self.p.refresh(self.db.SessionLocal, False, 675)
+        self.assertEqual(self.p.asyncio.to_thread.await_count, 6)
+
     async def test_probe_is_read_only(self):
         await self.p.refresh(self.db.SessionLocal, True, 675)
         self.session.commit.assert_not_awaited()

@@ -117,13 +117,15 @@ async def reconcile_window(session, rows, start, end, captured_at):
     result['withdrawn'] = 0
     previous = await session.scalars(select(JstFreightBill).where(
         JstFreightBill.shipped_on.between(start, end),
-        JstFreightBill.amount.is_not(None),
         JstFreightBill.checked_at < captured_at,
     ).with_for_update())
     for bill in previous.all():
         if bill.io_id not in visible:
+            # A complete newer report supersedes even an unadopted row.
+            # A delayed older report must not turn it into an expense.
+            if bill.amount is not None:
+                result['withdrawn'] += 1
             bill.amount, bill.checked_at = None, captured_at
-            result['withdrawn'] += 1
     return result
 
 

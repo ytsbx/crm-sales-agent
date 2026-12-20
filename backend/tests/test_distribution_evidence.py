@@ -78,3 +78,14 @@ def test_kit_quantity_once_per_original_line():
     assert sale_quantities(raw,dict(TUB=1)) is None
     raw['items'][1]['combine_sku_qty']=2
     assert sale_quantities(raw,physical) is None
+
+
+def test_component_with_parent_code_cannot_become_a_standalone_price():
+    line = {**SAMPLE, '商品编码':'B2242CZ', '应付金额':'30.24', '运费':0,
+            '商品单价':'30.24', '商品金额':'30.24', '原组合装商品编码':'XSJYS26121501'}
+    proof = dict(field='_jt_cell _jt_cell_orderProfit', formula='7.17(30.24-19.5-3.57)')
+    assert verified([line], '1001', {'B2242CZ':1}, Decimal('30.24'), proof) is None
+    standalone = {**line, '原组合装商品编码':None}
+    result = verified([standalone], '1001', {'B2242CZ':1}, Decimal('30.24'), proof)
+    assert result['items'][0]['price'] == '30.24'
+    assert result['estimated_freight'] == '3.57'

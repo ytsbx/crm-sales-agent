@@ -213,11 +213,13 @@ async def refresh(factory, dry, deadline):
                     if retry_path.exists():
                         save_groups(retry_path, retries)
             print('只读核验' if dry else '已保存',len(saved),'本批',len(keys),'利润明细',len(estimates),flush=True)
-            if not saved:
+            if not saved and dry:
                 raise ValueError('没有通过核验的订单')
+            if not saved:
+                print('本批无通过核验的订单，继续检查其他批次', flush=True)
         finally:
             path.unlink(missing_ok=True)
-        completed += 1
+        completed += int(bool(saved))
         if not dry and pending and pos + 1 < MAX_BATCHES:
             await asyncio.sleep(5)
     if (limit or resuming) and not completed:

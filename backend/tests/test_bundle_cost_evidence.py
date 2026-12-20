@@ -54,6 +54,15 @@ def test_return_only_complete_kit(fault):
     assert costs == ({1: Decimal(0)} if fault == 'none' else before)
 
 
+def test_conflicting_return_does_not_apply_first_line():
+    ship = SimpleNamespace(id=1, o_id=5, raw={'items':[dict(sku_id='A',qty=1,cost_price=4)]})
+    case = dict(goods_status='SELLER_RECEIVED',return_lines=[
+        dict(sku='A', received=1),dict(sku='B', received=1)])
+    costs = {1: Decimal('4')}
+    assert not returned_cost([ship], [(5,case)], costs)
+    assert costs == {1: Decimal('4')}
+
+
 def test_component_export(exporter, tmp_path):
     path = tmp_path / 'cost.xlsx'
     def read(*rows):
