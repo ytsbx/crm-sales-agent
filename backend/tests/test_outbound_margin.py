@@ -157,7 +157,73 @@ def test_web_formula_checks_order_due_without_using_template_freight():
 
 
 @pytest.mark.anyio
-async def test_recovery_window_uses_beijing_boundaries_and_preserves_old_queue(board, monkeypatch):
+async def test_resume_after_outage_only_for_changed_missing_costs(board, monkeypatch, tmp_path):
+    from contextlib import asynccontextmanager
+    from datetime import date
+    from pathlib import Path
+    from unittest.mock import Mock, AsyncMock
+    from app.modules.shipment.model import JstShipment
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "ops/jst_paid"))
+    import check_cost
+    db, session = board
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2026, 12, 20))
+    kind = "补发订单,供销Plus"
+    for idx, label in enumerate([kind, "供销Plus, 补发订单", "普通订单,供销Plus",
+                                 "换货订单,供销Plus", "补发订单", kind, kind, kind, kind], 1):
+        data = outbound(idx, 22 if idx == 6 else None)
+        data["order_type"] = label
+        if idx == 7:
+            data["items"][0]["name"] = "【日发快递费】测试"
+        await upsert_shipment(session, data, now=NOW)
+    # Shipments predate the rolling three-day scan. Only selected rows change
+    # while the worker is offline, including an exchange and an ordinary sale.
+    first = DAY8 + timedelta(days=7)
+    later = first + timedelta(days=3)
+    for ship in db.query(JstShipment).all():
+        ship.updated_at = first + timedelta(hours=3) if ship.io_id != 5 else DAY8
+    db.query(JstShipment).filter_by(io_id=8).one().status = "Delete"
+    db.query(JstShipment).filter_by(io_id=9).one().io_date = DAY8 - timedelta(days=45)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    q = Mock(data={"cost":[]}, path=tmp_path/"queue.json")
+    q.schedule.side_effect = lambda kind, keys: sorted(keys)
+    days = date(2026,12,17), date(2026,12,20)
+    assert await check_cost.schedule_costs(factory,*days,None) == []
+    assert not await check_cost.schedule_costs(factory,*days,q)
+    checkpoint = tmp_path / "cost-scan-since.json"
+    assert not checkpoint.exists()
+    # On first use no history is swept. Simulate the previous successful scan.
+    assert not await check_cost.schedule_costs(factory,*days,q,changed_since=later)
+    check_cost.save_checkpoint(checkpoint,first.isoformat())
+    q.schedule.side_effect = OSError("queue unavailable")
+    with pytest.raises(OSError):
+        await check_cost.schedule_costs(factory,*days,q,changed_since=later)
+    assert first.isoformat() in checkpoint.read_text()
+    q.schedule.side_effect = lambda kind, keys: sorted(keys)
+    ids = [1,2,3,4]
+    assert await check_cost.schedule_costs(factory,*days,q,changed_since=later) == ids
+    assert later.isoformat() in checkpoint.read_text()
+    q.data["cost"] = ids
+    q.due.return_value = ids
+    timeout = AsyncMock(side_effect=TimeoutError("JST request timed out"))
+    with pytest.raises(TimeoutError):
+        await check_cost.refresh_costs(factory,*days,Mock(),reader=timeout,queue=q,api_only=True)
+    q.checked.assert_not_called()
+    assert await check_cost.schedule_costs(factory,*days,q,changed_since=later) == ids
+    api = AsyncMock(return_value=dict(page=1,has_next=False,records=[outbound(i,30) for i in ids]))
+    await check_cost.refresh_costs(factory,*days,Mock(),reader=api,queue=q,api_only=True)
+    api.assert_awaited_once_with(dict(io_ids=ids,page_index=1))
+    assert not await check_cost.schedule_costs(factory,*days,q)
+    assert not await check_cost.schedule_costs(factory,*days,q,changed_since=later)
+
+
+@pytest.mark.anyio
+async def test_recovery_window_uses_beijing_boundaries_and_preserves_old_queue(board, monkeypatch, tmp_path):
     from contextlib import asynccontextmanager
     from datetime import date, timedelta
     from pathlib import Path
@@ -181,7 +247,7 @@ async def test_recovery_window_uses_beijing_boundaries_and_preserves_old_queue(b
         yield session
     factory.begin = factory
     assert await check_cost.missing_costs(factory, [1, 2, 3, 4]) == {2, 3}
-    queue = Mock(data={"cost": [1, 2, 3, 4]})
+    queue = Mock(data={"cost": [1, 2, 3, 4]}, path=tmp_path/"queue.json")
     queue.due.return_value = queue.data["cost"]
     queue.schedule.return_value = queue.data["cost"]
     assert await check_cost.schedule_costs(factory, None, None, queue, changed_since=first) == [2, 3]

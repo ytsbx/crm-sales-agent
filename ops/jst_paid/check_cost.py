@@ -116,20 +116,36 @@ def watched(queue):
 def watch(queue, keys):
     # The RetryQueue writer lock covers this companion file. Never cache amounts.
     path = queue.path.with_name("verified-web-shipments.json")
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
-        try:
-            json.dump(sorted(keys), out)
+    save_checkpoint(path, sorted(keys))
+
+
+def save_checkpoint(path, value):
+    out = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False)
+    try:
+        with out:
+            json.dump(value, out)
             out.flush()
             os.fsync(out.fileno())
-            os.replace(out.name, path)
-        finally:
-            Path(out.name).unlink(missing_ok=True)
+        os.replace(out.name, path)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
 
 
 async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
     from sqlalchemy import select
     from app.core.timebase import business_day_start
     from app.modules.shipment.model import JstShipment as S
+
+    # Keep the overlap of the last successful scan. A skipped tick, a locked
+    # browser or a long outage must not leave a gap between two time windows.
+    checkpoint = None
+    since = changed_since
+    if queue and changed_since is not None:
+        from datetime import datetime
+        checkpoint = queue.path.with_name("cost-scan-since.json")
+        if checkpoint.exists():
+            previous = datetime.fromisoformat(json.loads(checkpoint.read_text()))
+            since = min(previous, changed_since)
 
     async with factory() as session:
         scope = select(S.io_id).where(S.status == "Confirmed", S.o_id.is_not(None),
@@ -138,8 +154,7 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
             scope = scope.where(S.io_date >= business_day_start(lower.year, lower.month, lower.day),
                                 S.io_date < business_day_start(end.year, end.month, end.day))
         else:
-            # Include late imports within the approved shipment window.
-            scope = scope.where(S.updated_at >= changed_since)
+            scope = scope.where(S.updated_at >= since)
         ids = set((await session.scalars(scope)).all())
         if queue and changed_since is None:
             # A changed snapshot can drop the proof even years after shipment.
@@ -161,6 +176,10 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
     if not queue:
         return sorted(missing)
     due = [k for k in queue.schedule("cost", missing | paused) if k not in paused]
+    # schedule() has durably queued all missing IDs. Later API/browser failures
+    # retry from that queue, without advancing past an incomplete local scan.
+    if checkpoint is not None:
+        save_checkpoint(checkpoint, changed_since.isoformat())
     # Persist retries before forgetting lost proofs, even on process interruption.
     if changed_since is None:
         watch(queue, current)
