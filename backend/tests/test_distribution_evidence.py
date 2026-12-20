@@ -50,10 +50,27 @@ async def test_web_price_and_freight(ledger,tmp_path):
     detail.update(freight='32',gross='15.80')
     fees=await report()
     assert fees['gross']['amount']=='15.80' and fees['estimated_gross']['amount']=='17.20'
+    from app.modules.order.freight_evidence import store
+    ship.raw = dict(ship.raw, l_id='ABC')
+    day = NOW.date()
+    data = dict(发货时间=str(day),物流单号='ABC',内部订单号='700',出库单号='1',
+                店铺ID='1001',系统运费支出='30.5',运费收入='6')
+    assert await store(session,[data],{'ABC':1},day,day,NOW) == 1
+    fees = await report()
+    assert fees['extra']['amount']=='42'
+    assert fees['estimated']['amount']=='30.5'
+    assert fees['estimated_gross']['amount']=='17.30'
+    assert fees['gross']['amount']=='15.80'
     w.active.cell(2,FIELDS.index('币种')+1,'USD')
     w.save(path)
     with pytest.raises(ValueError,match='人民币'):
         await ingest(session,path,[700],{})
+
+
+def test_blank_customer_charge_and_zero_formula_are_unknown():
+    p = verified([dict(SAMPLE,运费=None)], '1001', {'SKU-1':1}, Decimal('78.5'),
+                 dict(PROOF,formula='47.8(78.5-30.7-0)'))
+    assert p['freight'] is None and p['estimated_freight'] is None
 
 
 def test_multiple_skus_repeat_fee_once():

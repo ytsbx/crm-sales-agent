@@ -75,7 +75,7 @@ def verified(lines, shop, quantities, due, estimate):
     counts = defaultdict(Decimal)
     first = lines[0]
     fee = paid_value(first['运费'])
-    if due is None or fee is None or not first['下单时间']:
+    if due is None or not first['下单时间']:
         return
     try:
         ordered = datetime.fromisoformat(str(first['下单时间']).replace('/', '-'))
@@ -85,6 +85,7 @@ def verified(lines, shop, quantities, due, estimate):
         ordered = ordered.replace(tzinfo=BUSINESS_TZ)
     for line in lines:
         if (str(line['店铺编号']).strip() != shop or paid_value(line['应付金额']) != due
+                or (fee is None and str(line['运费'] or '').strip() not in ('', '-', '—'))
                 or paid_value(line['运费']) != fee or line['下单时间'] != first['下单时间']
                 or line['原组合装商品编码']):
             return
@@ -103,9 +104,9 @@ def verified(lines, shop, quantities, due, estimate):
         match = re.fullmatch(r'(-?\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)', estimate.get('formula', ''))
         if match:
             profit, base, cost, value = map(Decimal, match.groups())
-            if base == due and abs(base - cost - value - profit) <= Decimal('0.01'):
+            if value > 0 and base == due and abs(base - cost - value - profit) <= Decimal('0.01'):
                 estimated = str(value)
-    return dict(shop_id=shop, ordered_at=ordered.isoformat(), freight=str(fee), estimated_freight=estimated,
+    return dict(shop_id=shop, ordered_at=ordered.isoformat(), freight=str(fee) if fee is not None else None, estimated_freight=estimated,
                 amount=str(due), items=items, channel='供销分销')
 
 

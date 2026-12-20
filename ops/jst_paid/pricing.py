@@ -89,6 +89,63 @@ def save_groups(path, groups):
     os.replace(tmp, path)
 
 
+async def refresh_freight(factory, deadline):
+    """One bounded lookup independent of SKU price exports and monthly bills."""
+    from datetime import datetime, UTC, timedelta
+    from sqlalchemy import text
+    from app.core.timebase import today_business
+    from app.modules.order.freight_evidence import store
+
+    if time.monotonic() + 170 + RESERVE >= deadline or (RETRY_DIR/'login-required').exists():
+        return
+    end = today_business()
+    start = end - timedelta(days=3)
+    state_file = RETRY_DIR/'estimate-attempts.json'
+    now = int(time.time())
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    state = {k:v for k,v in state.items() if v > now}
+    async with factory() as session:
+        rows = await session.execute(text("""
+            SELECT s.io_id,s.q_l_id
+            FROM jst_shipments s
+            LEFT JOIN external_records e ON e.system_type='jushuitan' AND e.shop_id='*'
+              AND e.object_type='shipment_freight_report' AND e.dedupe_key=s.io_id::text
+            WHERE s.status='Confirmed' AND s.o_id>0
+              AND s.io_date >= (CAST(:start AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
+              AND s.io_date < now() - interval '2 hours'
+              AND s.q_l_id ~ '^[A-Za-z0-9_-]{2,100}$'
+              AND NOT EXISTS (SELECT 1 FROM jst_shipments t WHERE t.q_l_id=s.q_l_id
+                              AND t.id<>s.id AND t.status='Confirmed')
+              AND (e.id IS NULL OR e.payload->>'estimated' IS NULL
+                   OR e.payload->>'tracking' IS DISTINCT FROM s.q_l_id
+                   OR e.payload->>'order' IS DISTINCT FROM s.o_id::text
+                   OR e.payload->>'shop' IS DISTINCT FROM s.shop_id
+                   OR (e.payload->>'income' IS NULL AND NOT EXISTS (
+                       SELECT 1 FROM jst_orders o WHERE o.order_id=s.o_id
+                         AND o.payload->>'freight' IS NOT NULL)))
+            ORDER BY (s.order_type LIKE '%供销Plus%') DESC NULLS LAST, s.io_date, s.io_id
+        """),dict(start=start))
+        candidates = [(track,io) for io,track in rows if f'{io}:{track}' not in state]
+    expected = dict(candidates[:300])
+    if not expected:
+        return
+    check_capacity(browser=True)
+    captured = datetime.now(UTC)
+    result = await asyncio.to_thread(subprocess.run,
+        ['runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
+         '/usr/bin/node','/opt/crm-jst-freight/report.cjs',str(start),str(end),'--estimates'],
+        text=True,input=json.dumps(list(expected)),capture_output=True,timeout=170,check=True)
+    parts = [json.loads(line) for line in result.stdout.splitlines()]
+    records = [row for part in parts[:-1] for row in part['rows']]
+    if not parts or parts[-1].get('total') != len(records) or len(records)>len(expected):
+        raise ValueError('运费查询返回不完整')
+    async with factory.begin() as session:
+        saved = await store(session,records,expected,start,end,captured)
+    state.update({f'{io}:{track}':now+86400 for track,io in expected.items()})
+    save_groups(state_file,state)
+    print('运费查询',len(expected),'匹配',saved,flush=True)
+
+
 async def refresh(factory, dry, deadline):
     from sqlalchemy import text
     from app.modules.order.distribution_evidence import ingest
@@ -239,6 +296,11 @@ async def main():
             return
         with (RETRY_DIR/'writer.lock').open('a') as lock:
             await acquire_writer(lock, deadline)
+            if not dry:
+                try:
+                    await refresh_freight(SessionLocal, deadline)
+                except Exception as exc:
+                    print('运费查询失败，下轮重试',type(exc).__name__,flush=True)
             await refresh(SessionLocal, dry, deadline)
         if not dry:
             (RETRY_DIR / 'pricing-failures').unlink(missing_ok=True)

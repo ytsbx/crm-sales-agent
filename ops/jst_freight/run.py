@@ -24,7 +24,7 @@ def guard():
     check_capacity()
 
 
-def read_server(_browser, start, end):
+def read_server(_browser, start, end, *, include_report=False):
     guard()
     check_night_window()
     result = subprocess.run(
@@ -32,7 +32,7 @@ def read_server(_browser, start, end):
          '/usr/bin/node',str(HERE/'report.cjs'),str(start),str(end)],
         cwd=HERE,env={'PATH':'/usr/local/bin:/usr/bin:/bin','LANG':'C.UTF-8'},
         capture_output=True, timeout=2400, check=True)
-    records = []
+    records, report = [], []
     total = None
     for line in result.stdout.splitlines():
         entry = json.loads(line)
@@ -42,12 +42,14 @@ def read_server(_browser, start, end):
             total = entry['total']
         else:
             rows = entry['rows']
+            if include_report:
+                report.extend(rows)
             fields = [dict(name=k,key=k) for k in rows[0]]
             records.extend(parse_page(fields, rows, start, end))
     if total != len(records) or len({r[0] for r in records}) != total:
         raise ValueError('未读全运费账单')
     check_night_window()
-    return records
+    return (records, report) if include_report else records
 
 
 async def main():
@@ -75,7 +77,8 @@ async def main():
             rows = await asyncio.to_thread(read_server, None, last.replace(day=1), last)
             print('仅校验上月账单读取，未入库',len(rows))
         else:
-            await sync_previous_month(reader=read_server)
+            from functools import partial
+            await sync_previous_month(reader=partial(read_server, include_report=True))
     finally:
         await engine.dispose()
 

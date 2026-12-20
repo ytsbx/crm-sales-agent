@@ -10,6 +10,35 @@ from test_shipment_ledger import ledger
 
 
 @pytest.mark.anyio
+async def test_report_sources_stay_separate(ledger):
+    from app.modules.order.freight_evidence import store, lookup
+    from app.modules.integration.model import ExternalRecord
+    db, session = await setup_case(ledger)
+    for model in (ExternalRecord,JstFreightBill):
+        model.__table__.create(db.get_bind(),checkfirst=True)
+    b = db.query(JstShipment).filter_by(io_id=1).one()
+    b.raw = dict(b.raw,l_id='001')
+    day = NOW.date()
+    row = dict(发货时间=str(day),物流单号='001',内部订单号='701',出库单号='1',
+               店铺ID='1001',系统运费支出='11.694',运费收入='6',运费='11.48',币种='人民币')
+    async def save(n, **values):
+        return await store(session,[dict(row,**values)],{'001':1},day,day,NOW+timedelta(minutes=n))
+    assert await save(0)==1
+    assert await save(1,系统运费支出='-',运费收入='-')==1
+    assert await save(0,运费收入='1')==0
+    assert await save(2,店铺ID='wrong')==0
+    with pytest.raises(ValueError,match='人民币'):
+        await save(3,币种='USD')
+    assert db.get(JstFreightBill,1) is None
+    await ingest(session,[(1,701,'001','1001',day,Decimal('11.48'))],captured_at=NOW,currency='CNY')
+    proof=(await lookup(session,[b]))[1]
+    assert (proof['income'],proof['estimated'])==('6','11.694')
+    assert db.get(JstFreightBill,1).amount==Decimal('11.48')
+    b.raw = dict(b.raw,l_id='002')
+    assert not await lookup(session,[b])
+
+
+@pytest.mark.anyio
 async def test_freight_lifecycle(ledger):
     db, session = await setup_case(ledger)
     JstFreightBill.__table__.create(db.get_bind())
@@ -27,6 +56,14 @@ async def test_freight_lifecycle(ledger):
     async def save(i, amt, n, currency='CNY'):
         return await ingest(session, [(i,700+i,str(i),'1001',NOW.date(),Decimal(amt) if amt else None)],
                             captured_at=NOW+timedelta(minutes=n),currency=currency)
+    from app.modules.order.freight_evidence import store
+    day = NOW.date()
+    data = [dict(发货时间=str(day),物流单号=str(i),内部订单号=str(700+i),出库单号=str(i),
+                 店铺ID='1001',系统运费支出='3.25',运费收入='6') for i in (1,2)]
+    assert await store(session,data,{'1':1,'2':2},day,day,NOW)==2
+    pending = await result()
+    assert pending['income']=='10.00' and pending['estimated']=='6.50'
+    assert pending['estimated_profit']=='83.50' and 'profit' not in pending
     await save(1,'3',1)
     assert 'expense' not in await result()
     await save(2,'4',2)
@@ -35,6 +72,7 @@ async def test_freight_lifecycle(ledger):
     assert (await save(2,'4',2))['stale']==1
     await save(2,'8',3)
     assert (await result())['profit']=='79.00'
+    assert (await result())['estimated_profit']=='83.50'
     assert (await result())['difference']=='-1.00'
     assert order.payload['amount']=='210'
     order.payload=dict(order.payload,freight='0',amount='200')
@@ -158,7 +196,10 @@ async def test_scheduled_sync_to_order_detail(ledger, monkeypatch, run_day, conf
     def reader(browser,start,end):
         assert browser=='isolated'
         assert (start,end)==(first,last)
-        return [(i,700+i,str(i),'1001',start,Decimal('4')) for i in (1,2)]
+        bills = [(i,700+i,str(i),'1001',start,Decimal('4')) for i in (1,2)]
+        report = [dict(发货时间=str(start),物流单号=str(i),内部订单号=str(700+i),出库单号=str(i),
+                       店铺ID='1001',系统运费支出='3.75',运费收入='-') for i in (1,2)]
+        return bills, report
 
     monkeypatch.setattr(settings,'jst_freight_start',configured.isoformat())
     monkeypatch.setattr(settings,'jst_freight_browser','isolated')
@@ -171,6 +212,9 @@ async def test_scheduled_sync_to_order_detail(ledger, monkeypatch, run_day, conf
     user = SimpleNamespace(id=99,data_scope='all',has=lambda p:p=='price:manage')
     detail = (await get_jst_order_detail(700,user,session))['data']
     assert detail['freight_result']['profit']=='82.00'
+    assert detail['freight_result']['estimated']=='7.50'
+    assert detail['freight_result']['estimated_profit']=='82.50'
+    assert detail['freight_result']['income']=='10.00'
     assert detail['amount']=='210'
     user.has=lambda p:False
     assert (await get_jst_order_detail(700,user,session))['data']['freight_result'] is None

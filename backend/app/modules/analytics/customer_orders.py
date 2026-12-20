@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import datetime
 from types import SimpleNamespace
 from app.modules.order.distribution_evidence import lookup
-from app.modules.order.jst_paid import paid_value
+from app.modules.order import freight_evidence
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -48,8 +48,6 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
                                       ordered_at=datetime.fromisoformat(proof['ordered_at']))
                       for oid, proof in proofs.items() if oid not in existing)
         supply.update(proofs)
-        if not orders:
-            continue
         batches = (await session.execute(grouped_outbound(chunk, include_cancelled=False))).all()
         supply.update(key for key, batch in batches if "供销Plus" in (batch.order_type or ""))
         blocked = set(chunk) - {key for key, _ in batches}
@@ -59,6 +57,20 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
             visible = {batch.id for _, batch in await session.execute(
                 grouped_outbound(chunk, owner_ids=owners, include_cancelled=False))}
             blocked.update(key for key, batch in batches if batch.id not in visible)
+        visible_batches = defaultdict(list)
+        for key, batch in batches:
+            if key not in blocked and batch.status == 'Confirmed':
+                visible_batches[key].append(batch)
+        reports = await freight_evidence.lookup(session, [s for group in visible_batches.values() for s in group])
+        payloads = {o.order_id: o.payload for o in orders}
+        for root, group in visible_batches.items():
+            p = payloads.get(root) or {}
+            if (len(group) != 1 or group[0].o_id != root or p.get('is_split') or p.get('original_order_id')
+                    or p.get('unsupported_currency') or p.get('currency') not in (None, 'RMB', 'CNY')
+                    or p.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')):
+                continue
+            fee, estimate, _ = freight_evidence.amounts(p, proofs.get(root, {}), [reports.get(group[0].io_id, {})])
+            charges[root] = (str(fee) if fee is not None else None, str(estimate) if estimate is not None else None)
         versions = {o.quote_version_id for o in orders if can_quote and o.quote_customer_id == customer_id
                     and o.quote_version_id and o.order_id not in blocked}
         lines = defaultdict(list)
@@ -82,14 +94,6 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
                 # Only use explicit SKU prices, never allocate the amount or freight of a split.
                 if can_quote and order.ordered_at:
                     times[str(root)] = to_business(order.ordered_at)
-                proof = proofs.get(root, {})
-                if proof and (paid_value(p.get('amount')) != paid_value(proof['amount'])
-                              or str(p.get('shop_id')) != proof['shop_id']):
-                    proof = {}
-                fee = paid_value(p.get('freight'))
-                if fee is None:
-                    fee = paid_value(proof.get('freight'))
-                charges[root] = (str(fee) if fee is not None else None, proof.get('estimated_freight'))
                 values_by_code = distribution_rates(items)
                 if can_quote:
                     rates[str(root)] = values_by_code
@@ -145,7 +149,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
     attributable = set()
     by_io = {str(s.io_id): s.id for s in by_id.values()}
     codes = await fee_codes(session)
-    zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s, codes)] if hidden else []
+    zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s, codes)] if hidden or charges else []
     verified = await web_totals(session, zero_sales) if zero_sales else {}
     unverified = {s.id for s in zero_sales if s.id not in verified}
     for root, rows in orders.items():
@@ -166,7 +170,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                               quote=str(quote) if quote is not None and price is not None else None))
         sales, cost = total(rows, 'net_sales'), total(rows, 'cost')
         product_gross = None
-        if hidden and sales is not None and cost is not None:
+        if (hidden or charges.get(root, (None, None))[1] is not None) and sales is not None and cost is not None:
             uncertain = Decimal(sales) > 0 and any(by_io[r['io_id']] in unverified for r in rows)
             if not uncertain:
                 product_gross = str(Decimal(sales) - Decimal(cost))
