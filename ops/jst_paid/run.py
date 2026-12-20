@@ -328,6 +328,13 @@ async def check_recent_offline(factory, queue, since):
         queue.keep("offline", (missing - set(ready)) | left)
 
 
+def sales_window(now):
+    # Beijing time. Leave 02:00 free for the monthly freight statement.
+    if now.hour not in (0, 1, 3, 4, 5):
+        return None
+    return now.date() - timedelta(days=3), now.date()
+
+
 async def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--hourly", action="store_true")
@@ -369,24 +376,35 @@ async def main():
     queue = None
     costs_ready = False
     try:
-        today = today_business()
+        now = now_business()
+        today = now.date() if args.hourly else today_business()
+        window = sales_window(now) if args.hourly else None
+        check_sales = not args.hourly or window is not None
         lower, end = ((today, today + timedelta(days=1)) if args.hourly else
                       supply_window(today, settings.jst_shipment_lookback_days, args.through))
         if args.hourly:
-            # Include late arrivals and overlap a missed tick or the 07:00 daily run.
             since = datetime.now(UTC) - timedelta(hours=2)
-            scope = (JstShipment.updated_at >= since, JstShipment.io_date.is_not(None))
-            print("核对最近两小时有变动的出库单和待查队列")
+            if window:
+                from app.modules.shipment.service import _board_created_column
+                start, stop = window
+                created = _board_created_column()
+                scope = (JstShipment.updated_at >= business_day_start(start.year, start.month, start.day),
+                         JstShipment.io_date.is_not(None), created < stop.isoformat())
+                print(f"夜间核对 {start} 以来变动的昨日及以前建单和续查队列")
+            else:
+                print("跳过供销业绩补查，保留回款、明细和成本任务")
         else:
             scope = (JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
                      JstShipment.io_date < business_day_start(end.year, end.month, end.day))
             print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
-        async with SessionLocal() as session:
-            ids = set((await session.scalars(select(JstShipment.o_id).where(
-                *scope,
-                JstShipment.status == "Confirmed", JstShipment.order_type.contains("供销"),
-                JstShipment.o_id.is_not(None),
-            ).distinct())).all())
+        ids = set()
+        if check_sales:
+            async with SessionLocal() as session:
+                ids = set((await session.scalars(select(JstShipment.o_id).where(
+                    *scope,
+                    JstShipment.status == "Confirmed", JstShipment.order_type.contains("供销"),
+                    JstShipment.o_id.is_not(None),
+                ).distinct())).all())
         if args.verify:
             ids &= {args.verify}
         if not (readonly or args.plan or args.through):
@@ -400,10 +418,12 @@ async def main():
             if args.hourly and (RETRY_DIR / "login-required").exists():
                 raise RuntimeError("等待管理员恢复聚水潭网页登录")
             # Revalidate prior IDs locally, including pending orders since confirmed.
-            ids.update(queue.data["confirmed"])
-            ids.update(queue.data["pending"])
-            missing = await gaps(ids, unresolved)
-            keys = queue.schedule("confirmed", missing)
+            missing, keys = set(), []
+            if check_sales:
+                ids.update(queue.data["confirmed"])
+                ids.update(queue.data["pending"])
+                missing = await gaps(ids, unresolved)
+                keys = queue.schedule("confirmed", missing)
             from check_cost import schedule_costs, refresh_costs
             if args.hourly:
                 await schedule_costs(SessionLocal, lower, end, queue, changed_since=since)
@@ -589,7 +609,8 @@ async def main():
                 raw.unlink(missing_ok=True)
         if queue:
             remaining = await gaps(keys, unresolved)
-            queue.keep("confirmed", (missing - set(keys)) | remaining)
+            if check_sales:
+                queue.keep("confirmed", (missing - set(keys)) | remaining)
             print(f"供销金额待续查 {len(queue.data['confirmed'])} 笔", flush=True)
             if not args.hourly:
                 # A 45-minute service budget includes login, resource waits and final cleanup.
@@ -605,11 +626,12 @@ async def main():
                     except (TimeoutError, ValueError) as exc:
                         print("线下待出库明细未完成", type(exc).__name__, flush=True)
                         pending_failed = True
-                    stats = await pending_sales(SessionLocal, recent, end, deadline=min(
-                        time.monotonic() + 360, cost_deadline - 300),
-                        queue=queue, confirmed=missing, adaptive=True)
-                    pending_failed |= bool(stats.get("failed"))
-                    print("待出库业绩", stats, flush=True)
+                    if window:
+                        stats = await pending_sales(SessionLocal, *window, deadline=min(
+                            time.monotonic() + 360, cost_deadline - 300),
+                            queue=queue, confirmed=missing, adaptive=True)
+                        pending_failed |= bool(stats.get("failed"))
+                        print("待出库业绩", stats, flush=True)
                 except (LoginRequired, subprocess.TimeoutExpired, subprocess.CalledProcessError):
                     raise
                 except Exception as exc:

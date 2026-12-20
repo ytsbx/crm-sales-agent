@@ -30,6 +30,13 @@ def daily(monkeypatch, tmp_path):
     return run
 
 
+@pytest.mark.parametrize("hour", range(24))
+def test_nightly_sales_window(daily, hour):
+    from datetime import datetime
+    expected = (date(2026, 12, 29), date(2027, 1, 1)) if hour in (0, 1, 3, 4, 5) else None
+    assert daily.sales_window(datetime(2027, 1, 1, hour, 30)) == expected
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("failure", ["timeout", "scope", "conflict", "expired", "login"])
 async def test_pending_batches_save_independently(daily, monkeypatch, tmp_path, failure):
@@ -681,3 +688,37 @@ def test_pending_second_pass_only_once_and_never_ahead_of_new_orders(daily):
         assert len(q.due("pending")) == 14
     finally:
         q.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("hour", [0, 2, 13])
+async def test_sales_queue_only_runs_at_night(daily, monkeypatch, hour):
+    from datetime import datetime
+    from unittest.mock import MagicMock
+    now = datetime(2027, 1, 1, hour)
+    monkeypatch.setattr(timebase, "now_business", lambda: now)
+    monkeypatch.setattr(sys, "argv", ["run", "--hourly"])
+    monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "")))
+    daily.wait_capacity = daily.load_crm_environment = Mock()
+    queue = Mock(data={"confirmed": [17], "pending": [18]}, **{"schedule.return_value": []})
+    daily.RetryQueue = Mock(return_value=queue)
+    daily.gaps = AsyncMock(return_value=set())
+    daily.check_recent_offline = daily.check_pending_lines = AsyncMock()
+    daily.pending_sales = AsyncMock(return_value={})
+    costs = Mock(schedule_costs=AsyncMock(), refresh_costs=AsyncMock())
+    monkeypatch.setitem(sys.modules, "check_cost", costs)
+    monkeypatch.setitem(sys.modules, "receivable_check", Mock(refresh=AsyncMock()))
+    factory = MagicMock()
+    factory.return_value.__aenter__.return_value.scalars = AsyncMock(return_value=Mock(all=lambda: [19]))
+    monkeypatch.setattr(database, "SessionLocal", factory)
+    monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
+    await daily.main()
+    costs.refresh_costs.assert_awaited_once()
+    if hour == 0:
+        assert daily.gaps.await_args_list[0].args[0] == {17, 18, 19}
+        assert daily.pending_sales.await_args.args[1:] == (date(2026, 12, 29), now.date())
+    else:
+        queue.schedule.assert_not_called()
+        queue.keep.assert_not_called()
+        daily.pending_sales.assert_not_awaited()
+        factory.assert_not_called()

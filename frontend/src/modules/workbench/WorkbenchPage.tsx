@@ -147,9 +147,9 @@ export default function WorkbenchPage() {
     },
   ]
   if (can('order:view')) cards.push({
-    label: '本月销售业绩',
+    label: '本月销售业绩（截至昨日）',
     value: money(summary?.jst_month?.amount),
-    help: '按出库单建单月统计，分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
+    help: '统计本月1日至昨天，今日新单次日计入。按出库单建单月统计，分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
     hint: summary?.jst_month
       ? [`已计 ${summary.jst_month.count.toLocaleString('zh-CN')} 笔`,
          summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : summary.performance_updated_at ? summary.performance_updated_at.slice(5,16).replace('T', ' ') + ' 更新' : '已扣售后'].join(' · ')

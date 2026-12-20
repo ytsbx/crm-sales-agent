@@ -788,12 +788,12 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser, *, include
 
     jst_month = None
     if user.has("order:view"):
-        next_month = today.replace(day=1) + timedelta(days=32)
+        cutoff = business_day_start(today.year, today.month, today.day)
         from . import performance_snapshot
         await performance_snapshot.wait_for_first_build()
-        captured = performance_snapshot.current(month_start, business_day_start(next_month.year, next_month.month, 1))
+        captured = performance_snapshot.current(month_start, cutoff)
         totals = await _performance_totals(
-            session, month_start, business_day_start(next_month.year, next_month.month, 1), _dash_owner_ids)
+            session, month_start, cutoff, _dash_owner_ids)
         jst_month = totals.get(today.strftime("%Y-%m"), dict(amount=ZERO, count=0, missing=0))
 
     month_sample_freight = None
@@ -873,9 +873,9 @@ async def order_payment_trend(
         return []
     owner_ids = await scoped_owner_ids(session, user)
     first = date.fromisoformat(series[0] + "-01")
-    end = (date.fromisoformat(series[-1] + "-01") + timedelta(days=32)).replace(day=1)
+    end = now.date()
     totals = await _performance_totals(session, business_day_start(first.year, first.month, 1),
-                                       business_day_start(end.year, end.month, 1), owner_ids)
+                                       business_day_start(end.year, end.month, end.day), owner_ids)
     rows = []
     for m in series:
         metrics = totals.get(m, {})
