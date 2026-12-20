@@ -32,6 +32,8 @@ class ScopeMismatch(RuntimeError):
 
 
 async def scoped_batches(keys, fetch, wait_capacity, deadline, *, fallback=None):
+    if not keys:
+        return
     def out_of_time():
         # Once export leaves ordinary orders unresolved, reserve one browser
         # slot for the existing formula check before subdividing further.
@@ -254,12 +256,32 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                     watch(queue, watched(queue) | saved)
                 return len(saved)
 
+            async def check_formulas(unresolved):
+                if not unresolved:
+                    return
+                async for batch, data in scoped_batches(unresolved, web or read_costs, wait_capacity, deadline):
+                    if data is not None:
+                        costs = verified_web_costs(data, {k: unresolved[k] for k in batch})
+                        saved = await store_proofs(costs)
+                        print(f"网页核对 {len(batch)} 笔，入库复核通过 {saved} 笔，"
+                              f"返回零成本 {sum(v == 0 for v in costs.values())} 笔", flush=True)
+                    checked.update(expected[k][0] for k in batch)
+
             unresolved = {}
             if export_reader is not None:
                 from cost_export import eligible_cny_orders, export_totals
                 async with factory() as session:
                     cny_orders = await eligible_cny_orders(session, expected)
 
+                # A missing outbound line amount makes the detail export impossible
+                # to reconcile. Use a separate exact-order lookup only for orders
+                # with independent CNY evidence and a single, non-split shipment.
+                incomplete = {int(r["io_id"]) for r in rows
+                              if any(i.get("sale_amount") is None for i in r.get("items") or [])}
+                direct = {k: v[2] for k, v in expected.items()
+                          if k in cny_orders and k not in export_only and v[0] in incomplete}
+                await check_formulas(direct)
+                export_keys = expected.keys() - direct.keys()
                 reasons = {}
 
                 def read_batch(batch):
@@ -268,9 +290,13 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                         return export_totals(path, subset, rows, cny_orders=cny_orders, reasons=reasons)
 
                 async for batch, costs in scoped_batches(
-                        expected, read_batch, wait_capacity, deadline, fallback=unresolved):
+                        export_keys, read_batch, wait_capacity, deadline, fallback=unresolved):
                     if costs is None:
-                        checked.update(expected[k][0] for k in batch)
+                        for k in batch:
+                            if k in cny_orders and k not in export_only:
+                                unresolved[k] = expected[k][2]
+                            else:
+                                checked.add(expected[k][0])
                         continue
                     saved = await store_proofs(costs, sku_checked=True)
                     summary = Counter(reasons[k] for k in batch if k in reasons)
@@ -286,14 +312,7 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
             else:
                 unresolved = {k: v[2] for k, v in expected.items() if k not in export_only}
 
-            if unresolved:
-                async for batch, data in scoped_batches(unresolved, web or read_costs, wait_capacity, deadline):
-                    if data is not None:
-                        costs = verified_web_costs(data, {k: unresolved[k] for k in batch})
-                        saved = await store_proofs(costs)
-                        print(f"网页核对 {len(batch)} 笔，入库复核通过 {saved} 笔，"
-                              f"返回零成本 {sum(v == 0 for v in costs.values())} 笔", flush=True)
-                    checked.update(expected[k][0] for k in batch)
+            await check_formulas(unresolved)
         remaining.difference_update(set(ids) - await missing_costs(factory, ids))
         if queue:
             queue.keep("cost", remaining)

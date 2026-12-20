@@ -584,11 +584,66 @@ async def test_cost_scope_failure_isolated_and_only_commits_watched(daily, board
         left = await refresh_costs(factory, NOW.date(), NOW.date(), Mock(), reader=reader,
                                    web=formula, queue=q, export_reader=daily.cost_download if source == 'export' else None)
         assert api_batches == [50, 1]
-        assert left == set(q.data['cost']) == {1, 2}
-        assert watched(q) == set(range(3, 52))
+        # Only 1 is invisible. Order 2 has an independent, balanced web
+        # formula confirming zero; the outbound API zero alone is insufficient.
+        from app.modules.shipment.model import JstShipment
+        assert left == set(q.data['cost']) == {1}
+        assert watched(q) == set(range(2, 52))
+        assert db.query(JstShipment).filter_by(io_id=2).one().raw['_web_cost']['cost'] == '0'
+        assert '_web_cost' not in db.query(JstShipment).filter_by(io_id=1).one().raw
         assert '返回零成本 1 笔' in capsys.readouterr().out
     finally:
         q.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["missing_line", "receipt", "scope", "mismatch", "foreign", "split"])
+async def test_cost_fallback_independent_order_check(daily, board, mode):
+    from check_cost import refresh_costs, ScopeMismatch
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    from app.modules.shipment.model import JstShipment
+    db, session = board
+    source = outbound(1, None)
+    if mode != "scope":
+        source["items"][0].update(sale_amount=None, sale_price=None)
+    if mode == "receipt":
+        from app.modules.order.jst_paid import ExternalRecord, SYSTEM, EXPORT_KIND
+        source.update(pay_amount=None, order_type="普通订单,供销Plus")
+        db.add(ExternalRecord(system_type=SYSTEM, shop_id="*", object_type=EXPORT_KIND,
+                              external_id="1", dedupe_key="1", amount=95, currency="CNY",
+                              payload={"amount": "100"}, raw_digest="a"*64,
+                              first_seen_at=NOW, last_seen_at=NOW))
+    else:
+        db.add(JstOrder(order_id=1, ordered_at=NOW, synced_at=NOW,
+                        payload=dict(amount=100, currency="USD" if mode == "foreign" else "CNY",
+                                     unsupported_currency=mode == "foreign", is_split=mode == "split")))
+    await upsert_shipment(session, source, now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    api = AsyncMock(return_value=dict(page=1, has_next=False, records=[source]))
+    export = Mock(side_effect=ScopeMismatch())
+    web = Mock(return_value=[["1", "25(90-60-5)" if mode=="mismatch" else "35(100-60-5)"]])
+    left = await refresh_costs(factory, date(2026,12,8), date(2026,12,9), Mock(),
+                               reader=api, export_reader=export, web=web)
+    if mode in ("foreign", "split"):
+        web.assert_not_called()
+    else:
+        web.assert_called_once_with([1])
+    if mode == "scope":
+        export.assert_called_once_with([1])
+    else:
+        export.assert_not_called()
+    proof = db.query(JstShipment).one().raw.get("_web_cost")
+    if mode in ("scope", "missing_line", "receipt"):
+        assert not left and proof["cost"] == "60"
+    else:
+        assert left == {1} and not proof
 
 
 @pytest.mark.anyio

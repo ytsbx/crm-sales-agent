@@ -89,9 +89,40 @@ def save_groups(path, groups):
     os.replace(tmp, path)
 
 
+def freight_batch(rows, pending, cooldown, now, cutoff, *, catch_up=False, limit=300):
+    """Keep uncompleted shipments after the three-day discovery window closes."""
+    from datetime import timedelta
+    recent = cutoff - timedelta(days=3)
+    fresh, retries, backlog = [], [], []
+    active = {}
+    for io, track, day in rows:
+        key = f'{io}:{track}'
+        count, due = pending.get(key, [0, cooldown.get(key, 0)])
+        active[key] = [count, due]
+        if due > now:
+            continue
+        group = backlog if day < recent else retries if count or due else fresh
+        group.append((io, track, day))
+    # Rotate older misses by last attempt. Preserve SQL supply priority for ties.
+    for group in (backlog, retries):
+        group.sort(key=lambda r: active[f'{r[0]}:{r[1]}'][1])
+    new = fresh + retries
+    if not (new or backlog):
+        return active, []
+    # One bounded report per run. Keep each query within a single 28-day span.
+    anchor = (backlog if backlog and (catch_up or not new) else new)[0][2]
+    lower = cutoff - timedelta(days=28) if anchor >= recent else anchor
+    upper = lower + timedelta(days=27)
+    old = [r for r in backlog if lower <= r[2] <= upper]
+    current = [r for r in new if lower <= r[2] <= upper]
+    reserved = min(len(old), max(1, limit // 5))
+    take = min(len(current), limit - reserved)
+    return active, current[:take] + old[:limit-take]
+
+
 async def refresh_freight(factory, deadline):
     """One bounded lookup independent of SKU price exports and monthly bills."""
-    from datetime import datetime, UTC, timedelta
+    from datetime import date, datetime, UTC, timedelta, timezone
     from sqlalchemy import text
     from app.core.timebase import today_business
     from app.modules.order.freight_evidence import store
@@ -99,20 +130,24 @@ async def refresh_freight(factory, deadline):
     if time.monotonic() + 170 + RESERVE >= deadline or (RETRY_DIR/'login-required').exists():
         return
     cutoff = today_business()
-    start = cutoff - timedelta(days=3)
-    end = cutoff - timedelta(days=1)
+    queue_path = RETRY_DIR/'estimate-queue.json'
+    queue = json.loads(queue_path.read_text()) if queue_path.exists() else {}
+    pending = queue.get('pending', {})
+    # Start with the usual window, never enumerate history on deployment.
+    start = min(cutoff - timedelta(days=3), date.fromisoformat(queue.get('next', cutoff.isoformat())))
     state_file = RETRY_DIR/'estimate-attempts.json'
     now = int(time.time())
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     state = {k:v for k,v in state.items() if v > now}
     async with factory() as session:
         rows = await session.execute(text("""
-            SELECT s.io_id,s.q_l_id
+            SELECT s.io_id,s.q_l_id, DATE(s.io_date AT TIME ZONE 'Asia/Shanghai')
             FROM jst_shipments s
             LEFT JOIN external_records e ON e.system_type='jushuitan' AND e.shop_id='*'
               AND e.object_type='shipment_freight_report' AND e.dedupe_key=s.io_id::text
             WHERE s.status='Confirmed' AND s.o_id>0
-              AND s.io_date >= (CAST(:start AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
+              AND (s.io_date >= (CAST(:start AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
+                   OR s.io_id = ANY(CAST(:pending AS bigint[])))
               AND s.io_date < (CAST(:cutoff AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
               AND s.q_l_id ~ '^[A-Za-z0-9_-]{2,100}$'
               AND NOT EXISTS (SELECT 1 FROM jst_shipments t WHERE t.q_l_id=s.q_l_id
@@ -125,12 +160,23 @@ async def refresh_freight(factory, deadline):
                        SELECT 1 FROM jst_orders o WHERE o.order_id=s.o_id
                          AND o.payload->>'freight' IS NOT NULL)))
             ORDER BY (s.order_type LIKE '%供销Plus%') DESC NULLS LAST, s.io_date, s.io_id
-        """),dict(start=start, cutoff=cutoff))
-        candidates = [(track,io) for io,track in rows if f'{io}:{track}' not in state]
-    expected = dict(candidates[:300])
+        """),dict(start=start, cutoff=cutoff, pending=list({int(k.split(':')[0]) for k in pending})))
+        hour = datetime.fromtimestamp(now, UTC).astimezone(timezone(timedelta(hours=8))).hour
+        active, batch = freight_batch(rows, pending, state, now, cutoff,
+                                      catch_up=hour == 6, limit=queue.get('limit', 300))
+    queue.update(pending=active, next=cutoff.isoformat())
+    save_groups(queue_path, queue)
+    expected = {track:io for io,track,_ in batch}
     if not expected:
         return
     check_capacity(browser=True)
+    start = min(day for _,_,day in batch)
+    end = max(day for _,_,day in batch)
+    # A timeout or invalid report must not block the same first 300 every round.
+    for io,track,_ in batch:
+        active[f'{io}:{track}'][1] = now + 1800
+    queue['limit'] = max(1, len(batch)//2)
+    save_groups(queue_path, queue)
     captured = datetime.now(UTC)
     result = await asyncio.to_thread(subprocess.run,
         ['runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
@@ -142,8 +188,12 @@ async def refresh_freight(factory, deadline):
         raise ValueError('运费查询返回不完整')
     async with factory.begin() as session:
         saved = await store(session,records,expected,start,end,captured)
-    state.update({f'{io}:{track}':now+86400 for track,io in expected.items()})
-    save_groups(state_file,state)
+    for io,track,_ in batch:
+        key = f'{io}:{track}'
+        count = min(3, active[key][0]+1)
+        active[key] = [count, now + 86400 * (7 if count == 3 else 1)]
+    queue['limit'] = 300
+    save_groups(queue_path, queue)
     print('运费查询',len(expected),'匹配',saved,flush=True)
 
 

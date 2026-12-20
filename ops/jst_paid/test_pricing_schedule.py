@@ -42,6 +42,54 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
             stamp = datetime(2026, 12, 31, hour, 48, tzinfo=timezone.utc).timestamp()
             self.assertEqual(self.p.freight_window(stamp), (hour+8)%24 in (0, 1, 3, 4, 5, 6))
 
+    def test_freight_prioritizes_new_and_reserves_retry_capacity(self):
+        from datetime import date, timedelta
+        today = date(2027, 1, 2)
+        rows = [(i, str(i), today-timedelta(days=5 if i < 100 else 1)) for i in range(500)]
+        active, batch = self.p.freight_batch(rows, {}, {}, 42, today)
+        self.assertEqual((len(active), len(batch)), (500, 300))
+        self.assertEqual([r[0] for r in batch], list(range(100,340)) + list(range(60)))
+
+    def test_freight_rotates_windows_and_revalidates_tracking(self):
+        from datetime import date
+        rows = [(1, 'new', date(2027,1,1)), (2,'old',date(2026,11,10)),
+                (3,'wait',date(2027,1,1)), (4,'skip',date(2027,1,1))]
+        pending = {'1:old':[3,500], '2:old':[1,100], '3:wait':[2,500]}
+        args = rows, pending, {'4:skip':300}, 200, date(2027,1,2)
+        active, batch = self.p.freight_batch(*args)
+        self.assertEqual(batch, rows[:1])
+        self.assertNotIn('1:old', active)
+        self.assertEqual(self.p.freight_batch(*args, catch_up=True)[1], rows[1:2])
+
+    async def test_freight_failure_restart_and_cooldown(self):
+        from datetime import date
+        from types import SimpleNamespace
+        clock = SimpleNamespace(today_business=Mock(return_value=date(2026,12,20)))
+        store = AsyncMock(return_value=1)
+        self.enterContext(patch.dict(sys.modules, {
+            'app.core.timebase':clock, 'app.modules.order.freight_evidence':SimpleNamespace(store=store)}))
+        self.session.execute.return_value = [(i, f'YT{i}', date(2026,12,17)) for i in range(1,5)]
+        self.p.asyncio.to_thread.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            await self.p.refresh_freight(self.db.SessionLocal, 675)
+        path = self.folder/'estimate-queue.json'
+        failed = json.loads(path.read_text())
+        self.assertEqual(failed['limit'], 2)
+        self.assertEqual(len(failed['pending']), 4)
+        store.assert_not_awaited()
+        self.p.time.time.return_value += 86400
+        clock.today_business.return_value = date(2026,12,21)
+        self.p.asyncio.to_thread.side_effect = None
+        self.p.asyncio.to_thread.return_value = SimpleNamespace(stdout='{"rows":[{}]}\n{"total":1}')
+        await self.p.refresh_freight(self.db.SessionLocal, 675)
+        self.assertEqual(set(self.session.execute.await_args.args[1]['pending']), {1,2,3,4})
+        self.assertEqual(store.await_args.args[2], {'YT1':1,'YT2':2})
+        await self.p.refresh_freight(self.db.SessionLocal, 675)
+        self.assertEqual(store.await_args.args[2], {'YT3':3,'YT4':4})
+        self.session.execute.return_value = []
+        await self.p.refresh_freight(self.db.SessionLocal, 675)
+        self.assertFalse(json.loads(path.read_text())['pending'])
+
     async def test_retry_then_success(self):
         self.p.fcntl.flock.side_effect = [BlockingIOError(), None]
         await self.p.acquire_writer(Mock(), 675)
