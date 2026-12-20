@@ -188,7 +188,7 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
 
 
 async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=None,
-                        queue=None, deadline=None, api_only=False, export_reader=None):
+                        queue=None, deadline=None, api_only=False, export_reader=None, only_ids=None):
     from app.modules.shipment.service import _read_page_default
     from app.modules.shipment.outbound_cost import reconcile_costs, verified_web_costs
 
@@ -197,7 +197,7 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
     else:
         from sqlalchemy import select
         from app.modules.shipment.model import JstShipment as S
-        due = queue.due("cost")
+        due = [io for io in queue.due("cost") if only_ids is None or io in only_ids]
         allowed = set()
         async with factory() as session:
             for pos in range(0, len(due), 500):

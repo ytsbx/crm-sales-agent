@@ -125,7 +125,6 @@ async def refresh_freight(factory, deadline):
     from datetime import date, datetime, UTC, timedelta, timezone
     from sqlalchemy import text
     from app.core.timebase import today_business
-    from app.modules.order.freight_evidence import store
 
     if time.monotonic() + 170 + RESERVE >= deadline or (RETRY_DIR/'login-required').exists():
         return
@@ -177,6 +176,23 @@ async def refresh_freight(factory, deadline):
         active[f'{io}:{track}'][1] = now + 1800
     queue['limit'] = max(1, len(batch)//2)
     save_groups(queue_path, queue)
+    saved = await fetch_freight(factory, expected, start, end)
+    for io,track,_ in batch:
+        key = f'{io}:{track}'
+        count = min(3, active[key][0]+1)
+        active[key] = [count, now + 86400 * (7 if count == 3 else 1)]
+    queue['limit'] = 300
+    save_groups(queue_path, queue)
+    print('运费查询',len(expected),'匹配',saved,flush=True)
+
+
+async def fetch_freight(factory, expected, start, end):
+    """The same guarded report and transactional verification for all windows."""
+    from datetime import datetime, UTC
+    from app.modules.order.freight_evidence import store
+    if not 1 <= len(expected) <= 300 or not 0 <= (end-start).days < 31:
+        raise ValueError('运费查询范围异常')
+    check_capacity(browser=True)
     captured = datetime.now(UTC)
     result = await asyncio.to_thread(subprocess.run,
         ['runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
@@ -188,13 +204,7 @@ async def refresh_freight(factory, deadline):
         raise ValueError('运费查询返回不完整')
     async with factory.begin() as session:
         saved = await store(session,records,expected,start,end,captured)
-    for io,track,_ in batch:
-        key = f'{io}:{track}'
-        count = min(3, active[key][0]+1)
-        active[key] = [count, now + 86400 * (7 if count == 3 else 1)]
-    queue['limit'] = 300
-    save_groups(queue_path, queue)
-    print('运费查询',len(expected),'匹配',saved,flush=True)
+    return saved
 
 
 async def refresh(factory, dry, deadline):

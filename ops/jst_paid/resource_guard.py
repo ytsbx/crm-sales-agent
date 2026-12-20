@@ -20,7 +20,7 @@ def check_capacity(*, browser=False):
         raise RuntimeError('磁盘空间不足，暂停供销实付补查')
     if browser:
         group = Path('/proc/self/cgroup').read_text().strip()
-        if not group.endswith(('/crm-jst-paid-export.service', '/crm-jst-paid-hourly.service', '/crm-jst-paid-probe.service', '/crm-jst-pricing-probe.service', '/crm-jst-pricing.service')):
+        if not group.endswith(('/crm-jst-paid-export.service', '/crm-jst-paid-hourly.service', '/crm-jst-paid-probe.service', '/crm-jst-pricing-probe.service', '/crm-jst-pricing.service', '/crm-jst-history.service')):
             raise RuntimeError('网页补查仅允许在受限的定时服务中运行')
         limit = Path('/sys/fs/cgroup') / group.split(':', 2)[-1].lstrip('/') / 'memory.max'
         cap = limit.read_text().strip()
