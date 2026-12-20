@@ -27,10 +27,10 @@ def sku_margin(item, lines, verified_total=None, codes=()):
             or item.line_ok is False):
         return None
     cost = number(line.get("cost_price"))
-    total = cost * item.qty if cost or (cost == 0 and line.get("_verified_zero_cost") is True) else None
+    total = cost * item.qty if cost else None
     if total is None and len(lines) == 1 and not line.get("combine_sku_id"):
         total = number(verified_total)
-    if total is None or (not total and line.get("_verified_zero_cost") is not True):
+    if total is None:
         return "成本待核实"
     rate = (item.sale_amount - total) * 100 / item.sale_amount
     return f"{rate.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"

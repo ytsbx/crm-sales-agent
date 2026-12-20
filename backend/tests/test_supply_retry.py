@@ -469,10 +469,11 @@ async def test_half_hour_checks_late_shipments_once_and_respects_lock(daily, boa
     from test_outbound_margin import outbound
     db, session = board
     now = datetime.now(UTC)
+    monkeypatch.setattr(timebase, "now_business", lambda: now.replace(hour=1))
     for key in (91, 92, 93):
         await service.upsert_shipment(session, outbound(key, 0 if key != 93 else 8), now=NOW)
         db.query(service.JstShipment).filter_by(io_id=key).one().updated_at = (
-            now - timedelta(hours=4) if key == 92 else now)
+            now - timedelta(days=5) if key == 92 else now)
         db.add(JstOrder(order_id=key, ordered_at=NOW, synced_at=NOW,
                         payload=dict(amount=100, paid_amount=100)))
     db.commit()
@@ -713,11 +714,14 @@ async def test_sales_queue_only_runs_at_night(daily, monkeypatch, hour):
     monkeypatch.setattr(database, "SessionLocal", factory)
     monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
     await daily.main()
-    costs.refresh_costs.assert_awaited_once()
     if hour == 0:
+        costs.refresh_costs.assert_awaited_once()
+        assert costs.refresh_costs.await_args.args[1:3] == (date(2026, 12, 29), now.date())
         assert daily.gaps.await_args_list[0].args[0] == {17, 18, 19}
         assert daily.pending_sales.await_args.args[1:] == (date(2026, 12, 29), now.date())
     else:
+        costs.schedule_costs.assert_not_awaited()
+        costs.refresh_costs.assert_not_awaited()
         queue.schedule.assert_not_called()
         queue.keep.assert_not_called()
         daily.pending_sales.assert_not_awaited()

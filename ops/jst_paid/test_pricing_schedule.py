@@ -36,6 +36,12 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         p.time.monotonic.return_value = 0
         p.time.time.return_value = 1080
 
+    def test_beijing_freight_hours(self):
+        from datetime import datetime, timezone
+        for hour in range(24):
+            stamp = datetime(2026, 12, 31, hour, 48, tzinfo=timezone.utc).timestamp()
+            self.assertEqual(self.p.freight_window(stamp), (hour+8)%24 in (0, 1, 3, 4, 5, 6))
+
     async def test_retry_then_success(self):
         self.p.fcntl.flock.side_effect = [BlockingIOError(), None]
         await self.p.acquire_writer(Mock(), 675)

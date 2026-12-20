@@ -9,7 +9,7 @@ from app.modules.integration.model import ExternalRecord
 from app.modules.order.jst_after_sales import SYSTEM, KIND
 from app.modules.order.jst_order_store import JstOrder, original_order_id, grouped_outbound
 from app.modules.order.jst_order_read import service_kind
-from app.modules.shipment.outbound_cost import number, web_totals
+from app.modules.shipment.outbound_cost import number, web_totals, closed_day, zero_cost_sale
 from app.modules.shipment.model import JstShipment, JstFreightBill
 from app.modules.order.jst_freight import matches
 
@@ -107,7 +107,7 @@ def returned_cost(batches, cases, costs, *, originals=None):
                 return False
             if costs.get(ship.id) is not None:
                 price = number(item.get("cost_price"))
-                if price is None:
+                if price is None or zero_cost_sale(item):
                     # 整单成本仅支持唯一商品行整行退回，不猜部分退货分摊
                     if len(ship.raw["items"]) != 1 or qty != number(item.get("qty")):
                         return False
@@ -128,7 +128,7 @@ def company_service(*sources):
     return False
 
 
-async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None):
+async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=()):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
     if not ids:
@@ -204,6 +204,9 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
             owner_cost, owner_fee = costs[anchor.id], freight[anchor.id]
             for ship, bill, exempt in extras:
                 extra_cost = service_costs.get(ship.id, outbound_total(ship))
+                if (not closed_day(ship) or (ship.id not in service_costs
+                        and any(zero_cost_sale(i, fee_skus) for i in (ship.raw or {}).get("items") or []))):
+                    extra_cost = None
                 fee = bill.amount if bill and matches(ship, bill) else None
                 if not exempt:
                     owner_cost = owner_cost + extra_cost if None not in (owner_cost, extra_cost) else None

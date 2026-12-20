@@ -65,7 +65,7 @@ async def test_real_shape_repeat_return_correction(board):
 @pytest.mark.anyio
 @pytest.mark.parametrize("kind", ["补发订单", "换货订单"])
 @pytest.mark.parametrize("source", ["order", "shipment", "case", "unrelated", "negative", "missing_bill"])
-async def test_service_billed_to_original_month(board, kind, source):
+async def test_service_billed_to_original_month(board, kind, source, monkeypatch):
     from app.modules.order.jst_order_store import JstOrder
     db, session = board
     JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
@@ -101,6 +101,9 @@ async def test_service_billed_to_original_month(board, kind, source):
     from app.modules.shipment.model import JstShipment
     original = db.query(JstShipment).filter_by(io_id=1).one()
     estimates = {}
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: day.date())
+    assert (await shipment_costs(session, [original]))[0][original.id] is None
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: day.date() + timedelta(days=1))
     await shipment_costs(session,[original],service_estimates=estimates)
     assert estimates == {original.id:None}
     data = dict(发货时间=str(day.date()),物流单号='2',内部订单号='2',出库单号='2',
@@ -258,18 +261,20 @@ async def test_recovery_window_uses_beijing_boundaries_and_preserves_old_queue(b
     async def factory():
         yield session
     factory.begin = factory
-    assert await check_cost.missing_costs(factory, [1, 2, 3, 4]) == {2, 3}
+    assert await check_cost.missing_costs(factory, [1, 2, 3, 4]) == {2}
     queue = Mock(data={"cost": [1, 2, 3, 4]}, path=tmp_path/"queue.json")
     queue.due.return_value = queue.data["cost"]
     queue.schedule.return_value = queue.data["cost"]
-    assert await check_cost.schedule_costs(factory, None, None, queue, changed_since=first) == [2, 3]
+    assert await check_cost.schedule_costs(factory, None, None, queue, changed_since=first) == [2]
     queue.schedule.assert_called_once_with("cost", {1, 2, 3, 4})
-    reader = AsyncMock(return_value=dict(page=1, has_next=False, records=[outbound(i, None) for i in (2, 3)]))
+    reader = AsyncMock(return_value=dict(page=1, has_next=False, records=[outbound(i, None) for i in (2,)]))
     await check_cost.refresh_costs(factory, None, None, Mock(), reader=reader, api_only=True, queue=queue)
-    reader.assert_awaited_once_with(dict(io_ids=[2, 3], page_index=1))
-    assert {1, 4} <= queue.keep.call_args.args[1]
+    reader.assert_awaited_once_with(dict(io_ids=[2], page_index=1))
+    assert {1, 3, 4} <= queue.keep.call_args.args[1]
     monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2027, 1, 1))
-    assert await check_cost.missing_costs(factory, [1, 4]) == {4}
+    assert await check_cost.missing_costs(factory, [1, 3, 4]) == {3}
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2027, 1, 2))
+    assert await check_cost.missing_costs(factory, [1, 3, 4]) == {3, 4}
 
 
 @pytest.mark.anyio
@@ -652,3 +657,30 @@ async def test_order_cost_template_then_page_only_for_missing(board, monkeypatch
     assert calls == [[1, 2, 3], [1, 2], [2]]
     ship = db.query(JstShipment).filter_by(io_id=1).one()
     assert (await web_totals(session, [ship]))[ship.id] == Decimal("32.1") * Decimal(str(line["qty"]))
+
+
+@pytest.mark.anyio
+async def test_margin_delay_and_cost_retry_use_beijing_dates(board, monkeypatch):
+    from datetime import date
+    from app.modules.shipment.model import JstShipment
+    from app.modules.analytics.customer_margin import shipment_costs
+    from app.modules.shipment.outbound_cost import closed_day
+    db, session = board
+    from app.modules.shipment.model import JstFreightBill
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    await upsert_shipment(session, outbound(1, 20), now=NOW)
+    db.commit()
+    ship = db.query(JstShipment).one()
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2026, 12, 8))
+    assert not closed_day(ship)
+    assert (await shipment_costs(session, [ship]))[0][ship.id] is None
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: date(2026, 12, 9))
+    assert closed_day(ship)
+    assert (await shipment_costs(session, [ship]))[0][ship.id] == 40
+    calls = []
+    async def reader(params):
+        calls.extend(params["io_ids"])
+        return dict(page=1, has_next=False, records=[outbound(2, 30)])
+    rows = [outbound(2, None), dict(outbound(3, None), io_date="2026-12-09 00:00:00")]
+    await retry_missing(rows, reader, set(), before=date(2026, 12, 9))
+    assert calls == [2]

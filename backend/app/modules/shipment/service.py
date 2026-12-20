@@ -536,7 +536,8 @@ async def run_sync(
     `io_dates` 传了就只补这些出库日期（后台人工补拉），不跑默认窗口。
     """
     moment = now or _now()
-    retry_cost = reader is None and not incremental
+    local = moment.astimezone(LOCAL)
+    retry_cost = reader is None and not incremental and local.hour in (0, 1, 3, 4, 5, 7)
     attempted = set()
     reader = reader or _read_page_default
     lookback = lookback_days if lookback_days is not None else settings.jst_shipment_lookback_days
@@ -565,7 +566,8 @@ async def run_sync(
                 summary["out_of_scope"] += len(records) - len(included)
                 if retry_cost:
                     from .outbound_cost import retry_missing, fee_codes
-                    included = await retry_missing(included, reader, attempted, await fee_codes(session))
+                    included = await retry_missing(included, reader, attempted, await fee_codes(session),
+                                                   before=local.date())
                 cursor = await erp_collection._lock_owned_cursor(
                     session, cursor_id, token, lease_seconds=LEASE_SECONDS
                 )

@@ -397,7 +397,7 @@ async def main():
                          JstShipment.io_date.is_not(None), created < stop.isoformat())
                 print(f"夜间核对 {start} 以来变动的昨日及以前建单和续查队列")
             else:
-                print("跳过供销业绩补查，保留回款、明细和成本任务")
+                print("跳过供销业绩与成本补查，保留回款和明细任务")
         else:
             scope = (JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
                      JstShipment.io_date < business_day_start(end.year, end.month, end.day))
@@ -431,8 +431,12 @@ async def main():
                 keys = queue.schedule("confirmed", missing)
             from check_cost import schedule_costs, refresh_costs
             if args.hourly:
-                await schedule_costs(SessionLocal, lower, end, queue, changed_since=since)
-                costs_ready = True
+                if window:
+                    lower, end = window
+                    # Overlap three business days, including changes since a missed run.
+                    changed = business_day_start(lower.year, lower.month, lower.day)
+                    await schedule_costs(SessionLocal, lower, end, queue, changed_since=changed)
+                    costs_ready = True
                 try:
                     await check_recent_offline(SessionLocal, queue, since)
                 except RelayConnectTimeout:
@@ -642,12 +646,13 @@ async def main():
                 except Exception as exc:
                     pending_failed = True
                     print("待出库核验未完成", type(exc).__name__, flush=True)
-            costs_ready = False
-            try:
-                await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
-                                    deadline=cost_deadline, export_reader=cost_download)
-            except ExportCooldown as exc:
-                print("成本补查", str(exc), flush=True)
+            if costs_ready:
+                costs_ready = False
+                try:
+                    await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
+                                        deadline=cost_deadline, export_reader=cost_download)
+                except ExportCooldown as exc:
+                    print("成本补查", str(exc), flush=True)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:

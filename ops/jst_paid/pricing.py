@@ -98,8 +98,9 @@ async def refresh_freight(factory, deadline):
 
     if time.monotonic() + 170 + RESERVE >= deadline or (RETRY_DIR/'login-required').exists():
         return
-    end = today_business()
-    start = end - timedelta(days=3)
+    cutoff = today_business()
+    start = cutoff - timedelta(days=3)
+    end = cutoff - timedelta(days=1)
     state_file = RETRY_DIR/'estimate-attempts.json'
     now = int(time.time())
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
@@ -112,7 +113,7 @@ async def refresh_freight(factory, deadline):
               AND e.object_type='shipment_freight_report' AND e.dedupe_key=s.io_id::text
             WHERE s.status='Confirmed' AND s.o_id>0
               AND s.io_date >= (CAST(:start AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
-              AND s.io_date < now() - interval '2 hours'
+              AND s.io_date < (CAST(:cutoff AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')
               AND s.q_l_id ~ '^[A-Za-z0-9_-]{2,100}$'
               AND NOT EXISTS (SELECT 1 FROM jst_shipments t WHERE t.q_l_id=s.q_l_id
                               AND t.id<>s.id AND t.status='Confirmed')
@@ -124,7 +125,7 @@ async def refresh_freight(factory, deadline):
                        SELECT 1 FROM jst_orders o WHERE o.order_id=s.o_id
                          AND o.payload->>'freight' IS NOT NULL)))
             ORDER BY (s.order_type LIKE '%供销Plus%') DESC NULLS LAST, s.io_date, s.io_id
-        """),dict(start=start))
+        """),dict(start=start, cutoff=cutoff))
         candidates = [(track,io) for io,track in rows if f'{io}:{track}' not in state]
     expected = dict(candidates[:300])
     if not expected:
@@ -177,7 +178,7 @@ async def refresh(factory, dry, deadline):
                   AND p.shop_id='*' AND p.dedupe_key=s.o_id::text AND p.currency='CNY'))
             GROUP BY s.o_id HAVING count(*)=1
               AND max(s.io_date) >= TIMESTAMPTZ '2026-11-01 00:00:00+08'
-              AND max(s.io_date) < (((now() AT TIME ZONE 'Asia/Shanghai')::date + 1)::timestamp
+              AND max(s.io_date) < (((now() AT TIME ZONE 'Asia/Shanghai')::date)::timestamp
                                     AT TIME ZONE 'Asia/Shanghai')
             ORDER BY max(s.io_date) DESC, s.o_id DESC
         """)))
@@ -283,6 +284,12 @@ async def refresh(factory, dry, deadline):
         raise ScopeMismatch('本轮核价未取得可核验的订单，保留下轮重试')
 
 
+def freight_window(timestamp):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(timestamp, ZoneInfo("Asia/Shanghai")).hour in (0, 1, 3, 4, 5, 6)
+
+
 async def main():
     from app.core.database import SessionLocal, engine
     from app.main import app  # register ORM models
@@ -296,7 +303,7 @@ async def main():
             return
         with (RETRY_DIR/'writer.lock').open('a') as lock:
             await acquire_writer(lock, deadline)
-            if not dry:
+            if not dry and freight_window(time.time()):
                 try:
                     await refresh_freight(SessionLocal, deadline)
                 except Exception as exc:

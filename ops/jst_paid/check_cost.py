@@ -78,10 +78,9 @@ def read_costs(keys):
 
 
 def recovery_window(column):
-    from datetime import timedelta
     from app.core.timebase import business_day_start, today_business
     # Bound historical gaps without shutting off new shipments after December.
-    end = today_business() + timedelta(days=1)
+    end = today_business()
     return (column >= business_day_start(2026, 11)) & (column < business_day_start(end.year, end.month, end.day))
 
 

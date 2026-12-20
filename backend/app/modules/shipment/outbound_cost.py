@@ -47,8 +47,8 @@ def zero_cost_sale(item, codes=()):
     amount = number(item.get("sale_amount"))
     if amount is None:
         amount = (number(item.get("sale_price")) or 0) * (number(item.get("qty")) or 0)
-    return (amount > 0 and number(item.get("cost_price")) == 0
-            and item.get("_verified_zero_cost") is not True)
+    # Repeated zeroes from the outbound API are not independent cost evidence.
+    return amount > 0 and number(item.get("cost_price")) == 0
 
 
 def fill_missing(row, source, *, recheck_zero=False):
@@ -65,12 +65,6 @@ def fill_missing(row, source, *, recheck_zero=False):
     items = row.get("items") or []
     if len(lines) != len(by_id) or len({str(i.get("ioi_id")) for i in items}) != len(items):
         return row
-    # A positive web total must not be replaced by an ambiguous zero.
-    same_lines = (len(items) == len(lines) and not row.get("_web_cost") and not source.get("_web_cost")
-                  and all(i.get("ioi_id") and i.get("sku_id") and number(i.get("qty"))
-                          and (old := by_id.get(str(i["ioi_id"])))
-                          and old.get("sku_id") == i["sku_id"]
-                          and number(old.get("qty")) == number(i["qty"]) for i in items))
     result = []
     for item in items:
         prev = by_id.get(str(item.get("ioi_id")))
@@ -78,20 +72,23 @@ def fill_missing(row, source, *, recheck_zero=False):
                 and number(item.get("qty")) and number(prev.get("qty")) == number(item["qty"])
                 and number(prev.get("cost_price")) is not None
                 and (item.get("cost_price") is None or
-                     (recheck_zero and (zero_cost_sale(item) or item.get("_verified_zero_cost") is True)
+                     (recheck_zero and zero_cost_sale(item)
                       and number(prev["cost_price"]) > 0))):
             item = {**item, "cost_price": prev["cost_price"]}
-        if (same_lines and number(item.get("cost_price")) == number(prev.get("cost_price")) == 0
-                and (recheck_zero or prev.get("_verified_zero_cost") is True)):
-            item = {**item, "_verified_zero_cost": True}
-        elif item.get("_verified_zero_cost") and number(item.get("cost_price")) != 0:
+        if "_verified_zero_cost" in item:
             item = {k: v for k, v in item.items() if k != "_verified_zero_cost"}
         result.append(item)
     return {**row, "items": result}
 
 
-async def retry_missing(rows, reader, attempted, codes=()):
+def closed_day(ship):
+    from app.core.timebase import today_business, to_business
+    return bool(ship.io_date and to_business(ship.io_date).date() < today_business())
+
+
+async def retry_missing(rows, reader, attempted, codes=(), *, before=None):
     missing = {int(r["io_id"]) for r in rows if r.get("status") == "Confirmed"
+               and (before is None or "0001-01-01" <= str(r.get("io_date") or "")[:10] < before.isoformat())
                and any(not daily_fee_item(i, codes) and i.get("cost_price") is None for i in r.get("items") or [])} - attempted
     if not missing:
         return rows
@@ -183,6 +180,11 @@ def needs_cost(row, codes=()):
     return bool(row.get("items")) and any(not daily_fee_item(i, codes) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
 
 
+def consistent_web_cost(items, cost):
+    # A zero total needs a matched web formula and no positive line cost.
+    return cost is not None and (cost > 0 or not any(number(i.get("cost_price")) for i in items))
+
+
 async def web_totals(session, ships):
     pending = [s for s in ships if s.o_id and (s.raw or {}).get("_web_cost") and needs_cost(s.raw)]
     result = {}
@@ -196,7 +198,7 @@ async def web_totals(session, ships):
                 continue
             if dues.get(ship.o_id) == (ship.io_id, number(proof.get("due"))):
                 cost = number(proof.get("cost"))
-                if cost is not None and (cost > 0 or not any(map(zero_cost_sale, ship.raw["items"]))):
+                if consistent_web_cost(ship.raw["items"], cost):
                     result[ship.id] = cost
     return result
 
@@ -246,7 +248,7 @@ async def reconcile_costs(session, rows, *, verified=None, sku_checked=False, ex
             proof = verified.get(oid)
             if not proof or proof[:3] != (b.io_id, b.raw_digest, due):
                 continue
-            if number(proof[3]) is None or (not number(proof[3]) and any(map(zero_cost_sale, b.raw["items"]))):
+            if not consistent_web_cost(b.raw["items"], number(proof[3])):
                 continue
             raw = {**b.raw, "_web_cost": {"cost": str(proof[3]), "due": str(due)}}
             if sku_checked:
@@ -254,6 +256,6 @@ async def reconcile_costs(session, rows, *, verified=None, sku_checked=False, ex
             b.raw, b.raw_digest = raw, _digest(raw)
         elif ((oid in splits and not (b.raw.get("_web_cost") or {}).get("sku_checked"))
               or number((b.raw.get("_web_cost") or {}).get("due")) != due
-              or not number((b.raw.get("_web_cost") or {}).get("cost"))):
+              or not consistent_web_cost(b.raw["items"], number((b.raw.get("_web_cost") or {}).get("cost")))):
             result[oid] = (b.io_id, b.raw_digest, due)
     return result

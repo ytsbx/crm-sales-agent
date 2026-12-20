@@ -85,10 +85,19 @@ async def test_zero_cost_recheck(board):
     assert needs_cost(fill_missing(ship.raw, changed, recheck_zero=True))
     await reconcile_costs(s, [outbound(1, 0)])
     db.commit()
-    assert not needs_cost(ship.raw)
+    assert needs_cost(ship.raw)
     line = ship.raw["items"][0]
     item = SimpleNamespace(ioi_id=11, sku_id="SKU-1", qty=2, sale_amount=100, line_ok=True)
-    assert sku_margin(item, {"11": line}) == "100.0%"
-    assert not needs_cost(fill_missing(outbound(1, None), ship.raw))
+    legacy = dict(line, _verified_zero_cost=True)
+    assert needs_cost(dict(items=[legacy]))
+    assert sku_margin(item, {"11": legacy}) == "成本待核实"
+    assert sku_margin(item, {"11": legacy}, 0) == "100.0%"
+    assert needs_cost(fill_missing(outbound(1, None), ship.raw))
+    from app.modules.shipment.outbound_cost import web_totals, verified_web_costs
+    expected = await reconcile_costs(s, [outbound(1, 0)])
+    proof = verified_web_costs([["1", "95(100-0-5)"]], {1: 100})
+    await reconcile_costs(s, [outbound(1, 0)], verified={1: (*expected[1], proof[1])})
+    db.commit()
+    assert (await web_totals(s, [ship]))[ship.id] == 0
     assert fill_missing(ship.raw, outbound(1, 9), recheck_zero=True)["items"][0]["cost_price"] == 9
     assert fill_missing(outbound(1, 9), outbound(1, 0), recheck_zero=True)["items"][0]["cost_price"] == 9
