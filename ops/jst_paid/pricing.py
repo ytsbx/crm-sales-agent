@@ -83,6 +83,12 @@ def export(keys, deadline):
     return path, data['estimates']
 
 
+def save_groups(path, groups):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(groups))
+    os.replace(tmp, path)
+
+
 async def refresh(factory, dry, deadline):
     from sqlalchemy import text
     from app.modules.order.distribution_evidence import ingest
@@ -121,12 +127,30 @@ async def refresh(factory, dry, deadline):
             split_children.add(oid)
         if str(oid) not in state:
             (recent if is_recent else backlog).append(oid)
+    # Resume only IDs still allowed by today's query and cooldown.
+    retry_path = RETRY_DIR / 'pricing-retry.json'
+    previous = json.loads(retry_path.read_text()) if retry_path.exists() else []
+    eligible = set(recent + backlog)
+    retries = []
+    for group in previous:
+        live = []
+        for oid in group:
+            if type(oid) is int and oid in eligible:
+                eligible.remove(oid)
+                live.append(oid)
+        retries.extend(live[i:i+BATCH] for i in range(0, len(live), BATCH))
+    if not dry and previous != retries:
+        save_groups(retry_path, retries)
+    print('待导出', len(rows), '冷却中', len(rows)-len(recent)-len(backlog),
+          '近72小时可查', len(recent), '其余可查', len(backlog), '续查组', len(retries), flush=True)
+    recent = [k for k in recent if k in eligible]
+    backlog = [k for k in backlog if k in eligible]
     # Reserve the second slot for older orders so a shortened run can still reach them.
     ready = recent[:BATCH] + backlog[:BATCH] + recent[BATCH:] + backlog[BATCH:]
-    print('待导出', len(rows), '冷却中', len(rows)-len(ready), '近72小时可查', len(recent),
-          '其余可查', len(backlog), flush=True)
     limit = min(len(ready), BATCH * (1 if dry else MAX_BATCHES))
-    pending = deque(ready[pos:pos+BATCH] for pos in range(0, limit, BATCH))
+    fresh = [ready[pos:pos+BATCH] for pos in range(0, limit, BATCH)]
+    resuming = bool(retries)
+    pending = deque(fresh[:2] + retries[:2] + fresh[2:] + retries[2:])
     completed = 0
     for pos in range(1 if dry else MAX_BATCHES):
         if not pending:
@@ -137,6 +161,8 @@ async def refresh(factory, dry, deadline):
             print('剩余时间不足，未开始的批次留到下轮', flush=True)
             break
         keys = pending.popleft()
+        if keys in retries:
+            retries.remove(keys)
         try:
             path, estimates = await asyncio.to_thread(export, keys, deadline)
         except ScopeMismatch as exc:
@@ -151,10 +177,16 @@ async def refresh(factory, dry, deadline):
                 if not first or not second:
                     middle = len(keys) // 2
                     first, second = keys[:middle], keys[middle:]
-                # Keep the next planned batch (including the backlog slot) ahead
-                # of retries. Never increase the number of browser launches.
-                pending.insert(min(1, len(pending)), first)
-                pending.insert(min(2, len(pending)), second)
+                retries.extend([first, second])
+                if resuming:
+                    pending.extend([first, second])
+                else:
+                    pending.insert(min(1, len(pending)), first)
+                    pending.insert(min(2, len(pending)), second)
+            else:
+                # Rotate unavailable singletons without trying them twice this run.
+                retries.append(keys)
+            save_groups(retry_path, retries)
             continue
         except PermissionError:
             if not dry:
@@ -174,15 +206,17 @@ async def refresh(factory, dry, deadline):
                     tmp = cursor.with_suffix('.tmp')
                     tmp.write_text(json.dumps(state))
                     os.replace(tmp, cursor)
+                    if retry_path.exists():
+                        save_groups(retry_path, retries)
             print('只读核验' if dry else '已保存',len(saved),'本批',len(keys),'利润明细',len(estimates),flush=True)
             if not saved:
                 raise ValueError('没有通过核验的订单')
         finally:
             path.unlink(missing_ok=True)
         completed += 1
-        if pending and pos + 1 < MAX_BATCHES:
+        if not dry and pending and pos + 1 < MAX_BATCHES:
             await asyncio.sleep(5)
-    if limit and not completed:
+    if (limit or resuming) and not completed:
         raise ScopeMismatch('本轮核价未取得可核验的订单，保留下轮重试')
 
 

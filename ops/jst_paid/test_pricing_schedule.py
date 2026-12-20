@@ -165,6 +165,58 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.folder / 'pricing-position.json').exists())
         self.session.commit.assert_not_awaited()
 
+    async def test_resume_until_only_unavailable_order_remains(self):
+        p = self.p
+        self.session.execute.return_value = [(i, True, False) for i in range(20)]
+        def export(fn, keys, deadline):
+            if 3 in keys:
+                raise p.ScopeMismatch('范围')
+            return Mock(), []
+        p.asyncio.to_thread.side_effect = export
+        await p.refresh(self.db.SessionLocal, False, 675)
+        retry = self.folder / 'pricing-retry.json'
+        remaining = json.loads(retry.read_text())
+        self.assertTrue(remaining)
+        for _ in range(3):
+            p.asyncio.to_thread.reset_mock()
+            await p.refresh(self.db.SessionLocal, False, 675)
+            self.assertLessEqual(p.asyncio.to_thread.await_count, 6)
+            self.assertEqual(p.asyncio.to_thread.await_args_list[0].args[1], remaining[0])
+            remaining = json.loads(retry.read_text())
+            if remaining == [[3]]:
+                break
+        self.assertEqual(remaining, [[3]])
+        checked = json.loads((self.folder / 'pricing-position.json').read_text())
+        self.assertEqual(set(checked), set(map(str, range(20))) - {'3'})
+        with self.assertRaises(p.ScopeMismatch):
+            await p.refresh(self.db.SessionLocal, False, 675)
+        self.assertEqual(json.loads(retry.read_text()), [[3]])
+
+    async def test_resume_filters_stale_ids_and_protects_new_and_backlog(self):
+        retry = self.folder / 'pricing-retry.json'
+        retry.write_text('[[1,2,300],[2,3],[4],[5],[6]]')
+        (self.folder / 'pricing-position.json').write_text('{"1":9999}')
+        self.session.execute.return_value = [(i, i < 150, False) for i in range(200)]
+        await self.p.refresh(self.db.SessionLocal, True, 675)
+        self.assertEqual(retry.read_text(), '[[1,2,300],[2,3],[4],[5],[6]]')
+        self.p.asyncio.to_thread.reset_mock()
+        await self.p.refresh(self.db.SessionLocal, False, 675)
+        groups = [c.args[1] for c in self.p.asyncio.to_thread.await_args_list]
+        self.assertEqual(len(groups), 6)
+        self.assertEqual(groups[:4], [[0] + list(range(7,26)), list(range(150,170)), [2], [3]])
+        self.assertEqual(json.loads(retry.read_text()), [[4],[5],[6]])
+
+    async def test_interrupted_run_preserves_children_and_rotates_singletons(self):
+        p = self.p
+        retry = self.folder / 'pricing-retry.json'
+        self.session.execute.return_value = [(i, True, False) for i in range(4)]
+        retry.write_text('[[0],[1,2],[3]]')
+        p.asyncio.to_thread.side_effect = [p.ScopeMismatch('范围'), p.ScopeMismatch('范围'),
+                                           RuntimeError('冷却')]
+        with self.assertRaisesRegex(RuntimeError, '冷却'):
+            await p.refresh(self.db.SessionLocal, False, 675)
+        self.assertEqual(json.loads(retry.read_text()), [[3],[0],[1],[2]])
+
     async def test_probe_is_read_only(self):
         await self.p.refresh(self.db.SessionLocal, True, 675)
         self.session.commit.assert_not_awaited()
