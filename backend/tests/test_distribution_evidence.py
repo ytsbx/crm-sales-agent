@@ -143,6 +143,15 @@ async def test_privacy_zero_is_an_estimate_only(ledger):
     await check(None,None,0)
     await fe.store(session,[data],{'ABC':1},day,day,NOW)
     await check('0','5.8',1)
+    detail['service_estimate'] = Decimal('2.86')
+    await check('2.86','2.94',1)
+    await check('2.86','2.94',1)
+    detail['main_billed'] = True
+    await check(None,None,0)
+    del detail['main_billed']
+    detail['service_estimate'] = None
+    await check(None,None,0)
+    del detail['service_estimate']
     assert (await fe.lookup(session,[ship]))[1]['estimated'] is None
     async def summary():
         return await jst_freight.summary(session,order,[ship],[],has_service=False)

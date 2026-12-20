@@ -21,6 +21,54 @@ def outbound(idx, price):
 
 
 @pytest.mark.anyio
+async def test_supply_report_keeps_estimate_when_carrier_bill_arrives(board, monkeypatch):
+    from datetime import UTC
+
+    from app.core import timebase
+    from app.modules.customer.model import Customer
+    from app.modules.order import freight_evidence, jst_freight
+    from app.modules.order.jst_order_store import JstOrder
+
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    day = DAY8.date()
+    monkeypatch.setattr(timebase, "today_business", lambda: day + timedelta(days=1))
+    db.add(Customer(id=71, name="测试供销客户"))
+    db.add(JstOrder(order_id=1, ordered_at=NOW, synced_at=NOW,
+                    payload=dict(channel="供销分销", shop_id="1001", amount="100",
+                                 paid_amount="100", freight="6", currency="CNY", status="Sent")))
+    ship, _ = await upsert_shipment(session, dict(outbound(1, 30), l_id="YT001",
+                                   order_type="普通订单,供销Plus", freight="6"), now=NOW)
+    ship.customer_id = 71
+    db.commit()
+    proof = dict(发货时间=str(day), 物流单号="YT001", 内部订单号="1", 出库单号="1",
+                 店铺ID="1001", 系统运费支出="11.694", 运费收入="6", 币种="人民币")
+    assert await freight_evidence.store(session, [proof], {"YT001": 1}, day, day, NOW) == 1
+
+    async def verify(actual):
+        db.commit()
+        user = SimpleNamespace(data_scope="all", id=1, has=lambda k: k == "customer:view")
+        view = await margin_report(session, date_from=day, date_to=day, user=user,
+                                   customer_id=71, order_view=True)
+        fields = view["distribution_fees"]
+        assert Decimal(fields["extra"]["amount"]) == 6
+        assert Decimal(fields["estimated"]["amount"]) == Decimal("11.694")
+        assert Decimal(fields["estimated_gross"]["amount"]) == Decimal("28.306")
+        if actual is None:
+            assert fields["gross"]["amount"] is None and fields["freight"]["amount"] is None
+        else:
+            assert Decimal(fields["freight"]["amount"]) == actual
+            assert Decimal(fields["gross"]["amount"]) == 40 - actual
+
+    await verify(None)
+    for n, amount in enumerate([Decimal("11.48"), Decimal("10.50"), None], 1):
+        bill = (1, 1, "YT001", "1001", day, amount)
+        captured_at = NOW.astimezone(UTC) + timedelta(minutes=n)
+        await jst_freight.reconcile_window(session, [bill], day, day, captured_at)
+        await verify(amount)
+
+
+@pytest.mark.anyio
 async def test_retry_only_same_lines():
     calls = []
     async def reader(params):

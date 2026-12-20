@@ -21,7 +21,7 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def shipment_costs(session, ships, *, service_estimates=None):
+async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None):
     codes = await fee_codes(session) if ships else set()
     costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
              else outbound_total(s) for s in ships}
@@ -34,6 +34,9 @@ async def shipment_costs(session, ships, *, service_estimates=None):
 
     fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
             for s in ships}
+    # 缺补发账单会让合计为空，合并前保留主单已匹配账单的标记。
+    if billed_main is not None:
+        billed_main.update(key for key, fee in fees.items() if fee is not None)
     personal = await apply_after_sales(session, ships, costs, fees, service_estimates=service_estimates, fee_skus=codes)
     # Keep today's sales visible, but withhold both customer and owner margins.
     for ship in ships:
@@ -96,7 +99,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     new = sorted(names.keys() - old)
 
     service_estimates = {} if order_view else None
-    costs, fees, personal = await shipment_costs(session, ships, service_estimates=service_estimates)
+    billed_main = set() if order_view else None
+    costs, fees, personal = await shipment_costs(session, ships, service_estimates=service_estimates,
+                                               billed_main=billed_main)
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
@@ -119,6 +124,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                                 **{k: format(v, "f") if v is not None else None for k, v in amounts.items()}))
             if order_view and s.id in service_estimates:
                 details[-1]["service_estimate"] = service_estimates[s.id]
+                details[-1]["main_billed"] = s.id in billed_main
             continue
         details.append(dict(name=str(s.io_id), count=1, **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))

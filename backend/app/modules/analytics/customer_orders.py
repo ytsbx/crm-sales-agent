@@ -192,8 +192,9 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         if len(rows) != 1 or by_id[by_io[rows[0]['io_id']]].o_id != root:
             extra = estimated = None
         elif (root in zero_candidates and estimated is None and rows[0]['freight'] is None
-              and 'service_estimate' not in rows[0]):
-            estimated = '0'
+              and not rows[0].get('main_billed') and rows[0].get('service_estimate', 0) is not None):
+            # 仅主单暂估为零，补发仍按核实的运费计算。
+            estimated = str(rows[0].get('service_estimate', 0))
             provisional_count += int(str(root) in hidden)
         elif 'service_estimate' in rows[0]:
             additional = rows[0]['service_estimate']
