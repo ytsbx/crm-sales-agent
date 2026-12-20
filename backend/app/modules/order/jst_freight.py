@@ -89,9 +89,14 @@ async def summary(session, order, batches, shipments, *, has_service):
         return result
     reports = await freight_evidence.lookup(session, batches)
     proof = {}
-    if order and len(batches) == 1 and batches[0].o_id == order.order_id and not p.get('is_split'):
+    single = order and len(batches) == 1 and batches[0].o_id == order.order_id
+    if single:
         proof = (await distribution_evidence.lookup(session, [order.order_id])).get(order.order_id, {})
-    fee, estimate, source = freight_evidence.amounts(p, proof, [reports.get(b.io_id, {}) for b in batches])
+    fee, estimate, source = freight_evidence.amounts(
+        p, {} if p.get('is_split') else proof, [reports.get(b.io_id, {}) for b in batches])
+    if (single and estimate is None and cost is None
+            and freight_evidence.privacy_zero_candidate(batches[0], p, reports.get(batches[0].io_id, {}), proof)):
+        estimate, source = Decimal(0), "隐私面单暂按0元"
     if p.get("is_split"):
         verified = await freight_evidence.verified_splits(session, {order.order_id: batches}, {order.order_id: p})
         if order.order_id not in verified:

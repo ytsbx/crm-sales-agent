@@ -114,6 +114,54 @@ async def test_split_parcel_requires_verified_receipt_and_unique_tracking(ledger
     assert await read() is None
 
 
+@pytest.mark.anyio
+async def test_privacy_zero_is_an_estimate_only(ledger):
+    from app.modules.order import freight_evidence as fe, jst_freight
+    from app.modules.shipment.model import JstFreightBill
+    from datetime import timedelta
+    db, session = ledger
+    for model in (JstOrder, JstFreightBill):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    ship, _ = await svc.upsert_shipment(session,row(1,o_id=700,l_id='ABC',order_type='普通订单,供销Plus',
+        logistics_company='中通-天猫-隐私面单'),now=NOW)
+    ship.customer_id=31
+    payload=dict(shop_id='1001',status='Sent',amount='36.5',freight='0',channel='供销分销')
+    order=JstOrder(order_id=700,ordered_at=NOW,synced_at=NOW,payload=payload)
+    db.add(order)
+    db.flush()
+    detail=dict(created='2026-12-08',io_id='1',net_sales='36.5',cost='30.7',gross=None,freight=None)
+    day=NOW.date()
+    data=dict(发货时间=str(day),物流单号='ABC',内部订单号='700',出库单号='1',
+              店铺ID='1001',系统运费支出='-',运费收入='0')
+    async def check(value, profit, count):
+        db.flush()
+        res=await customer_orders(session,[ship],[detail],31,None,SimpleNamespace(has=lambda _:False))
+        fees=res['distribution_fees']
+        assert res['provisional_freight_count']==count
+        assert fees['estimated']['amount']==value and fees['estimated_gross']['amount']==profit
+        assert fees['gross']['amount']==detail['gross']
+    await check(None,None,0)
+    await fe.store(session,[data],{'ABC':1},day,day,NOW)
+    await check('0','5.8',1)
+    assert (await fe.lookup(session,[ship]))[1]['estimated'] is None
+    async def summary():
+        return await jst_freight.summary(session,order,[ship],[],has_service=False)
+    assert (await summary())['estimate_source']=='隐私面单暂按0元'
+    for patch in [dict(freight=None),dict(freight='1'),dict(is_split=True),dict(unsupported_currency=True)]:
+        order.payload=dict(payload,**patch)
+        await check(None,None,0)
+    order.payload=payload
+    ship.raw=dict(ship.raw,logistics_company='中通速递-山东')
+    await check(None,None,0)
+    ship.raw=dict(ship.raw,logistics_company='中通-天猫-隐私面单')
+    await jst_freight.ingest(session,[(1,700,'ABC','1001',day,Decimal('3'))],captured_at=NOW,currency='CNY')
+    detail.update(freight='3',gross='2.8')
+    await check(None,None,0)
+    assert 'estimated' not in await summary() and (await summary())['expense']=='3.00'
+    await fe.store(session,[dict(data,系统运费支出='2')],{'ABC':1},day,day,NOW+timedelta(minutes=1))
+    await check('2','3.8',0)
+
+
 def test_multiple_skus_repeat_fee_once():
     lines=[{**SAMPLE,'商品单价':20,'商品金额':20},{**SAMPLE,'商品编码':'B','商品单价':16.5,'商品金额':16.5}]
     def verify():

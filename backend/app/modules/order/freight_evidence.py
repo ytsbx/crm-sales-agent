@@ -59,6 +59,22 @@ async def verified_splits(session, groups, payloads):
     return await _verified_split_dues(session, candidates, payloads, first, set(first))
 
 
+def privacy_zero_candidate(ship, payload, report, proof):
+    """A temporary estimate only. Never persist it as an ERP amount."""
+    return (
+        ship.status == "Confirmed" and ship.order_type == "普通订单,供销Plus"
+        and (ship.raw or {}).get("logistics_company") == "中通-天猫-隐私面单"
+        and payload.get("status") == "Sent" and not payload.get("original_order_id")
+        and not payload.get("service_parent_id") and not payload.get("unsupported_currency")
+        and payload.get("currency") in (None, "RMB", "CNY")
+        and str(payload.get("shop_id")) == str(ship.shop_id)
+        and paid_value(payload.get("freight")) == paid_value(ship.freight) == paid_value(report.get("income")) == 0
+        and report.get("estimated") is None
+        and (proof.get("freight") is None or paid_value(proof["freight"]) == 0)
+        and (proof.get("estimated_freight") is None or paid_value(proof["estimated_freight"]) == 0)
+    )
+
+
 def amounts(payload, proof, reports):
     """Use report expenses per parcel, never allocate order-level amounts to a split."""
     if proof and (paid_value(payload.get("amount")) != paid_value(proof.get("amount"))

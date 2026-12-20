@@ -33,7 +33,7 @@ def total(rows, key):
     return str(sum(Decimal(r[key]) for r in rows))
 
 
-async def order_prices(session, roots, customer_id, owners, can_quote):
+async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_candidates=None):
     actual, quoted, single = {}, {}, {}
     linked, supply = set(), set()
     times, rates, charges = {}, {}, {}
@@ -66,6 +66,11 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
         verified = await freight_evidence.verified_splits(session, visible_batches, payloads)
         for root, group in visible_batches.items():
             p = payloads.get(root) or {}
+            if (zero_candidates is not None and len(group) == 1 and group[0].o_id == root
+                    and (not p.get('is_split') or root in verified)
+                    and freight_evidence.privacy_zero_candidate(
+                        group[0], p, reports.get(group[0].io_id, {}), proofs.get(root, {}))):
+                zero_candidates.add(root)
             if p.get('is_split'):
                 if root in verified:
                     # Never allocate the parent's income or profit formula across child orders.
@@ -147,8 +152,11 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             supply.add(root)
         orders[root].append(detail)
         months[detail['created'][:7]].append(detail)
+    zero_candidates = set()
+    provisional_count = 0
     actual, quoted, single, root_links, root_supply, charges, times, rates = await order_prices(
-        session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'))
+        session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'),
+        zero_candidates=zero_candidates)
     # Classify the whole order, keeping linked quotes in business details.
     hidden = {str(k) for k in (supply | root_supply) - linked - root_links}
     records = []
@@ -183,6 +191,10 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         extra, estimated = charges.get(root, (None, None))
         if len(rows) != 1 or by_id[by_io[rows[0]['io_id']]].o_id != root:
             extra = estimated = None
+        elif (root in zero_candidates and estimated is None and rows[0]['freight'] is None
+              and 'service_estimate' not in rows[0]):
+            estimated = '0'
+            provisional_count += int(str(root) in hidden)
         elif 'service_estimate' in rows[0]:
             additional = rows[0]['service_estimate']
             estimated = (str(Decimal(estimated) + additional)
@@ -226,7 +238,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         known = [r for r in distribution if r[field] is not None
                  and (field != 'gross' or (r['product_gross'] is not None and r['freight'] is not None))]
         return dict(amount=total(known, field), missing=len(distribution)-len(known), count=len(known))
-    return dict(kit_checks=[c for c in checks if c["price_check"]], distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
+    return dict(provisional_freight_count=provisional_count, kit_checks=[c for c in checks if c["price_check"]], distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
                 latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
                 product_gross=total(records, 'product_gross'),
