@@ -315,9 +315,10 @@ def offline_flag():
 
 def daily_fee_flag():
     from app.modules.shipment.model import JstShipmentItem as Item
-    from app.modules.shipment.outbound_cost import DAILY_FEE_PREFIX
+    from app.modules.shipment.outbound_cost import fee_name, fee_skus
     lines = select(Item.id).where(Item.shipment_id == JstShipment.id)
-    fee = lines.exists() & ~lines.where(~func.coalesce(Item.name, "").startswith(DAILY_FEE_PREFIX)).exists()
+    is_fee = fee_name(Item.name) | func.coalesce(Item.sku_id, "").in_(fee_skus())
+    fee = lines.exists() & ~lines.where(~is_fee).exists()
     return case((fee, 1), else_=0).label("daily_fee")
 
 

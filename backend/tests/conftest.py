@@ -215,7 +215,8 @@ def make_engine():
         )
     ]
     engine = create_engine("sqlite+pysqlite:///:memory:")
-    Base.metadata.create_all(engine, tables=tables)
+    from app.modules.product.model import Sku
+    Base.metadata.create_all(engine, tables=[*tables, Sku.__table__])
     return engine
 
 

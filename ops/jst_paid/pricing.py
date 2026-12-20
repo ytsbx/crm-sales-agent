@@ -108,7 +108,11 @@ async def refresh(factory, dry, deadline):
               AND o.q_original_order_id IS NULL
               AND coalesce(o.q_status,'') NOT IN ('Cancelled','SentCancelled','Delete','Merged')
               AND EXISTS (SELECT 1 FROM jst_shipment_items i WHERE i.shipment_id=s.id
-                          AND coalesce(i.name,'') NOT LIKE '【日发快递费】%')
+                          AND coalesce(i.name,'') NOT LIKE '【日发快递费】%'
+                          AND coalesce(i.name,'') NOT LIKE '（日发快递费）%'
+                          AND NOT EXISTS (SELECT 1 FROM skus k WHERE k.sku_code=i.sku_id
+                              AND k.deleted_at IS NULL AND (k.name LIKE '【日发快递费】%'
+                                  OR k.name LIKE '（日发快递费）%')))
               AND NOT EXISTS (SELECT 1 FROM external_records e WHERE e.system_type='jushuitan'
                   AND e.shop_id='*' AND e.object_type='supply_price_export' AND e.dedupe_key=s.o_id::text)
               AND (o.order_id IS NOT NULL OR EXISTS (SELECT 1 FROM external_records p

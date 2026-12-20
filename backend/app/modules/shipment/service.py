@@ -564,8 +564,8 @@ async def run_sync(
                 included = [row for row in records if in_scope(row)]
                 summary["out_of_scope"] += len(records) - len(included)
                 if retry_cost:
-                    from .outbound_cost import retry_missing
-                    included = await retry_missing(included, reader, attempted)
+                    from .outbound_cost import retry_missing, fee_codes
+                    included = await retry_missing(included, reader, attempted, await fee_codes(session))
                 cursor = await erp_collection._lock_owned_cursor(
                     session, cursor_id, token, lease_seconds=LEASE_SECONDS
                 )
@@ -2037,10 +2037,11 @@ _BOARD_ROOT_BATCH = 4000
 
 async def daily_fee_ids(session, rows):
     """Check siblings outside the current day/page before excluding a whole order."""
-    from .outbound_cost import daily_fee_only
+    from .outbound_cost import daily_fee_only, fee_codes
     from app.modules.order.jst_order_store import JstOrder, shipment_order_key
 
-    candidates = [s for s in rows if daily_fee_only(s.raw)]
+    codes = await fee_codes(session) if rows else set()
+    candidates = [s for s in rows if daily_fee_only(s.raw, codes)]
     keys = {s.o_id for s in candidates if s.o_id}
     mixed = set()
     if keys:
@@ -2052,7 +2053,7 @@ async def daily_fee_ids(session, rows):
         by_id, ordinary = {}, set()
         for root, oid, raw in siblings:
             by_id[oid] = root
-            if not daily_fee_only(raw):
+            if not daily_fee_only(raw, codes):
                 ordinary.add(root)
         mixed = {oid for oid, root in by_id.items() if root in ordinary}
     return {s.id for s in candidates if s.o_id not in mixed}

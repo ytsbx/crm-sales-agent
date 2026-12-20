@@ -16,10 +16,10 @@ def line_index(batch):
     return lines
 
 
-def sku_margin(item, lines, verified_total=None):
+def sku_margin(item, lines, verified_total=None, codes=()):
     line = lines.get(str(item.ioi_id))
     from app.modules.shipment.outbound_cost import daily_fee_item
-    if line and daily_fee_item(line):
+    if line and daily_fee_item(line, codes):
         return "不计毛利"
     if (not line or not item.sku_id or str(line.get("sku_id")) != item.sku_id
             or not item.qty or number(line.get("qty")) != item.qty
@@ -36,6 +36,6 @@ def sku_margin(item, lines, verified_total=None):
     return f"{rate.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
 
 
-def has_zero_cost_sale(batch):
+def has_zero_cost_sale(batch, codes=()):
     """免费赠品不影响其他商品的毛利。"""
-    return any(map(zero_cost_sale, (batch.raw or {}).get("items") or []))
+    return any(zero_cost_sale(i, codes) for i in (batch.raw or {}).get("items") or [])

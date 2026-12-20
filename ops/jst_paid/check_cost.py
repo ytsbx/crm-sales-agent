@@ -89,7 +89,7 @@ async def missing_costs(factory, ids):
     """Revalidate by outbound ID before spending an API or browser request."""
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
-    from app.modules.shipment.outbound_cost import needs_cost, web_totals
+    from app.modules.shipment.outbound_cost import fee_codes, needs_cost, web_totals
 
     missing = set()
     for pos in range(0, len(ids), 500):
@@ -98,7 +98,8 @@ async def missing_costs(factory, ids):
                 S.io_id.in_(ids[pos:pos+500]), S.status == "Confirmed",
                 recovery_window(S.io_date), S.o_id.is_not(None))))
             verified = await web_totals(session, ships)
-            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}) and verified.get(r.id) is None)
+            codes = await fee_codes(session)
+            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}, codes) and verified.get(r.id) is None)
     return missing
 
 

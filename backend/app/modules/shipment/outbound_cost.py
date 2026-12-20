@@ -13,17 +13,36 @@ def number(value):
 DAILY_FEE_PREFIX = "【日发快递费】"
 
 
-def daily_fee_item(item):
-    return str(item.get("name") or "").startswith(DAILY_FEE_PREFIX)
+FEE_PREFIXES = (DAILY_FEE_PREFIX, "（日发快递费）")
 
 
-def daily_fee_only(raw):
+def fee_name(column):
+    from sqlalchemy import func, or_
+    return or_(*(func.coalesce(column, "").startswith(prefix) for prefix in FEE_PREFIXES))
+
+
+def fee_skus():
+    from sqlalchemy import select
+    from app.modules.product.model import Sku
+    return select(Sku.sku_code).where(Sku.deleted_at.is_(None), fee_name(Sku.name))
+
+
+async def fee_codes(session):
+    return set((await session.execute(fee_skus())).scalars())
+
+
+def daily_fee_item(item, codes=()):
+    return (str(item.get("name") or "").startswith(FEE_PREFIXES)
+            or str(item.get("sku_id") or "").strip() in codes)
+
+
+def daily_fee_only(raw, codes=()):
     lines = (raw or {}).get("items")
-    return bool(lines) and all(map(daily_fee_item, lines))
+    return bool(lines) and all(daily_fee_item(i, codes) for i in lines)
 
 
-def zero_cost_sale(item):
-    if daily_fee_item(item):
+def zero_cost_sale(item, codes=()):
+    if daily_fee_item(item, codes):
         return False
     amount = number(item.get("sale_amount"))
     if amount is None:
@@ -57,9 +76,9 @@ def fill_missing(row, source, *, recheck_zero=False):
     return {**row, "items": result}
 
 
-async def retry_missing(rows, reader, attempted):
+async def retry_missing(rows, reader, attempted, codes=()):
     missing = {int(r["io_id"]) for r in rows if r.get("status") == "Confirmed"
-               and any(not daily_fee_item(i) and i.get("cost_price") is None for i in r.get("items") or [])} - attempted
+               and any(not daily_fee_item(i, codes) and i.get("cost_price") is None for i in r.get("items") or [])} - attempted
     if not missing:
         return rows
     source = {}
@@ -146,8 +165,8 @@ async def single_batch_dues(session, keys, *, splits=None):
     return expected
 
 
-def needs_cost(row):
-    return bool(row.get("items")) and any(not daily_fee_item(i) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
+def needs_cost(row, codes=()):
+    return bool(row.get("items")) and any(not daily_fee_item(i, codes) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
 
 
 async def web_totals(session, ships):

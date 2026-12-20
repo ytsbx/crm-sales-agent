@@ -663,6 +663,8 @@ async def get_jst_order_detail(
 
     from .sku_margin import line_index, sku_margin
     from app.modules.shipment.outbound_cost import web_totals
+    from app.modules.shipment.outbound_cost import fee_codes
+    codes = await fee_codes(session) if batches else set()
     lines = {}
     verified_costs = {}
     if not snapshot_restricted and not payload.get("unsupported_currency"):
@@ -683,7 +685,7 @@ async def get_jst_order_detail(
                 "sku": item.sku_id, "name": item.name, "qty": qty_text(item.qty),
                 "sale_price": money_text(item.sale_price), "sale_amount": money_text(item.sale_amount),
                 "base_price": money_text(item.base_price),
-                "sku_margin": sku_margin(item, lines.get(item.shipment_id, {}), verified_costs.get(item.shipment_id)),
+                "sku_margin": sku_margin(item, lines.get(item.shipment_id, {}), verified_costs.get(item.shipment_id), codes),
             })
 
     shipments = []
