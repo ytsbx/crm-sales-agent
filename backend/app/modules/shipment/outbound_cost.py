@@ -176,6 +176,19 @@ async def single_batch_dues(session, keys, *, splits=None):
     return expected
 
 
+QUALITY_TAG = r"(^|[,，]) *质量问题[!！❗ ]*([,，]|$)"
+SERVICE_NUMBER = r"^S[0-9]+$"
+PART_SKU = "BFPJ"
+
+
+def quality_parts_only(raw):
+    import re
+    items = raw.get("items") or []
+    return bool(items and re.fullmatch(SERVICE_NUMBER, str(raw.get("so_id") or "").strip())
+                and re.search(QUALITY_TAG, str(raw.get("labels") or ""))
+                and all(i.get("sku_id") == PART_SKU for i in items))
+
+
 def needs_cost(row, codes=()):
     return bool(row.get("items")) and any(not daily_fee_item(i, codes) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
 

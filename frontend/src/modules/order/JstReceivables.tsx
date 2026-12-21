@@ -169,6 +169,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       <p className="workflow-guide">
         {detail.payment_status}　应付 {detail.amount == null ? paymentGap(detail.issues, 'due') : money(detail.amount)}{!isMonthly(detail) && <>　{receivedLabel(detail)} {detail.received_amount == null ? paymentGap(detail.issues, 'paid') : money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}</>}
       </p>
+      {detail.payment_status === '寄样已支付' && <p>原单与拆分后的付款记录对应同一笔款项，按原单计一次。</p>}
       {detail.payment_status === '未结清' && <p>这笔订单按月结算，聚水潭原单还没有「已收款（财务用）」标签。</p>}
       {detail.payment_status === '已结清' && <p>结清依据　聚水潭原单「已收款（财务用）」标签</p>}
       {detail.quote_tax && <p className="workflow-guide">

@@ -151,6 +151,8 @@ const GOODS_STATUS: Record<string, string> = {
 const money = (value: string | null | undefined) =>
   value == null ? '—' : formatMoney(toTwoDecimals(value), 'CNY')
 
+const freightMoney = (value: string) => formatMoney(value, 'CNY')
+
 const FIELD_EMPTY = '—'
 
 export default function JstOrderDetailPage() {
@@ -222,13 +224,13 @@ export default function JstOrderDetailPage() {
           {order.distributor_name && <div><span>分销商</span><strong>{order.distributor_name}</strong></div>}
           {order.online_order_no && <div><span>线上单号</span><strong>{order.online_order_no}</strong></div>}
           {order.freight_result && <>
-            {order.freight_result.estimated != null && <div><span>预估运费（{order.freight_result.estimate_source}）</span><strong>{money(order.freight_result.estimated)}</strong></div>}
-            {order.freight_result.estimated_profit != null && <div><span>预估毛利（按报价成本）</span><strong>{money(order.freight_result.estimated_profit)}</strong></div>}
+            {order.freight_result.estimated != null && <div><span>预估运费（{order.freight_result.estimate_source}）</span><strong>{freightMoney(order.freight_result.estimated)}</strong></div>}
+            {order.freight_result.estimated_profit != null && <div><span>预估毛利（按报价成本）</span><strong>{freightMoney(order.freight_result.estimated_profit)}</strong></div>}
             <div><span>实际运费</span><strong>{order.freight_result.expense == null
-              ? order.freight_result.state : money(order.freight_result.expense)}</strong></div>
-            {order.freight_result.income != null && <div><span>向客户收取运费</span><strong>{money(order.freight_result.income)}</strong></div>}
-            {order.freight_result.difference != null && <div><span>运费差额</span><strong>{money(order.freight_result.difference)}</strong></div>}
-            {order.freight_result.profit != null && <div><span>实际毛利（按报价成本）</span><strong>{money(order.freight_result.profit)}</strong></div>}
+              ? order.freight_result.state : freightMoney(order.freight_result.expense)}</strong></div>
+            {order.freight_result.income != null && <div><span>向客户收取运费</span><strong>{freightMoney(order.freight_result.income)}</strong></div>}
+            {order.freight_result.difference != null && <div><span>运费差额</span><strong>{freightMoney(order.freight_result.difference)}</strong></div>}
+            {order.freight_result.profit != null && <div><span>实际毛利（按报价成本）</span><strong>{freightMoney(order.freight_result.profit)}</strong></div>}
           </>}
         </div>
       </SectionCard>

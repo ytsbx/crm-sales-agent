@@ -401,6 +401,11 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
     exports = await exported_supply_totals(session, export_ids)
     from app.modules.payment.jst_exceptions import verified, REFUND
     exceptions = await verified(session, ids, snapshots, exports)
+    from app.modules.payment.jst_exceptions import paid_sample_splits
+    samples = await paid_sample_splits(session, [
+        root for root, p in snapshots.items() if p.get("status") == "Split"
+        and paid_value(p.get("amount")) == 0 and paid_value(p.get("paid_amount"))
+    ]) if details else {}
     from app.modules.order.jst_paid import monthly_web_dues
     web_due = await monthly_web_dues(session, [oid for oid in ids if oid not in snapshots
                                               and len(batch_map[oid]) == 1 and monthly_order({}, batch_map[oid])])
@@ -487,6 +492,10 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             elif monthly:
                 # Partial monthly payments are not registered in JST.
                 settlement, balance = "未结清", None
+        if (root in samples and not issues and not monthly and not linked[root]
+                and received_source == "jst_legacy_readonly" and received and amount == ZERO
+                and {b.o_id for b in source} == samples[root]):
+            settlement = "寄样已支付"
         proof = exceptions.get(root)
         if proof and not invalid_currency and not linked[root] and not settled and root not in unlinked_roots:
             settlement = proof["status"]

@@ -781,3 +781,82 @@ async def test_sales_queue_only_runs_at_night(daily, monkeypatch, hour):
         queue.keep.assert_not_called()
         daily.pending_sales.assert_not_awaited()
         factory.assert_not_called()
+
+
+def test_reuse_negative_profit_formula_only_for_matching_sale(daily):
+    from decimal import Decimal
+    from check_cost import pricing_cost
+    item = dict(sku_id='A',qty=1,sale_amount=None)
+    row = dict(o_id=12, shop_id='1001', order_type='普通订单,供销Plus', items=[item])
+    line = dict(sku='A',quantity='1',price='21.4',gift=False)
+    p = dict(shop_id='1001', amount='21.4', freight='0', estimated_freight='2.86',
+             estimate_source='-0.26(21.4-18.8-2.86)', items=[line])
+    due = Decimal('21.40')
+    assert pricing_cost(row,p,due) == Decimal('18.8')
+    for change in [dict(shop_id='2'),dict(freight='1'),dict(amount='12'),dict(estimated_freight='4'),
+                   dict(estimate_source='0.26(21.4-18.8-2.86)'),dict(items=[line,line]),
+                   *[dict(items=[dict(line,**x)]) for x in [dict(sku='B'),dict(quantity=2),dict(gift=True)]]]:
+        assert pricing_cost(row,dict(p,**change),due) is None
+
+
+@pytest.mark.anyio
+async def test_targeted_replay_reuses_exact_proof_and_preserves_other_retries(daily,board,monkeypatch):
+    from app.modules.order import distribution_evidence
+    from app.modules.shipment.service import upsert_shipment
+    from app.modules.shipment.outbound_cost import web_totals
+    from test_outbound_margin import outbound
+    from decimal import Decimal
+    import check_cost, cost_export
+    db,session=board
+    source=outbound(1,None)
+    source.update(order_type='普通订单,供销Plus')
+    source['items'][0]['sale_amount']=None
+    ship,_=await upsert_shipment(session,source,now=NOW)
+    db.commit()
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin=factory
+    proof=dict(shop_id='1001',amount='100',freight='0',estimated_freight='5',
+               estimate_source='35(100-60-5)',items=[dict(sku='SKU-1',quantity=2,price=50,gift=False)])
+    monkeypatch.setattr(distribution_evidence,'lookup',AsyncMock(return_value={1:proof}))
+    monkeypatch.setattr(cost_export,'eligible_cny_orders',AsyncMock(return_value={1}))
+    q=daily.RetryQueue(daily.RETRY_DIR,today=NOW.date())
+    try:
+        q.save('cost',[1,2])
+        q.checked('cost',[1,2])
+        api=AsyncMock(return_value=dict(page=1,has_next=False,records=[source]))
+        for retry in [False,True,True]:
+            await check_cost.refresh_costs(factory,NOW.date(),NOW.date(),Mock(),queue=q,only_ids={1},
+                 retry_selected=retry,reader=api,web=Mock(side_effect=AssertionError('unexpected browser')))
+        api.assert_awaited_once()
+        assert q.data['cost']==[2]
+        assert (await web_totals(session,[ship]))[ship.id]==Decimal('60')
+    finally:
+        q.close()
+
+
+@pytest.mark.anyio
+async def test_quality_parts_excluded_from_sales_and_zero_retry_only(daily, board):
+    from app.modules.shipment.service import daily_board
+    from test_shipment_board import DAY8, DAY9
+    from check_cost import missing_costs
+
+    db, session = board
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    for i in range(1, 7):
+        lines = [dict(ioi_id=i*10, sku_id="BFPJ" if i != 4 else "A", qty=1,
+                      sale_price=10, sale_amount=10, cost_price=None if i == 6 else 0)]
+        if i == 5:
+            lines.append(dict(lines[0], ioi_id=51, sku_id="A"))
+        saved = await _seed(db, session, i, o_id=i, so_id="123" if i == 2 else f"S123{i}",
+                            labels="非质量问题" if i == 3 else "分销订单,质量问题❗❗❗,预发货",
+                            pay_amount=str(10*len(lines)), items=lines)
+        assert saved.pay_amount == 10*len(lines)
+    result = await daily_board(session, start=DAY8, end=DAY9)
+    assert result["shipment_count"] == 4
+    assert await missing_costs(factory, list(range(1,7))) == {2,3,4,5,6}

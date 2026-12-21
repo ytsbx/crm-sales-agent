@@ -74,6 +74,12 @@ async def test_freight_lifecycle(ledger):
     assert (await result())['profit']=='79.00'
     assert (await result())['estimated_profit']=='83.50'
     assert (await result())['difference']=='-1.00'
+    data[0]['系统运费支出']='11.1384'
+    data[1]['系统运费支出']='6.2934'
+    assert await store(session,data,{'1':1,'2':2},day,day,NOW+timedelta(minutes=6))==2
+    exact = await result()
+    assert exact['estimated']=='17.4318'
+    assert exact['estimated_profit']=='72.5682'
     assert order.payload['amount']=='210'
     order.payload=dict(order.payload,freight='0',amount='200')
     assert (await result())['profit']=='69.00'

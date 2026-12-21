@@ -113,7 +113,7 @@ async def acquire():
         await asyncio.sleep(15)
 
 
-async def recover(factory, start, end, apply, limit=None):
+async def recover(factory, start, end, apply, limit=None, *, retry_cost_ids=None):
     from check_cost import missing_costs, refresh_costs
     from run import cost_download, wait_capacity
     from pricing import fetch_freight
@@ -123,6 +123,11 @@ async def recover(factory, start, end, apply, limit=None):
     print("查询前", stats, "出库成本待查", len(missing), flush=True)
     if not apply:
         return
+    if retry_cost_ids is not None:
+        if not limit or len(retry_cost_ids) > min(500, limit):
+            raise ValueError("指定成本补查须限制单量")
+        missing = missing.intersection(retry_cost_ids)
+        todo = []
     selected = sorted(missing) + [io for io, _, _ in todo if io not in missing]
     selected = set(selected[:limit])
     missing = sorted(missing & selected)
@@ -134,7 +139,8 @@ async def recover(factory, start, end, apply, limit=None):
         try:
             q.save("cost", q.data.get("cost", []) + sorted(part))
             await refresh_costs(factory, start.date(), end.date(), wait_capacity, queue=q,
-                                deadline=time.monotonic()+235, export_reader=cost_download, only_ids=part)
+                                deadline=time.monotonic()+235, export_reader=cost_download, only_ids=part,
+                                retry_selected=retry_cost_ids is not None)
         finally:
             q.close()
         await asyncio.sleep(4)
@@ -184,6 +190,7 @@ if __name__ == "__main__":
     parser.add_argument("--through", required=True, type=date.fromisoformat)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--limit", type=int, help="本轮最多核对的不同出库单数，优先成本缺口")
+    parser.add_argument("--retry-cost-id", type=int, action="append", help="仅重试指定的缺成本出库单，不补运费")
     args = parser.parse_args()
     if args.limit is not None and args.limit <= 0:
         parser.error("数量必须大于零")
@@ -198,7 +205,8 @@ if __name__ == "__main__":
 
     async def main():
         try:
-            await recover(SessionLocal, *bounds(args.start, args.through, today_business()), args.apply, args.limit)
+            await recover(SessionLocal, *bounds(args.start, args.through, today_business()), args.apply, args.limit,
+                          retry_cost_ids=args.retry_cost_id)
         finally:
             await engine.dispose()
 
