@@ -256,3 +256,45 @@ async def test_complete_catalog_kit_retains_kit_price_only(ledger,tmp_path,has_a
     index={code:[(NOW-timedelta(days=90),None,code,Decimal('40'))] for code in ('KIT','BAG','TUB')}
     found=await _low_prices(session,31,index,None)
     assert dict(found)=={'KIT':[(700,'KIT',Decimal('40'),Decimal('36.5'))]}
+
+
+def test_direct_supply_line_matches_sale_and_physical_line():
+    from app.modules.order.distribution_evidence import direct_supply_line
+    raw = dict(oi_id=123, sku_id='A', qty=1, sale_price='36.5', sale_amount='36.5')
+    ship = SimpleNamespace(shop_id='9', order_type='供销Plus', raw={'items':[raw]})
+    item = dict(sku='A', quantity=1, price='36.5', gift=False, bundle='old')
+    api = dict(shop_id='9', amount='36.5', freight=0, status='Sent', items=[item],
+               fulfillment_lines=[dict(oi_id=123, sku='A', quantity=1, type='normal')])
+    assert direct_supply_line(ship, api)
+    for patch in [dict(amount=40), dict(currency='USD'), dict(status='Cancelled'),
+                  dict(items=[item,item]), dict(items=[dict(item,gift=True)])]:
+        assert not direct_supply_line(ship, {**api,**patch})
+    for patch in [dict(oi_id=124), dict(combine_sku_id='old'), dict(sale_price=10), dict(qty=2)]:
+        ship.raw = {'items':[dict(raw,**patch)]}
+        assert not direct_supply_line(ship,api)
+
+
+@pytest.mark.anyio
+async def test_direct_export_retains_source_and_rechecks_line(ledger,tmp_path):
+    from app.modules.analytics.customer_orders import order_prices
+    db,session=ledger
+    for m in (JstOrder,QuoteItem):
+        m.__table__.create(db.get_bind(),checkfirst=True)
+    ship,_=await svc.upsert_shipment(session,row(1,o_id=700,order_type='普通订单,供销Plus',
+        items=[dict(ioi_id=11,oi_id=123,sku_id='SKU-1',qty=1,sale_price=None,sale_amount=None,cost_price=19.5)]),now=NOW)
+    ship.customer_id=31
+    db.flush()
+    path=tmp_path/'order.xlsx'
+    w=Workbook()
+    w.active.append(FIELDS+['已付金额'])
+    line=dict(SAMPLE,应付金额='30.24',运费=0,商品单价='30.24',商品金额='30.24',原组合装商品编码='old')
+    w.active.append([*line.values(),30.24])
+    w.save(path)
+    await ingest_export(session,path)
+    assert await ingest(session,path,[700],{}) == {700}
+    assert (await lookup(session,[700]))[700]['items'][0]['bundle']=='old'
+    async def rates():
+        return (await order_prices(session,[700],31,None,True))[-1]['700']
+    assert await rates()=={'SKU-1':[Decimal('30.24')]}
+    ship.raw = dict(ship.raw,items=[dict(ship.raw['items'][0],oi_id=999)])
+    assert await rates()=={}

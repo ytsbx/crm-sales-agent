@@ -70,6 +70,47 @@ def sale_quantities(raw, physical):
     return sold
 
 
+def direct_supply_line(ship, api):
+    """A source bundle label alone does not make an independent supply line a kit."""
+    raw = ship.raw or {}
+    lines, items = raw.get('items') or [], api.get('items') or []
+    if (len(lines) != 1 or len(items) != 1 or '供销Plus' not in (ship.order_type or '')
+            or str(raw.get('currency') or '').strip().upper() not in ('','CNY','RMB','人民币')
+            or str(api.get('shop_id')) != ship.shop_id or api.get('is_merge') or api.get('merged_split')
+            or api.get('original_order_id') or api.get('unsupported_currency')
+            or api.get('currency') not in (None, 'RMB', 'CNY')):
+        return False
+    line, item = lines[0], items[0]
+    qty, price = paid_value(item.get('quantity')), paid_value(item.get('price'))
+    if (not qty or not price or not item.get('sku') or not item.get('bundle')
+            or item['sku'] == item['bundle'] or item.get('gift') not in (False, 0, '0')
+            or line.get('combine_sku_id') or line.get('combine_sku_qty')
+            or line.get('sku_id') != item['sku'] or paid_value(line.get('qty')) != qty
+            or not line.get('oi_id')):
+        return False
+    fee = paid_value(api.get('freight'))
+    if fee is None and api.get('freight') not in (None, ''):
+        return False
+    if paid_value(api.get('amount')) != price * qty + (fee or 0):
+        return False
+    if api.get('web_supply_line'):
+        if (api.get('web_supply_line') != [str(ship.io_id), str(line['oi_id'])]
+                or api.get('freight') is None):
+            return False
+    else:
+        refs = api.get('fulfillment_lines') or []
+        if (api.get('status') != 'Sent' or len(refs) != 1 or refs[0].get('type') != 'normal'
+                or str(refs[0].get('oi_id')) != str(line['oi_id']) or refs[0].get('sku') != item['sku']
+                or paid_value(refs[0].get('quantity')) != qty):
+            return False
+    for field, expected in [('sale_price', price), ('sale_amount', price * qty)]:
+        if api.get('web_supply_line') and line.get(field) is None:
+            continue
+        if paid_value(line.get(field)) != expected:
+            return False
+    return True
+
+
 def verified(lines, shop, quantities, due, estimate):
     items = []
     counts = defaultdict(Decimal)
@@ -205,6 +246,19 @@ async def ingest(session, path, expected, estimates, *, dry=False):
                 sold = {kit['sku']: Decimal(kit['quantity'])}
         payload = verified(lines, rows[0].shop_id, sold, due if due is not None else web_due,
                            estimates.get(str(oid)))
+        if not payload and not api and len(lines) == 1 and lines[0]['原组合装商品编码'] and sold:
+            # The original bundle code is retained and rechecked against the shipment at read time.
+            line = lines[0]
+            raw_items = (rows[0].raw or {}).get('items') or []
+            if (len(raw_items) == 1 and str(line['是否赠品']).strip() in ('否','0','False')
+                    and paid_value(line['商品金额']) == web_due and paid_value(line['运费']) == 0):
+                candidate = verified([{**line, '原组合装商品编码': None}], rows[0].shop_id,
+                                     sold, web_due, estimates.get(str(oid)))
+                if candidate:
+                    candidate['items'][0]['bundle'] = str(line['原组合装商品编码']).strip()
+                    candidate['web_supply_line'] = [str(rows[0].io_id), str(raw_items[0].get('oi_id'))]
+                    if direct_supply_line(rows[0], candidate):
+                        payload = candidate
         if not payload:
             continue
         if kit:

@@ -2,7 +2,7 @@
 from collections import defaultdict
 from datetime import datetime
 from types import SimpleNamespace
-from app.modules.order.distribution_evidence import lookup
+from app.modules.order.distribution_evidence import direct_supply_line, lookup
 from app.modules.order import freight_evidence
 from decimal import Decimal
 
@@ -105,7 +105,12 @@ async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_c
                 # Only use explicit SKU prices, never allocate the amount or freight of a split.
                 if can_quote and order.ordered_at:
                     times[str(root)] = to_business(order.ordered_at)
-                values_by_code = distribution_rates(items)
+                group = visible_batches.get(root, [])
+                if (len(items) == 1 and items[0].get('bundle') and len(group) == 1
+                        and group[0].o_id == root and direct_supply_line(group[0], p)):
+                    values_by_code = distribution_rates([{**items[0], 'bundle': None}])
+                else:
+                    values_by_code = distribution_rates(items)
                 if can_quote:
                     rates[str(root)] = values_by_code
                 actual[root] = {code: values[0] for code, values in values_by_code.items() if len(values) == 1}
