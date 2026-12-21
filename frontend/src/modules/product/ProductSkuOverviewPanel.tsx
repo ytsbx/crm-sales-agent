@@ -12,8 +12,11 @@ import SectionCard from '../../shared/components/SectionCard'
 import { useAuthStore } from '../../shared/store/auth'
 import type { SkuOverview, SkuWarehouseStock } from '../../shared/types'
 import SkuStatusDot from './SkuStatusDot'
+import SkuSheetActions from './SkuSheetActions'
+import type { SkuOverviewQuery } from '../../shared/api/product'
 import './product-sku-overview.css'
 
+const issueNames: Record<string,string> = {image:'缺产品图', cost:'缺成本价', box:'缺箱规', stock:'库存不足'}
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const DEFAULT_PAGE_SIZE = 30
@@ -104,6 +107,7 @@ export default function ProductSkuOverviewPanel() {
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
+  const [issue,setIssue] = useState('')
   const [styleFilter, setStyleFilter] = useState('')
   const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
   const [statusFilter, setStatusFilter] = useState<SkuStatusFilter>('active')
@@ -128,20 +132,16 @@ export default function ProductSkuOverviewPanel() {
     return () => window.clearTimeout(timer)
   }, [keywordInput, keyword])
 
+  const filters: SkuOverviewQuery = {
+    keyword, issue: issue || undefined,
+    product_category: categoryFilter || undefined,
+    style_category: styleFilter || undefined,
+    sku_type: skuType === 'all' ? undefined : skuType,
+    status: statusFilter, sort,
+  }
   const query = useQuery({
-    queryKey: ['sku-overview', {
-      keyword, categoryFilter, styleFilter, skuType, statusFilter, sort, page, pageSize,
-    }],
-    queryFn: () => listSkuOverview({
-      keyword,
-      product_category: categoryFilter || undefined,
-      style_category: styleFilter || undefined,
-      sku_type: skuType === 'all' ? undefined : skuType,
-      status: statusFilter,
-      sort,
-      page,
-      page_size: pageSize,
-    }),
+    queryKey: ['sku-overview', filters, page, pageSize],
+    queryFn: () => listSkuOverview({...filters, page, page_size: pageSize}),
   })
 
   const productCategoryQuery = useQuery({
@@ -149,11 +149,11 @@ export default function ProductSkuOverviewPanel() {
     queryFn: () => listDictionaries('product_category', false),
   })
   const styleCategoryQuery = useQuery({
-    queryKey: ['dictionaries', 'style_category'],
-    queryFn: () => listDictionaries('style_category', false),
+    queryKey: ['dictionaries', 'product_style_category'],
+    queryFn: () => listDictionaries('product_style_category', false),
   })
 
-  const hasFilter = Boolean(categoryFilter || styleFilter || skuType !== 'all' || statusFilter !== 'active')
+  const hasFilter = Boolean(issue || categoryFilter || styleFilter || skuType !== 'all' || statusFilter !== 'active')
   const openSku = (row: SkuOverview) => {
     const route = row.sku_type === 'bundle'
       ? `/products/${row.product_id}?bundle=${row.id}`
@@ -165,14 +165,18 @@ export default function ProductSkuOverviewPanel() {
     {
       title: 'SKU 名称',
       dataIndex: 'name',
-      width: 260,
+      width: 300,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
           <ProductThumb src={row.source_image_url || row.product_image_url} />
+          <div style={{minWidth:0}}>
           <span className="product-cell-name" title={displayName(row.name).trim() || row.sku_code}>
             {displayName(row.name).trim() || row.sku_code}
           </span>
-          {row.sku_type === 'bundle' && <span className="sku-kind-tag">组合装</span>}
+          {row.specification && row.specification !== row.name && <span className="sku-spec" title={row.specification}>{row.specification}</span>}
+          <div className="sku-issues">{row.issues?.map(k => <span key={k}>{issueNames[k]}</span>)}</div>
+          </div>
+          {row.sku_type === 'bundle'  && <span className="sku-kind-tag">组合装</span>}
         </div>
       ),
     },
@@ -181,14 +185,6 @@ export default function ProductSkuOverviewPanel() {
       dataIndex: 'sku_code',
       width: 135,
       render: (value: string) => <span className="sku-code">{value}</span>,
-    },
-    {
-      title: '颜色及规格',
-      dataIndex: 'specification',
-      width: 150,
-      render: (value: string | null) => (
-        <span className="sku-spec" title={value || ''}>{value || '—'}</span>
-      ),
     },
     {
       title: '基本售价',
@@ -237,25 +233,32 @@ export default function ProductSkuOverviewPanel() {
       render: (value: string | null) => value?.trim() ?? '',
     },
     {
-      title: '单件净重（kg）',
+      title: '单件重量（kg）',
       dataIndex: 'unit_net_weight',
-      width: 108,
+      width: 130,
       className: 'sku-number-cell',
-      render: (value: number | null) => numberText(value, 3),
-    },
-    {
-      title: '装箱数',
-      dataIndex: 'carton_qty',
-      width: 80,
-      className: 'sku-number-cell',
-      render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
+      render: (value: number | null, row: SkuOverview) => {
+        const ref = row.manual_fields?.packaging_reference
+        return <>
+          <div>净重 {numberText(value, 3)}</div>
+          {ref && <div title={`包装尺寸共享表 · ${ref.sheet} 第 ${ref.row} 行`}>标配 {numberText(ref.standard_kg)}</div>}
+        </>
+      },
     },
     {
       title: '内箱箱规（cm）',
       className: 'sku-size-cell',
       dataIndex: 'bulk_length',
-      width: 130,
-      render: (_: unknown, row: SkuOverview) => boxText(row.bulk_length, row.bulk_width, row.bulk_height),
+      width: 186,
+      render: (_: unknown, row: SkuOverview) => {
+        const bulk = boxText(row.bulk_length, row.bulk_width, row.bulk_height)
+        const express = boxText(row.express_length, row.express_width, row.express_height)
+        if (express === '—') return bulk
+        return <>
+          {bulk !== '—' && <div>大货 {bulk}</div>}
+          <div>快递 {express}</div>
+        </>
+      },
     },
     {
       title: '外箱箱规（cm）',
@@ -263,6 +266,13 @@ export default function ProductSkuOverviewPanel() {
       dataIndex: 'carton_length',
       width: 130,
       render: (_: unknown, row: SkuOverview) => boxText(row.carton_length, row.carton_width, row.carton_height),
+    },
+    {
+      title: '装箱数',
+      dataIndex: 'carton_qty',
+      width: 80,
+      className: 'sku-number-cell',
+      render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
     },
     {
       title: '款号',
@@ -308,7 +318,12 @@ export default function ProductSkuOverviewPanel() {
         </button>
       ),
     },
-  ]
+  ].map(column => {
+    const align = ['sku-money-cell','sku-number-cell'].includes(column.className ?? '') ? 'right' as const
+      : ['name','sku_code','jst_style_code','product_category_code'].includes(column.dataIndex ?? '') ? 'left' as const : 'center' as const
+    const className = [column.className, 'sku-align-' + align].filter(Boolean).join(' ')
+    return {...column, align, className, onHeaderCell: () => ({className})}
+  })
 
   return (
     <SectionCard>
@@ -359,7 +374,7 @@ export default function ProductSkuOverviewPanel() {
             setSkuType((value as 'single' | 'bundle') || 'all')
             setPage(1)
           }}
-          style={{ width: 110 }}
+          style={{ width: 130 }}
           showClear
         />
         <Select
@@ -375,7 +390,7 @@ export default function ProductSkuOverviewPanel() {
             setStatusFilter((value as SkuStatusFilter) || 'active')
             setPage(1)
           }}
-          style={{ width: 110 }}
+          style={{ width: 130 }}
           showClear
         />
         <Select
@@ -391,6 +406,10 @@ export default function ProductSkuOverviewPanel() {
           }}
           style={{ width: 130 }}
         />
+        <Select placeholder="全部资料检查" value={issue || undefined} showClear style={{width:145}}
+          optionList={Object.entries(issueNames).map(([value,label]) => ({value,label}))}
+          onChange={v => {setIssue(String(v ?? '')); setPage(1)}} />
+        <SkuSheetActions filters={filters} />
         <span className="sku-overview-total">
           共 <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong> 个 SKU
         </span>
@@ -408,7 +427,7 @@ export default function ProductSkuOverviewPanel() {
           style: { cursor: 'pointer' },
         })}
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: 1770, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: 1803, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,

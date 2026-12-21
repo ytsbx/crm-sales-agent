@@ -9,6 +9,9 @@
 """
 
 import re
+from fastapi import Response, UploadFile
+from starlette.concurrency import run_in_threadpool
+from . import sku_sheet
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -442,6 +445,8 @@ async def create_sku(
 
 @router.get("/skus/overview")
 async def list_sku_overview(
+    issue: str | None = Query(None, pattern="^(image|cost|box|stock)$"),
+    export_xlsx: bool = False,
     keyword: str | None = None,
     status: str | None = "active",
     product_category: str | None = Query(None, max_length=64),
@@ -463,6 +468,23 @@ async def list_sku_overview(
         keyword=keyword, status=status, product_category=product_category,
         style_category=style_category, sku_type=sku_type, sort=sort,
     )
+    if issue or export_xlsx:
+        matched = []
+        offset = 0
+        while True:
+            batch = (await session.execute(stmt.offset(offset).limit(500))).all()
+            if not batch:
+                break
+            matched.extend(item for item in await _overview_items(session, batch)
+                           if not issue or issue in item["issues"])
+            offset += len(batch)
+            if len(batch) < 500:
+                break
+        if export_xlsx:
+            return Response(await run_in_threadpool(sku_sheet.export_sheet, matched),
+                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": "attachment; filename=sku.xlsx"})
+        return ok(page_data(matched[(page-1)*page_size:page*page_size], len(matched), page, page_size))
     # `paginate` 只取第一列（scalars），这里要同时拿 Sku 和 Product，
     # 所以自己分页；总数仍按同一语句的子查询算，筛选条件不会漏。
     total = int((await session.execute(
@@ -473,6 +495,10 @@ async def list_sku_overview(
     rows = (await session.execute(
         stmt.offset((page - 1) * page_size).limit(page_size)
     )).all()
+    return ok(page_data(await _overview_items(session, rows), total, page, page_size))
+
+
+async def _overview_items(session, rows):
     products = list({product.id: product for _, product in rows}.values())
     details = await svc.product_display_details(session, products)
     from app.modules.pricing.service import effective_costs_for_skus
@@ -500,7 +526,53 @@ async def list_sku_overview(
             "price_visible": True,
             "warehouses": warehouses.get(sku.id, {}),
         })
-    return ok(page_data(items, total, page, page_size))
+        items[-1]["issues"] = sku_sheet.issues(items[-1])
+    return items
+
+
+@router.post("/skus/packaging/import")
+async def import_packaging(file: UploadFile, request: Request, replace: bool = False,
+                           apply: bool = False,
+                           user: CurrentUser = Depends(require_permission("product:manage")),
+                           session: AsyncSession = Depends(get_db)):
+    raw = await file.read(8000001)
+    if len(raw) > 8000000:
+        raise AppError(ErrorCode.PARAM_ERROR, "文件不能超过 8 MB", 422)
+    try:
+        records = await run_in_threadpool(sku_sheet.parse_sheet, raw, replace)
+    except Exception as exc:
+        message = str(exc) if type(exc) is ValueError else "请上传有效的 Excel 导出表"
+        raise AppError(ErrorCode.PARAM_ERROR, message, 422) from exc
+    where = (Sku.sku_code.in_(records.keys()), Sku.deleted_at.is_(None), Product.deleted_at.is_(None))
+    parents = select(Product).join(Sku, Sku.product_id == Product.id).where(*where).order_by(Product.id)
+    query = select(Sku).join(Product, Sku.product_id == Product.id).where(*where).order_by(Sku.id)
+    if apply:
+        await session.execute(parents.with_for_update(of=Product))
+        query = query.with_for_update(of=Sku)
+    rows = (await session.scalars(query)).all()
+    if len(rows) != len(records):
+        raise AppError(ErrorCode.PARAM_ERROR, "存在无效或已删除的商品编码，请重新导出", 422)
+    pending = []
+    cleared = 0
+    for sku in rows:
+        baseline, values = records[sku.sku_code]
+        if sku_sheet.version(svc.serialize_sku(sku)) != baseline:
+            raise AppError(ErrorCode.VERSION_CONFLICT, f"{sku.sku_code} 包装资料已变化，请重新导出", 409)
+        changes = {k:v for k,v in values.items() if getattr(sku, k) != v}
+        if changes:
+            await master_svc.require_local_editable(session, sku, changes)
+            pending.append((sku, changes))
+            cleared += sum(v is None for v in changes.values())
+    if apply:
+        for sku, changes in pending:
+            before = svc.serialize_sku(sku)
+            for field, value in changes.items():
+                setattr(sku, field, value)
+                mark_manual_override(sku, field, user_id=user.id)
+            await write_audit(session, operator_id=user.id, action="update", business_type="sku",
+                              business_id=sku.id, before=before, after=svc.serialize_sku(sku), ip=client_ip(request))
+        await session.commit()
+    return ok({"rows": len(rows), "changed": len(pending), "cleared": cleared})
 
 
 @router.get("/skus")

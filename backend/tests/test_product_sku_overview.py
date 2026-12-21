@@ -146,3 +146,45 @@ async def test_sku_overview_preserves_source_status_and_filters_each_disabled_st
 
         page = (await client.get('/skus/overview', params={'status': 'disabled'})).json()['data']
         assert page['total'] == 3
+
+
+@pytest.mark.anyio
+async def test_packaging_filtered_export_and_import(catalog):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.modules.product.sku_sheet import issues, parse_sheet
+
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='产品')
+    session.add(product)
+    await session.flush()
+    sku = Sku(product_id=product.id, sku_code='00101', name='=123', carton_length=Decimal('125'))
+    session.add(sku)
+    await session.commit()
+    async with _client(session) as client:
+        response = await client.get('/skus/overview', params={'issue':'cost','export_xlsx':True})
+    book = load_workbook(BytesIO(response.content))
+    sheet = book.active
+    assert sheet['A2'].value == '00101' and sheet['B2'].data_type == 's'
+    assert sheet['K2'].value == 12.5
+    assert sheet['D2'].value == '缺产品图、缺成本价、缺箱规'
+    assert 'stock' in issues({'warehouses':{'a':{'qty':0}}})
+    sheet['K2'] = None
+    sheet['L2'] = 10.5
+    sheet['N2'] = 5
+    out = BytesIO()
+    book.save(out)
+    assert parse_sheet(out.getvalue(), True)['00101'][1]['carton_length'] is None
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(1, permissions={'product:manage','product:view'})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        files = {'file':('sku.xlsx',out.getvalue())}
+        url = '/skus/packaging/import'
+        preview = await client.post(url,files=files)
+        assert preview.json()['data']['changed'] == 1 and sku.carton_width is None
+        saved = await client.post(url+'?apply=true',files=files)
+        assert saved.status_code == 200
+        assert sku.carton_width == 105 and sku.carton_length == 125 and sku.carton_qty == 5

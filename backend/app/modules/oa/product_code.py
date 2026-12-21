@@ -1,0 +1,125 @@
+"""定制需求的商品编码申请，与询价审批分别记账。"""
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+
+from app.core.audit import write_audit
+from app.core.database import get_db
+from app.core.deps import CurrentUser, require_permission
+from app.core.errors import AppError, ErrorCode
+from app.core.response import ok, page_data, paginate
+from app.modules.customer.model import Customer
+from app.modules.dingtalk.model import OaInstance
+from app.modules.dingtalk.service import get_by_business_key
+from app.modules.inquiry import service
+from app.modules.inquiry.model import CustomInquiry
+from app.modules.oa import client
+from app.modules.oa.product_code_sheet import Application, sheet
+from app.modules.oa.service import ApprovalUploads, send_prepared_approval, apply_adopted_receipt, _RESTARTABLE
+from app.modules.user.model import User
+
+router = APIRouter(prefix="/product-code-applications", tags=["商品编码申请"])
+KIND = "product_code"
+CODE = "product-code-application"
+manage = Depends(require_permission("quote:manage"))
+
+
+def receipt(row):
+    form = row.form_snapshot or {}
+    return dict(id=row.id, inquiry_id=row.inquiry_id, status=row.status, instance_id=row.instance_id,
+                round=row.submit_round, created_at=row.created_at, error=row.error,
+                code_type=form.get("code_type"), purpose=form.get("purpose"),
+                items=[i["product_name"] for i in form.get("basic_items", [])]
+                + [i["primary_product_code"] for i in form.get("combo_items", [])])
+
+
+@router.get("")
+async def records(page: int = Query(1, ge=1), user: CurrentUser = manage, session=Depends(get_db)):
+    visible = await service.apply_scope(service.not_deleted(select(CustomInquiry.id)), user, session)
+    stmt = select(OaInstance).where(OaInstance.oa_type == KIND, OaInstance.inquiry_id.in_(visible))
+    rows, total = await paginate(session, stmt.order_by(OaInstance.id.desc()), page, 20)
+    names = dict((await session.execute(select(CustomInquiry.id, CustomInquiry.title).where(
+        CustomInquiry.id.in_([r.inquiry_id for r in rows])))).all())
+    return ok(page_data([{**receipt(r), "title": names[r.inquiry_id]} for r in rows], total, page, 20))
+
+
+@router.get("/{inquiry_id}")
+async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(get_db)):
+    inquiry = await service.get_visible_or_404(session, user, inquiry_id)
+    customer = await session.get(Customer, inquiry.customer_id) if inquiry.customer_id else None
+    row = await get_by_business_key(session, inquiry_id=inquiry_id, inquiry_version=inquiry.version, oa_type=KIND)
+    return ok(dict(title=inquiry.title, customer=customer.name if customer else "",
+                   latest=receipt(row) if row else None, current=inquiry.superseded_at is None and inquiry.status != "archived"))
+
+
+async def build_payload(form, identity, template, reference, inquiry, uploads):
+    person = template["applicant"]
+    fields = dict(applicant=person["id"], department=person["department_id"],
+                  purpose=form.purpose, code_type=form.code_type)
+    if form.purpose == "销售发货用":
+        fields["sales_customer"] = form.sales_customer
+    ids = []
+    for key, rows, name, column in (("basic_items", form.basic_items, "基础商品编码信息表", "files"),
+                                     ("combo_items", form.combo_items, "组合商品编码信息表", "details")):
+        for index, item in enumerate(rows, 1):
+            attachment = await uploads.stage(identity, f"{name}-{index}.xlsx", await run_in_threadpool(sheet, item),
+                                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            ids.append(attachment["id"])
+            fields.setdefault(key, []).append({
+                **item.model_dump(exclude={"photo", "material", "packing", "parts"}), column: [ids[-1]]})
+    return dict(external_ref=reference, **client.applicant_fields(identity), template_id=template["id"],
+                title=f"商品编码申请 · {inquiry.title}"[:150], reason=f"定制需求 {inquiry.inquiry_no or inquiry.id}",
+                amount="0", fields=fields, attachment_ids=ids)
+
+
+@router.post("/{inquiry_id}")
+async def submit(inquiry_id: int, form: Application, user: CurrentUser = manage, session=Depends(get_db)):
+    await service.get_visible_or_404(session, user, inquiry_id)
+    if not client.configured():
+        raise AppError(ErrorCode.PARAM_ERROR, "天初 OA 尚未配置", 422)
+    try:
+        identity = await client.resolve_applicant(await session.get(User, user.id), actor=user)
+        if not identity:
+            raise AppError(ErrorCode.FORBIDDEN, "请先绑定天初 OA 账号", 403)
+        templates = await client.list_templates(identity)
+    except client.OaError as exc:
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初 OA 商品编码申请模板，请稍后重试", 502) from exc
+    template = max((t for t in templates if t["code"] == CODE), key=lambda t: t["version"], default=None)
+    if not template or template["version"] != 1:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "OA 商品编码申请模板不可用或版本已变化，请联系管理员", 409)
+    person = template.get("applicant") or {}
+    if not person.get("id") or not person.get("department_id"):
+        raise AppError(ErrorCode.PARAM_ERROR, "请先在 OA 完善申请人和部门", 422)
+    await session.get(CustomInquiry, inquiry_id, with_for_update=True, populate_existing=True)
+    inquiry = await service.get_visible_or_404(session, user, inquiry_id)
+    if inquiry.superseded_at or inquiry.status == "archived":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请在最新版需求申请编码", 409)
+    last = await get_by_business_key(session, inquiry_id=inquiry_id, inquiry_version=inquiry.version, oa_type=KIND)
+    if last and last.status not in _RESTARTABLE:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已有编码申请，请先查看审批进度", 409)
+    number = last.submit_round + 1 if last else 1
+    ref = client.approval_external_ref(KIND, inquiry_id, number)
+    uploads = ApprovalUploads()
+    payload = await build_payload(form, identity, template, ref, inquiry, uploads)
+    now = datetime.now(UTC)
+    row = OaInstance(customer_id=inquiry.customer_id, inquiry_id=inquiry_id, inquiry_version=inquiry.version,
+                     oa_type=KIND, provider="self_oa", idempotency_key=ref, submit_round=number,
+                     process_code=CODE, originator_user_id=str(identity), status="submitting",
+                     attempt_count=1, created_by=user.id, created_at=now, last_attempt_at=now)
+    session.add(row)
+    await session.flush()
+    _, row, summary = await send_prepared_approval(session, inquiry, row, payload, uploads, actor=user)
+    try:
+        await apply_adopted_receipt(session, row, summary)
+    except AppError as exc:
+        row.status = "needs_review"
+        row.error = exc.message
+        await session.commit()
+        raise
+    await write_audit(session, operator_id=user.id, action="submit_product_code", business_type="inquiry",
+                      business_id=inquiry_id, after={"oa_id": row.id, "round": number})
+    result = receipt(row)
+    await session.commit()
+    return ok(result)

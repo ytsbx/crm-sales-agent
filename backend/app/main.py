@@ -35,6 +35,7 @@ from app.modules.customer.io_router import router as customer_io_router
 from app.modules.customer.tags_router import router as customer_tags_router
 from app.modules.erp.router import router as erp_router
 from app.modules.followup.router import router as followup_router
+from app.modules.oa.product_code import router as product_code_router
 from app.modules.inquiry.router import router as inquiry_router
 from app.modules.file.router import router as file_router
 from app.modules.lead.router import router as lead_router
@@ -186,6 +187,7 @@ app.include_router(user_router, prefix=settings.api_prefix)
 app.include_router(lead_io_router, prefix=settings.api_prefix)
 app.include_router(lead_router, prefix=settings.api_prefix)
 app.include_router(followup_router, prefix=settings.api_prefix)
+app.include_router(product_code_router, prefix=settings.api_prefix)
 app.include_router(inquiry_router, prefix=settings.api_prefix)
 app.include_router(task_router, prefix=settings.api_prefix)
 app.include_router(timeline_router, prefix=settings.api_prefix)

@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from app.core.timebase import to_business
 from app.core.data_scope import scoped_owner_ids
@@ -12,6 +12,10 @@ from app.modules.customer.model import Customer
 from app.modules.order.jst_order_store import JstOrder, grouped_outbound
 from app.modules.order.model import SalesOrder
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
+
+
+def _match_code():
+    return func.coalesce(QuoteItem.fulfillment_sku_code, QuoteItem.sku_code_snapshot)
 
 
 def quantities(lines):
@@ -231,7 +235,7 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
             return empty
         stmt = stmt.join(Customer, Customer.id == Quote.customer_id).where(
             Customer.deleted_at.is_(None),
-            QuoteVersion.id.in_(select(QuoteItem.quote_version_id).where(QuoteItem.sku_code_snapshot.in_(codes))))
+            QuoteVersion.id.in_(select(QuoteItem.quote_version_id).where(_match_code().in_(codes))))
     else:
         stmt = stmt.where(Quote.customer_id == customer)
     if linked:
@@ -266,7 +270,7 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
     gross_rates = {v.id: v.invoice_tax_rate for _, v in pairs if not v.price_includes_tax and v.id == p.get("gross_quote_version_id")}
     lines = defaultdict(list)
     for vid, code, qty, price in (await session.execute(select(
-            QuoteItem.quote_version_id, QuoteItem.sku_code_snapshot, QuoteItem.quantity, QuoteItem.quoted_price
+            QuoteItem.quote_version_id, _match_code(), QuoteItem.quantity, QuoteItem.quoted_price
     ).where(QuoteItem.quote_version_id.in_(versions)))).all():
         if vid in gross_rates and price is not None:
             price = inclusive_price(price, gross_rates[vid])
@@ -361,7 +365,7 @@ async def match_pending(session, after=0, limit=50):
     """Cycle through confirmed roots, including late customer assignments and split metadata."""
     from app.modules.order.jst_order_store import confirmed_outbound_filters, shipment_order_key
     from app.modules.shipment.model import JstShipment, JstShipmentItem
-    available = (select(QuoteItem.sku_code_snapshot).join(QuoteVersion, QuoteVersion.id == QuoteItem.quote_version_id)
+    available = (select(_match_code()).join(QuoteVersion, QuoteVersion.id == QuoteItem.quote_version_id)
                  .join(Quote, Quote.current_version_id == QuoteVersion.id)
                  .where(Quote.status.in_(('approved', 'sent', 'accepted')), Quote.deleted_at.is_(None),
                         Quote.archived.is_not(True), QuoteVersion.distribution_pricing.is_not(True)))

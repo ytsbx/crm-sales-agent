@@ -30,6 +30,7 @@ from app.core.base import Base, IdMixin, JSONType
 
 #: OA 类型。目前只有询价；将来开发评审、变更审批都复用这张表，所以类型要可扩展。
 OA_TYPE_LABEL = {
+    "product_code": "商品编码申请",
     "inquiry": "定制询价",
     "sample": "打样申请",
     "contract": "合同签署申请",

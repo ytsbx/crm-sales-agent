@@ -179,6 +179,8 @@ class QuoteItem(Base, IdMixin):
     sku_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("skus.id"), nullable=True
     )
+    fulfillment_sku_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fulfillment_sku_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     inquiry_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # 编号快照：需求被改名/归档后，这张报价仍要能说明"当时对着哪条需求报的价"
     inquiry_no_snapshot: Mapped[str | None] = mapped_column(String(32), nullable=True)

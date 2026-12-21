@@ -1,3 +1,4 @@
+import { ApplicationRecords } from './ProductCode'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { displayName } from '../../shared/display-name'
 import { useEffect, useRef, useState } from 'react'
@@ -301,14 +302,14 @@ export default function ProductListPage() {
       <PageHeader
         title="产品中心"
         subtitle="产品资料来自聚水潭"
-        extra={activeTab === 'products' ? (
+        extra={<>{can('quote:manage') && <ApplicationRecords/>}{activeTab === 'products' ? (
           <div className="product-header-extra">
             <span className="product-total">
               <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
               <span>{hasCategoryFilter ? '个筛选结果' : '个产品'}</span>
             </span>
           </div>
-        ) : undefined}
+        ) : null}</>}
       />
 
       <Tabs type="line" activeKey={activeTab} onChange={changeTab}>

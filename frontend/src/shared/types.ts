@@ -58,7 +58,7 @@ export interface Product {
   source_image_url?: string | null
   jst_style_image_url?: string | null
   /** 字段级人工维护标记；聚水潭同步只跳过这里列出的字段。 */
-  manual_fields?: { fields?: Record<string, { by?: number | null; at?: string }> } | null
+  manual_fields?: { packaging_reference?: { standard_kg: number; sheet: string; row: number }; fields?: Record<string, { by?: number | null; at?: string }> } | null
   id: number
   name: string
   /** CRM 款式简称。 */
@@ -90,7 +90,7 @@ export interface Sku {
   jst_id?: string | null
   source_image_url?: string | null
   /** 字段级人工维护标记；聚水潭同步只跳过这里列出的字段。 */
-  manual_fields?: { fields?: Record<string, { by?: number | null; at?: string }> } | null
+  manual_fields?: { packaging_reference?: { standard_kg: number; sheet: string; row: number }; fields?: Record<string, { by?: number | null; at?: string }> } | null
   outer_carton_code?: string | null
   unit_package_volume?: number | null
   carton_length?: number | null
@@ -150,6 +150,7 @@ export interface SkuWithWarehouses extends Sku {
 
 /** 产品中心首页：一行一个 SKU，带产品级字段、价格与两仓库存。 */
 export interface SkuOverview extends Sku {
+  issues?: string[]
   product_display_name?: string | null
   product_sku_summary?: string
   jst_style_code?: string | null

@@ -200,7 +200,12 @@ async def apply_adopted_receipt(session, row: OaInstance, summary: dict):
     latest = await get_by_business_key(
         session, inquiry_id=row.inquiry_id, inquiry_version=row.inquiry_version, oa_type=row.oa_type,
     )
-    if latest is not None and latest.id != row.id:
+    if row.oa_type == "product_code":
+        if (summary.get("template_code") != row.process_code or summary.get("external_ref") != row.idempotency_key
+                or not summary.get("id") or (row.instance_id and str(summary["id"]) != row.instance_id)):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "商品编码审批回执不匹配，请核对 OA 原单", 409)
+        row.instance_id = str(summary["id"])
+    if row.oa_type == "product_code" or (latest is not None and latest.id != row.id):
         row.status = _map_status(summary.get("status"))
         row.result = summary
         row.synced_at = row.updated_at = datetime.now(UTC)

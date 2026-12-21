@@ -343,6 +343,8 @@ def serialize_item(item: QuoteItem, *, can_see_cost: bool = True) -> dict:
         "opportunity_item_id": item.opportunity_item_id,
         "sku_id": item.sku_id,
         "sku_code": item.sku_code_snapshot,
+        "fulfillment_sku_id": item.fulfillment_sku_id,
+        "fulfillment_sku_code": item.fulfillment_sku_code,
         "sku_name": item.sku_name_snapshot,
         # 定制项（场景09）：sku_id 为空时靠这两栏说明"对着哪条需求报的价"
         "inquiry_id": item.inquiry_id,

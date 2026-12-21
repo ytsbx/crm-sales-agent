@@ -2647,3 +2647,33 @@ async def jst_order_submission_recheck(quote_id: int, version_id: int,
     record = data["record"]
     jst_order_submit.require(record and record["version_id"] == version_id, "这个报价版本没有待回查的订单")
     return ok(record if record.get("order_id") else await jst_order_submit.reconcile(session, user.id, quote_id, record))
+
+
+@router.get("/quote-fulfillment-skus")
+async def fulfillment_skus(keyword: str = Query(min_length=1, max_length=100),
+                           user: CurrentUser = Depends(require_permission("quote:manage")),
+                           session: AsyncSession = Depends(get_db)):
+    from app.modules.product.model import Sku, Product
+    from app.modules.product.service import SKU_AVAILABLE_STATUSES
+
+    term = keyword.strip()
+    if not term:
+        return ok([])
+    stmt = select(Sku, Product.name).join(Product, Product.id == Sku.product_id).where(
+        Sku.deleted_at.is_(None), Product.deleted_at.is_(None), Sku.jst_enabled == 1,
+        Sku.status.in_(SKU_AVAILABLE_STATUSES), Product.status.in_(SKU_AVAILABLE_STATUSES),
+        or_(Sku.jst_id.is_not(None), Sku.jst_bundle_code.is_not(None)),
+        or_(Sku.sku_code.icontains(term, autoescape=True), Sku.name.icontains(term, autoescape=True),
+            Product.name.icontains(term, autoescape=True))
+    ).order_by((Sku.sku_code == term).desc(), Sku.sku_code).limit(30)
+    return ok([dict(id=s.id, code=s.sku_code, name=s.name or name, spec=s.specification)
+               for s, name in (await session.execute(stmt)).all()])
+
+
+@router.post("/quotes/{quote_id}/versions/{version_id}/items/{item_id}/fulfillment-sku")
+async def select_fulfillment(quote_id: int, version_id: int, item_id: int,
+                             payload: jst_order_submit.FulfillmentSelection,
+                             user: CurrentUser = Depends(require_permission("quote:manage")),
+                             session: AsyncSession = Depends(get_db)):
+    await jst_order_submit.bind_fulfillment(session, user, quote_id, version_id, item_id, payload)
+    return ok({"sku_code": payload.sku_code})

@@ -78,12 +78,17 @@ async def prepare(db, user, quote_id, version_id):
         freight += c.amount
     items = []
     for line in await service.version_items(db, version_id):
-        require(line.sku_id and line.sku_code_snapshot, "定制商品须先具有聚水潭商品编码")
+        code = line.sku_code_snapshot if line.sku_id else line.fulfillment_sku_code
+        require(code and (line.sku_id or (line.inquiry_id and line.fulfillment_sku_id)),
+                "定制商品须先具有聚水潭商品编码")
+        if line.sku_id is None:
+            from .jst_order_submit import validate_fulfillment
+            await validate_fulfillment(db, line.fulfillment_sku_id, code)
         require(line.quoted_price > 0 and line.quantity > 0 and line.quantity == int(line.quantity),
                 "沙箱要求正整数数量和正单价")
         amount = line_amount(line.quantity, line.quoted_price)
         require(amount > 0, "商品金额必须大于零")
-        items.append(dict(sku_id=line.sku_code_snapshot, qty=int(line.quantity),
+        items.append(dict(sku_id=code, qty=int(line.quantity),
                           price=line.quoted_price, amount=amount))
     require(items and sum(i["amount"] for i in items) + freight == v.total_amount, "商品与运费合计不符")
     info = dict(shop_id=SHOP, version_id=version_id, items=items, freight=freight, pay_amount=v.total_amount)

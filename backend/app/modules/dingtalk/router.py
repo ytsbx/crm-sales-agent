@@ -236,10 +236,10 @@ async def ensure_oa_type_scope(session, user, row: OaInstance) -> None:
     未知类型**不放行**：新增 oa_type 时必须同时在这里给出判据，默认拒绝。
     """
     from app.core.deps import ensure_permission
-    permission = {'inquiry': 'quote:manage', 'sample': 'sample:manage', 'contract': 'order:manage'}.get(row.oa_type)
+    permission = {'product_code': 'quote:manage', 'inquiry': 'quote:manage', 'sample': 'sample:manage', 'contract': 'order:manage'}.get(row.oa_type)
     if permission:
         ensure_permission(user, permission)
-    if row.oa_type == "inquiry":
+    if row.oa_type in ("inquiry", "product_code"):
         from app.modules.inquiry import service as inquiry_service
 
         await inquiry_service.get_visible_or_404(session, user, row.inquiry_id)
@@ -537,7 +537,7 @@ async def withdraw_oa_instance(
     from app.modules.user.model import User
 
     row = await session.get(OaInstance, oa_id)
-    if row is None or row.oa_type not in ("inquiry", "sample", "contract"):
+    if row is None or row.oa_type not in ("inquiry", "sample", "contract", "product_code"):
         raise AppError(ErrorCode.NOT_FOUND, "询价、打样或合同审批记录不存在", 404)
     await ensure_oa_type_scope(session, user, row)
     row = await svc.lock_oa_business_then_instance(session, row)
@@ -546,6 +546,9 @@ async def withdraw_oa_instance(
     await ensure_oa_type_scope(session, user, row)
     if _legacy_contract_readonly(row):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用天初 OA", 422)
+    if row.oa_type == "product_code" and (row.created_by != user.id or not await oa_client.owns_approval(
+            await session.get(User, user.id), row, actor=user)):
+        raise AppError(ErrorCode.FORBIDDEN, "仅原申请人可撤回编码申请", 403)
     if row.status != "pending" or not row.instance_id:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"当前审批状态为「{row.status}」，不能撤回", 422)
     if getattr(row, "provider", "dingtalk") == "self_oa":

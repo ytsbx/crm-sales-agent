@@ -147,6 +147,7 @@ export function enableSku(skuId: number) {
 }
 
 export interface SkuOverviewQuery {
+  issue?: string
   keyword?: string
   status?: string
   product_category?: string
