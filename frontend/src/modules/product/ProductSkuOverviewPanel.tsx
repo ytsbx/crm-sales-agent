@@ -19,7 +19,6 @@ import type { SkuOverviewQuery } from '../../shared/api/product'
 import './product-sku-overview.css'
 
 const issueNames: Record<string,string> = {image:'缺产品图', cost:'缺成本价', box:'缺箱规', stock:'库存不足'}
-const PENDING_FILTER = '__pending__'
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const DEFAULT_PAGE_SIZE = 30
@@ -358,16 +357,10 @@ export default function ProductSkuOverviewPanel() {
             showClear
           />
         </div>
-        <Button theme={categoryFilter.includes(PENDING_FILTER) ? 'solid' : 'outline'}
-                onClick={() => {
-                  setCategoryFilter(categoryFilter.includes(PENDING_FILTER) ? [] : [PENDING_FILTER])
-                  setStyleFilter([])
-                  setPage(1)
-                }}>待分类</Button>
         <Select
-          multiple maxTagCount={1} value={categoryFilter.filter(v => v !== PENDING_FILTER)}
+          multiple maxTagCount={1} value={categoryFilter}
           placeholder="全部产品大类"
-          optionList={categoryOptions(productCategoryQuery.data).filter(v => v.value !== UNCATEGORIZED_FILTER)}
+          optionList={categoryOptions(productCategoryQuery.data)}
           onChange={(value) => {
             setCategoryFilter(Array.isArray(value) ? value.map(String) : [])
             setPage(1)
