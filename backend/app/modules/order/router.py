@@ -404,6 +404,10 @@ async def list_jst_orders(
     batches = (await session.execute(grouped_outbound(
         order_ids, owner_ids=visible_ids, include_cancelled=include_cancelled,
     ))).all() if order_ids else []
+    payment_statuses = {}
+    if "admin" in getattr(user, "roles", ()) or (hasattr(user, "has") and user.has("payment:view")):
+        from app.modules.payment.jst_receivables import page_payment_statuses
+        payment_statuses = await page_payment_statuses(session, owner_ids, order_ids)
     quote_refs = {}
     can_view_quotes = "admin" in getattr(user, "roles", ()) or (hasattr(user, "has") and user.has("quote:view"))
     if batches and quote_matched is not False and can_view_quotes:
@@ -478,6 +482,19 @@ async def list_jst_orders(
             continue  # 切勿从导出恢复权限范围外的拆单金额
         if needs_supply_export(row if row["has_order_snapshot"] else {}, slips):
             export_ids.add(root)
+    from .distribution import calculate_groups
+
+    # 只核算本页可见原单，沿用客户汇总的退款、成本和零成本核验规则。
+    groups = {
+        int(row["order_id"]): {"orders": []} for row in rows
+        if not row.get("unsupported_currency")
+        and row.get("status") not in ("Cancelled", "SentCancelled", "Delete")
+        and (visible_ids is None or all(str(b.o_id) == row["order_id"]
+                                        for b in batches_by_root.get(row["order_id"], [])))
+    }
+    if groups:
+        await calculate_groups(session, groups, visible_ids, include_cancelled)
+    margins = {item["id"]: item["product_gross"] for group in groups.values() for item in group["orders"]}
     exports = await exported_supply_totals(session, export_ids)
     for row in rows:
         order_id = row["order_id"]
@@ -523,6 +540,8 @@ async def list_jst_orders(
         customer = await session.get(Customer, next(iter(customers))) if len(customers) == 1 else None
         salesperson = await session.get(User, next(iter(salespeople))) if len(salespeople) == 1 else None
         row.update(
+            payment_status=payment_statuses.get(order_id),
+            product_gross=margins.get(order_id),
             quote_refs=quote_refs.get(order_id, []),
             crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
             confirmed_goods=[{"sku": sku, "name": name, "quantity": format(quantity.normalize(), "f")}
@@ -643,11 +662,14 @@ async def get_jst_order_detail(
                 payload = {**payload, "amount": money_text(totals[1])}
 
     from .sku_margin import line_index, sku_margin
+    from app.modules.shipment.outbound_cost import closed_day
     from app.modules.shipment.outbound_cost import web_totals
+    from app.modules.shipment.outbound_cost import fee_codes
+    codes = await fee_codes(session) if batches else set()
     lines = {}
     verified_costs = {}
     if not snapshot_restricted and not payload.get("unsupported_currency"):
-        lines = {batch.id: line_index(batch) for batch in batches}
+        lines = {batch.id: line_index(batch) for batch in batches if closed_day(batch)}
         verified_costs = await web_totals(session, [
             batch for batch in batches if len((batch.raw or {}).get("items") or []) == 1
             and not batch.raw["items"][0].get("combine_sku_id")
@@ -664,7 +686,7 @@ async def get_jst_order_detail(
                 "sku": item.sku_id, "name": item.name, "qty": qty_text(item.qty),
                 "sale_price": money_text(item.sale_price), "sale_amount": money_text(item.sale_amount),
                 "base_price": money_text(item.base_price),
-                "sku_margin": sku_margin(item, lines.get(item.shipment_id, {}), verified_costs.get(item.shipment_id)),
+                "sku_margin": sku_margin(item, lines.get(item.shipment_id, {}), verified_costs.get(item.shipment_id), codes),
             })
 
     shipments = []

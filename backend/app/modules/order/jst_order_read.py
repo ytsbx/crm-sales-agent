@@ -171,10 +171,14 @@ def parse_page(result, page):
                      if re.fullmatch(r"CRM报价 [A-Za-z0-9_-]+｜货款 [0-9.]+｜运费 [0-9.]+｜优惠 -?[0-9.]+"
                                      r"｜税率 [0-9.]+%｜税额 [0-9.]+｜含税应收 [0-9.]+", line.strip())]
         payment_rows = row.get("pays")
+        zero_payment = False
         quick = False
         manual_digest = None
         if cny and isinstance(payment_rows, list) and len(payment_rows) == 1 and isinstance(payment_rows[0], dict):
             pay = payment_rows[0]
+            zero_payment = (not row.get("is_merge") and pay.get("status") == "Confirmed"
+                            and pay.get("is_order_pay") is True and pay.get("currency") in (None, "", "CNY", "RMB")
+                            and _decimal(pay.get("amount")) is not None and Decimal(str(pay["amount"])) == 0)
             if (pay.get("status") == "Confirmed" and pay.get("is_order_pay") is True
                     and pay.get("payment") != "快速支付" and re.fullmatch(r"CRM-Q[0-9]+-V[0-9]+(?:-R[0-9]+)?", str(row.get("so_id")))):
                 manual_digest = payment_digest(pay)
@@ -189,6 +193,7 @@ def parse_page(result, page):
             **({"crm_tax_note": tax_notes[0]} if len(tax_notes) == 1 and cny else {}),
             **({"lc_id": row["lc_id"]} if isinstance(row.get("lc_id"), str) else {}),
             **service_link(row),
+            **({"confirmed_zero_payment": True} if zero_payment else {}),
             **({"has_merge_or_payment": True} if row.get("is_merge") or row.get("pays") else {}),
             **({"replacement_only": True} if replacement_only(row) else {}),
             **split_evidence(row),

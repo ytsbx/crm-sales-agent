@@ -90,7 +90,7 @@ async def test_unreviewed_quote_document_is_watermarked_draft(monkeypatch):
     monkeypatch.setattr(quotes,'version_items',AsyncMock(return_value=[Obj(inquiry_id=1)]))
     monkeypatch.setattr(quotes,'master_confirmation_problems',AsyncMock(return_value=[]))
     monkeypatch.setattr(quotes,'version_charges',AsyncMock(return_value=[]))
-    monkeypatch.setattr(quotes,'quote_freight_unconfirmed_reason',lambda _:None)
+    monkeypatch.setattr(quotes,'quote_freight_unconfirmed_reason',lambda charges, version:None)
     monkeypatch.setattr(gates,'require_inquiry_items_approved',AsyncMock(side_effect=AppError(ErrorCode.STATUS_NOT_ALLOWED,'报价阶段未通过',422)))
     persist=AsyncMock(return_value=Obj(status='draft'))
     monkeypatch.setattr(docs,'_persist',persist)

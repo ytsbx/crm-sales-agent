@@ -13,21 +13,41 @@ def number(value):
 DAILY_FEE_PREFIX = "【日发快递费】"
 
 
-def daily_fee_item(item):
-    return str(item.get("name") or "").startswith(DAILY_FEE_PREFIX)
+FEE_PREFIXES = (DAILY_FEE_PREFIX, "（日发快递费）")
 
 
-def daily_fee_only(raw):
+def fee_name(column):
+    from sqlalchemy import func, or_
+    return or_(*(func.coalesce(column, "").startswith(prefix) for prefix in FEE_PREFIXES))
+
+
+def fee_skus():
+    from sqlalchemy import select
+    from app.modules.product.model import Sku
+    return select(Sku.sku_code).where(Sku.deleted_at.is_(None), fee_name(Sku.name))
+
+
+async def fee_codes(session):
+    return set((await session.execute(fee_skus())).scalars())
+
+
+def daily_fee_item(item, codes=()):
+    return (str(item.get("name") or "").startswith(FEE_PREFIXES)
+            or str(item.get("sku_id") or "").strip() in codes)
+
+
+def daily_fee_only(raw, codes=()):
     lines = (raw or {}).get("items")
-    return bool(lines) and all(map(daily_fee_item, lines))
+    return bool(lines) and all(daily_fee_item(i, codes) for i in lines)
 
 
-def zero_cost_sale(item):
-    if daily_fee_item(item):
+def zero_cost_sale(item, codes=()):
+    if daily_fee_item(item, codes):
         return False
     amount = number(item.get("sale_amount"))
     if amount is None:
         amount = (number(item.get("sale_price")) or 0) * (number(item.get("qty")) or 0)
+    # Repeated zeroes from the outbound API are not independent cost evidence.
     return amount > 0 and number(item.get("cost_price")) == 0
 
 
@@ -37,6 +57,7 @@ def fill_missing(row, source, *, recheck_zero=False):
             # 供销店铺编号可以是数字 0，双方仍须明确且一致
             or row.get("shop_id") is None or not str(row["shop_id"]).strip()
             or source.get("shop_id") is None or str(row["shop_id"]) != str(source["shop_id"])
+            or str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")
             or str(source.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
         return row
     lines = source.get("items") or []
@@ -51,15 +72,24 @@ def fill_missing(row, source, *, recheck_zero=False):
                 and number(item.get("qty")) and number(prev.get("qty")) == number(item["qty"])
                 and number(prev.get("cost_price")) is not None
                 and (item.get("cost_price") is None or
-                     (recheck_zero and zero_cost_sale(item) and number(prev["cost_price"]) > 0))):
+                     (recheck_zero and zero_cost_sale(item)
+                      and number(prev["cost_price"]) > 0))):
             item = {**item, "cost_price": prev["cost_price"]}
+        if "_verified_zero_cost" in item:
+            item = {k: v for k, v in item.items() if k != "_verified_zero_cost"}
         result.append(item)
     return {**row, "items": result}
 
 
-async def retry_missing(rows, reader, attempted):
+def closed_day(ship):
+    from app.core.timebase import today_business, to_business
+    return bool(ship.io_date and to_business(ship.io_date).date() < today_business())
+
+
+async def retry_missing(rows, reader, attempted, codes=(), *, before=None):
     missing = {int(r["io_id"]) for r in rows if r.get("status") == "Confirmed"
-               and any(not daily_fee_item(i) and i.get("cost_price") is None for i in r.get("items") or [])} - attempted
+               and (before is None or "0001-01-01" <= str(r.get("io_date") or "")[:10] < before.isoformat())
+               and any(not daily_fee_item(i, codes) and i.get("cost_price") is None for i in r.get("items") or [])} - attempted
     if not missing:
         return rows
     source = {}
@@ -75,7 +105,7 @@ async def retry_missing(rows, reader, attempted):
                 raise ValueError("出库成本补查返回重复或无关单据")
             source[key] = r
         attempted.update(batch)
-    return [fill_missing(row, source.get(int(row["io_id"]))) for row in rows]
+    return [fill_missing(row, source.get(int(row["io_id"])), recheck_zero=True) for row in rows]
 
 
 def verified_web_costs(rows, expected_due):
@@ -146,8 +176,13 @@ async def single_batch_dues(session, keys, *, splits=None):
     return expected
 
 
-def needs_cost(row):
-    return bool(row.get("items")) and any(not daily_fee_item(i) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
+def needs_cost(row, codes=()):
+    return bool(row.get("items")) and any(not daily_fee_item(i, codes) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
+
+
+def consistent_web_cost(items, cost):
+    # A zero total needs a matched web formula and no positive line cost.
+    return cost is not None and (cost > 0 or not any(number(i.get("cost_price")) for i in items))
 
 
 async def web_totals(session, ships):
@@ -163,7 +198,7 @@ async def web_totals(session, ships):
                 continue
             if dues.get(ship.o_id) == (ship.io_id, number(proof.get("due"))):
                 cost = number(proof.get("cost"))
-                if cost is not None and (cost > 0 or not any(map(zero_cost_sale, ship.raw["items"]))):
+                if consistent_web_cost(ship.raw["items"], cost):
                     result[ship.id] = cost
     return result
 
@@ -213,7 +248,7 @@ async def reconcile_costs(session, rows, *, verified=None, sku_checked=False, ex
             proof = verified.get(oid)
             if not proof or proof[:3] != (b.io_id, b.raw_digest, due):
                 continue
-            if number(proof[3]) is None or (not number(proof[3]) and any(map(zero_cost_sale, b.raw["items"]))):
+            if not consistent_web_cost(b.raw["items"], number(proof[3])):
                 continue
             raw = {**b.raw, "_web_cost": {"cost": str(proof[3]), "due": str(due)}}
             if sku_checked:
@@ -221,6 +256,6 @@ async def reconcile_costs(session, rows, *, verified=None, sku_checked=False, ex
             b.raw, b.raw_digest = raw, _digest(raw)
         elif ((oid in splits and not (b.raw.get("_web_cost") or {}).get("sku_checked"))
               or number((b.raw.get("_web_cost") or {}).get("due")) != due
-              or not number((b.raw.get("_web_cost") or {}).get("cost"))):
+              or not consistent_web_cost(b.raw["items"], number((b.raw.get("_web_cost") or {}).get("cost")))):
             result[oid] = (b.io_id, b.raw_digest, due)
     return result

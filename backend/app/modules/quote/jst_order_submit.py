@@ -1,6 +1,7 @@
 """Submit a confirmed offline quote to JST without creating a second sales ledger."""
 
 import asyncio
+from collections import Counter
 from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -30,7 +31,15 @@ from . import service
 from .model import QuoteVersion
 
 RESERVED = "jst_order_submission_reserved"
+REVIEW = "jst_order_submission_review"
 VERIFIED = "jst_order_submission_verified"
+ACTIVE_STATUSES = ("WaitPay", "WaitConfirm", "WaitFConfirm", "Confirmed", "WaitSend",
+                   "WaitOuterSent", "Delivering", "Sent", "OuterSent", "Finished")
+STATUS_LABELS = {
+    "Question": "聚水潭订单异常", "Archive": "订单已归档",
+    "Cancelled": "订单已取消", "SentCancelled": "订单已取消", "Delete": "订单已删除",
+    "Split": "已拆单 · 关联待核对", "Merged": "已合单 · 关联待核对",
+}
 CANCELLED = "jst_order_submission_cancelled"
 CANCEL = "/open/jushuitan/orders/cancel"
 CANCEL_STATUSES = {"Cancelled", "Delete"}
@@ -145,11 +154,11 @@ async def submission_records(session, quote_versions):
         return {}
     rows = await session.execute(select(AuditLog.business_id, AuditLog.action, AuditLog.after_data).where(
         AuditLog.business_type == "quote", AuditLog.business_id.in_(quote_versions),
-        AuditLog.action.in_((RESERVED, VERIFIED, CANCELLED)),
+        AuditLog.action.in_((RESERVED, REVIEW, VERIFIED, CANCELLED)),
     ).order_by(AuditLog.id.desc()))
     records = {}
     for qid, action, record in rows:
-        if record and record.get("version_id") == quote_versions[qid] and (action == RESERVED or record.get("order_id")):
+        if record and record.get("version_id") == quote_versions[qid] and (action in (RESERVED, REVIEW) or record.get("order_id")):
             records.setdefault(qid, (action, record))
     return records
 
@@ -159,9 +168,26 @@ async def confirmed_order_ids(session, quote_versions):
     return {qid: str(r["order_id"]) for qid, (action, r) in records.items() if action == VERIFIED}
 
 
+async def _snapshot_reviews(session, receipts):
+    """Check already verified receipts against later JST changes without contacting JST."""
+    ids = set(receipts)
+    ids.update(int(child) for r in receipts.values() for child in r.get("related_ids", []))
+    states = dict((await session.execute(select(JstOrder.order_id, JstOrder.q_status).where(
+        JstOrder.order_id.in_(ids), JstOrder.q_status.in_(tuple(STATUS_LABELS))
+    ))).all())
+    reviews = {}
+    for oid, receipt in receipts.items():
+        status = states.get(oid)
+        if status and receipt.get("relation") != status:
+            reviews[oid] = STATUS_LABELS[status]
+        elif any(int(child) in states for child in receipt.get("related_ids", [])):
+            reviews[oid] = "关联订单状态已变 · 待核对"
+    return reviews
+
+
 async def order_progress(session, quote_versions):
     """Batch read local receipts and confirmed shipments. Never submit or reconcile on a page read."""
-    from collections import Counter, defaultdict
+    from collections import defaultdict
     from app.modules.order.jst_order_store import shipment_order_key, confirmed_outbound_filters
     from app.modules.shipment.model import JstShipmentItem as Line
 
@@ -171,11 +197,15 @@ async def order_progress(session, quote_versions):
     for qid, (action, record) in records.items():
         if action == RESERVED:
             result[qid] = (None, "下单结果待确认")
+        elif action == REVIEW:
+            result[qid] = (None, f'{record["review_status"]} · {record["observed_order_id"]}')
         elif action == CANCELLED:
             result[qid] = (None, "订单已取消")
         else:
             oid = str(record["order_id"])
-            result[qid] = (oid, "已下单 · 待出库")
+            state = {"Sent": "已发货 · 待同步出库", "OuterSent": "外仓已发货 · 待同步出库",
+                     "Finished": "订单已完成"}.get(record.get("jst_status"), "已下单 · 待出库")
+            result[qid] = (oid, state)
             if oid.isdecimal():
                 active[int(oid)] = qid
     remaining = {vid: qid for qid, vid in quote_versions.items() if qid not in records}
@@ -185,17 +215,25 @@ async def order_progress(session, quote_versions):
             result[remaining[vid]] = (None, "已关联订单")
     if not active:
         return result
-    for oid in await session.scalars(select(JstOrder.order_id).where(
-            JstOrder.order_id.in_(active), JstOrder.q_status.in_(("Cancelled", "Delete", "SentCancelled")))):
-        result[active.pop(oid)] = (str(oid), "订单已取消")
+    reviews = await _snapshot_reviews(session, {oid: records[qid][1] for oid, qid in active.items()})
+    for oid, label in reviews.items():
+        result[active.pop(oid)] = (None, f"{label} · {oid}")
+    children = {int(child): oid for oid, qid in active.items()
+                for child in records[qid][1].get("related_ids", [])}
     root = shipment_order_key()
-    lines = (select(root, Line.sku_id, Line.qty)
+    lines = (select(root, JstShipment.o_id, Line.sku_id, Line.qty)
              .select_from(JstShipment).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
              .outerjoin(Line, Line.shipment_id == JstShipment.id)
-             .where(root.in_(active), *confirmed_outbound_filters()))
+             .where(root.in_(active.keys() | children.keys()), *confirmed_outbound_filters()))
     shipped = defaultdict(Counter)
     incomplete = set()
-    for oid, sku, qty in await session.execute(lines):
+    for root_id, source_id, sku, qty in await session.execute(lines):
+        oid = children.get(source_id, root_id)
+        if oid not in active:
+            continue
+        if root_id not in (source_id, oid) or (records[active[oid]][1].get("related_ids")
+                                              and children.get(source_id) != oid):
+            incomplete.add(oid)
         actual = shipped[oid]
         if not sku or not qty or qty < 0:
             incomplete.add(oid)
@@ -204,7 +242,8 @@ async def order_progress(session, quote_versions):
     for oid, actual in shipped.items():
         qid = active[oid]
         expected = Counter()
-        for item in records[qid][1].get("items") or []:
+        receipt = records[qid][1]
+        for item in receipt.get("fulfillment_items") or receipt.get("items") or []:
             if not item.get("sku_id") or not str(item.get("qty")).isdecimal() or int(item["qty"]) <= 0:
                 incomplete.add(oid)
                 break
@@ -262,7 +301,7 @@ async def permitted_to_cancel(session, user, quote_id, receipt):
 async def latest_submission(session, quote_id):
     event = (await session.execute(select(AuditLog.action, AuditLog.after_data).where(
         AuditLog.business_type == "quote", AuditLog.business_id == quote_id,
-        AuditLog.action.in_((RESERVED, VERIFIED, CANCELLED)),
+        AuditLog.action.in_((RESERVED, REVIEW, VERIFIED, CANCELLED)),
     ).order_by(AuditLog.id.desc()).limit(1))).one_or_none()
     return event if event is not None else (None, None)
 
@@ -398,12 +437,33 @@ async def preview(session, user, quote_id, version_id):
     cancelled_order_id = record["order_id"] if action == CANCELLED else None
     if cancelled_order_id:
         record = None
+    elif action == VERIFIED and record and str(record.get("order_id")).isdecimal():
+        oid = int(record["order_id"])
+        reviews = await _snapshot_reviews(session, {oid: record})
+        if oid in reviews:
+            # Reuse only the original upload evidence. Never replay a previous verification.
+            original = await session.scalar(select(AuditLog.after_data).where(
+                AuditLog.business_type == "quote", AuditLog.business_id == quote_id,
+                AuditLog.action == RESERVED, AuditLog.after_data["so_id"].as_string() == record["so_id"],
+            ).order_by(AuditLog.id.desc()).limit(1))
+            require(original and original.get("version_id") == record["version_id"],
+                    "未找到原始提交记录，请在聚水潭核对原单")
+            record = {**original, "observed_order_id": str(oid), "review_status": reviews[oid]}
+    bundles = {}
     if not record:
+        from app.modules.product.model import SkuBundleComponent
         from app.modules.product.service import require_available_sku
         for item in await service.version_items(session, version_id):
             sku = await require_available_sku(session, item.sku_id)
             if sku.jst_id or sku.jst_bundle_code:
                 require(sku.sku_code == item.sku_code_snapshot, "商品编码已变更，请重新核对报价")
+            if sku.jst_bundle_code:
+                parts = (await session.scalars(select(SkuBundleComponent).where(
+                    SkuBundleComponent.bundle_sku_id == sku.id))).all()
+                if parts and all(p.quantity > 0 and p.quantity == int(p.quantity) for p in parts):
+                    bundles[sku.sku_code] = {p.component_code: int(p.quantity) for p in parts}
+    if bundles:
+        data["bundle_parts"] = bundles
     shops = [
         {"id": key, "name": settings.jst_quote_write_shop_names.get(key, "").strip() or None}
         for key in sorted(configured_shops())
@@ -431,6 +491,68 @@ async def preview(session, user, quote_id, version_id):
             }).encode()).hexdigest()}
 
 
+def _matching_lines(reservation, lines, *, grouped=False):
+    """Prove exact quantities and prices, allowing only a frozen, fully expanded kit."""
+    expected, actual = Counter(), Counter()
+    expanded = {line["bundle"] for line in lines if line.get("bundle")}
+    for item in reservation["items"]:
+        code = item["sku_id"]
+        if code in expanded:
+            continue
+        quantity = int(item["qty"])
+        expected[code, Decimal(item["price"]), None if grouped else quantity] += quantity
+    for line in lines:
+        qty = Decimal(line.get("quantity") or 0)
+        if (qty <= 0 or qty != int(qty) or line.get("price") is None
+                or Decimal(line["price"]) < 0 or line.get("gift")):
+            return False
+        if not line.get("bundle"):
+            actual[line.get("sku"), Decimal(line["price"]), None if grouped else int(qty)] += int(qty)
+    if actual != expected:
+        return False
+    for code in expanded:
+        parts = reservation.get("bundle_parts", {}).get(code)
+        kits = [i for i in reservation["items"] if i["sku_id"] == code]
+        if not parts or len(kits) != 1:
+            return False
+        quantities = Counter()
+        amount = Decimal(0)
+        for line in lines:
+            if line.get("bundle") == code:
+                qty = Decimal(line["quantity"])
+                quantities[line.get("sku")] += int(qty)
+                amount += line_amount(qty, Decimal(line["price"]))
+        if quantities != {k: n * kits[0]["qty"] for k, n in parts.items()} or amount != Decimal(kits[0]["amount"]):
+            return False
+    return True
+
+
+def _related_orders(reservation, parent, children):
+    """A mixed-source merge cannot prove how much belongs to this quote."""
+    split = parent["status"] == "Split"
+    if (split and len(children) < 2) or (not split and len(children) != 1):
+        return False
+    if parent.get("is_split") or (split and parent.get("is_merge")):
+        return False
+    source = sha256(json.dumps([reservation["shop_id"], reservation["so_id"]]).encode()).hexdigest()
+    if len({row.get("order_id") for row in [parent, *children]}) != len(children) + 1:
+        return False
+    for row in children:
+        if (not row.get("order_id") or row.get("source_group") != source
+                or row.get("status") not in ACTIVE_STATUSES
+                or bool(row.get("is_split")) != split or bool(row.get("is_merge")) == split
+                or not reservation.get("customer_account") or row.get("shop_buyer_id") != reservation["customer_account"]
+                or row.get("source_payment_id") != parent.get("source_payment_id")
+                or not row.get("items") or row.get("unsupported_currency")):
+            return False
+    for field, key in (("amount", "pay_amount"), ("freight", "freight")):
+        if any(r.get(field) is None or Decimal(r[field]) < 0 for r in children):
+            return False
+        if sum(Decimal(r[field]) for r in children) != Decimal(reservation[key]):
+            return False
+    return _matching_lines(reservation, [line for row in children for line in row["items"]], grouped=True)
+
+
 async def reconcile(session, user_id, quote_id, reservation):
     so_id = reservation["so_id"]
     try:
@@ -439,19 +561,35 @@ async def reconcile(session, user_id, quote_id, reservation):
         page = {"items": [], "has_next": False}
     rows = [row for row in page["items"] if row["online_order_no"] == so_id
             and row["shop_id"] == reservation["shop_id"]]
-    if page["has_next"] or len(rows) != 1 or not rows[0].get("order_id"):
+    parents = [r for r in rows if r.get("status") in ("Split", "Merged")]
+    if page["has_next"] or not rows or (len(rows) != 1 and len(parents) != 1):
         raise AppError(ErrorCode.EXTERNAL_ERROR, "聚水潭订单待核对，请回查原单号，系统不会重复提交", 502)
-    row = rows[0]
+    row = (parents or rows)[0]
+    require(row.get("order_id") and not row.get("unsupported_currency"), "请核对聚水潭原单号及人民币币种")
     if "customer_account" in reservation:
         require(row.get("shop_buyer_id") == reservation["customer_account"],
                 "聚水潭买家账号与报价客户编号不一致，请核对原单")
-    expected = sorted((item["sku_id"], Decimal(item["qty"]), Decimal(item["price"]))
-                      for item in reservation["items"])
-    actual = sorted((str(item.get("sku") or ""), Decimal(item.get("quantity") or 0),
-                     Decimal(item.get("price") or 0)) for item in row.get("items", []))
+    require(not reservation.get("observed_order_id") or row["order_id"] == reservation["observed_order_id"],
+            "回查单号发生变化，请核对聚水潭原单")
+    status = row.get("status")
+    children = [r for r in rows if r is not row]
+    related = bool(parents) and _related_orders(reservation, row, children)
+    label = STATUS_LABELS.get(status)
+    if not label and status not in ACTIVE_STATUSES:
+        label = "订单状态待核对"
+    if not label and (row.get("is_merge") or row.get("is_split")):
+        label = STATUS_LABELS["Merged" if row.get("is_merge") else "Split"]
+    if label and not related:
+        pending = {**reservation, "review_status": label, "observed_order_id": row["order_id"]}
+        if pending != reservation or (await latest_submission(session, quote_id))[0] == VERIFIED:
+            await write_audit(session, operator_id=user_id, action=REVIEW, business_type="quote",
+                              business_id=quote_id, after=pending)
+            await session.commit()
+        return pending
+    reservation = {k: v for k, v in reservation.items() if k not in ("review_status", "observed_order_id")}
     require(row.get("amount") is not None and Decimal(row["amount"]) == Decimal(reservation["pay_amount"])
             and row.get("freight") is not None and Decimal(row["freight"]) == Decimal(reservation["freight"])
-            and actual == expected, "聚水潭商品、价格或费用与报价不一致，请核对原单")
+            and _matching_lines(reservation, row.get("items") or []), "聚水潭商品、价格或费用与报价不一致，请核对原单")
     if reservation.get("tax_note"):
         require(row.get("crm_tax_note") == reservation["tax_note"],
                 "聚水潭订单已存在，含税便签未核对通过，请回查原单")
@@ -467,7 +605,12 @@ async def reconcile(session, user_id, quote_id, reservation):
         labels = {v.strip() for v in str(row.get("labels") or "").replace("，", ",").split(",")}
         require(("月结（业务用）" in labels) == reservation["monthly"],
                 "原单月结标签与提交不一致，请核对聚水潭原单")
-    receipt = {**reservation, "order_id": row["order_id"]}
+    receipt = {**reservation, "order_id": row["order_id"], "jst_status": status}
+    if related:
+        receipt.update(relation=status, related_ids=[r["order_id"] for r in children])
+    lines = [line for r in children or [row] for line in r["items"]]
+    if any(line.get("bundle") for line in lines):
+        receipt["fulfillment_items"] = [{"sku_id": i["sku"], "qty": int(Decimal(i["quantity"]))} for i in lines]
     if reservation.get("staff_name"):
         require(row.get("creator_name") == reservation["staff_name"],
                 "聚水潭创建人未核对通过，请回查原单")
@@ -523,6 +666,8 @@ async def submit(session, user, quote_id, version_id, form):
                        customer_id=data["customer_id"],
                        items=[{**item, "price": str(item["price"]), "amount": str(item["amount"])}
                               for item in data["items"]])
+    if data.get("bundle_parts"):
+        reservation["bundle_parts"] = data["bundle_parts"]
     account = customer_account(data["customer_id"])
     require(form.buyer_account in (None, account), "买家账号须与报价客户编号一致，请刷新页面")
     order["shop_buyer_id"] = reservation["customer_account"] = account
@@ -594,11 +739,11 @@ async def verified_link(session, so_id, shop_id, order_id):
     if not match:
         return None
     record = await session.scalar(select(AuditLog.after_data).where(
-        AuditLog.business_type == "quote", AuditLog.business_id == int(match[1]), AuditLog.action == VERIFIED,
+        AuditLog.business_type == "quote", AuditLog.business_id == int(match[1]), AuditLog.action.in_((VERIFIED, REVIEW)),
         AuditLog.after_data["so_id"].as_string() == so_id,
     ).order_by(AuditLog.id.desc()).limit(1))
     if (not record or record["so_id"] != so_id or record["version_id"] != int(match[2])
-            or str(record["shop_id"]) != str(shop_id) or str(record["order_id"]) != str(order_id)):
+            or str(record["shop_id"]) != str(shop_id) or not record.get("order_id") or str(record["order_id"]) != str(order_id)):
         return None
     customer = await session.scalar(select(Customer.id).where(
         Customer.id == record["customer_id"], Customer.deleted_at.is_(None)))

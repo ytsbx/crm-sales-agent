@@ -221,7 +221,7 @@ async def test_price_notice_admin_only_once(ledger):
     order.payload = dict(PAYLOAD, items=[dict(sku='SKU-1', quantity=2, price='45')])
     db.flush()
     await match_pending(session)
-    assert db.query(Notification).count() == 0
+    assert db.query(Notification).count() == 1
     for price in ['45', '45']:
         order.payload = dict(PAYLOAD, items=[dict(sku='SKU-1', quantity=4, price=price)])
         db.flush()

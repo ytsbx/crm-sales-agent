@@ -1,3 +1,4 @@
+import { Checkbox } from '@douyinfe/semi-ui'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
@@ -227,6 +228,18 @@ export default function QuoteDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
   const [deliveryTermsDraft, setDeliveryTermsDraft] = useState<{ versionId: number; text: string } | null>(null)
+  const saveDistributionPricing = useMutation({
+    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
+      updateQuoteVersion(id, { distribution_pricing: enabled }),
+    onSuccess: async (_, { id, enabled }) => {
+      Toast.success(enabled ? '已勾选分销核价，请填写含基础运费的单价' : '已恢复普通报价')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['quote-version', id] }),
+        queryClient.invalidateQueries({ queryKey: ['quote-versions', quoteId] }),
+      ])
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const saveDeliveryTerms = useMutation({
     mutationFn: ({ versionId, text }: { versionId: number; text: string }) =>
       updateQuoteVersion(versionId, { delivery_terms: text }),
@@ -426,6 +439,7 @@ export default function QuoteDetailPage() {
           const quantity = requiredQuantityText(row.quantity, `第 ${index + 1} 行数量`)
           // Omit an unedited price so the server resolves the applicable price at save time.
           const price = row.quoted_price.trim() || undefined
+          if (version?.distribution_pricing && !price) throw new Error(`请填写第 ${index + 1} 行含运单价`)
           if (row.mode === 'custom') {
             return {
               inquiry_id: row.inquiry_id,
@@ -639,9 +653,9 @@ export default function QuoteDetailPage() {
 
   // A09 后半：草稿版本检测"价格已有更新"（系统带价的明细与当前适用价比对）
   const driftQuery = useQuery({
-    queryKey: ['price-drift', version?.id],
+    queryKey: ['price-drift', version?.id, version?.distribution_pricing],
     queryFn: () => getPriceDrift(version!.id),
-    enabled: Boolean(editable && version),
+    enabled: Boolean(editable && version && !version.distribution_pricing),
   })
 
   // 主数据刷新：**先看预览再确认**（issue 建议第 5 条）。
@@ -994,7 +1008,8 @@ export default function QuoteDetailPage() {
   const canApplyFreightEstimate = canFillFreight && freights.length <= 1 && detail.items.length === 1 && detail.items[0]?.sku_id != null
   const draft = freightDraft?.version === version.id && freightDraft?.chargeId === singleFreight?.id
     ? freightDraft : undefined
-  const payer = draft?.payer ?? singleFreight?.freight_payer_code ?? ''
+  const distribution = !!version.distribution_pricing
+  const payer = distribution ? 'company' : draft?.payer ?? singleFreight?.freight_payer_code ?? ''
   const freightAmount = draft?.amount ?? (payer === 'company'
     ? singleFreight?.company_freight ?? ''
     : singleFreight && Number(singleFreight.amount) > 0 ? Number(singleFreight.amount).toFixed(2) : '')
@@ -1089,7 +1104,7 @@ export default function QuoteDetailPage() {
       // `pricing_basis`（版本上冻结的），不在前端猜。
       title: <span className="quote-document-price-heading">
         单价
-        <small>{version.price_includes_tax ? '含税，不含运费' : version.invoice_type ? '不含税及运费' : legacyBasis ? '含运费' : '不含运费'}</small>
+        <small>{distribution ? (version.price_includes_tax ? '含税、含基础运费' : version.invoice_type ? '不含税、含基础运费' : '含基础运费') : version.price_includes_tax ? '含税，不含运费' : version.invoice_type ? '不含税及运费' : legacyBasis ? '含运费' : '不含运费'}</small>
       </span>,
       dataIndex: 'quoted_price',
       // 这一列的表头最长（「实际报价（不含运费）」约 154px），但 1024 下七列
@@ -1139,7 +1154,7 @@ export default function QuoteDetailPage() {
       title: (
         <span className="crm-help-label">
           利润率
-          <HelpTip forLabel="利润率" text="单件毛利 ÷ 单件报价（不含运费）。头部的毛利率是整单合计口径，两者算法相同、取数范围不同" />
+          <HelpTip forLabel="利润率" text={distribution ? '单件毛利按含运单价计算，公司的预计运费在整单利润中扣除' : '单件毛利 ÷ 单件报价（不含运费）。头部的毛利率是整单合计口径，两者算法相同、取数范围不同'} />
         </span>
       ),
       dataIndex: 'profit_rate_snapshot',
@@ -1407,6 +1422,9 @@ export default function QuoteDetailPage() {
           return (
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
+              {detailView === 'quote' && !detail.submitted_jst_order_id && detail.order_progress && detail.order_progress !== '已关联订单' && (
+                <span role="status">{detail.order_progress}</span>
+              )}
               {detailView === 'quote' && detail.submitted_jst_order_id && (
                 <>
                   <span className="quote-order-state quote-order-state--submitted">
@@ -1422,7 +1440,7 @@ export default function QuoteDetailPage() {
               )}
               {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' &&
                 guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
-                  <QuoteOrderButton prominent label={detail.order_progress === '下单结果待确认' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
+                  <QuoteOrderButton prominent label={detail.order_progress && detail.order_progress !== '订单已取消' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
                     quoteId={quote.id} versionId={version.id} />
                 )}
@@ -1497,11 +1515,35 @@ export default function QuoteDetailPage() {
                   </button>
                 )}
               </span>
+              {canManage && editable ? (
+                <Checkbox checked={!!version.distribution_pricing} disabled={saveDistributionPricing.isPending}
+                  onChange={e => {
+                    const enabled = !!e.target.checked
+                    if (draft || saveFreight.isPending) return Toast.warning('请先保存或取消正在编辑的运费')
+                    if (enabled && freights.some(f => f.freight_payer_code === 'customer' || Number(f.amount) !== 0)) {
+                      document.getElementById('quote-freight-row')?.scrollIntoView({ block: 'center' })
+                      return Toast.warning('请先删除单列的客户运费，再勾选分销核价')
+                    }
+                    Modal.confirm({
+                      title: enabled ? '改用含运单价？' : '恢复普通报价？',
+                      content: enabled
+                        ? '现有金额不变，交付条款将改为单价含基础运费。请逐款核对价格，偏远地区加收的运费不参与核价。'
+                        : '现有金额不变，交付条款将恢复为普通报价。请重新核对商品单价和运费。',
+                      onOk: () => saveDistributionPricing.mutate({ id: version.id, enabled }),
+                    })
+                  }}>
+                  用于分销核价
+                </Checkbox>
+              ) : version.distribution_pricing && <span className="quote-meta-field">用于分销核价</span>}
               {version.delivery_terms && <span className="quote-meta-field quote-meta-delivery">
                 <span className="quote-meta-label">交付条款</span>
                 <span>{version.delivery_terms}</span>
               </span>}
             </div>
+            {distribution && detailView === 'quote' && <div className="workflow-guide" role="status">
+              <strong>分销核价 · {quote.status === 'accepted' ? '客户已接受' : '客户接受后生效'}</strong>
+              <span>　单价包含基础运费，偏远地区加收的运费另列。每天按商品核价，低于报价时发送站内提醒。</span>
+            </div>}
             {detailView === 'quote' && !!detail.cancelled_jst_orders?.length && (
               <div className="quote-meta-row quote-cancel-history">
                 <span className="quote-meta-label">已取消订单</span>
@@ -1626,7 +1668,7 @@ export default function QuoteDetailPage() {
 
       <div hidden={detailView !== 'quote'} className="quote-document-content" role="tabpanel" aria-label="报价单">
 
-      {canManage && editable && customerFreightTerms && (
+      {canManage && editable && !distribution && customerFreightTerms && (
         <div className="workflow-next" style={{ marginBottom: 12 }}>
           <div>
             <strong>客户运费约定</strong>
@@ -1924,7 +1966,7 @@ export default function QuoteDetailPage() {
         <section id="quote-items" className="quote-empty-draft" aria-labelledby="quote-empty-draft-title">
           <h2 id="quote-empty-draft-title">当前报价暂无商品</h2>
           {canManage && <>
-            <p>添加商品和数量后，即可核对单价、运费和税费</p>
+            <p>{distribution ? '每款填一件代发的含运单价。客户接受报价后，系统每天自动核价。' : '添加商品和数量后，即可核对单价、运费和税费'}</p>
             <Button type="primary" theme="solid" onClick={openItemsEditor}>添加明细</Button>
           </>}
         </section>
@@ -2002,13 +2044,13 @@ export default function QuoteDetailPage() {
             </div>
             <div className="quote-summary-line" id="quote-freight-row">
               <span className="crm-help-label quote-summary-label">
-                运费
-                <HelpTip forLabel="运费" text="客户承担的运费计入应付合计，公司承担时向客户收取 0 元" />
+                {distribution ? '公司预计运费' : '运费'}
+                <HelpTip forLabel="运费" text={distribution ? '选填，仅用于估算利润，不向客户重复收费' : '客户承担的运费计入应付合计，公司承担时向客户收取 0 元'} />
                 {!canFillFreight && singleFreight && <small>{singleFreight.freight_payer}</small>}
               </span>
               <div className="quote-summary-actions">
                 {canFillFreight && freights.length <= 1 && <>
-                  <div className="quote-payer" role="group" aria-label="运费承担方">
+                  {!distribution && <div className="quote-payer" role="group" aria-label="运费承担方">
                     {QUOTE_FREIGHT_PAYERS.map(option => (
                       <button key={option.value} type="button" aria-pressed={payer === option.value}
                         disabled={saveFreight.isPending}
@@ -2016,7 +2058,7 @@ export default function QuoteDetailPage() {
                         {option.label}
                       </button>
                     ))}
-                  </div>
+                  </div>}
                   {payer && <Input aria-label={payer === 'company' ? '公司预计运费（元）' : '客户承担运费（元）'} prefix="¥" style={{ width: 128 }}
                     value={freightAmount} placeholder={payer === 'company' ? '预计运费' : '代收运费'} disabled={saveFreight.isPending}
                     onChange={amount => setFreightDraft({ ...freightValues, amount })} />}
@@ -2043,7 +2085,7 @@ export default function QuoteDetailPage() {
                 {!draft && singleFreight?.description && <small className="quote-freight-note-inline">{singleFreight.description}</small>}
               </div>
               <span className="quote-summary-amount">
-                {draft ? (payer === 'company' ? '¥0.00' : '待保存') : <>
+                {distribution ? '单价已含基础运费' : draft ? (payer === 'company' ? '¥0.00' : '待保存') : <>
                   {(!freightUnconfirmed || existingFreight) && cny(summary.logistics_amount_exact ?? summary.logistics_amount)}
                   {freightUnconfirmed && <span className="quote-freight-pending">{existingFreight ? ' · 待确认' : '待确认'}</span>}
                 </>}
@@ -2424,7 +2466,7 @@ export default function QuoteDetailPage() {
           {/* 输入框只有 placeholder 自我介绍，点进去字就没了 —— 补固定标签 */}
           <div className="form-rows">
             <div className="form-row">
-              <label className="form-row-label">实际报价</label>
+              <label className="form-row-label">{distribution ? '含基础运费单价' : '实际报价'}</label>
               <div className="form-row-control">
                 <Input value={newPrice} onChange={setNewPrice} placeholder="填数字，单位元" />
               </div>
@@ -2455,7 +2497,10 @@ export default function QuoteDetailPage() {
               ) : (
                 <>新增明细将追加至当前报价</>
               )}<br />
-              选择商品可查看图片及参考价，报价可修改，定制件需填写成本和报价
+              {distribution ? <>
+                <strong>每款填含运单价</strong>　例如商品 36 元、基础运费 7 元，这里填 43 元。<br />
+                偏远地区另收的运费不用填，核价时会单独列出。公司预计运费仅用于估算利润。
+              </> : '选择商品可查看图片及参考价，报价可修改，定制件需填写成本和报价'}
             </p>
           </div>
           <div className="qie-list">
@@ -2552,7 +2597,7 @@ export default function QuoteDetailPage() {
                     />
                   </ItemField>
                   {row.mode === 'sku' ? (
-                    <QuoteItemPrices
+                    <QuoteItemPrices distributionPricing={distribution}
                       includesTax={version.price_includes_tax}
                       sku={(skusQuery.data ?? []).find((sku) => sku.id === row.sku_id)}
                       customerId={quoteCustomerId}
@@ -2561,8 +2606,8 @@ export default function QuoteDetailPage() {
                       onChange={(value) => patchRow(index, { quoted_price: value, price_edited: true })}
                     />
                   ) : (
-                    <ItemField label={version.price_includes_tax ? '含税对客单价（元）' : '对客单价（元）'} className="qie-field-price">
-                      <Input placeholder="对客单价" inputMode="decimal" value={row.quoted_price}
+                    <ItemField label={distribution ? '含运单价（元）' : version.price_includes_tax ? '含税对客单价（元）' : '对客单价（元）'} className="qie-field-price">
+                      <Input placeholder={distribution ? "含基础运费" : "对客单价"} inputMode="decimal" value={row.quoted_price}
                         onChange={(value) => patchRow(index, { quoted_price: value })} />
                     </ItemField>
                   )}

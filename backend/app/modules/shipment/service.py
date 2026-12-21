@@ -536,7 +536,8 @@ async def run_sync(
     `io_dates` 传了就只补这些出库日期（后台人工补拉），不跑默认窗口。
     """
     moment = now or _now()
-    retry_cost = reader is None and not incremental
+    local = moment.astimezone(LOCAL)
+    retry_cost = reader is None and not incremental and local.hour in (0, 1, 3, 4, 5, 7)
     attempted = set()
     reader = reader or _read_page_default
     lookback = lookback_days if lookback_days is not None else settings.jst_shipment_lookback_days
@@ -564,8 +565,9 @@ async def run_sync(
                 included = [row for row in records if in_scope(row)]
                 summary["out_of_scope"] += len(records) - len(included)
                 if retry_cost:
-                    from .outbound_cost import retry_missing
-                    included = await retry_missing(included, reader, attempted)
+                    from .outbound_cost import retry_missing, fee_codes
+                    included = await retry_missing(included, reader, attempted, await fee_codes(session),
+                                                   before=local.date())
                 cursor = await erp_collection._lock_owned_cursor(
                     session, cursor_id, token, lease_seconds=LEASE_SECONDS
                 )
@@ -2037,10 +2039,11 @@ _BOARD_ROOT_BATCH = 4000
 
 async def daily_fee_ids(session, rows):
     """Check siblings outside the current day/page before excluding a whole order."""
-    from .outbound_cost import daily_fee_only
+    from .outbound_cost import daily_fee_only, fee_codes
     from app.modules.order.jst_order_store import JstOrder, shipment_order_key
 
-    candidates = [s for s in rows if daily_fee_only(s.raw)]
+    codes = await fee_codes(session) if rows else set()
+    candidates = [s for s in rows if daily_fee_only(s.raw, codes)]
     keys = {s.o_id for s in candidates if s.o_id}
     mixed = set()
     if keys:
@@ -2052,7 +2055,7 @@ async def daily_fee_ids(session, rows):
         by_id, ordinary = {}, set()
         for root, oid, raw in siblings:
             by_id[oid] = root
-            if not daily_fee_only(raw):
+            if not daily_fee_only(raw, codes):
                 ordinary.add(root)
         mixed = {oid for oid, root in by_id.items() if root in ordinary}
     return {s.id for s in candidates if s.o_id not in mixed}
@@ -2137,6 +2140,16 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     deductions = await performance_deductions(session, rows, counted_amounts, order_keys, first_shipments)
     for sid, deduction in deductions.items():
         counted_amounts[sid] -= deduction
+    # The verified profit report is already net of the full refund.
+    candidates = {r.o_id: r.id for r in rows if r.status == "Confirmed" and r.o_id
+                  and r.o_id not in order_keys and r.o_id not in web_due and r.pay_amount is None
+                  and "拼多多" in (r.shop_name or "") and "月结（业务用）" in (r.labels or "")}
+    if candidates:
+        from app.modules.payment.jst_exceptions import verified, REFUND
+        proofs = await verified(session, candidates, snapshots, await exported_supply_totals(session, set(candidates)))
+        for oid, proof in proofs.items():
+            if proof["status"] == REFUND:
+                counted_amounts[candidates[oid]] = Decimal("0")
     excluded = await daily_fee_ids(session, rows)
     for row in rows:
         if (row.id in excluded and first_shipments.get(row.o_id, row.id) == row.id

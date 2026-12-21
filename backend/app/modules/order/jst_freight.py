@@ -76,21 +76,43 @@ async def summary(session, order, batches, shipments, *, has_service):
     ).group_by(key).having(func.count() > 1).limit(1))
     if shared is not None or len(numbers) != len(batches):
         return {'state': '运单待核对'}
-    if not batches or not all((bill := bills.get(b.io_id)) and matches(b, bill)
-                              and bill.amount is not None for b in batches):
-        return {'state': '待快递账单'}
-    cost = sum(bills[b.io_id].amount for b in batches)
-    result = {'state': '已出库运费', 'expense': money(cost)}
-    if not order or has_service or order.payload.get('unsupported_currency'):
+    from . import freight_evidence, distribution_evidence
+    result = {'state': '待快递账单'}
+    cost = None
+    if batches and all((bill := bills.get(b.io_id)) and matches(b, bill)
+                       and bill.amount is not None for b in batches):
+        cost = sum(bills[b.io_id].amount for b in batches)
+        result.update(state='已出库运费', expense=money(cost))
+    p = order.payload if order else {}
+    if (not batches or has_service or p.get('unsupported_currency') or p.get('currency') not in (None,'RMB','CNY')
+            or p.get('status') in ('Cancelled', 'Delete', 'SentCancelled', 'Merged')):
         return result
-    p = order.payload
-    fee, total = _number(p.get('freight')), _number(p.get('amount'))
-    if p.get('status') in ('Cancelled', 'Delete', 'SentCancelled') or fee is None or total is None:
+    reports = await freight_evidence.lookup(session, batches)
+    proof = {}
+    single = order and len(batches) == 1 and batches[0].o_id == order.order_id
+    if single:
+        proof = (await distribution_evidence.lookup(session, [order.order_id])).get(order.order_id, {})
+    fee, estimate, source = freight_evidence.amounts(
+        p, {} if p.get('is_split') else proof, [reports.get(b.io_id, {}) for b in batches])
+    if (single and estimate is None and cost is None
+            and freight_evidence.privacy_zero_candidate(batches[0], p, reports.get(batches[0].io_id, {}), proof)):
+        estimate, source = Decimal(0), "隐私面单暂按0元"
+    if p.get("is_split"):
+        verified = await freight_evidence.verified_splits(session, {order.order_id: batches}, {order.order_id: p})
+        if order.order_id not in verified:
+            estimate = None
+    if estimate is not None:
+        result.update(estimated=money(estimate), estimate_source=source)
+    if fee is not None:
+        result.update(income=money(fee))
+    total = _number(p.get('amount'))
+    if not order or total is None:
         return result
     shipped = quantities((i['sku'], i['qty']) for b in shipments for i in b['items'])
     if not shipped or shipped != quantities((i.get('sku'), i.get('quantity')) for i in p.get('items') or []):
         return result
-    result.update(income=money(fee), difference=money(fee-cost))
+    if fee is not None and cost is not None:
+        result.update(difference=money(fee-cost))
     if not order.quote_version_id:
         return result
     version = await session.get(QuoteVersion, order.quote_version_id)
@@ -104,7 +126,10 @@ async def summary(session, order, batches, shipments, *, has_service):
            for i in lines):
         return result
     product_cost = sum(i.cost_snapshot * i.quantity for i in lines)
-    result.update(profit=money(total-product_cost-cost))
+    if estimate is not None:
+        result.update(estimated_profit=money(total-product_cost-estimate))
+    if cost is not None:
+        result.update(profit=money(total-product_cost-cost))
     return result
 
 
@@ -117,13 +142,15 @@ async def reconcile_window(session, rows, start, end, captured_at):
     result['withdrawn'] = 0
     previous = await session.scalars(select(JstFreightBill).where(
         JstFreightBill.shipped_on.between(start, end),
-        JstFreightBill.amount.is_not(None),
         JstFreightBill.checked_at < captured_at,
     ).with_for_update())
     for bill in previous.all():
         if bill.io_id not in visible:
+            # A complete newer report supersedes even an unadopted row.
+            # A delayed older report must not turn it into an expense.
+            if bill.amount is not None:
+                result['withdrawn'] += 1
             bill.amount, bill.checked_at = None, captured_at
-            result['withdrawn'] += 1
     return result
 
 
@@ -144,10 +171,20 @@ async def sync_previous_month(reader=None):
     if lower > upper:
         return
     captured = datetime.now(UTC)
-    rows = await asyncio.to_thread(reader, settings.jst_freight_browser, lower, upper)
+    response = await asyncio.to_thread(reader, settings.jst_freight_browser, lower, upper)
+    rows, report = response if isinstance(response, tuple) else (response, [])
     if not rows:
         logging.getLogger(__name__).warning('运费账单 %s 至 %s 为空，保留原数据', lower, upper)
         return
     async with SessionLocal.begin() as session:
         stats = await reconcile_window(session, rows, lower, upper, captured)
+    if report:
+        # A malformed optional column must not roll back adopted expenses.
+        from .freight_evidence import store
+        expected = {r[2]:r[0] for r in rows}
+        try:
+            async with SessionLocal.begin() as session:
+                stats['report'] = await store(session, report, expected, lower, upper, captured)
+        except Exception as exc:
+            logging.getLogger(__name__).warning('账单已保存，附带运费报表未保存 %s', type(exc).__name__)
     logging.getLogger(__name__).info('运费账单 %s 至 %s %s', lower, upper, stats)

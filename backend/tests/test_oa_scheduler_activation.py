@@ -96,3 +96,18 @@ def test_jst_order_read_sync_can_run_without_general_scheduler(monkeypatch):
     fake.add_job.assert_called_once()
     assert fake.add_job.call_args.kwargs['id'] == 'jst_order_sync'
     fake.start.assert_called_once()
+
+
+def test_distribution_daily_after_shipments_without_startup_run(monkeypatch):
+    fake = Mock()
+    monkeypatch.setattr(module, 'scheduler', fake)
+    monkeypatch.setattr(module.settings, 'jst_shipment_sync_enabled', True)
+    monkeypatch.setattr(module.settings, 'jst_shipment_sync_hour', 6)
+    module.start_scheduler()
+    jobs = fake.add_job.call_args_list
+    rollup, = [job for job in jobs if job.kwargs['id'] == 'jst_distribution_rollup']
+    assert rollup.args[1] == 'cron'
+    assert (rollup.kwargs['hour'], rollup.kwargs['minute']) == (7, 0)
+    assert 'next_run_time' not in rollup.kwargs
+    delta, = [job for job in jobs if job.kwargs['id'] == 'jst_shipment_delta']
+    assert delta.kwargs['minute'] == '2-59/5'

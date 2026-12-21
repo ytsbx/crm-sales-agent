@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.core.timebase import to_business
 from app.modules.analytics.customer_margin import shipment_costs
 from .sku_margin import has_zero_cost_sale
-from app.modules.shipment.outbound_cost import web_totals
+from app.modules.shipment.outbound_cost import fee_codes, web_totals
 from app.modules.analytics.performance_snapshot import grouped_amounts
 from app.modules.shipment.model import JstDrpPartner, JstShipment
 from .jst_order_read import SERVICE_TYPES
@@ -108,7 +108,8 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             net, first, refunds = await grouped_amounts(session, batches.values())
         costs, fees, _ = await shipment_costs(session, ships)
         unverified = set()
-        zero_sales = [s for s in ships if has_zero_cost_sale(s)]
+        codes = await fee_codes(session)
+        zero_sales = [s for s in ships if has_zero_cost_sale(s, codes)]
         if zero_sales:
             verified = await web_totals(session, zero_sales)
             unverified = {s.id for s in zero_sales if s.id not in verified}

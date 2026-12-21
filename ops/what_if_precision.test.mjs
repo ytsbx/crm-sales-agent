@@ -17,7 +17,7 @@ runInNewContext(ts.transpileModule(moneySource, {
 }).outputText, { exports: money })
 
 // Run the actual component and its event handlers; replace only hooks, API and UI dependencies.
-function setup(unitCost = 1, versions = []) {
+function setup(unitCost = 1, versions = [{version_id: 1, unit_cost: unitCost}]) {
   const state = []
   let cursor = 0
   const exports = {}

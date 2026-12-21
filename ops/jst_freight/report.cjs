@@ -2,7 +2,13 @@
 // Existing managed JST browser profile. No export file, ERP writes or profile copying.
 const { chromium } = require('/opt/crm-jst-browser-login/playwright')
 const [start, end] = process.argv.slice(2)
+const targeted = process.argv[4] === '--estimates'
+const tracks = targeted ? JSON.parse(require('node:fs').readFileSync(0,'utf8')) : []
+if (targeted && (!Array.isArray(tracks) || !tracks.length || tracks.length>300 ||
+    new Set(tracks).size!==tracks.length || tracks.some(t=>!/^[A-Za-z0-9_-]{2,100}$/.test(t))))
+  throw Error('invalid tracking scope')
 function checkWindow() {
+  if (targeted) return // Bounded tracking lookup, no bill import.
   const hour = Number(new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Shanghai',hour:'2-digit',hourCycle:'h23'}).format(new Date()))
   if (!(hour >= 2 && hour < 5)) throw Error('outside window')
 }
@@ -10,7 +16,8 @@ function checkWindow() {
 async function readPage(frame) {
   return frame.locator('table').evaluateAll(tables => {
     const names = ['发货时间','物流单号','内部订单号','出库单号','账单运费支出','运费','店铺ID',
-                   '发货仓','系统收货省市区','账单物流公司','币种','账单币种','货币']
+                   '发货仓','系统收货省市区','账单物流公司','币种','账单币种','货币',
+                   '系统运费支出','运费收入']
     const all = tables.map(t => Array.from(t.querySelectorAll('thead tr:last-child th'), th=>th.innerText.trim()))
     const index = all.findIndex(h=>names.slice(0,7).every(n=>h.filter(k=>n===k).length===1))
     if (index < 0) return null
@@ -62,11 +69,21 @@ async function collect(page) {
   }
   const toggle = frame.getByText('只看有账单',{exact:true}).first()
     .locator('xpath=ancestor-or-self::*[.//*[@role="switch"]][1]').getByRole('switch')
-  if (await toggle.getAttribute('aria-checked') === 'false') await toggle.click()
+  const wanted = targeted ? 'false' : 'true'
+  if (await toggle.getAttribute('aria-checked') !== wanted) await toggle.click()
+  if (targeted) {
+    await dismissTour()
+    await frame.getByText('请输入物流单号',{exact:true}).first().evaluate(e=>e.click())
+    const input=frame.locator('textarea:visible').first()
+    await input.fill(tracks.join(','))
+    const popup=input.locator('xpath=ancestor::*[.//button][1]')
+    await popup.locator('button').filter({hasText:/^确\s*(认|定)$/}).first().click()
+    await input.waitFor({state:'hidden'})
+  }
   const verify = async () => {
     checkWindow()
     if (await first.inputValue() !== start || await last.inputValue() !== end ||
-        await toggle.getAttribute('aria-checked') !== 'true') throw Error('filters')
+        await toggle.getAttribute('aria-checked') !== wanted) throw Error('filters')
   }
   await verify()
   await frame.getByRole('button',{name:/^搜\s*索$/}).first().click()
@@ -81,6 +98,7 @@ async function collect(page) {
       const count = (await frame.locator('.ant-pagination-total-text').first().innerText()).match(/共\s*([\d,]+)\s*条/)
       if (!count) continue
       const total = Number(count[1].replaceAll(',',''))
+      if (targeted && total>tracks.length) continue
       if (total===0 && n===1) {
         if (attempt < 5) continue
         process.stdout.write(JSON.stringify({total:0})+'\n')
@@ -89,6 +107,7 @@ async function collect(page) {
       if (expected != null && total!==expected) throw Error('total changed')
       if (Number(await frame.locator('.ant-pagination-item-active').first().innerText()) !== n) continue
       const rows = await readPage(frame)
+      if (targeted && rows?.some(r=>!tracks.includes(r['物流单号']))) continue
       if (!rows || rows.some(r=>seen.has(r['出库单号']))) continue
       expected = total
       batch=rows

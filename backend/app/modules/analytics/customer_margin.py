@@ -11,7 +11,7 @@ from app.modules.customer.model import Customer
 from app.modules.customer.visibility import customer_scope_clause_from
 from .contribution import customer_contribution
 from app.modules.order.jst_freight import matches
-from app.modules.shipment.outbound_cost import web_totals
+from app.modules.shipment.outbound_cost import web_totals, closed_day, fee_codes, zero_cost_sale
 from .return_cost import apply_after_sales, outbound_total
 from app.modules.shipment.model import JstFreightBill, JstShipment
 from app.modules.shipment.service import (
@@ -21,8 +21,10 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def shipment_costs(session, ships):
-    costs = {s.id: outbound_total(s) for s in ships}
+async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None):
+    codes = await fee_codes(session) if ships else set()
+    costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
+             else outbound_total(s) for s in ships}
     costs.update(await web_totals(session, ships))
     bills = {}
     for offset in range(0, len(ships), 3000):
@@ -32,7 +34,15 @@ async def shipment_costs(session, ships):
 
     fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
             for s in ships}
-    personal = await apply_after_sales(session, ships, costs, fees)
+    # 缺补发账单会让合计为空，合并前保留主单已匹配账单的标记。
+    if billed_main is not None:
+        billed_main.update(key for key, fee in fees.items() if fee is not None)
+    personal = await apply_after_sales(session, ships, costs, fees, service_estimates=service_estimates, fee_skus=codes)
+    # Keep today's sales visible, but withhold both customer and owner margins.
+    for ship in ships:
+        if not closed_day(ship):
+            costs[ship.id] = None
+            personal.pop(ship.id, None)
     return costs, fees, personal
 
 
@@ -88,7 +98,10 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         _board_created_column() > "").distinct())).all()) if customer_ids else set()
     new = sorted(names.keys() - old)
 
-    costs, fees, personal = await shipment_costs(session, ships)
+    service_estimates = {} if order_view else None
+    billed_main = set() if order_view else None
+    costs, fees, personal = await shipment_costs(session, ships, service_estimates=service_estimates,
+                                               billed_main=billed_main)
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
@@ -109,6 +122,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             details.append(dict(io_id=str(s.io_id), order_id=str(s.o_id) if s.o_id else None,
                                 created=(s.raw or {}).get("created"),
                                 **{k: format(v, "f") if v is not None else None for k, v in amounts.items()}))
+            if order_view and s.id in service_estimates:
+                details[-1]["service_estimate"] = service_estimates[s.id]
+                details[-1]["main_billed"] = s.id in billed_main
             continue
         details.append(dict(name=str(s.io_id), count=1, **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))

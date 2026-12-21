@@ -292,9 +292,10 @@ def start_scheduler() -> None:
                           id='jst_shipment_delta', name='聚水潭出库增量同步',
                           max_instances=1, coalesce=True, misfire_grace_time=120)
         from app.modules.order.distribution_rollup import refresh as refresh_distribution
-        scheduler.add_job(refresh_distribution, 'interval', minutes=5, id='jst_distribution_rollup',
-                          name='分销订单增量核算', max_instances=1, coalesce=True,
-                          next_run_time=datetime.now(UTC))
+        # 分销汇总排在每日出库和分销商档案同步之后，应用重启不额外触发。
+        scheduler.add_job(refresh_distribution, 'cron', hour=(settings.jst_shipment_sync_hour + 1) % 24,
+                          minute=0, id='jst_distribution_rollup', name='分销订单每日汇总',
+                          max_instances=1, coalesce=True, misfire_grace_time=3600)
         scheduler.add_job(run_jst_shipment_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
                           minute=0, id='jst_shipment_sync', name='出货台账同步（每日）',
                           max_instances=1, coalesce=True, misfire_grace_time=3600)

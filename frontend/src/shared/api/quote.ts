@@ -61,6 +61,7 @@ export interface QuoteVersion {
   pricing_basis: string
   pricing_basis_label?: string
   payment_terms?: string | null
+  distribution_pricing?: boolean
   delivery_terms?: string | null
   remark?: string | null
   approval_status: string
@@ -354,6 +355,7 @@ export function createQuote(payload: {
   customer_id?: number
   /** 负责人：不填 = 当前用户自己 */
   owner_id?: number
+  distribution_pricing?: boolean
   valid_until?: string
 }) {
   return createWithRetry<WithMasterWarnings<{ quote_id: number; version_id: number; warnings?: string[] }>>(

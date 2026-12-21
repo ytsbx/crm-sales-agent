@@ -303,6 +303,8 @@ async def create_quote(
     from app.core import idempotency
 
     data = payload.model_dump()
+    if not payload.distribution_pricing:
+        data.pop("distribution_pricing", None)  # 保持旧客户端的幂等请求摘要
     if payload.stock_lines and payload.stock_line:
         raise AppError(ErrorCode.PARAM_ERROR, "不能重复提交商品明细", 422)
     if payload.stock_lines is None:
@@ -370,6 +372,7 @@ async def create_quote(
             exchange_rate=payload.exchange_rate,
             valid_until=payload.valid_until,
             payment_terms=payload.payment_terms,
+            distribution_pricing=payload.distribution_pricing,
             delivery_terms=payload.delivery_terms,
             remark=payload.remark,
             unconfirmed_out=unconfirmed_master,
@@ -1392,7 +1395,7 @@ async def get_version(
     )
     # 运费未确认同样要**持续可见**（2026-10-09）：草稿允许没填运费，
     # 但页面上要一直提示"正式发送前得先确认运费"，而不是等发送被拒才知道。
-    body["freight_unconfirmed_reason"] = svc.quote_freight_unconfirmed_reason(charges)
+    body["freight_unconfirmed_reason"] = svc.quote_freight_unconfirmed_reason(charges, version)
     body["cost_problems"] = cost_problems
     return ok(_with_master_warnings(body, set(master_problems)))
 
@@ -1408,6 +1411,14 @@ async def update_version(
     version = await svc.get_visible_version(session, user, version_id, for_update=True)
     await svc.ensure_version_editable(version)
     data = payload.model_dump(exclude_unset=True)
+    if data.get("distribution_pricing", version.distribution_pricing):
+        if not version.distribution_pricing:
+            svc.ensure_distribution_freight(await svc.version_charges(session, version_id))
+        data["delivery_terms"] = svc.DISTRIBUTION_TERMS
+    elif version.distribution_pricing:
+        charges = await svc.version_charges(session, version_id)
+        company = any(svc.is_logistics_charge(c) and c.freight_payer == "company" for c in charges)
+        data["delivery_terms"] = svc.COMPANY_DELIVERY_TERMS if company else settings_service.DEFAULT_DELIVERY_TERMS
     valid_until = data.pop("valid_until", None)
     for field, value in data.items():
         setattr(version, field, value)
@@ -1771,6 +1782,8 @@ async def add_charge(
     # 物流费用：通过接口填进来就是一次**显式确认**（含明确确认的零运费）。
     # 不这么做的话，"amount=0" 就分不清是"没填"还是"确实是零运费"，
     # 而正式发送必须要求后者才算已确认。
+    if version.distribution_pricing:
+        svc.ensure_distribution_freight([charge])
     svc.mark_logistics_confirmed(charge)
     # 校验要在 `mark_logistics_confirmed` **之后**：`is_logistics_charge` 看的是
     # 最终的 is_discount 与分类码，顺序反了会把折扣行误判成运费。
@@ -2128,7 +2141,7 @@ async def download_pdf(
         #: 即新口径；这里仍写成分支，将来若加回"运费进价"的计价方式不会再错）。
         "unit_price_note": (
             None if svc.version_logistics_in_base_cost(version)
-            else "以上产品单价均不含运费" + ("；" + invoice_note(version) if version.invoice_type else "")
+            else ("以上产品单价已含基础运费" if getattr(version, "distribution_pricing", False) else "以上产品单价均不含运费") + ("；" + invoice_note(version) if version.invoice_type else "")
         ),
         "payment_terms": version.payment_terms,
         "delivery_terms": version.delivery_terms,
@@ -2301,6 +2314,8 @@ async def update_charge(
         charge.amount = -charge.amount
     # 保存即重新确认一次运费（含"从物流改成别的分类"→ 清空确认时刻）。
     # 顺序不能挪到折扣归一之前：`is_logistics_charge` 要看最终的 is_discount。
+    if version.distribution_pricing:
+        svc.ensure_distribution_freight([charge])
     svc.mark_logistics_confirmed(charge)
     # 锁版之后只有"前后都是运费"的改动放行（含改金额、改说明）。
     # ⚠️ `before` 用**改之前的快照**，不能传 `charge` 本身（2026-10-14 审查修）。

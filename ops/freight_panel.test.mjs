@@ -39,6 +39,7 @@ function render({overrides={},rates=[{provider:'金华申通',total:11.69}],city
   '../../shared/api/client':{api:{}},
   '../../shared/api/pricing':{listSkusForPricing(){}},
   '../../shared/sku-label':{quoteSkuLabel:s=>s.name},
+  '../../shared/components/ProductChoice':{ProductChoice:({children})=>children},
   '../../shared/components/optionMatch':{optionMatcher(){}},
   '../../shared/components/money':money,
   '../../shared/components/SectionCard':props=>React.createElement('section',null,props.children),

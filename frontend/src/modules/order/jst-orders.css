@@ -93,7 +93,7 @@
 }
 
 .jst-orders-table {
-  min-width: 1180px;
+  min-width: 940px;
 }
 
 /* 列宽按定义分配，不让长文案把表体撑宽（否则表头表体错位、底部多出横向滚动条） */
@@ -125,7 +125,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+.jst-orders-table.jst-orders-with-quotes {
+  min-width: 1120px;
+}
+
+.jst-orders-quote-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
 .jst-orders-number-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
   padding: 0;
 }
@@ -169,31 +181,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.jst-orders-progress {
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.jst-orders-products {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  text-align: left;
-}
-
-.jst-orders-products span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.jst-orders-products small {
-  flex: none;
-  color: var(--crm-text-3);
-}
-
 .jst-orders-table .semi-table-row-cell {
-  padding-block: 14px;
+  padding-block: 10px;
 }
 
 /* 客户列「待确认」即认领入口：正常是灰字，可点时变主色 */
@@ -209,17 +198,15 @@
 .jst-orders-customer-context {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
+  justify-items: start;
   gap: 3px;
   min-width: 0;
   font-size: 12px;
 }
 
 .jst-orders-customer-hint {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .jst-orders-claim-context {
@@ -430,16 +417,13 @@
   font-size: 12px;
 }
 
-.jst-orders-table .jst-orders-products,
-.jst-orders-table .jst-orders-customer-context {
-  justify-content: center;
-  align-items: center;
-  text-align: center;
+.jst-orders-table .jst-orders-customer-context,
+.jst-orders-table .jst-business-customer {
+  text-align: left;
 }
 .jst-orders-table .jst-business-customer {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .jst-orders-table :is(.semi-table-row-head,.semi-table-row-cell) {
   padding-inline: 8px !important;
@@ -458,16 +442,9 @@
   align-items: center;
 }
 .jst-orders-staff {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.jst-orders-products b {
-  flex: none;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
 .jst-order-actions {
   display: flex;
   flex-wrap: wrap;
@@ -509,3 +486,54 @@
   line-height:1.5;
 }
 .customer-overview .customer-shop-names { font-size:14px; }
+
+.jst-product-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 66px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.jst-product-line > :last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.jst-product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+.jst-product-preview { cursor: help; }
+.jst-product-count { color: var(--crm-primary, #2563eb); font-weight: 500; }
+.jst-product-preview:hover .jst-product-count { text-decoration: underline; }
+.jst-goods-panel {
+  width: min(510px, calc(100vw - 52px));
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+}
+.jst-goods-panel header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 14px 16px 12px;
+}
+.jst-goods-panel header span { color: var(--crm-text-3); font-size: 12px; }
+.jst-goods-panel .jst-product-line { padding: 8px 16px; }
+.jst-goods-panel .jst-product-heading {
+  background: var(--semi-color-fill-0);
+  font-size: 12px;
+  color: var(--crm-text-2);
+}
+.jst-goods-list {
+  max-height: min(348px, 33vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.jst-goods-list > div + div { border-top: 1px solid var(--crm-border); }
+.jst-goods-list > div:hover { background: var(--semi-color-fill-0); }

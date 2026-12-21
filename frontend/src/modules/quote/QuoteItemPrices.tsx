@@ -6,7 +6,8 @@ import { formatUnitPrice } from '../../shared/components/money'
 import { requiredQuantityText } from '../../shared/number-input'
 import { useAuthStore } from '../../shared/store/auth'
 
-export default function QuoteItemPrices({ includesTax, sku, customerId, quantity, value, onChange }: {
+export default function QuoteItemPrices({ distributionPricing, includesTax, sku, customerId, quantity, value, onChange }: {
+  distributionPricing?: boolean
   includesTax?: boolean
   sku?: PricingSkuOption
   customerId?: number
@@ -44,9 +45,9 @@ export default function QuoteItemPrices({ includesTax, sku, customerId, quantity
 
   return <>
     <div className="qie-field qie-field-price">
-      <span className="qie-field-label">{includesTax ? '含税单价（元）' : '报价单价（元）'}</span>
-      <Input aria-label="报价单价（元）" placeholder="按适用价带入，可修改"
-        value={value ?? defaultPrice} onChange={onChange} />
+      <span className="qie-field-label">{distributionPricing ? (includesTax ? '含税含运单价（元）' : '含运单价（元）') : includesTax ? '含税单价（元）' : '报价单价（元）'}</span>
+      <Input aria-label={distributionPricing ? '含运单价（元）' : '报价单价（元）'} placeholder={distributionPricing ? '含基础运费' : '按适用价带入，可修改'}
+        value={value ?? (distributionPricing ? '' : defaultPrice)} onChange={onChange} />
     </div>
     {sku && <div className="qie-product-preview">
       <div className="qie-product-image" key={sku.source_image_url || sku.id}>
@@ -75,6 +76,7 @@ export default function QuoteItemPrices({ includesTax, sku, customerId, quantity
           {applicable.isError || business.isError
             ? <button type="button" className="crm-text-action" onClick={() => { void applicable.refetch(); void business.refetch() }}>重新读取价格</button>
             : !cny ? '仅支持人民币'
+            : distributionPricing ? '以上价格仅供参考，请填写约定的含运单价'
             : specialPrice != null ? '已采用客户特殊价；达到或高于此价可免价格审批，最终以核价校验为准'
             : result?.status === 'pending' ? result.fallback_note || '请手工填写报价'
             : '报价按基本售价带入，可手动修改'}

@@ -88,6 +88,8 @@ async def test_hourly_rechecks_api_and_pauses_login(monkeypatch, tmp_path):
     from scripts import jst_paid_preflight as preflight
     monkeypatch.syspath_prepend(str(OPS / "jst_paid"))
     job = load("jst_paid/run.py")
+    from app.core import timebase
+    monkeypatch.setattr(timebase, "now_business", lambda: NOW.replace(hour=1))
     monkeypatch.setattr(sys, "argv", ["run", "--hourly"])
     monkeypatch.setitem(sys.modules, "jst_paid_preflight", preflight)
     monkeypatch.setattr(Path, "read_text", lambda path: "" if str(path)=="/proc/self/cgroup" else path.read_bytes().decode())

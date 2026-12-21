@@ -125,3 +125,31 @@ async def test_order_center_includes_offline_without_expanding_receivables(ledge
     db.commit()
     assert {r["order_id"] for r in (await load(matched=True))["items"]} == {"1", "2", "7"}
     assert {r["order_id"] for r in (await load(matched=False))["items"]} == {"3", "8"}
+
+
+@pytest.mark.anyio
+async def test_center_payment_statuses_and_scope(ledger):
+    from app.core.audit import AuditLog
+    from app.modules.payment.jst_receivables import page_payment_statuses
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan, AuditLog):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    for oid in range(1, 10):
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+                        payload=dict(amount="100", paid_amount={2:"20", 3:"0"}.get(oid,"100"),
+                                     monthly_billing=oid in (4,5), finance_settled=oid == 5)))
+        await upsert_shipment(session, row(oid, o_id=oid, shop_name="平台" if oid in (8,9) else "线下批发",
+            order_type="供销Plus" if oid == 6 else "普通订单",
+            status="WaitConfirm" if oid == 7 else "Confirmed"), now=MOMENT)
+    db.add(AuditLog(business_type="quote", business_id=5, action="jst_order_submission_verified",
+                    after_data={"order_id":"9"}))
+    db.commit()
+    async def load(**kwargs):
+        return await list_order_receivables(session, SimpleNamespace(id=99,data_scope="all"),
+            order_no=None, page=1, page_size=20, channel="center", **kwargs)
+    expected = {"1":"已付清", "2":"部分付款", "3":"未付款", "4":"未结清", "5":"已结清", "9":"已付清"}
+    assert await page_payment_statuses(session, None, list(range(1,10))) == expected
+    assert await page_payment_statuses(session, [], [1]) == {}
+    assert {r["jst_order_id"]:r["payment_status"] for r in (await load())["items"]} == expected
+    assert (await load(outstanding_only=True))["total"] == 2
+    assert (await load(ledger_tab="monthly"))["total"] == 1

@@ -9,7 +9,7 @@ from app.modules.integration.model import ExternalRecord
 from app.modules.order.jst_after_sales import SYSTEM, KIND
 from app.modules.order.jst_order_store import JstOrder, original_order_id, grouped_outbound
 from app.modules.order.jst_order_read import service_kind
-from app.modules.shipment.outbound_cost import number, web_totals
+from app.modules.shipment.outbound_cost import number, web_totals, closed_day, zero_cost_sale
 from app.modules.shipment.model import JstShipment, JstFreightBill
 from app.modules.order.jst_freight import matches
 
@@ -36,9 +36,51 @@ def outbound_total(ship):
     return sum(qty * cost for _, qty, cost in lines) if lines else None
 
 
-def returned_cost(batches, cases, costs):
+def _whole_bundle(batches, cases, costs, originals):
+    """Only reverse a single complete kit against its unique confirmed shipment."""
+    if len(batches) != 1 or len(cases) != 1:
+        return False
+    ship = batches[0]
+    oid, case = cases[0]
+    lines = case.get("return_lines") or []
+    order = originals.get(oid) or {}
+    sold = order.get("items") or []
+    if (ship.o_id != oid or ship.status != "Confirmed" or costs.get(ship.id) is None
+            or case.get("goods_status") != "SELLER_RECEIVED"
+            or order.get("unsupported_currency") or order.get("currency") not in (None, "", "CNY", "RMB")
+            or order.get("is_split") or order.get("is_merge") or order.get("original_order_id")
+            or order.get("status") in ("Cancelled", "SentCancelled", "Delete", "Split", "Merged")
+            or len(sold) != 1 or number(sold[0].get("quantity")) != 1):
+        return False
+    parent = sold[0].get("sku")
+    items = (ship.raw or {}).get("items") or []
+    if not parent or not items or len(items) != len(lines):
+        return False
+    expected = {}
+    for item in items:
+        sku = item.get("sku_id")
+        qty = number(item.get("qty"))
+        if (not sku or not qty or str(sku) in expected
+                or str(item.get("combine_sku_id") or parent) != str(parent)):
+            return False
+        expected[str(sku)] = qty
+    for line in lines:
+        sku = line.get("sku")
+        if (not sku or str(sku) not in expected or str(line.get("bundle") or "") != str(parent)
+                or number(line.get("received")) != expected[str(sku)]
+                or line.get("defective") not in (None, "") and number(line["defective"]) != 0):
+            return False
+        del expected[str(sku)]
+    costs[ship.id] = Decimal(0)
+    return True
+
+
+def returned_cost(batches, cases, costs, *, originals=None):
     """无法确定实际退回哪批时不按查询顺序猜测，超量或冲突不出毛利。"""
+    if any(line.get("bundle") for _, case in cases for line in case.get("return_lines") or []):
+        return _whole_bundle(batches, cases, costs, originals or {})
     returned = defaultdict(Decimal)
+    adjustments = {}
     for oid, case in cases:
         if case.get("goods_status") != "SELLER_RECEIVED" or not case.get("return_lines"):
             return False
@@ -65,13 +107,14 @@ def returned_cost(batches, cases, costs):
                 return False
             if costs.get(ship.id) is not None:
                 price = number(item.get("cost_price"))
-                if price is None:
+                if price is None or zero_cost_sale(item):
                     # 整单成本仅支持唯一商品行整行退回，不猜部分退货分摊
                     if len(ship.raw["items"]) != 1 or qty != number(item.get("qty")):
                         return False
-                    costs[ship.id] = Decimal(0)
+                    adjustments[ship.id] = Decimal(0)
                     continue
-                costs[ship.id] -= price * qty
+                adjustments[ship.id] = adjustments.get(ship.id, costs[ship.id]) - price * qty
+    costs.update(adjustments)
     return True
 
 
@@ -85,7 +128,7 @@ def company_service(*sources):
     return False
 
 
-async def apply_after_sales(session, ships, costs, freight):
+async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=()):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
     if not ids:
@@ -131,13 +174,21 @@ async def apply_after_sales(session, ships, costs, freight):
         for key, ship in await session.execute(grouped_outbound(list(affected), include_cancelled=False)):
             if not service_kind(ship.order_type):
                 batches[key].append(ship)
+        kits = {oid for cases in returns.values() for oid, case in cases
+                if any(line.get("bundle") for line in case.get("return_lines") or [])}
+        originals = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
+                          .where(JstOrder.order_id.in_(kits)))).all()) if kits else {}
         for key, cases in returns.items():
-            if not returned_cost(batches[key], cases, costs):
+            if not returned_cost(batches[key], cases, costs, originals=originals):
                 for ship in batches[key]:
                     if ship.id in costs:  # 不向查询范围引入其他月份或其他业务员的批次
                         costs[ship.id] = None
 
-        service_costs = await web_totals(session, [s for group in services.values() for s, _, _ in group])
+        extra_ships = [s for group in services.values() for s, _, _ in group]
+        service_costs = await web_totals(session, extra_ships)
+        if service_estimates is not None:
+            from app.modules.order.freight_evidence import lookup
+            estimates = await lookup(session, extra_ships)
         for key, extras in services.items():
             dated = [s for s in batches[key] if (s.raw or {}).get("created")]
             if not dated:
@@ -147,9 +198,15 @@ async def apply_after_sales(session, ships, costs, freight):
             if anchor.id not in costs:
                 continue
             # 先保留退货冲回后的原单成本，避免公司承担的缺失账单阻塞个人核算
+            if service_estimates is not None:
+                values = [number(estimates.get(b.io_id, {}).get("estimated")) for b, _, _ in extras]
+                service_estimates[anchor.id] = sum(values) if None not in values else None
             owner_cost, owner_fee = costs[anchor.id], freight[anchor.id]
             for ship, bill, exempt in extras:
                 extra_cost = service_costs.get(ship.id, outbound_total(ship))
+                if (not closed_day(ship) or (ship.id not in service_costs
+                        and any(zero_cost_sale(i, fee_skus) for i in (ship.raw or {}).get("items") or []))):
+                    extra_cost = None
                 fee = bill.amount if bill and matches(ship, bill) else None
                 if not exempt:
                     owner_cost = owner_cost + extra_cost if None not in (owner_cost, extra_cost) else None

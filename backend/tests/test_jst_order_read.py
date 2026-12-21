@@ -14,7 +14,7 @@ from app.modules.order.router import get_jst_order_detail, get_jst_order_shipmen
 from app.modules.order.jst_order_store import JstOrder, import_orders, import_shipped_orders, read_orders
 from app.modules.order.model import SalesOrder
 from app.modules.customer.model import Customer
-from app.modules.shipment.model import JstDrpLink, JstShipment, JstShipmentItem
+from app.modules.shipment.model import JstDrpLink, JstShipment, JstShipmentItem, JstFreightBill
 from app.modules.shipment.service import list_shipments
 from conftest import SyncSessionAsAsync, make_engine
 
@@ -24,7 +24,7 @@ DAY = date(2026, 12, 10)
 @pytest.mark.anyio
 async def test_verified_jst_split_counts_original_once_and_keeps_visible_batches(monkeypatch):
     engine = make_engine()
-    for model in (JstOrder, JstShipment, JstShipmentItem, ExternalRecord):
+    for model in (JstFreightBill, JstOrder, JstShipment, JstShipmentItem, ExternalRecord):
         model.__table__.create(engine, checkfirst=True)
     root, first, second = 7108383, 7108480, 7108481
     first_stamp = datetime(2026, 12, 10, 1, tzinfo=UTC)
@@ -141,6 +141,7 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
     JstOrder.__table__.create(engine, checkfirst=True)
     JstShipment.__table__.create(engine, checkfirst=True)
     JstShipmentItem.__table__.create(engine, checkfirst=True)
+    JstFreightBill.__table__.create(engine, checkfirst=True)
     JstDrpLink.__table__.create(engine, checkfirst=True)
     ExternalRecord.__table__.create(engine, checkfirst=True)
     with Session(engine) as session:
@@ -445,7 +446,7 @@ async def test_order_sync_only_stores_shipped_orders_and_backfills_delayed_outbo
 async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail():
     from app.modules.shipment.model import JstDrpPartner
     engine = make_engine()
-    for model in (JstOrder, JstShipment, JstShipmentItem, JstDrpLink, ExternalRecord, JstDrpPartner):
+    for model in (JstFreightBill, JstOrder, JstShipment, JstShipmentItem, JstDrpLink, ExternalRecord, JstDrpPartner):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine) as raw:
         db = SyncSessionAsAsync(raw)
@@ -548,7 +549,7 @@ async def test_distributor_lookup_preserves_order_name_and_other_channels():
 @pytest.mark.anyio
 async def test_unassigned_offline_staff_hint_requires_consistent_visible_batches():
     engine = make_engine()
-    for model in (JstOrder, JstShipment, JstShipmentItem):
+    for model in (JstFreightBill, JstOrder, JstShipment, JstShipmentItem, ExternalRecord):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine) as raw:
         db = SyncSessionAsAsync(raw)

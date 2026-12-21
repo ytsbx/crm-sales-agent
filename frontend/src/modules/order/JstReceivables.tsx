@@ -1,3 +1,4 @@
+import { paymentGap } from './verification'
 import { useEffect, useState } from 'react'
 import { Button, Input, Modal, Table, Tabs } from '@douyinfe/semi-ui'
 import { useQuery } from '@tanstack/react-query'
@@ -88,7 +89,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   }, [page, pageSize, total])
   const hint = monthly ? '仅显示财务尚未标记结清的月结单。应付合计不代表欠款。'
     : review ? '应付、实付或拆单信息不完整，暂不计入待收金额。'
-    : tab === 'due' ? '按聚水潭应付减去已付计算待收金额，月结单不计入' : '包含已付清的历史订单'
+    : tab === 'due' ? '按聚水潭应付减去已付计算待收金额，月结单不计入' : '聚水潭已付金额仅供核对，月结以财务收款标记为准'
   const detail = query.data?.items.find((row) => row.jst_order_id === selectedOrder)
 
   function search() {
@@ -112,7 +113,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     </Tabs>
     <div className="toolbar" style={{marginBlock:16, flexWrap:'wrap'}}>
       <span style={{color:'var(--crm-text-3)', fontSize:13, marginRight:'auto'}}>{hint}</span>
-      <Input aria-label="聚水潭订单号" placeholder="搜索报价转单的原订单号" value={input} onChange={setInput}
+      <Input aria-label="聚水潭订单号" placeholder="搜索聚水潭原订单号" value={input} onChange={setInput}
         onEnterPress={search} maxLength={19} style={{ width: 220 }} />
       <Button onClick={search} loading={query.isFetching && input.trim() === orderNo}>查询</Button>
     </div>
@@ -144,10 +145,10 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
             查看 {count} 批
           </Button> },
         { title: '聚水潭应付', dataIndex: 'amount', align: 'right', render: (value: string | null, row?: JstReceivable) =>
-          <><strong>{value == null ? '待核实' : money(value)}</strong>
+          <><strong>{value == null ? paymentGap(row?.issues ?? [], 'due') : money(value)}</strong>
             {row?.quote_tax && <div style={{ fontSize: 12 }}>报价含税 {money(row.quote_tax.gross_total)}</div>}</> },
         { title: '聚水潭已付', dataIndex: 'received_amount', align: 'right',
-          render: (value: string | null, row?: JstReceivable) => isMonthly(row) ? '—' : money(value) },
+          render: (value: string | null, row?: JstReceivable) => isMonthly(row) ? '—' : value == null ? paymentGap(row?.issues ?? [], 'paid') : money(value) },
         { title: '待收金额', dataIndex: 'outstanding_amount', align: 'right',
           render: (value: string | null, row?: JstReceivable) => isMonthly(row) || value == null ? '—' : <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
         { title: '结算状态', dataIndex: 'payment_status', render: (status: string) =>
@@ -166,7 +167,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">
-        {detail.payment_status}　应付 {detail.amount == null ? '待核实' : money(detail.amount)}{!isMonthly(detail) && <>　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}</>}
+        {detail.payment_status}　应付 {detail.amount == null ? paymentGap(detail.issues, 'due') : money(detail.amount)}{!isMonthly(detail) && <>　{receivedLabel(detail)} {detail.received_amount == null ? paymentGap(detail.issues, 'paid') : money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}</>}
       </p>
       {detail.payment_status === '未结清' && <p>这笔订单按月结算，聚水潭原单还没有「已收款（财务用）」标签。</p>}
       {detail.payment_status === '已结清' && <p>结清依据　聚水潭原单「已收款（财务用）」标签</p>}

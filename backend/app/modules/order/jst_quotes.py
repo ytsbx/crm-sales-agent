@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.timebase import to_business
 from app.core.data_scope import scoped_owner_ids
@@ -110,9 +110,29 @@ def _lower_prices(quoted, actual):
         # 同款多档报价无法逐行配对时，只报低于所有报价的成交价。
         floor = min(before[sku])
         lower = {price for price in after[sku] if price < floor}
-        if lower:
-            changes.append(f'{sku} 报价 {amounts({floor})}，聚水潭 {amounts(lower)}')
+        for price in sorted(lower):
+            changes.append(f'{sku} 报价 {amounts({floor})}，聚水潭 {amounts({price})}，每件低 {amounts({floor - price})}')
     return changes
+
+
+async def owner_can_view_order(session, owner_id, root):
+    from types import SimpleNamespace
+    from app.modules.user.model import User
+    from app.modules.user.service import get_user_roles_and_permissions, resolve_data_scope
+
+    account = await session.get(User, owner_id)
+    if not account or account.status != 'active':
+        return False
+    roles, permissions = await get_user_roles_and_permissions(session, owner_id)
+    if not {'quote:view', 'order:view'} <= permissions:
+        return False
+    scope = await scoped_owner_ids(session, SimpleNamespace(
+        id=owner_id, department_id=account.department_id, data_scope=resolve_data_scope(roles)))
+    if scope is None:
+        return True
+    all_batches = (await session.execute(grouped_outbound([root], include_cancelled=False))).all()
+    visible = (await session.execute(grouped_outbound([root], owner_ids=scope, include_cancelled=False))).all()
+    return bool(all_batches) and {b.id for _, b in all_batches} == {b.id for _, b in visible}
 
 
 async def _alert_price(session, order, customer, choice, quoted, actual):
@@ -122,9 +142,9 @@ async def _alert_price(session, order, customer, choice, quoted, actual):
     from app.modules.user.model import Role, User, user_roles
 
     changes = _lower_prices(quoted, actual)
-    if not choice['comparable'] or not changes:
+    if not changes:
         return
-    event = 'jst_price_mismatch'
+    event = 'jst_price_mismatch' if customer else 'jst_price_possible'
     root = order.order_id
     body = f"订单 {root} · {choice['quote_no']} V{choice['version_no']}\n" + '\n'.join(changes)
     sent = select(Notification.user_id).where(
@@ -133,13 +153,19 @@ async def _alert_price(session, order, customer, choice, quoted, actual):
               .join(Role, Role.id == user_roles.c.role_id)
               .where(Role.code == 'admin', Role.status == 'active', User.status == 'active',
                      User.id.notin_(sent)).distinct())).all()
+    if customer:
+        owner_id = await session.scalar(select(Quote.owner_id).where(Quote.id == choice['quote_id']))
+        if (owner_id and owner_id not in admins and owner_id not in (await session.scalars(sent)).all()
+                and await owner_can_view_order(session, owner_id, root)):
+            admins.append(owner_id)
     if not admins:
         return
     settings = await channel_settings(session)
-    name = (await session.get(Customer, customer)).name
+    title = ('成交单价低于报价 · ' + (await session.get(Customer, customer)).name
+             if customer else '疑似低价成交 · 同款商品，请核实客户')
     for uid in admins:
         await notify(session, user_id=uid, type_=event, business_type='jst_order', business_id=root,
-                     title=f'成交单价低于报价 · {name}'[:200], content=body,
+                     title=title[:200], content=body,
                      level_override='urgent', channel_settings_override={'inapp_enabled': settings.get('inapp_enabled', True)})
     await session.flush()
 
@@ -162,13 +188,20 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
     if not order or order.payload.get('original_order_id'):
         return empty
     p = order.payload
-    if p.get('unsupported_currency') or p.get('status') in ('Cancelled', 'SentCancelled', 'Delete'):
+    if (p.get('unsupported_currency') or p.get('currency') not in (None, '', 'CNY', 'RMB')
+            or p.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')):
         return empty
     if any(tag in (p.get('order_type') or '') for tag in ('补发', '换货', '退货')):
         return empty
-    if p.get('is_split'):
+    if p.get('is_split') and not automatic:
         return empty
     batches = [b for _, b in (await session.execute(grouped_outbound([root], include_cancelled=False))).all()]
+    # 供销单按商品重复核价，不占用报价。已有的正式回执仍可追溯。
+    if order.quote_version_id is None and (
+        p.get('channel') == '供销分销' or '供销Plus' in (p.get('order_type') or '')
+        or any('供销Plus' in (b.order_type or '') for b in batches)
+    ):
+        return empty
     customers = {b.customer_id for b in batches}
     if owners is not None:
         # 拆单沿用普通订单的关联规则，按出库批次核对可见范围。
@@ -177,12 +210,11 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
             return empty
     if not batches:
         return empty
-    if len(customers) != 1 or None in customers:
-        if p.get('channel') == '供销分销':
-            return empty
+    unassigned = automatic and customers == {None} and not order.quote_version_id
+    if not unassigned and (len(customers) != 1 or None in customers):
         return {**empty, 'notice': '请先核对出库批次的客户归属，再关联报价。'}
     customer = customers.pop()
-    if not await session.scalar(select(Customer.id).where(Customer.id == customer, Customer.deleted_at.is_(None))):
+    if customer and not await session.scalar(select(Customer.id).where(Customer.id == customer, Customer.deleted_at.is_(None))):
         return empty
     linked = order.quote_version_id
     if linked and order.quote_customer_id != customer:
@@ -192,17 +224,35 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
         if await session.scalar(select(SalesOrder.id).where(SalesOrder.jst_o_id.in_(ids)).limit(1)):
             return empty
     stmt = (select(Quote, QuoteVersion).join(QuoteVersion, QuoteVersion.quote_id == Quote.id)
-            .where(Quote.customer_id == customer, Quote.deleted_at.is_(None),
-                   QuoteVersion.currency == 'CNY', QuoteVersion.accepted_at.is_not(None)))
-    if linked:
-        stmt = stmt.where(QuoteVersion.id == linked)
+            .where(Quote.deleted_at.is_(None), QuoteVersion.currency == 'CNY'))
+    if unassigned:
+        codes = {str(i.get('sku') or '').strip() for i in p.get('items') or []} - {''}
+        if not codes:
+            return empty
+        stmt = stmt.join(Customer, Customer.id == Quote.customer_id).where(
+            Customer.deleted_at.is_(None),
+            QuoteVersion.id.in_(select(QuoteItem.quote_version_id).where(QuoteItem.sku_code_snapshot.in_(codes))))
     else:
-        stmt = stmt.where(Quote.status == 'accepted', Quote.current_version_id == QuoteVersion.id)
+        stmt = stmt.where(Quote.customer_id == customer)
+    if linked:
+        stmt = stmt.where(QuoteVersion.id == linked, QuoteVersion.accepted_at.is_not(None))
+    else:
+        eligible = (Quote.status == 'accepted') & QuoteVersion.accepted_at.is_not(None)
+        if automatic:
+            eligible = or_(eligible, (Quote.status.in_(('approved', 'sent'))) &
+                           (QuoteVersion.approval_status == 'approved') & QuoteVersion.approved_at.is_not(None))
+        stmt = stmt.where(eligible, Quote.current_version_id == QuoteVersion.id,
+                          Quote.archived.is_not(True), QuoteVersion.distribution_pricing.is_not(True))
     if owners is not None:
         stmt = stmt.where(Quote.owner_id.in_(owners))
-    if writing:
+    if writing and not unassigned:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     pairs = (await session.execute(stmt.order_by(Quote.id))).all()
+    if not linked:
+        order_day = to_business(order.ordered_at).date()
+        pairs = [(q, v) for q, v in pairs
+                 if not (v.valid_until_snapshot or q.valid_until)
+                 or (v.valid_until_snapshot or q.valid_until) >= order_day]
     if not pairs:
         if not linked and not writing:
             return {**empty, 'notice': '未找到可关联的已接受报价，本单仅记录成交。'}
@@ -230,10 +280,19 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
     except InvalidOperation:
         amount = None
     exact, choices = [], []
+    reviews = defaultdict(list)
+    # 提醒逐款比较，不要求数量相同。整单绑定仍需核对数量、总额和所有明细。
+    sale = {}
+    for i in source:
+        if not i.get('bundle') and i.get('gift') in (False, 0, '0', None):
+            sale.update(priced_quantities([(i.get('sku'), i.get('quantity'), i.get('price'))]) or {})
+    sale_codes = {sku for sku, _ in sale}
     for quote, version in pairs:
         goods = bool(items and items == quantities((c,q) for c,q,_ in lines[version.id]))
         prices = bool(priced and priced == priced_quantities(lines[version.id]))
-        later = to_business(version.accepted_at) > to_business(order.ordered_at)
+        accepted = quote.status == "accepted" and version.accepted_at is not None
+        effective = version.approved_at or version.sent_at or version.accepted_at
+        later = not accepted or to_business(version.accepted_at) > to_business(order.ordered_at)
         total = bool(amount is not None and amount.is_finite() and amount == version.total_amount)
         alert, review = _discount_check(p, version, priced, goods) if not special else (None, False)
         choices.append(dict(discount_alert=alert, discount_review=review,
@@ -243,22 +302,35 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
                             version_no=version.version_no, amount=str(version.total_amount),
                             goods_match=goods, amount_match=total, prices_match=prices, special=special,
                             already_used=version.id in used, accepted_later=later))
+        if automatic and not linked and effective and to_business(effective) <= to_business(order.ordered_at):
+            for code in sale_codes.intersection(c for c, _, _ in lines[version.id]):
+                reviews[quote.customer_id, code].append((to_business(effective), version.id))
         if goods and total and prices and not special and not later and not alert and not review and version.id not in used:
             exact.append(version)
     if linked:
         if confirm is not None and confirm != linked:
             raise AppError(ErrorCode.VERSION_CONFLICT, '订单已关联其他版本，请刷新', 409)
-        if writing and not special:
-            await _alert_price(session, order, customer, choices[0], priced_quantities(lines[linked]), priced)
+        if writing:
+            await _alert_price(session, order, customer, choices[0], priced_quantities(lines[linked]), sale)
         return {'linked': choices[0], 'candidates': []}
     if automatic:
-        if not exact and not special:
-            candidates = [c for c in choices if c['goods_match'] and not c['already_used'] and not c['accepted_later']]
-            if len(candidates) == 1:
-                candidate = candidates[0]
-                await _alert_price(session, order, customer, candidate,
-                                   priced_quantities(lines[candidate['version_id']]), priced)
-        if len(exact) != 1:
+        # 审批通过即可预警，只有已接受且整单一致的报价才能绑定。
+        selected_codes = defaultdict(set)
+        for (_, code), options in reviews.items():
+            latest = max(stamp for stamp, _ in options)
+            current = [vid for stamp, vid in options if stamp == latest]
+            if len(current) == 1:
+                selected_codes[current[0]].add(code)
+        low = False
+        for candidate in choices:
+            vid = candidate['version_id']
+            if vid not in selected_codes:
+                continue
+            reference = priced_quantities(line for line in lines[vid] if line[0] in selected_codes[vid])
+            if _lower_prices(reference, sale):
+                await _alert_price(session, order, customer, candidate, reference, sale)
+                low = True
+        if unassigned or p.get('is_split') or low or len(exact) != 1:
             return empty
         selected = exact[0]
     elif confirm is not None:
@@ -288,14 +360,20 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
 async def match_pending(session, after=0, limit=50):
     """Cycle through confirmed roots, including late customer assignments and split metadata."""
     from app.modules.order.jst_order_store import confirmed_outbound_filters, shipment_order_key
-    from app.modules.shipment.model import JstShipment
-    from sqlalchemy import or_
-
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
+    available = (select(QuoteItem.sku_code_snapshot).join(QuoteVersion, QuoteVersion.id == QuoteItem.quote_version_id)
+                 .join(Quote, Quote.current_version_id == QuoteVersion.id)
+                 .where(Quote.status.in_(('approved', 'sent', 'accepted')), Quote.deleted_at.is_(None),
+                        Quote.archived.is_not(True), QuoteVersion.distribution_pricing.is_not(True)))
+    possible = select(JstShipmentItem.shipment_id).where(JstShipmentItem.sku_id.in_(available))
+    known = select(Quote.customer_id).where(Quote.status.in_(('approved', 'sent', 'accepted')),
+                                           Quote.deleted_at.is_(None), Quote.archived.is_not(True))
     roots = (select(shipment_order_key().label('root')).select_from(JstShipment)
              .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-             .join(Quote, Quote.customer_id == JstShipment.customer_id)
-             .where(*confirmed_outbound_filters(), or_(Quote.status == 'accepted', JstOrder.quote_version_id.is_not(None)),
-                    Quote.deleted_at.is_(None),
+             .where(*confirmed_outbound_filters(),
+                    or_(JstShipment.customer_id.in_(known), JstOrder.quote_version_id.is_not(None),
+                        JstShipment.customer_id.is_(None) & JstShipment.id.in_(possible)),
+                    or_(JstShipment.order_type.is_(None), ~JstShipment.order_type.contains("供销Plus")),
                     shipment_order_key() > after).distinct().subquery())
     keys = (await session.scalars(select(JstOrder.order_id).join(roots, roots.c.root == JstOrder.order_id)
             .order_by(JstOrder.order_id).limit(limit))).all()

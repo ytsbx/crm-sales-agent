@@ -98,6 +98,10 @@ async def refresh():
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             if not await refresh_batch(session):
                 break
+    from .distribution_alerts import review_distribution
+    async with SessionLocal() as session, session.begin():
+        if await session.scalar(text("SELECT pg_try_advisory_xact_lock(121218002)")):
+            await review_distribution(session)
 
 
 async def service_roots(session, where, args):
@@ -120,12 +124,29 @@ async def service_roots(session, where, args):
     return [root for root, count in counts.items() if count == missing[root]]
 
 
+async def contains_daily_fees(session, start, end):
+    """Fall back to live grouping when old cached sales include fee-only roots."""
+    from sqlalchemy import column, func, select, table
+    from .jst_order_store import daily_fee_flag, grouped_outbound, shipment_order_key
+    fact = table("drp_fact", column("root"), column("day"))
+    roots = select(fact.c.root)
+    if start:
+        roots = roots.where(fact.c.day.between(start, end))
+    key = shipment_order_key()
+    stale = (grouped_outbound(roots, include_cancelled=False)
+             .with_only_columns(key).order_by(None).group_by(key)
+             .having(func.min(daily_fee_flag()) == 1).limit(1))
+    return await session.scalar(stale) is not None
+
+
 async def cached_page(session, start, end, page, size, detail_code):
     if session.get_bind().dialect.name != 'postgresql':
         return None
     if not await session.scalar(text("SELECT to_regclass('drp_recalc') IS NOT NULL")):
         return None
     if await session.scalar(text("SELECT EXISTS (SELECT 1 FROM drp_recalc)")):
+        return None
+    if await contains_daily_fees(session, start, end):
         return None
     dates = "WHERE day BETWEEN :lo AND :hi" if start else ""
     args = {"lo": start, "hi": end, "size": size, "offset": (page-1)*size}

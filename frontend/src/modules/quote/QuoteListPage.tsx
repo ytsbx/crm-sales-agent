@@ -1,3 +1,4 @@
+import { Checkbox } from '@douyinfe/semi-ui'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
@@ -94,6 +95,7 @@ export default function QuoteListPage() {
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
 
+  const [distributionPricing, setDistributionPricing] = useState(false)
   const [validUntil, setValidUntil] = useState('')
 
   const query = useQuery({
@@ -136,6 +138,7 @@ export default function QuoteListPage() {
   const closeCreate = () => {
     setLines([blankLine()])
     setQuoteOwnerId(undefined)
+    setDistributionPricing(false)
     setValidUntil('')
     setCreateVisible(false)
     setSelectedCustomer(null)
@@ -157,6 +160,7 @@ export default function QuoteListPage() {
         customer_id: customerId,
         owner_id: quoteOwnerId,
         stock_lines: lines.map(line => ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
+        distribution_pricing: distributionPricing,
         valid_until: validUntil || undefined,
       }),
     onSuccess: (data) => {
@@ -313,7 +317,7 @@ export default function QuoteListPage() {
         {listScope === 'active' && row.deletable &&
           <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
         {listScope === 'active' && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id && row.order_progress !== '已关联订单' &&
-          <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress === '下单结果待确认' ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
+          <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
       </>
     )}] : []),
@@ -475,6 +479,10 @@ export default function QuoteListPage() {
             Toast.warning('请选择客户')
             return
           }
+          if (distributionPricing && lines.some(line => !(Number(line.price) > 0))) {
+            Toast.warning('请逐款填写含基础运费的分销单价')
+            return
+          }
           if (lines.some(l => !l.sku || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
             Toast.warning('请选择商品，数量和已填写的单价须大于零')
             return
@@ -530,11 +538,17 @@ export default function QuoteListPage() {
                 <div className="form-field-label">有效期至（选填）</div>
                 <Input type="date" aria-label="报价有效期至" value={validUntil} onChange={setValidUntil} />
               </label>
+              <div className="full">
+                <Checkbox checked={distributionPricing} onChange={e => setDistributionPricing(!!e.target.checked)}>
+                  用于分销核价
+                </Checkbox>
+                <p className="workflow-guide">客户接受后，用这份报价核对聚水潭分销单价。</p>
+              </div>
             </div>
           </section>
           <section className="form-card">
             <div className="form-card-title">商品明细</div>
-            <p className="workflow-guide">单价留空时按客户约定价或基本售价取价，无可用价格时请手填。</p>
+            <p className="workflow-guide">{distributionPricing ? '每款填一件代发的含运单价。偏远地区另收的运费不填在这里。' : '单价留空时按客户约定价或基本售价取价，无可用价格时请手填。'}</p>
             {lines.map((line, i) => {
               const patch = (values: Partial<typeof line>) => setLines(prev => prev.map((item, n) => n === i ? {...item,...values} : item))
               return <div key={i} className="quote-new-line">
@@ -543,7 +557,7 @@ export default function QuoteListPage() {
                     optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined})}/>
                 </div>
                 <label style={{minWidth:0}}>数量<Input value={line.qty} onChange={qty => patch({qty})}/></label>
-                <QuoteItemPrices sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
+                <QuoteItemPrices distributionPricing={distributionPricing} sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
                   quantity={line.qty} value={line.price} onChange={price => patch({price})}/>
                 <Button className="quote-new-remove" type="danger" theme="borderless" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>移除</Button>
               </div>

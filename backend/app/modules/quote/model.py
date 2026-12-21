@@ -136,6 +136,7 @@ class QuoteVersion(Base, IdMixin):
     # 贸易条款：内贸「含运费 / 不含运费」；外贸 FOB / CIF / EXW
     trade_terms: Mapped[str | None] = mapped_column(String(64), nullable=True)
     payment_terms: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    distribution_pricing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     delivery_terms: Mapped[str | None] = mapped_column(String(128), nullable=True)
     #: 客户抬头快照（第八批 §8.7 返修，审查 2026-10-07 实测）。
     #: 出对客文件时"客户名"原来实时读 `customers.name`：客户改了名，**旧版本再出图

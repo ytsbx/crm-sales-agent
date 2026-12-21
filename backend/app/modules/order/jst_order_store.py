@@ -299,6 +299,36 @@ def quote_submission_filter(root):
     return cast(root, String).in_(receipts)
 
 
+def supply_flag():
+    supply = or_(func.coalesce(JstOrder.q_channel, "") == "供销分销",
+                 func.coalesce(JstShipment.order_type, "").contains("供销Plus"))
+    return case((supply, 1), else_=0).label("supply")
+
+
+def offline_flag():
+    prefixes = [p.strip() for p in settings.jst_shipment_offline_prefixes.split(",") if p.strip()]
+    offline = or_(JstOrder.q_channel.in_(("线下批发", "业务月结")),
+                  JstShipment.labels.contains("月结（业务用）"),
+                  *(JstShipment.shop_name.startswith(p, autoescape=True) for p in prefixes))
+    return case((offline, 1), else_=0).label("offline")
+
+
+def daily_fee_flag():
+    from app.modules.shipment.model import JstShipmentItem as Item
+    from app.modules.shipment.outbound_cost import fee_name, fee_skus
+    lines = select(Item.id).where(Item.shipment_id == JstShipment.id)
+    is_fee = fee_name(Item.name) | func.coalesce(Item.sku_id, "").in_(fee_skus())
+    fee = lines.exists() & ~lines.where(~is_fee).exists()
+    return case((fee, 1), else_=0).label("daily_fee")
+
+
+def center_scope(batches, receipt):
+    """订单、回款按整单共用同一范围，分批出库不重复计单。"""
+    return receipt | ((func.max(batches.c.offline) == 1)
+                      & (func.max(batches.c.supply) == 0)
+                      & (func.min(batches.c.daily_fee) == 0))
+
+
 async def read_orders(
     session, start: date | None, end: date | None, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
@@ -391,29 +421,15 @@ async def read_orders(
                 buyer.label("buyer"), JstShipment.shop_buyer_id.label("account"))
         if business_only or distribution or order_center:
             # 按整单判断，保留首批日期和拆单归并。缺少订单快照时用出库单识别分销。
-            supply = or_(
-                func.coalesce(JstOrder.q_channel, "") == "供销分销",
-                func.coalesce(JstShipment.order_type, "").contains("供销Plus"),
-            )
             # 月结是结算方式。任一批次有供销证据即按分销展示，已关联报价仍优先。
             batches = batches.add_columns(
-                case((supply, 1), else_=0).label("supply"),
+                supply_flag(),
                 case((JstOrder.quote_version_id.is_not(None), 1), else_=0).label("quoted"),
             )
         if order_center:
-            prefixes = [p.strip() for p in settings.jst_shipment_offline_prefixes.split(",") if p.strip()]
-            offline = or_(
-                JstOrder.q_channel.in_(("线下批发", "业务月结")),
-                JstShipment.labels.contains("月结（业务用）"),
-                *(JstShipment.shop_name.startswith(p, autoescape=True) for p in prefixes),
-            )
-            batches = batches.add_columns(case((offline, 1), else_=0).label("offline"))
+            batches = batches.add_columns(offline_flag())
         if business_only or distribution or daily_fee or order_center:
-            from app.modules.shipment.model import JstShipmentItem as Item
-            from app.modules.shipment.outbound_cost import DAILY_FEE_PREFIX
-            lines = select(Item.id).where(Item.shipment_id == JstShipment.id)
-            fee = lines.exists() & ~lines.where(~func.coalesce(Item.name, "").startswith(DAILY_FEE_PREFIX)).exists()
-            batches = batches.add_columns(case((fee, 1), else_=0).label("daily_fee"))
+            batches = batches.add_columns(daily_fee_flag())
         batch_rows = batches.cte()
         listing = (
             select(batch_rows.c.order_key.label("record_id"), func.min(batch_rows.c.io_date).label("ordered_at"),
@@ -423,10 +439,7 @@ async def read_orders(
         if order_center:
             # 整单判断，不能先过滤批次导致首批日期变化。报价转单始终保留。
             receipt = quote_submission_filter(batch_rows.c.order_key).is_(True)
-            offline_order = ((func.max(batch_rows.c.offline) == 1)
-                             & (func.max(batch_rows.c.supply) == 0)
-                             & (func.min(batch_rows.c.daily_fee) == 0))
-            listing = listing.having(receipt | offline_order).add_columns(receipt.label("from_quote"))
+            listing = listing.having(center_scope(batch_rows, receipt)).add_columns(receipt.label("from_quote"))
             if quote_matched is not None:
                 linked_roots = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None))
                 matched = receipt | (func.max(batch_rows.c.quoted) == 1) | batch_rows.c.order_key.in_(linked_roots)

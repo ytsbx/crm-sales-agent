@@ -31,16 +31,24 @@ class ScopeMismatch(RuntimeError):
     """Only a confirmed filter mismatch may be retried with fewer IDs."""
 
 
-async def scoped_batches(keys, fetch, wait_capacity, deadline):
+async def scoped_batches(keys, fetch, wait_capacity, deadline, *, fallback=None):
+    if not keys:
+        return
+    def out_of_time():
+        # Once export leaves ordinary orders unresolved, reserve one browser
+        # slot for the existing formula check before subdividing further.
+        budget = 420 if fallback else 210
+        return deadline is not None and time.monotonic() + budget >= deadline
+
     pending = deque([sorted(keys)])
     # Limit subdivision even if a changed ERP page rejects every filter.
     for _ in range(15):
         if not pending:
             return
-        if deadline is not None and time.monotonic() + 210 >= deadline:
+        if out_of_time():
             break
         wait_capacity(browser=True)
-        if deadline is not None and time.monotonic() + 210 >= deadline:
+        if out_of_time():
             break
         batch = pending.popleft()
         try:
@@ -71,20 +79,28 @@ def read_costs(keys):
     return json.loads(run.stdout)
 
 
+def recovery_window(column):
+    from app.core.timebase import business_day_start, today_business
+    # Bound historical gaps without shutting off new shipments after December.
+    end = today_business()
+    return (column >= business_day_start(2026, 11)) & (column < business_day_start(end.year, end.month, end.day))
+
+
 async def missing_costs(factory, ids):
     """Revalidate by outbound ID before spending an API or browser request."""
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
-    from app.modules.shipment.outbound_cost import needs_cost, web_totals
+    from app.modules.shipment.outbound_cost import fee_codes, needs_cost, web_totals
 
     missing = set()
     for pos in range(0, len(ids), 500):
         async with factory() as session:
             ships = list(await session.scalars(select(S).where(
                 S.io_id.in_(ids[pos:pos+500]), S.status == "Confirmed",
-                S.io_date.is_not(None), S.o_id.is_not(None))))
+                recovery_window(S.io_date), S.o_id.is_not(None))))
             verified = await web_totals(session, ships)
-            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}) and verified.get(r.id) is None)
+            codes = await fee_codes(session)
+            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}, codes) and verified.get(r.id) is None)
     return missing
 
 
@@ -101,14 +117,19 @@ def watched(queue):
 def watch(queue, keys):
     # The RetryQueue writer lock covers this companion file. Never cache amounts.
     path = queue.path.with_name("verified-web-shipments.json")
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
-        try:
-            json.dump(sorted(keys), out)
+    save_checkpoint(path, sorted(keys))
+
+
+def save_checkpoint(path, value):
+    out = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False)
+    try:
+        with out:
+            json.dump(value, out)
             out.flush()
             os.fsync(out.fileno())
-            os.replace(out.name, path)
-        finally:
-            Path(out.name).unlink(missing_ok=True)
+        os.replace(out.name, path)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
 
 
 async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
@@ -116,15 +137,25 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
     from app.core.timebase import business_day_start
     from app.modules.shipment.model import JstShipment as S
 
+    # Keep the overlap of the last successful scan. A skipped tick, a locked
+    # browser or a long outage must not leave a gap between two time windows.
+    checkpoint = None
+    since = changed_since
+    if queue and changed_since is not None:
+        from datetime import datetime
+        checkpoint = queue.path.with_name("cost-scan-since.json")
+        if checkpoint.exists():
+            previous = datetime.fromisoformat(json.loads(checkpoint.read_text()))
+            since = min(previous, changed_since)
+
     async with factory() as session:
         scope = select(S.io_id).where(S.status == "Confirmed", S.o_id.is_not(None),
-                                      S.io_date.is_not(None))
+                                      recovery_window(S.io_date))
         if changed_since is None:
             scope = scope.where(S.io_date >= business_day_start(lower.year, lower.month, lower.day),
                                 S.io_date < business_day_start(end.year, end.month, end.day))
         else:
-            # Includes late imports regardless of the original shipment date.
-            scope = scope.where(S.updated_at >= changed_since)
+            scope = scope.where(S.updated_at >= since)
         ids = set((await session.scalars(scope)).all())
         if queue and changed_since is None:
             # A changed snapshot can drop the proof even years after shipment.
@@ -134,12 +165,22 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
                 S.raw["_web_cost"].as_string().is_not(None))))
             ids.update(current)
             ids.update(watched(queue))
+    paused = set()
     if queue:
-        ids.update(queue.data.get("cost", []))
-    missing = await missing_costs(factory, sorted(ids))
+        existing = queue.data.get("cost", [])
+        async with factory() as session:
+            for pos in range(0, len(existing), 500):
+                paused.update(await session.scalars(select(S.io_id).where(
+                    S.io_id.in_(existing[pos:pos+500]), ~recovery_window(S.io_date))))
+        ids.update(existing)
+    missing = await missing_costs(factory, sorted(ids - paused))
     if not queue:
         return sorted(missing)
-    due = queue.schedule("cost", missing)
+    due = [k for k in queue.schedule("cost", missing | paused) if k not in paused]
+    # schedule() has durably queued all missing IDs. Later API/browser failures
+    # retry from that queue, without advancing past an incomplete local scan.
+    if checkpoint is not None:
+        save_checkpoint(checkpoint, changed_since.isoformat())
     # Persist retries before forgetting lost proofs, even on process interruption.
     if changed_since is None:
         watch(queue, current)
@@ -147,12 +188,22 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
 
 
 async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=None,
-                        queue=None, deadline=None, api_only=False, export_reader=None):
+                        queue=None, deadline=None, api_only=False, export_reader=None, only_ids=None):
     from app.modules.shipment.service import _read_page_default
     from app.modules.shipment.outbound_cost import reconcile_costs, verified_web_costs
 
-    keys = (queue.due("cost") if queue is not None
-            else await schedule_costs(factory, lower, end, None))
+    if queue is None:
+        keys = await schedule_costs(factory, lower, end, None)
+    else:
+        from sqlalchemy import select
+        from app.modules.shipment.model import JstShipment as S
+        due = [io for io in queue.due("cost") if only_ids is None or io in only_ids]
+        allowed = set()
+        async with factory() as session:
+            for pos in range(0, len(due), 500):
+                allowed.update(await session.scalars(select(S.io_id).where(
+                    S.io_id.in_(due[pos:pos+500]), recovery_window(S.io_date))))
+        keys = [k for k in due if k in allowed]
     remaining = set(queue.data["cost"] if queue else keys)
     initial = len(remaining)
     for pos in range(0, len(keys), 50):
@@ -205,12 +256,32 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                     watch(queue, watched(queue) | saved)
                 return len(saved)
 
+            async def check_formulas(unresolved):
+                if not unresolved:
+                    return
+                async for batch, data in scoped_batches(unresolved, web or read_costs, wait_capacity, deadline):
+                    if data is not None:
+                        costs = verified_web_costs(data, {k: unresolved[k] for k in batch})
+                        saved = await store_proofs(costs)
+                        print(f"网页核对 {len(batch)} 笔，入库复核通过 {saved} 笔，"
+                              f"返回零成本 {sum(v == 0 for v in costs.values())} 笔", flush=True)
+                    checked.update(expected[k][0] for k in batch)
+
             unresolved = {}
             if export_reader is not None:
                 from cost_export import eligible_cny_orders, export_totals
                 async with factory() as session:
                     cny_orders = await eligible_cny_orders(session, expected)
 
+                # A missing outbound line amount makes the detail export impossible
+                # to reconcile. Use a separate exact-order lookup only for orders
+                # with independent CNY evidence and a single, non-split shipment.
+                incomplete = {int(r["io_id"]) for r in rows
+                              if any(i.get("sale_amount") is None for i in r.get("items") or [])}
+                direct = {k: v[2] for k, v in expected.items()
+                          if k in cny_orders and k not in export_only and v[0] in incomplete}
+                await check_formulas(direct)
+                export_keys = expected.keys() - direct.keys()
                 reasons = {}
 
                 def read_batch(batch):
@@ -218,9 +289,14 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                     with export_reader(batch) as path:
                         return export_totals(path, subset, rows, cny_orders=cny_orders, reasons=reasons)
 
-                async for batch, costs in scoped_batches(expected, read_batch, wait_capacity, deadline):
+                async for batch, costs in scoped_batches(
+                        export_keys, read_batch, wait_capacity, deadline, fallback=unresolved):
                     if costs is None:
-                        checked.update(expected[k][0] for k in batch)
+                        for k in batch:
+                            if k in cny_orders and k not in export_only:
+                                unresolved[k] = expected[k][2]
+                            else:
+                                checked.add(expected[k][0])
                         continue
                     saved = await store_proofs(costs, sku_checked=True)
                     summary = Counter(reasons[k] for k in batch if k in reasons)
@@ -236,14 +312,7 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
             else:
                 unresolved = {k: v[2] for k, v in expected.items() if k not in export_only}
 
-            if unresolved:
-                async for batch, data in scoped_batches(unresolved, web or read_costs, wait_capacity, deadline):
-                    if data is not None:
-                        costs = verified_web_costs(data, {k: unresolved[k] for k in batch})
-                        saved = await store_proofs(costs)
-                        print(f"网页核对 {len(batch)} 笔，入库复核通过 {saved} 笔，"
-                              f"返回零成本 {sum(v == 0 for v in costs.values())} 笔", flush=True)
-                    checked.update(expected[k][0] for k in batch)
+            await check_formulas(unresolved)
         remaining.difference_update(set(ids) - await missing_costs(factory, ids))
         if queue:
             queue.keep("cost", remaining)

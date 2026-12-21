@@ -1,13 +1,20 @@
 """客户订单页。金额取自同一批次的毛利报表，单价只取原单。"""
 from collections import defaultdict
+from datetime import datetime
+from types import SimpleNamespace
+from app.modules.order.distribution_evidence import lookup
+from app.modules.order import freight_evidence
 from decimal import Decimal
 
 from sqlalchemy import select
 
+from app.core.timebase import to_business
+from .distribution_prices import customer_prices, check_prices, distribution_rates
+
 from app.modules.order.jst_order_store import JstOrder, grouped_outbound
 from app.modules.order.jst_quotes import priced_quantities, quantities
 from app.modules.order.sku_margin import has_zero_cost_sale
-from app.modules.shipment.outbound_cost import web_totals
+from app.modules.shipment.outbound_cost import fee_codes, web_totals
 from app.modules.product.model import Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.shipment.model import JstShipmentItem
@@ -26,17 +33,23 @@ def total(rows, key):
     return str(sum(Decimal(r[key]) for r in rows))
 
 
-async def order_prices(session, roots, customer_id, owners, can_quote):
+async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_candidates=None):
     actual, quoted, single = {}, {}, {}
     linked, supply = set(), set()
+    times, rates, charges = {}, {}, {}
     for pos in range(0, len(roots), 500):
         chunk = roots[pos:pos+500]
         orders = (await session.scalars(select(JstOrder).where(JstOrder.order_id.in_(chunk)))).all()
         linked.update(o.order_id for o in orders if o.quote_version_id is not None)
         supply.update(o.order_id for o in orders if (o.payload or {}).get("channel") == "供销分销")
-        if not orders:
-            continue
+        proofs = await lookup(session, chunk)
+        existing = {o.order_id for o in orders}
+        orders.extend(SimpleNamespace(order_id=oid, payload=proof, quote_version_id=None, quote_customer_id=None,
+                                      ordered_at=datetime.fromisoformat(proof['ordered_at']))
+                      for oid, proof in proofs.items() if oid not in existing)
+        supply.update(proofs)
         batches = (await session.execute(grouped_outbound(chunk, include_cancelled=False))).all()
+        supply.update(key for key, batch in batches if "供销Plus" in (batch.order_type or ""))
         blocked = set(chunk) - {key for key, _ in batches}
         blocked.update(key for key, batch in batches if batch.customer_id != customer_id
                        or (owners is not None and batch.sales_owner_id not in owners))
@@ -44,6 +57,31 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
             visible = {batch.id for _, batch in await session.execute(
                 grouped_outbound(chunk, owner_ids=owners, include_cancelled=False))}
             blocked.update(key for key, batch in batches if batch.id not in visible)
+        visible_batches = defaultdict(list)
+        for key, batch in batches:
+            if key not in blocked and batch.status == 'Confirmed':
+                visible_batches[key].append(batch)
+        reports = await freight_evidence.lookup(session, [s for group in visible_batches.values() for s in group])
+        payloads = {o.order_id: o.payload for o in orders}
+        verified = await freight_evidence.verified_splits(session, visible_batches, payloads)
+        for root, group in visible_batches.items():
+            p = payloads.get(root) or {}
+            if (zero_candidates is not None and len(group) == 1 and group[0].o_id == root
+                    and (not p.get('is_split') or root in verified)
+                    and freight_evidence.privacy_zero_candidate(
+                        group[0], p, reports.get(group[0].io_id, {}), proofs.get(root, {}))):
+                zero_candidates.add(root)
+            if p.get('is_split'):
+                if root in verified:
+                    # Never allocate the parent's income or profit formula across child orders.
+                    charges[root] = (None, reports.get(group[0].io_id, {}).get('estimated'))
+                continue
+            if (len(group) != 1 or group[0].o_id != root or p.get('original_order_id')
+                    or p.get('unsupported_currency') or p.get('currency') not in (None, 'RMB', 'CNY')
+                    or p.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')):
+                continue
+            fee, estimate, _ = freight_evidence.amounts(p, proofs.get(root, {}), [reports.get(group[0].io_id, {})])
+            charges[root] = (str(fee) if fee is not None else None, str(estimate) if estimate is not None else None)
         versions = {o.quote_version_id for o in orders if can_quote and o.quote_customer_id == customer_id
                     and o.quote_version_id and o.order_id not in blocked}
         lines = defaultdict(list)
@@ -58,10 +96,26 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
                 lines[line.quote_version_id].append((line.sku_code_snapshot, line.quantity, line.quoted_price))
         for order in orders:
             root, p = order.order_id, order.payload
+
             items = p.get('items') or []
             if (root in blocked or p.get('unsupported_currency') or p.get('currency') not in (None, 'RMB', 'CNY')
-                    or p.get('is_split') or p.get('original_order_id')
-                    or any(i.get('bundle') or i.get('gift') not in (False, 0, '0', None) for i in items)):
+                    or p.get('original_order_id') or p.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')):
+                continue
+            if root in supply and root not in linked:
+                # Only use explicit SKU prices, never allocate the amount or freight of a split.
+                if can_quote and order.ordered_at:
+                    times[str(root)] = to_business(order.ordered_at)
+                values_by_code = distribution_rates(items)
+                if can_quote:
+                    rates[str(root)] = values_by_code
+                actual[root] = {code: values[0] for code, values in values_by_code.items() if len(values) == 1}
+                if p.get('is_split') or any(i.get('bundle') or i.get('gift') not in (False, 0, '0', None) for i in items):
+                    continue
+                counts = quantities((i.get('sku'), i.get('quantity')) for i in items)
+                if counts and len(counts) == 1:
+                    single[root] = next(iter(counts))
+                continue
+            if p.get('is_split') or any(i.get('bundle') or i.get('gift') not in (False, 0, '0', None) for i in items):
                 continue
             goods = [(i.get('sku'), i.get('quantity'), i.get('price')) for i in items]
             counts = quantities((k, n) for k, n, _ in goods)
@@ -72,7 +126,7 @@ async def order_prices(session, roots, customer_id, owners, can_quote):
             if (ref and order.quote_customer_id == customer_id and actual[root]
                     and quantities((k, n) for k, n, _ in goods) == quantities((k, n) for k, n, _ in ref)):
                 quoted[root] = prices(ref)
-    return actual, quoted, single, linked, supply
+    return actual, quoted, single, linked, supply, charges, times, rates
 
 
 async def customer_orders(session, ships, details, customer_id, owners, user):
@@ -98,14 +152,18 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             supply.add(root)
         orders[root].append(detail)
         months[detail['created'][:7]].append(detail)
-    actual, quoted, single, root_links, root_supply = await order_prices(
-        session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'))
+    zero_candidates = set()
+    provisional_count = 0
+    actual, quoted, single, root_links, root_supply, charges, times, rates = await order_prices(
+        session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'),
+        zero_candidates=zero_candidates)
     # Classify the whole order, keeping linked quotes in business details.
     hidden = {str(k) for k in (supply | root_supply) - linked - root_links}
     records = []
     attributable = set()
     by_io = {str(s.io_id): s.id for s in by_id.values()}
-    zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s)] if hidden else []
+    codes = await fee_codes(session)
+    zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s, codes)] if hidden or charges else []
     verified = await web_totals(session, zero_sales) if zero_sales else {}
     unverified = {s.id for s in zero_sales if s.id not in verified}
     for root, rows in orders.items():
@@ -126,11 +184,25 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                               quote=str(quote) if quote is not None and price is not None else None))
         sales, cost = total(rows, 'net_sales'), total(rows, 'cost')
         product_gross = None
-        if hidden and sales is not None and cost is not None:
+        if (hidden or charges.get(root, (None, None))[1] is not None) and sales is not None and cost is not None:
             uncertain = Decimal(sales) > 0 and any(by_io[r['io_id']] in unverified for r in rows)
             if not uncertain:
                 product_gross = str(Decimal(sales) - Decimal(cost))
-        records.append(dict(id=str(root), product_gross=product_gross, date=min(r['created'] for r in rows)[:10], batches=len(rows),
+        extra, estimated = charges.get(root, (None, None))
+        if len(rows) != 1 or by_id[by_io[rows[0]['io_id']]].o_id != root:
+            extra = estimated = None
+        elif (root in zero_candidates and estimated is None and rows[0]['freight'] is None
+              and not rows[0].get('main_billed') and rows[0].get('service_estimate', 0) is not None):
+            # 仅主单暂估为零，补发仍按核实的运费计算。
+            estimated = str(rows[0].get('service_estimate', 0))
+            provisional_count += int(str(root) in hidden)
+        elif 'service_estimate' in rows[0]:
+            additional = rows[0]['service_estimate']
+            estimated = (str(Decimal(estimated) + additional)
+                         if estimated is not None and additional is not None else None)
+        estimated_gross = (str(Decimal(product_gross) - Decimal(estimated))
+                           if product_gross is not None and estimated is not None else None)
+        records.append(dict(id=str(root), extra=extra, estimated=estimated, estimated_gross=estimated_gross, product_gross=product_gross, date=min(r['created'] for r in rows)[:10], batches=len(rows),
                             products=goods, **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
     records.sort(key=lambda r: (r['date'], r['id']), reverse=True)
     grouped = defaultdict(list)
@@ -144,16 +216,31 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             rows = await session.execute(select(Sku.sku_code, Sku.source_image_url).where(
                 Sku.deleted_at.is_(None), Sku.sku_code.in_(codes[pos:pos + 500])))
             images.update(dict(rows.all()))
+    index = await customer_prices(session, customer_id, owners) if hidden and user.has('quote:view') else {}
     summaries = []
     for pairs in grouped.values():
         latest, product = pairs[0]
         standalone = all(rec['id'] in attributable for rec, _ in pairs)
         amounts = [rec for rec, _ in pairs] if standalone else []
-        summaries.append({**product, 'source_image_url': images.get(product['code']), 'date': latest['date'], 'count': len(pairs),
+        summaries.append({**product, 'price_check': check_prices(pairs, hidden, times, index, rates) if index else None, 'source_image_url': images.get(product['code']), 'date': latest['date'], 'count': len(pairs),
                           'qty': total([item for _, item in pairs], 'qty'),
                           'product_gross': total(amounts, 'product_gross'),
                           'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
-    return dict(latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
+    distribution = [r for r in records if r['id'] in hidden]
+    kits = defaultdict(list)
+    for rec in distribution:
+        physical = {p['code'] for p in rec['products']}
+        for code in rates.get(rec['id'], {}):
+            if code in index and code not in physical:
+                kits[code].append((rec, dict(code=code, price=None)))
+    checks = [dict(code=code, name=code, price_check=check_prices(pairs, hidden, times, index, rates))
+              for code, pairs in kits.items()]
+    def coverage(field):
+        known = [r for r in distribution if r[field] is not None
+                 and (field != 'gross' or (r['product_gross'] is not None and r['freight'] is not None))]
+        return dict(amount=total(known, field), missing=len(distribution)-len(known), count=len(known))
+    return dict(provisional_freight_count=provisional_count, kit_checks=[c for c in checks if c["price_check"]], distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
+                latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
                 product_gross=total(records, 'product_gross'),
                 order_count=sum(isinstance(k, int) for k in orders),

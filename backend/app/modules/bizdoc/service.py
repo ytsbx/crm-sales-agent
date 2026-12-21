@@ -1102,7 +1102,7 @@ async def build_quote_doc(session: AsyncSession, quote_version_id: int) -> dict:
         #: 与 `quote/router.py` 的 PDF 路径共用同一个判据函数，两处不会各说一套。
         "unit_price_note": (
             None if version_row.pricing_basis == "legacy"
-            else "以上产品单价均不含运费" + ("；" + invoice_note(version_row) if getattr(version_row, "invoice_type", None) else "")
+            else ("以上产品单价已含基础运费" if getattr(version_row, "distribution_pricing", False) else "以上产品单价均不含运费") + ("；" + invoice_note(version_row) if getattr(version_row, "invoice_type", None) else "")
         ),
         "charges": _quote_doc_charge_lines(
             [c for c in charge_rows if c.charge_type != "tax" or not getattr(version_row, "price_includes_tax", False)], separate_tax=getattr(version_row, "invoice_type", None) is not None),
@@ -1263,7 +1263,7 @@ async def generate_quote_doc(
     if master_problems:
         reasons.append("商品资料不完整：" + "；".join(master_problems))
     charges = await quote_service.version_charges(session, quote_version_id)
-    freight_reason = quote_service.quote_freight_unconfirmed_reason(charges)
+    freight_reason = quote_service.quote_freight_unconfirmed_reason(charges, version_row)
     if freight_reason:
         reasons.append(freight_reason)
     # **只标草稿原因，不动 `allow_draft`** —— 后者会把模板闸门一起关掉

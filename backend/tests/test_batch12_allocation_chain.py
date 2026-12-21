@@ -145,12 +145,14 @@ async def test_complete_allocation_all_consumers(case):
     assert overdue['data']['total']==0
 
 @pytest.mark.anyio
-async def test_dashboard_excludes_crm_orders_and_restricts_payment_data(case):
+async def test_dashboard_excludes_crm_orders_and_restricts_payment_data(case, monkeypatch):
+    monkeypatch.setattr(analytics, "today_business", lambda: datetime(2026, 12, 2).date())
+    monkeypatch.setattr(analytics, "now_business", lambda: datetime(2026, 12, 2))
     raw, session, _, _ = case
     assert raw.get(SalesOrder, 1) is not None
     for oid in range(90, 94):
         raw.add(JstShipment(shop_id="7", io_id=oid, o_id=oid, status="Confirmed", io_date=NOW,
-                            raw={"created": f"{today_business()} 09:00:00"}))
+                            raw={"created": "2026-12-01 09:00:00"}))
     raw.add(JstOrder(order_id=90, ordered_at=NOW-timedelta(days=35), synced_at=NOW, payload={"amount":"118.25", "paid_amount":"0"}))
     raw.add(JstOrder(order_id=91, ordered_at=NOW, synced_at=NOW, payload={"amount":"2", "paid_amount":"1.10"}))
     raw.add(JstOrder(order_id=92, ordered_at=NOW, synced_at=NOW, payload={"amount":"1"}))
@@ -530,7 +532,9 @@ async def test_payment_stats_node_count_matches_shared_rule(case, status, days, 
 
 
 @pytest.mark.anyio
-async def test_dashboard_jst_order_month_ignores_crm_children_and_service_orders(case):
+async def test_dashboard_jst_order_month_ignores_crm_children_and_service_orders(case, monkeypatch):
+    monkeypatch.setattr(analytics, "today_business", lambda: datetime(2026, 12, 2).date())
+    monkeypatch.setattr(analytics, "now_business", lambda: datetime(2026, 12, 2))
     raw, session, _, _ = case
     for oid, fields in enumerate([
         {"amount": "500", "paid_amount": "620"},
@@ -544,10 +548,16 @@ async def test_dashboard_jst_order_month_ignores_crm_children_and_service_orders
     ], 1):
         raw.add(JstOrder(order_id=oid, ordered_at=NOW, synced_at=NOW, payload=fields))
     for i in (1, 2):
-        raw.add(JstShipment(shop_id="7", io_id=i, o_id=1, sales_owner_id=1, status="Confirmed", io_date=NOW, raw={"created": f"{today_business()} 10:00:00"}))
+        raw.add(JstShipment(shop_id="7", io_id=i, o_id=1, sales_owner_id=1, status="Confirmed", io_date=NOW, raw={"created": "2026-12-01 10:00:00"}))
+    raw.commit()
+    raw.add(JstShipment(shop_id="7", io_id=12, o_id=9, status="Confirmed", io_date=NOW,
+                        raw={"created": "2026-12-02 00:00:00"}))
     raw.commit()
     result = await analytics.dashboard_summary(session, make_user(1, data_scope="all", permissions=("order:view",)))
     assert result["jst_month"] == {"amount": D(500), "count": 1, "missing": 0}
+    monkeypatch.setattr(analytics, "today_business", lambda: datetime(2026, 12, 1).date())
+    first = await analytics.dashboard_summary(session, make_user(1, data_scope="all", permissions=("order:view",)))
+    assert first["jst_month"] == {"amount": 0, "count": 0, "missing": 0}
     originals = await analytics.monthly_jst_orders(session, NOW-timedelta(days=1), NOW+timedelta(days=1), None)
     assert originals == {"amount": D(3700), "count": 3, "missing": 1, "unsupported": 1}
     own = await analytics.monthly_jst_orders(session, NOW-timedelta(days=1), NOW+timedelta(days=1), [1])

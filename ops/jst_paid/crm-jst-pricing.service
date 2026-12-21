@@ -1,0 +1,18 @@
+[Unit]
+Description=CRM supply unit price and estimated freight recovery
+After=crm-sales.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/crm-sales-agent/app/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/crm-sales-agent/app/backend/.venv/bin/python /opt/crm-jst-browser-login/pricing/pricing.py
+TimeoutStartSec=12min
+MemoryHigh=2G
+MemoryMax=3G
+MemorySwapMax=0
+CPUQuota=100%
+Nice=10
+TasksMax=256
+KillMode=control-group
+OOMPolicy=kill

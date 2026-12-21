@@ -20,12 +20,81 @@ from test_shipment_board import board, _seed, NOW
 def daily(monkeypatch, tmp_path):
     folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
     monkeypatch.syspath_prepend(str(folder))
+    import check_cost
+    monkeypatch.setattr(check_cost, "PROFILE_LOCK", tmp_path / "SingletonLock")
     monkeypatch.setitem(sys.modules, "jst_paid_preflight", guard)
     spec = importlib.util.spec_from_file_location("daily_retry", folder / "run.py")
     run = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run)
     monkeypatch.setattr(run, "RETRY_DIR", tmp_path / "state")
     return run
+
+
+@pytest.mark.parametrize("hour", range(24))
+def test_nightly_sales_window(daily, hour):
+    from datetime import datetime
+    expected = (date(2026, 12, 29), date(2027, 1, 1)) if hour in (0, 1, 3, 4, 5) else None
+    assert daily.sales_window(datetime(2027, 1, 1, hour, 30)) == expected
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", ["timeout", "scope", "conflict", "expired", "login"])
+async def test_pending_batches_save_independently(daily, monkeypatch, tmp_path, failure):
+    from app.modules.order import pending_sales as pending
+    from types import SimpleNamespace
+    @asynccontextmanager
+    async def factory():
+        yield Mock(begin=factory)
+    todo = {i:SimpleNamespace(o_id=i, shop_id="3", order_type="普通订单,供销Plus",
+             status="WaitConfirm", raw={}, pay_amount=None) for i in range(1, 142)}
+    saved = {}
+    async def save(session, row, due, source):
+        assert row.o_id not in saved
+        saved[row.o_id] = source
+        return 1
+    monkeypatch.setattr(pending, "save", save)
+    def api(k):
+        return dict(order_id=k, shop_id="3", order_type="普通订单,供销Plus",
+                    status="Delivering", is_split=False, amount=10)
+    async def lookup(batch, _, *, bulk_only=False, initial=None):
+        if bulk_only:
+            return {k:api(k) for k in batch if k>40}, [k for k in batch if k<=40]
+        if 1 in batch and failure == "timeout":
+            raise TimeoutError
+        return {}, sorted(batch)
+    monkeypatch.setattr(daily, "pending_lookup", lookup)
+    monkeypatch.setattr(daily, "wait_capacity", Mock())
+    def export(batch):
+        assert len(batch)<=20
+        if failure=="login":
+            raise daily.LoginRequired
+        if 1 in batch and failure=="scope":
+            raise daily.BatchScopeError
+        raw=tmp_path/"batch.xlsx"
+        raw.touch()
+        return raw
+    def parse(raw, batch, verify_scope):
+        if 1 in batch and failure=="conflict":
+            raise ValueError("invalid")
+        return {k:10 for k in verify_scope(batch)}
+    monkeypatch.setattr(daily, "export_batch", export)
+    monkeypatch.setattr(daily, "pending_export", parse)
+    monkeypatch.setattr(daily, "pending_web_scope", lambda ids: ids)
+    queue=Mock()
+    deadline=daily.time.monotonic()+300
+    if failure=="login":
+        with pytest.raises(daily.LoginRequired):
+            await daily.process_pending(factory,todo,list(todo),deadline,queue)
+        assert len(saved)==101
+        return
+    stats=await daily.process_pending(factory,todo,list(todo),-1 if failure=="expired" else deadline,queue)
+    if failure=="expired":
+        assert stats["deferred"]==141 and not saved
+        return
+    assert stats["written"]==131 and stats["failed"]==10
+    assert saved[141]=="api" and saved[11]==saved[40]=="web"
+    queue.keep.assert_called_once_with("pending",set(range(1,11)))
+    assert not (tmp_path/"batch.xlsx").exists()
 
 
 def test_rotate_persist_and_lock(daily):
@@ -400,10 +469,11 @@ async def test_half_hour_checks_late_shipments_once_and_respects_lock(daily, boa
     from test_outbound_margin import outbound
     db, session = board
     now = datetime.now(UTC)
+    monkeypatch.setattr(timebase, "now_business", lambda: now.replace(hour=1))
     for key in (91, 92, 93):
         await service.upsert_shipment(session, outbound(key, 0 if key != 93 else 8), now=NOW)
         db.query(service.JstShipment).filter_by(io_id=key).one().updated_at = (
-            now - timedelta(hours=4) if key == 92 else now)
+            now - timedelta(days=5) if key == 92 else now)
         db.add(JstOrder(order_id=key, ordered_at=NOW, synced_at=NOW,
                         payload=dict(amount=100, paid_amount=100)))
     db.commit()
@@ -514,11 +584,66 @@ async def test_cost_scope_failure_isolated_and_only_commits_watched(daily, board
         left = await refresh_costs(factory, NOW.date(), NOW.date(), Mock(), reader=reader,
                                    web=formula, queue=q, export_reader=daily.cost_download if source == 'export' else None)
         assert api_batches == [50, 1]
-        assert left == set(q.data['cost']) == {1, 2}
-        assert watched(q) == set(range(3, 52))
+        # Only 1 is invisible. Order 2 has an independent, balanced web
+        # formula confirming zero; the outbound API zero alone is insufficient.
+        from app.modules.shipment.model import JstShipment
+        assert left == set(q.data['cost']) == {1}
+        assert watched(q) == set(range(2, 52))
+        assert db.query(JstShipment).filter_by(io_id=2).one().raw['_web_cost']['cost'] == '0'
+        assert '_web_cost' not in db.query(JstShipment).filter_by(io_id=1).one().raw
         assert '返回零成本 1 笔' in capsys.readouterr().out
     finally:
         q.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["missing_line", "receipt", "scope", "mismatch", "foreign", "split"])
+async def test_cost_fallback_independent_order_check(daily, board, mode):
+    from check_cost import refresh_costs, ScopeMismatch
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    from app.modules.shipment.model import JstShipment
+    db, session = board
+    source = outbound(1, None)
+    if mode != "scope":
+        source["items"][0].update(sale_amount=None, sale_price=None)
+    if mode == "receipt":
+        from app.modules.order.jst_paid import ExternalRecord, SYSTEM, EXPORT_KIND
+        source.update(pay_amount=None, order_type="普通订单,供销Plus")
+        db.add(ExternalRecord(system_type=SYSTEM, shop_id="*", object_type=EXPORT_KIND,
+                              external_id="1", dedupe_key="1", amount=95, currency="CNY",
+                              payload={"amount": "100"}, raw_digest="a"*64,
+                              first_seen_at=NOW, last_seen_at=NOW))
+    else:
+        db.add(JstOrder(order_id=1, ordered_at=NOW, synced_at=NOW,
+                        payload=dict(amount=100, currency="USD" if mode == "foreign" else "CNY",
+                                     unsupported_currency=mode == "foreign", is_split=mode == "split")))
+    await upsert_shipment(session, source, now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    api = AsyncMock(return_value=dict(page=1, has_next=False, records=[source]))
+    export = Mock(side_effect=ScopeMismatch())
+    web = Mock(return_value=[["1", "25(90-60-5)" if mode=="mismatch" else "35(100-60-5)"]])
+    left = await refresh_costs(factory, date(2026,12,8), date(2026,12,9), Mock(),
+                               reader=api, export_reader=export, web=web)
+    if mode in ("foreign", "split"):
+        web.assert_not_called()
+    else:
+        web.assert_called_once_with([1])
+    if mode == "scope":
+        export.assert_called_once_with([1])
+    else:
+        export.assert_not_called()
+    proof = db.query(JstShipment).one().raw.get("_web_cost")
+    if mode in ("scope", "missing_line", "receipt"):
+        assert not left and proof["cost"] == "60"
+    else:
+        assert left == {1} and not proof
 
 
 @pytest.mark.anyio
@@ -619,3 +744,40 @@ def test_pending_second_pass_only_once_and_never_ahead_of_new_orders(daily):
         assert len(q.due("pending")) == 14
     finally:
         q.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("hour", [0, 2, 13])
+async def test_sales_queue_only_runs_at_night(daily, monkeypatch, hour):
+    from datetime import datetime
+    from unittest.mock import MagicMock
+    now = datetime(2027, 1, 1, hour)
+    monkeypatch.setattr(timebase, "now_business", lambda: now)
+    monkeypatch.setattr(sys, "argv", ["run", "--hourly"])
+    monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "")))
+    daily.wait_capacity = daily.load_crm_environment = Mock()
+    queue = Mock(data={"confirmed": [17], "pending": [18]}, **{"schedule.return_value": []})
+    daily.RetryQueue = Mock(return_value=queue)
+    daily.gaps = AsyncMock(return_value=set())
+    daily.check_recent_offline = daily.check_pending_lines = AsyncMock()
+    daily.pending_sales = AsyncMock(return_value={})
+    costs = Mock(schedule_costs=AsyncMock(), refresh_costs=AsyncMock())
+    monkeypatch.setitem(sys.modules, "check_cost", costs)
+    monkeypatch.setitem(sys.modules, "receivable_check", Mock(refresh=AsyncMock()))
+    factory = MagicMock()
+    factory.return_value.__aenter__.return_value.scalars = AsyncMock(return_value=Mock(all=lambda: [19]))
+    monkeypatch.setattr(database, "SessionLocal", factory)
+    monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
+    await daily.main()
+    if hour == 0:
+        costs.refresh_costs.assert_awaited_once()
+        assert costs.refresh_costs.await_args.args[1:3] == (date(2026, 12, 29), now.date())
+        assert daily.gaps.await_args_list[0].args[0] == {17, 18, 19}
+        assert daily.pending_sales.await_args.args[1:] == (date(2026, 12, 29), now.date())
+    else:
+        costs.schedule_costs.assert_not_awaited()
+        costs.refresh_costs.assert_not_awaited()
+        queue.schedule.assert_not_called()
+        queue.keep.assert_not_called()
+        daily.pending_sales.assert_not_awaited()
+        factory.assert_not_called()

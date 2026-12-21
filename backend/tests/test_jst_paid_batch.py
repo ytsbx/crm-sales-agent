@@ -400,6 +400,11 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch, tmp_p
     monkeypatch.setattr(sys, "argv", ["run"])
     monkeypatch.setitem(sys.modules, "jst_paid_preflight", preflight)
     monkeypatch.setattr(daily, "RETRY_DIR", tmp_path / "retry")
+    if sys.platform == "win32":
+        # This query-window test needs an empty queue, without POSIX file locks.
+        queue = Mock(data={"confirmed": [], "pending": []})
+        queue.schedule.return_value = []
+        monkeypatch.setattr(daily, "RetryQueue", Mock(return_value=queue))
     monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "daily")))
     monkeypatch.setattr(daily, "wait_capacity", Mock())
     monkeypatch.setattr(daily, "load_crm_environment", Mock())
@@ -508,7 +513,8 @@ async def test_pending_sales_api_only_and_timeout(monkeypatch):
     spec = importlib.util.spec_from_file_location("paid_daily", folder / "run.py")
     daily = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(daily)
-    rows = [Mock(o_id=k, id=k, status="WaitConfirm", order_type="普通订单,供销Plus",
+    from types import SimpleNamespace
+    rows = [SimpleNamespace(o_id=k, id=k, status="WaitConfirm", order_type="普通订单,供销Plus",
                  raw={}, shop_id="3", pay_amount=None) for k in range(1,42)]
     @asynccontextmanager
     async def factory():

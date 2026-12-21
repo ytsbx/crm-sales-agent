@@ -30,7 +30,7 @@ function render({ fail = false, summary = {}, trend = [], team = { is_team_view:
       new URL('../backend/app/core/audit_action_labels.json', import.meta.url), 'utf8')) },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: { useState: (value) => [value, () => {}] },
-    '@tanstack/react-query': { useQuery: query },
+    '@tanstack/react-query': { useQuery: query, useQueryClient: () => ({ invalidateQueries: async () => {} }) },
     '@douyinfe/semi-ui': { ...Object.fromEntries(['Banner', 'Button', 'Checkbox', 'Pagination', 'Popconfirm', 'SideSheet', 'Tag'].map(name => [name, name])),
       Toast: { success() {}, error(message) { calls.errors.push(message) } } },
     'react-router-dom': { Link: 'Link', useNavigate: () => () => {} },
@@ -61,7 +61,15 @@ function render({ fail = false, summary = {}, trend = [], team = { is_team_view:
   }
   const exports = {}
   runInNewContext(compiled, { exports, module: { exports }, require: name => mocks[name] ?? components, Date })
-  return { tree: exports.default(), calls }
+  const board = {}
+  if (team?.is_team_view) {
+    const boardSource = readFileSync(new URL('../frontend/src/modules/analytics/SalesBoard.tsx', import.meta.url), 'utf8')
+    const code = ts.transpileModule(boardSource, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText
+    runInNewContext(code, { exports: board, module: { exports: board }, require: name => mocks[name] ?? components, Date })
+  }
+  return { tree: exports.default(), teamTree: board.TeamOverview?.(), calls }
 }
 
 function find(node, predicate) {
@@ -110,15 +118,15 @@ test('workbench uses JST monthly totals, preserves cents and distinguishes unver
 
 
 test('supervisor sees JST orders, unassigned orders and complete shipment action labels', () => {
-  const { tree } = render({
+  const { tree, teamTree } = render({
     team: { is_team_view: true, data_scope: 'all', month_order_amount: '392.03',
       members: [{ user_id: 1, name: '测试', month_order_amount: '136.03' }],
       disabled_members: { month_order_amount: '38.00' }, unattributed_month_order_amount: '20.00' },
     activities: ['shipment_claim 记录', 'shipment_unknown 记录'].map((title, id) => ({ title, id, operator: '测试' })),
   })
-  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月团队销售业绩'))
+  const strip = find(teamTree, node => node.props?.items?.some?.(item => item.label === '本月团队销售业绩'))
   assert.equal(strip.props.items.find(item => item.label === '本月团队销售业绩').value, 'CNY392.03')
-  const rendered = JSON.stringify(tree)
+  const rendered = JSON.stringify([tree, teamTree])
   for (const value of ['136.03', '38.00', '20.00', '出库单认领', 'shipment_unknown']) {
     assert.ok(rendered.includes(value), value)
   }

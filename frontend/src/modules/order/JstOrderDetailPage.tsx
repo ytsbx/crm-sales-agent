@@ -1,3 +1,4 @@
+import { amountGap } from './verification'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -91,7 +92,7 @@ function change(value: string | null, price = false) {
 }
 
 interface Detail {
-  freight_result?: { state: string; expense?: string; income?: string; difference?: string; profit?: string } | null
+  freight_result?: { state: string; expense?: string; estimated?: string; estimate_source?: string; estimated_profit?: string; income?: string; difference?: string; profit?: string } | null
   repeat?: { matches: PurchaseComparison[] } | null
   order_id: string
   online_order_no: string | null
@@ -211,8 +212,8 @@ export default function JstOrderDetailPage() {
         <div className="jst-order-kv">
           <div><span>客户</span><strong>{order.customer_name || '待认领'}</strong></div>
           <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
-          <div className="jst-order-total"><span>整单应付</span><strong>{order.amount == null ? '待核实' : money(order.amount)}</strong></div>
-          <div><span>聚水潭已付</span><strong>{money(order.paid_amount)}</strong>
+          <div className="jst-order-total"><span>整单应付</span><strong>{order.amount == null ? amountGap(order) : money(order.amount)}</strong></div>
+          <div><span>聚水潭已付</span><strong>{order.paid_amount == null ? (order.order_snapshot_restricted ? '原单受限' : '未取得实付金额') : money(order.paid_amount)}</strong>
             {bill && <Link to={`/receivables?order=${order.order_id}`}>{bill.payment_status ?? '查看回款'}</Link>}
           </div>
           {order.status && <div><span>订单状态</span>
@@ -221,11 +222,13 @@ export default function JstOrderDetailPage() {
           {order.distributor_name && <div><span>分销商</span><strong>{order.distributor_name}</strong></div>}
           {order.online_order_no && <div><span>线上单号</span><strong>{order.online_order_no}</strong></div>}
           {order.freight_result && <>
+            {order.freight_result.estimated != null && <div><span>预估运费（{order.freight_result.estimate_source}）</span><strong>{money(order.freight_result.estimated)}</strong></div>}
+            {order.freight_result.estimated_profit != null && <div><span>预估毛利（按报价成本）</span><strong>{money(order.freight_result.estimated_profit)}</strong></div>}
             <div><span>实际运费</span><strong>{order.freight_result.expense == null
               ? order.freight_result.state : money(order.freight_result.expense)}</strong></div>
             {order.freight_result.income != null && <div><span>向客户收取运费</span><strong>{money(order.freight_result.income)}</strong></div>}
             {order.freight_result.difference != null && <div><span>运费差额</span><strong>{money(order.freight_result.difference)}</strong></div>}
-            {order.freight_result.profit != null && <div><span>整单利润（按报价成本）</span><strong>{money(order.freight_result.profit)}</strong></div>}
+            {order.freight_result.profit != null && <div><span>实际毛利（按报价成本）</span><strong>{money(order.freight_result.profit)}</strong></div>}
           </>}
         </div>
       </SectionCard>

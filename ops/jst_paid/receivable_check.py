@@ -13,8 +13,48 @@ def web(script, keys):
     return json.loads(result.stdout)
 
 
+async def zero_orders(found, rows, check):
+    from app.modules.payment.jst_exceptions import zero_evidence
+    from app.modules.order.jst_paid import paid_value
+    from jst_paid_preflight import read_page
+    proofs = {}
+    groups = {}
+    for oid, item in found.items():
+        proof = zero_evidence(item)
+        if not proof or item.get("shop_id") != rows[oid][0]:
+            continue
+        if item.get("is_split"):
+            groups.setdefault(item["online_order_no"], {})[oid] = proof
+        else:
+            proofs[oid] = proof
+    # A sibling with an allocated receipt prevents clearing the zero child.
+    if groups:
+        check()
+        page = await read_page(dict(so_ids=list(groups), page_index=1, page_size=100))
+        if page.get("has_next") is not False:
+            return proofs
+        for code, group in groups.items():
+            family = [r for r in page["items"] if r.get("online_order_no") == code]
+            if (sum(r.get("status") == "Split" for r in family) != 1
+                    or len({r["order_id"] for r in family}) != len(family)
+                    or any(r.get("shop_id") != rows[next(iter(group))][0]
+                           or r.get("status") not in ("Split", "Sent", "WaitConfirm")
+                           or (r.get("status") != "Split" and not r.get("is_split"))
+                           or r.get("unsupported_currency") or r.get("currency") not in (None, "", "CNY", "RMB")
+                           or r.get("is_merge") or r.get("merged_split") or r.get("payment_conflict")
+                           or (r.get("has_merge_or_payment") and not r.get("confirmed_zero_payment"))
+                           or paid_value(r.get("amount")) != 0 or paid_value(r.get("paid_amount")) != 0
+                           for r in family)):
+                continue
+            for r in family:
+                oid = int(r["order_id"])
+                if oid in group and zero_evidence(r) == group[oid] and r.get("shop_id") == rows[oid][0]:
+                    proofs[oid] = group[oid]
+    return proofs
+
+
 async def refresh(factory, check, *, queue=None, only=None):
-    from app.modules.payment.jst_exceptions import E, SYSTEM, KIND, S, zero_evidence, refund_evidence, save
+    from app.modules.payment.jst_exceptions import E, SYSTEM, KIND, S, refund_evidence, save
     from app.modules.order.jst_paid import JstOrder, MONTHLY_WEB_KIND
     from jst_paid_preflight import lookup
     zero = and_(S.pay_amount == 0, or_(S.order_type.contains("补发订单"), S.so_id.like("S%")))
@@ -60,9 +100,7 @@ async def refresh(factory, check, *, queue=None, only=None):
     proofs = {}
     if free:
         found = await lookup({"o_ids":free}, set(free), check)
-        for oid, item in found.items():
-            if item.get("shop_id") == rows[oid][0] and (p := zero_evidence(item)):
-                proofs[oid] = p
+        proofs.update(await zero_orders(found, rows, check))
         async with factory.begin() as session:
             for oid,p in proofs.items():
                 await save(session, oid, rows[oid][0], p)

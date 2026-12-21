@@ -218,6 +218,20 @@ async def ensure_single_logistics_charge(
     )
 
 
+DISTRIBUTION_TERMS = "商品单价已含基础运费，偏远地区附加运费另计。"
+DISTRIBUTION_CONFLICT = "分销单价已含基础运费，请先删除单列的客户运费，再核对每款商品的含运单价"
+
+
+def has_customer_freight(charges):
+    return any(is_logistics_charge(c) and (c.amount != ZERO or c.freight_payer == "customer")
+               for c in charges)
+
+
+def ensure_distribution_freight(charges):
+    if has_customer_freight(charges):
+        raise AppError(ErrorCode.PARAM_ERROR, DISTRIBUTION_CONFLICT, 422)
+
+
 COMPANY_DELIVERY_TERMS = "运费由本公司承担，客户无需另付运费。"
 
 
@@ -461,7 +475,7 @@ def amount_summary(version: QuoteVersion) -> dict:
         # 从前这里 `or PRICING_BASIS_LEGACY` 兜底，会把口径未知的行**当成含运费**，
         # 与统一后的实际算法相反 —— 改为按新口径兜底，兜底值只影响标签、不影响取数。
         "pricing_basis": version.pricing_basis or PRICING_BASIS_ACTUAL_PASS_THROUGH,
-        "pricing_basis_label": PRICING_BASIS_LABEL.get(
+        "pricing_basis_label": "单价含基础运费" if version.distribution_pricing else PRICING_BASIS_LABEL.get(
             version.pricing_basis or PRICING_BASIS_ACTUAL_PASS_THROUGH, ""
         ),
     }
@@ -487,7 +501,7 @@ def serialize_version(version: QuoteVersion, items_total_profit: Decimal | None 
         # 本版的产品核价口径。**单一口径**（2026-10-09 统一）：
         # actual_pass_through = 产品价不含运费、运费原额代收代付。不再有 legacy 分支。
         "pricing_basis": version.pricing_basis or PRICING_BASIS_ACTUAL_PASS_THROUGH,
-        "pricing_basis_label": PRICING_BASIS_LABEL.get(
+        "pricing_basis_label": "单价含基础运费" if version.distribution_pricing else PRICING_BASIS_LABEL.get(
             version.pricing_basis or PRICING_BASIS_ACTUAL_PASS_THROUGH, ""
         ),
         "currency": version.currency,
@@ -496,6 +510,7 @@ def serialize_version(version: QuoteVersion, items_total_profit: Decimal | None 
         # 页面上要能看出"版本入口改了有效期之后，快照跟着走了没有"。
         "valid_until_snapshot": version.valid_until_snapshot,
         "payment_terms": version.payment_terms,
+        "distribution_pricing": bool(version.distribution_pricing),
         "delivery_terms": version.delivery_terms,
         "remark": version.remark,
         "approval_status": version.approval_status,
@@ -805,6 +820,7 @@ async def create_quote(
     exchange_rate: Decimal | None = None,
     valid_until=None,
     payment_terms: str | None = None,
+    distribution_pricing: bool = False,
     delivery_terms: str | None = None,
     remark: str | None = None,
     enforce_opportunity: bool = False,
@@ -896,7 +912,8 @@ async def create_quote(
         # 显式写出来而不是靠列默认值 —— 口径是业务决定，该在代码里看得见。
         pricing_basis=PRICING_BASIS_ACTUAL_PASS_THROUGH,
         payment_terms=payment_terms or default_payment,
-        delivery_terms=delivery_terms or default_delivery,
+        distribution_pricing=distribution_pricing,
+        delivery_terms=DISTRIBUTION_TERMS if distribution_pricing else delivery_terms or default_delivery,
         # 抬头与有效期在这里**定格**（审查 2026-10-07 修）：出对客文件时不再实时读
         # `customers.name` / `contacts.name` / `quotes.valid_until`，否则客户改名、
         # 主单有效期改动之后，同一版本重出会印成"今天的样子"，与当初发给客户的那份对不上。
@@ -1028,6 +1045,7 @@ async def create_version(
         # 历史那份外币原件一个字不动，照旧看得到。
         currency=CNY,
         payment_terms=source.payment_terms,
+        distribution_pricing=source.distribution_pricing,
         delivery_terms=source.delivery_terms,
         customer_name_snapshot=customer.name if customer else None,
         contact_name_snapshot=contact.name if contact else None,
@@ -1696,6 +1714,8 @@ async def build_item_snapshot(
 
     对客商品资料取产品中心当前保存的值，随报价明细一起留档。
     """
+    if version.distribution_pricing and quoted_price is None:
+        raise AppError(ErrorCode.PARAM_ERROR, "请逐款填写含基础运费的分销单价", 422)
     if sku_id is None:
         return await _build_custom_item_snapshot(
             session,
@@ -1908,7 +1928,10 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
     version.subtotal_amount = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     version.charge_amount = charge_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     # 只切换系统预置条款，保留业务员与客户另行约定的内容。
-    if version.delivery_terms in (settings_service.DEFAULT_DELIVERY_TERMS, COMPANY_DELIVERY_TERMS):
+    if version.distribution_pricing:
+        ensure_distribution_freight(charges)
+        version.delivery_terms = DISTRIBUTION_TERMS
+    elif version.delivery_terms in (settings_service.DEFAULT_DELIVERY_TERMS, COMPANY_DELIVERY_TERMS):
         company_paid = any(is_logistics_charge(c) and c.freight_payer == "company" for c in charges)
         version.delivery_terms = COMPANY_DELIVERY_TERMS if company_paid else settings_service.DEFAULT_DELIVERY_TERMS
     version.logistics_amount = logistics.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -1919,7 +1942,7 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
     version.total_amount = (subtotal + charge_amount + discount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def quote_freight_unconfirmed_reason(charges: list[QuoteCharge]) -> str | None:
+def quote_freight_unconfirmed_reason(charges: list[QuoteCharge], version: QuoteVersion | None = None) -> str | None:
     """正式发送前，运费是否"还没有被确认"（返回人话原因；None = 已确认，可以发）。
 
     口径（2026-10-09）：**草稿允许尚未填写运费，正式发送时必须已经确认具体金额**。
@@ -1933,6 +1956,8 @@ def quote_freight_unconfirmed_reason(charges: list[QuoteCharge]) -> str | None:
     - **有物流费用条目**：每一条都必须确认过（`logistics_confirmed_at` 非空）。
       只要有一条没确认，就拦住 —— 有条目不等于金额已经确认。
     """
+    if getattr(version, "distribution_pricing", False):
+        return DISTRIBUTION_CONFLICT if has_customer_freight(charges) else None
     logistics = [c for c in charges if is_logistics_charge(c)]
     if not logistics:
         return "请在「附加费用」填写客户承担运费。客户无需付运费时填 0"
@@ -2036,7 +2061,7 @@ async def ensure_freight_confirmed(session: AsyncSession, *, version_id: int) ->
     判据落在 `quote_freight_unconfirmed_reason` 一份上，与前端提示同源。
     """
     charges = await version_charges(session, version_id)
-    reason = quote_freight_unconfirmed_reason(charges)
+    reason = quote_freight_unconfirmed_reason(charges, await session.get(QuoteVersion, version_id))
     if reason is None:
         return
     raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"{reason}。", 422)
@@ -2134,6 +2159,8 @@ async def price_drift(
     - `price_source` 为空的明细（销售手工价）只提示参考，不算强制漂移，
       刷新时也**不会**覆盖它们（方案 §5：手工调整不得被无提示覆盖）。
     """
+    if version.distribution_pricing:
+        return {"any_drift": False, "items": []}
     quote = await session.get(Quote, version.quote_id)
     items = await version_items(session, version.id)
     customer = await session.get(Customer, quote.customer_id) if quote else None
@@ -2198,6 +2225,8 @@ async def refresh_prices(
     """把系统带价的明细刷新到当前适用价；手工价明细原样保留。"""
     quote = await session.get(Quote, version.quote_id)
     items = await version_items(session, version.id)
+    if version.distribution_pricing:
+        return {"refreshed": 0, "skipped": len(items)}
     customer = await session.get(Customer, quote.customer_id)
     refreshed = 0
     skipped = 0
