@@ -27,6 +27,23 @@ def assignee_ref(owner_id):
     return cfg.oa_task_assignees.get(owner_id, reference)
 
 
+def followup_title(task):
+    # 仅从结构化关联识别来源，客户姓名和任务正文不出 CRM。
+    if task.source_business_type == "sample" and task.source_business_id:
+        return "打样跟进"
+    if task.quote_id:
+        return "报价跟进"
+    return "客户跟进"
+
+
+def matches_snapshot(task, data):
+    current = snapshot(task, data["revision"], data["object_ref"]["version"])
+    # 旧事件统一名为客户跟进，不能因展示文案变化补发或使历史链接失效。
+    if data.get("title") == "客户跟进":
+        current["title"] = data["title"]
+    return current == data
+
+
 def snapshot(task, revision, object_version):
     due = task.due_at
     if due and not due.tzinfo:
@@ -40,7 +57,7 @@ def snapshot(task, revision, object_version):
         scope_ref=cfg.oa_task_scope,
         status=STATUSES[task.status],
         source_status=task.status,
-        title="客户跟进",
+        title=followup_title(task),
         action_code="followup",
         route_key="crm.followup",
         due_at=due.isoformat(timespec="milliseconds") if due else None,
@@ -83,7 +100,7 @@ def capture(mapper, connection, task):
     old = previous["data"] if previous else None
     rev = old["revision"] if old else 0
     ver = old["object_ref"]["version"] if old else 0
-    if old and snapshot(task, rev, ver) == old:
+    if old and matches_snapshot(task, old):
         return
     data = snapshot(task, rev + 1, ver + 1)
     connection.execute(
@@ -129,7 +146,7 @@ async def lookup(task_id: int, request: Request, session: AsyncSession = Depends
     ):
         raise HTTPException(404)
     data = body["data"]
-    if not data["assignee_ref"] or snapshot(task, data["revision"], data["object_ref"]["version"]) != data:
+    if not data["assignee_ref"] or not matches_snapshot(task, data):
         raise HTTPException(409)
     return data
 

@@ -1,13 +1,13 @@
 # CRM 接入 OA 身份平台
 
-候选在 `codex/oa-v121-crm` 本地工作树，基线 `c966b37`。OA 维护统一绑定及应用授权，CRM 继续管理本地账号、部门落地、角色及业务数据范围。
+OA 维护统一绑定及应用授权，CRM 继续管理本地账号、部门落地、角色及业务数据范围。
 
 ## 建立绑定与切换
 
 - `GET /api/v1/auth/oa/identity-accounts` 在切换前即可用于核对 CRM 账号。本单企业 CRM 实例使用 `OA_INTEGRATION_SECRET`，与 OA 的 `CRM_INTEGRATION_SECRET` 配对。请求头为 `X-CRM-Timestamp`、`X-CRM-Signature`，使用 Unix 秒、90 秒容差及 HMAC-SHA256 十六进制签名，签名正文为 `oa-crm-identity-accounts-v1\n{timestamp}`，其中 `\n` 是换行。响应禁止缓存。
 - 返回 `data.accounts`，每条仅有 `id`（十进制字符串）、`name`、`username`、`department`（无则空串）、`active`。包含停用账号供核对。切换前在 OA 管理中心新建并核对绑定、分配应用授权。CRM 历史关联不导出、不导入，也不参与托管切换后的账号匹配。
 - `IDENTITY_PLATFORM_BINDINGS_ENABLED=false` 为 CRM 默认配置。两端在隔离环境确认账号和应用授权后，再一起切到托管模式。CRM 按普通 OIDC 客户端向 OA 的 `POST /api/v1/identity-platform/bindings/resolve/` 发送 `client_id` 与 `subject` 或 `account_id`，使用 `OA_SSO_SERVICE_TOKEN` 和 `X-Request-ID`。成功回包为 `subject, account_id, revision`。404 表示当前没有可用绑定。OA 不可用、服务鉴权失败或回包不合约时，CRM 返回 503，保留可重试的 CRM 会话。
-- 受管 OIDC 登录保存绑定修订。以后每次请求复核 OA 当前账号、修订、S05 登录态及本地活跃账号。解绑、换绑或修订变化返回 401。托管开启后只接受 OA OIDC。切换前签发的本地、钉钉、旧 OA 票据或未记录托管绑定修订的 OIDC 会话需走 OA 重新登录。此增量未新增 CRM 迁移。工作树原有迁移链中的历史解绑记录仅用于 CRM 旧模式兼容，不导入 OA 身份平台。
+- 受管 OIDC 登录保存绑定修订。以后每次请求复核 OA 当前账号、修订、S05 登录态及本地活跃账号。解绑、换绑或修订变化返回 401。受管绑定只控制身份匹配。仅开启 `OA_OIDC_REQUIRED` 才强制全员 OA 登录，保持关闭时保留独立登录和钉钉入口。员工只读另由 `OA_EMPLOYEE_VIEW_ENABLED` 控制，仅接受经受管绑定、S05 校验的 OA 登录会话。旧关联和独立登录均不能读取这组接口。此增量未新增 CRM 迁移。工作树原有迁移链中的历史解绑记录仅用于 CRM 旧模式兼容，不导入 OA 身份平台。
 
 ## 业务与内嵌界面
 
@@ -34,7 +34,7 @@ OA 原生客户端使用 `/api/v1/auth/oidc/start?embed=1&next=...`。CRM 将模
 | `POST /api/v1/auth/oa/exchange` 及旧 OA grant 会话 | 拒绝旧票据并要求 OA OIDC，前端先清理旧 CRM 会话，避免失败后继续使用其他员工的会话 |
 | 老钉钉审批人工核定、补发、同步、撤回 | 对历史钉钉来源禁止外部操作，保留 CRM 历史记录 |
 | `users.oa_user_id` 和 `OA_OIDC_BINDINGS` | 保留旧数据和关闭开关时的兼容。新账号目录不返回旧关联。托管态不读取旧关联来决定登录、模板或审批身份 |
-| 独立 CRM 钉钉扫码、账号密码 | 托管时停止签发和续期，独立浏览器入口也统一走 OA OIDC。未切换部署继续使用原配置 |
+| 独立 CRM 钉钉扫码、账号密码 | 仅在 OA_OIDC_REQUIRED 开启时强制统一登录。受管绑定或员工只读单独开启时，沿用原有登录方式 |
 | 历史审批中的钉钉人员编号 | 托管时保留当时快照和姓名，关闭按旧钉钉人员关联反填姓名 |
 
 仅使用本地隔离数据验证。本轮未提交、推送、部署或读取生产。

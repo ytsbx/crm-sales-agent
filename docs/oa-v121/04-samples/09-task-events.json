@@ -1,0 +1,234 @@
+[
+  {
+    "id": "c5a1e0e0-a683-49f1-b644-bf153656f182",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "open",
+      "task_id": "71",
+      "revision": 1,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "71",
+        "kind": "crm_task",
+        "version": 1
+      },
+      "result_ref": null,
+      "action_code": "followup",
+      "assignee_ref": "qa-a",
+      "source_status": "pending"
+    },
+    "time": "2026-12-16T08:14:43.881+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/71",
+    "specversion": "1.0",
+    "correlationid": "c5a1e0e0-a683-49f1-b644-bf153656f182",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "1abf8126-fbd0-4117-b003-11eb417b40fe",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "in_progress",
+      "task_id": "71",
+      "revision": 2,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "71",
+        "kind": "crm_task",
+        "version": 2
+      },
+      "result_ref": null,
+      "action_code": "followup",
+      "assignee_ref": "qa-a",
+      "source_status": "doing"
+    },
+    "time": "2026-12-16T08:14:43.884+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/71",
+    "specversion": "1.0",
+    "correlationid": "1abf8126-fbd0-4117-b003-11eb417b40fe",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "959f92d2-39b6-48a4-90fb-7f5f333ec611",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "done",
+      "task_id": "71",
+      "revision": 3,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "71",
+        "kind": "crm_task",
+        "version": 3
+      },
+      "result_ref": "task-71-r3",
+      "action_code": "followup",
+      "assignee_ref": "qa-a",
+      "source_status": "done"
+    },
+    "time": "2026-12-16T08:14:43.885+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/71",
+    "specversion": "1.0",
+    "correlationid": "959f92d2-39b6-48a4-90fb-7f5f333ec611",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "d0c47460-1fd6-4ecd-843b-326c45235a1d",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "open",
+      "task_id": "72",
+      "revision": 1,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "72",
+        "kind": "crm_task",
+        "version": 1
+      },
+      "result_ref": null,
+      "action_code": "followup",
+      "assignee_ref": "qa-a",
+      "source_status": "pending"
+    },
+    "time": "2026-12-16T08:14:43.887+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/72",
+    "specversion": "1.0",
+    "correlationid": "d0c47460-1fd6-4ecd-843b-326c45235a1d",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "976d91c6-ac6d-4b02-8777-e53e57931c4d",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "open",
+      "task_id": "72",
+      "revision": 2,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "72",
+        "kind": "crm_task",
+        "version": 2
+      },
+      "result_ref": null,
+      "action_code": "followup",
+      "assignee_ref": "qa-b",
+      "source_status": "pending"
+    },
+    "time": "2026-12-16T08:14:43.888+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/72",
+    "specversion": "1.0",
+    "correlationid": "976d91c6-ac6d-4b02-8777-e53e57931c4d",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "47013f8a-7a02-4d2b-8845-882599cb4a2a",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "done",
+      "task_id": "72",
+      "revision": 3,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "72",
+        "kind": "crm_task",
+        "version": 3
+      },
+      "result_ref": "task-72-r3",
+      "action_code": "followup",
+      "assignee_ref": "qa-b",
+      "source_status": "done"
+    },
+    "time": "2026-12-16T08:14:43.890+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/72",
+    "specversion": "1.0",
+    "correlationid": "47013f8a-7a02-4d2b-8845-882599cb4a2a",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "db8a94d4-6b05-4565-9310-e73238039dd8",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "open",
+      "task_id": "73",
+      "revision": 1,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "73",
+        "kind": "crm_task",
+        "version": 1
+      },
+      "result_ref": null,
+      "action_code": "followup",
+      "assignee_ref": "qa-a",
+      "source_status": "pending"
+    },
+    "time": "2026-12-16T08:14:43.891+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/73",
+    "specversion": "1.0",
+    "correlationid": "db8a94d4-6b05-4565-9310-e73238039dd8",
+    "datacontenttype": "application/json"
+  },
+  {
+    "id": "bba482ee-74ee-4d20-b5e3-bde321e9eaef",
+    "data": {
+      "title": "客户跟进",
+      "due_at": null,
+      "status": "cancelled",
+      "task_id": "73",
+      "revision": 2,
+      "route_key": "crm.followup",
+      "scope_ref": "sales",
+      "tenant_id": "demo",
+      "object_ref": {
+        "id": "73",
+        "kind": "crm_task",
+        "version": 2
+      },
+      "result_ref": "task-73-r2",
+      "action_code": "followup",
+      "assignee_ref": "qa-a",
+      "source_status": "cancelled"
+    },
+    "time": "2026-12-16T08:14:43.892+00:00",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "subject": "tasks/73",
+    "specversion": "1.0",
+    "correlationid": "bba482ee-74ee-4d20-b5e3-bde321e9eaef",
+    "datacontenttype": "application/json"
+  }
+]

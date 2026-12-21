@@ -26,6 +26,13 @@ from app.modules.user.model import User
 router = APIRouter(prefix="/product-code-applications", tags=["商品编码申请"])
 KIND = "product_code"
 CODE = "product-code-application"
+SUPPORTED_VERSION = 1
+
+
+def latest_template(templates):
+    return max((t for t in templates if t.get("code") == CODE), key=lambda t: t["version"], default=None)
+
+
 manage = Depends(require_permission("quote:manage"))
 
 
@@ -107,8 +114,8 @@ async def submit(inquiry_id: int, files: list[UploadFile], metadata: str = Form(
         templates = await client.list_templates(identity)
     except client.OaError as exc:
         raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初 OA 商品编码申请模板，请稍后重试", 502) from exc
-    template = max((t for t in templates if t["code"] == CODE), key=lambda t: t["version"], default=None)
-    if not template or template["version"] != 1:
+    template = latest_template(templates)
+    if not template or template["version"] != SUPPORTED_VERSION:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "OA 商品编码申请模板不可用或版本已变化，请联系管理员", 409)
     person = template.get("applicant") or {}
     if not person.get("id") or not person.get("department_id"):

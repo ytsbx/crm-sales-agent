@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天初 CRM · 订单中心评审</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;color:#142746;background:#eaf0f8;font-variant-numeric:tabular-nums;--blue:#1758da;--muted:#596d88}
+button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0;font-weight:600}button:hover{filter:brightness(.91)}button:focus-visible,input:focus-visible{outline:3px solid #71b2ff}svg{width:20px;height:20px;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+header,.row,nav,.search,.product,.choice,footer{display:flex;align-items:center;gap:10px}.row,header,footer{justify-content:space-between}header{background:white;padding:15px max(calc((100% - 958px)/2),24px);border-bottom:1px solid #dbe3ee}
+.brand{font-size:17px;font-weight:750;display:flex;gap:10px;align-items:center}.logo{background:var(--blue);color:white;width:33px;height:33px;border-radius:10px;display:grid;place-items:center}.logo svg{width:24px;height:24px}
+nav{gap:3px;background:#edf2f9;border-radius:11px;padding:4px}nav button{padding:7px 15px;border-radius:8px;color:var(--muted)}nav .active{background:white;color:var(--blue);box-shadow:0 2px 4px #20446717}
+.small,small{font-size:12px;color:var(--muted)}.link{color:var(--blue)}main{display:grid;max-width:990px;margin:auto;grid-template-columns:repeat(2,minmax(0,1fr));padding:26px 16px;gap:34px}
+.choice{margin-bottom:14px}.choice strong{font-size:19px}.choice i{display:grid;place-items:center;background:#d9e6fe;color:#174eb8;font:bold 15px system-ui;border-radius:10px;width:34px;height:34px}.choice button{margin-left:auto;padding:6px;color:var(--blue)}
+.screen{border:1px solid #d3deec;border-radius:24px;background:#f5f8fd;overflow:hidden;box-shadow:0 14px 35px #14386f0c}
+.top{background:white;padding:18px 19px 15px;border-bottom:1px solid #e4eaf2}.title{font-size:21px;letter-spacing:.02em;font-weight:720}.demo{border-radius:6px;color:#526783;background:#eef2f8;font-size:12px;padding:3px 8px}
+.inside{padding:16px}.search{background:white;border:1px solid #dbe4f1;border-radius:12px;padding:4px 6px 4px 13px;color:#627899}.search input{flex:1;min-width:0;border:0;background:none;padding:8px 0;font-size:14px;color:#142746}.search button{color:var(--blue);padding:7px 10px}.section{display:flex;justify-content:space-between;margin:18px 2px 10px;font-weight:650;align-items:center}.section small{font-weight:400}
+.card{background:white;border:1px solid #dfe7f2;border-radius:16px;box-shadow:0 4px 14px #17387206;overflow:hidden}.pad{padding:16px}.order{font-size:14px;font-weight:680;letter-spacing:.03em}.state{color:#8e5303;background:#fff3d9;font-size:12px;padding:4px 10px;border-radius:20px;font-weight:600}
+.product{margin:14px 0 17px;gap:12px}.photo{width:78px;height:78px;overflow:hidden;border:1px solid #e2e9f3;border-radius:12px;flex-shrink:0}.photo img{width:100%;display:block;transform:translateY(-7%) scale(1.18)}.name{font-size:17px;font-weight:700}.product small{display:block;margin-top:3px}.qr{margin-left:auto;background:white;color:var(--blue);font-size:11px;flex-shrink:0}.qr img{display:block;width:58px;padding:4px;image-rendering:pixelated}
+.progress{padding:13px 14px;background:#eff5ff;border-radius:12px}.progress strong{font-size:24px;color:var(--blue);line-height:1.25}.track{height:7px;background:#d5e3fa;border-radius:10px;margin:10px 0}.track div{height:100%;background:var(--blue);width:0}
+.numbers,.facts{display:grid;grid-template-columns:repeat(3,1fr);margin-top:16px}.numbers div{border-right:1px solid #e4eaf2;text-align:center}.numbers div:last-child{border:0}.numbers strong{display:block;font-size:20px}.numbers div:nth-child(2) strong{color:var(--blue)}
+.action{width:100%;border-top:1px solid #e7ecf4;padding:13px;color:var(--blue)}.action svg{width:16px}.details{border-top:1px dashed #d3dfed;padding:15px 17px 0}.facts{grid-template-columns:1fr 1fr;gap:13px;margin:12px 0 16px}.facts span{display:block;font-weight:600}.details h3{font-size:14px;margin:0}.line{border-top:1px solid #edf1f6;padding:10px 0}.line b{font-size:13px}
+.hero{display:flex;text-align:left;align-items:center;color:white;width:100%;gap:14px;background:linear-gradient(118deg,#1242b5,#246bf1);border-radius:16px;padding:21px 18px;margin-bottom:14px;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;right:-59px;top:-92px;width:196px;height:196px;border:1px solid #ffffff27;box-shadow:0 0 0 24px #ffffff0b,0 0 0 48px #ffffff0b;border-radius:50%}.hero strong{display:block;font-size:20px}.hero small{color:#e0ebff;font-weight:400}.hero>svg{margin-left:auto}.scan{border-radius:15px;background:#ffffff20;width:54px;height:54px;display:grid;place-items:center}.scan svg{width:33px;height:33px}
+footer{padding:15px 3px 1px;font-size:12px;color:var(--muted)}dialog{padding:22px;width:min(350px,92%);border:none;color:inherit;border-radius:20px;text-align:center}dialog::backdrop{background:#10284b80;backdrop-filter:blur(3px)}dialog img{width:205px;padding:16px;image-rendering:pixelated}dialog h2{margin:0;font-size:19px}.primary{background:var(--blue);color:white;width:100%;border-radius:11px;padding:11px;margin-top:15px}.back{color:var(--blue);padding:5px 0 14px}.message{text-align:center;padding:37px 12px}.message button{display:block;margin:16px auto 0}.single{grid-template-columns:1fr;max-width:580px}.single .screen{font-size:16px}.single .choice button{display:none}[hidden]{display:none!important}
+@media(max-width:850px){main,.single{display:block;max-width:540px;padding:0}.choice,#both,.brand,.project{display:none}header{padding:9px 14px;justify-content:center}nav{width:100%}nav button{flex:1;padding:7px 0}.screen{border-radius:0;border:0;min-height:calc(100dvh - 62px)}.inside{padding:13px}.search input{font-size:16px}.single .screen{font-size:14px}}
+@media(max-width:370px){.inside{padding:9px}.pad{padding:12px}.photo{width:55px;height:55px}.name{font-size:15px}.product{gap:7px}.hero{padding:17px 12px}.numbers strong{font-size:18px}}
+@media(min-width:851px) and (max-height:960px){
+main{padding:14px 16px}.choice{margin-bottom:9px}header{padding-block:9px}
+.top{padding:10px 16px}.inside{padding:12px}.hero{padding:12px 16px;margin-bottom:10px}
+.pad{padding:13px}.section{margin:10px 2px 7px}.product{margin:10px 0}.action{padding:10px}.numbers{margin-top:10px}footer{padding-top:9px}}
+@media(min-width:851px) and (max-height:800px){.hero{padding:7px 14px}.scan{width:43px;height:43px}.progress{padding:8px 12px}.product{margin:6px 0}.photo{width:68px;height:68px}.numbers strong{font-size:18px}.section{margin:6px 0}.top{padding:7px 16px}.pad{padding:10px 13px}}
+</style>
+<header><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M3 6h16l2 3M9 6v12h5m6-5a4 4 0 1 0 0 5" stroke-width="2.6"/></svg></span>天初 CRM <small>订单中心评审</small></div>
+<nav><button id="both" data-view="both">并排对比</button><button data-view="a">A · 列表展开</button><button data-view="b">B · 扫码选单</button></nav>
+<button class="project link" id="full">全屏演示</button></header>
+<main><section id="a"></section><section id="b"></section></main>
+<dialog id="popup" aria-labelledby="dlgtitle"></dialog>
+<script>
+const $=q=>document.querySelector(q)
+const paths={search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',scan:'M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4m0 8v4a1 1 0 0 1-1 1h-4M8 21H4a1 1 0 0 1-1-1v-4M3 12h18M7 8v8m4-8v8m5-8v8',right:'M9 5l7 7-7 7',down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',left:'M15 5l-7 7 7 7'}
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
+const code='MES:1:ORD:86d2c784-a356-409b-84b3-78de947e1201',num='SO-20261215-001'
+const state={a:{open:false},b:{open:false}}
+const mobile=matchMedia('(max-width:850px)')
+function layout(){
+ const view=location.hash==='#b'?'b':location.hash==='#a'||mobile.matches?'a':'both'
+ for(const id of ['a','b']) $('#'+id).hidden=view!=='both'&&view!==id
+ $('main').classList.toggle('single',view!=='both')
+ document.querySelectorAll('nav button').forEach(btn=>{btn.classList.toggle('active',btn.dataset.view===view);btn.setAttribute('aria-pressed',btn.dataset.view===view)})
+}
+function card(open,isB){
+ return `<article class="card"><div class="pad">
+ <div class="row"><span class="order">${num}</span><span class="state">待排产</span></div>
+ <div class="product"><button class="photo" data-act="photo" aria-label="查看产品图"><img src="pump.jpg" alt="绿色针式充气泵"></button>
+ <div><div class="name">针式充气泵</div><small>绿色 · 标准款 · 0010102</small><small>青禾户外（示例）</small></div>
+ <button class="qr" data-act="qr"><img src="order.png" alt="放大订单码">订单码</button></div>
+ <div class="progress"><div class="row"><b>合格入库进度</b><strong>0%</strong></div><div class="track" role="progressbar" aria-label="合格入库" aria-valuenow="0"><div></div></div>
+ <div class="row small"><span>0 / 1,000 件</span><span>生产批号 · 待分批</span></div></div>
+ <div class="numbers"><div><small>订单量（件）</small><strong>1,000</strong></div><div><small>需生产</small><strong>700</strong></div><div><small>待发货</small><strong>1,000</strong></div></div>
+ <div class="row small" style="margin-top:16px"><span>交期 2026-12-28</span><span>跟单人 · 陈宁</span></div></div>
+ ${open?`<div class="details"><div class="row"><h3>01　供货明细</h3><small>一厂 · 共 1 行</small></div>
+ <div class="facts">${[['工厂应交','1,000 件'],['外仓供货','0 件'],['工厂现货','300 件'],['需生产','700 件'],['待分配','0 件'],['工序进度','待排产']].map(([k,v])=>`<div><small>${k}</small><span>${v}</span></div>`).join('')}</div>
+ <div class="line row"><b>发运与签收</b><small>已发 0 件 · 实签 0 件</small></div>
+ <div class="line row"><b>发运批次与物流</b><small>尚未发运</small></div>
+ <div class="line row"><b>签收差额</b><small>未发运，暂不计算</small></div>
+ <div class="line small">聚水潭订单 · MES 生产进度（模拟）</div></div>`:''}
+ <button class="action" data-act="toggle" aria-expanded="${open}">${isB?(open?'返回查单':'查看订单详情'):(open?'收起明细':'展开供货与履约明细')} ${icon(isB?(open?'left':'right'):open?'up':'down')}</button></article>`
+}
+function render(id){
+ const b=id==='b',s=state[id],detail=b&&s.open
+ $('#'+id).innerHTML=`<div class="choice"><i>${id.toUpperCase()}</i><strong>${b?'扫码或选单':'列表直接展开'}</strong><button data-view="${id}">单独展示 ↗</button></div>
+ <div class="screen"><div class="top row"><span class="title">${detail?'订单详情':b?'查找订单':'销售订单'}</span><span class="demo">只读演示</span></div>
+ <div class="inside">${detail?`<button class="back" data-act="toggle">${icon('left')} 返回查单</button>`:`
+ ${b?`<button class="hero" data-act="scan"><span class="scan">${icon('scan')}</span><span><strong>模拟扫码</strong><small>识别订单码或生产批号码</small></span>${icon('right')}</button>`:''}
+ <form class="search">${icon('search')}<input type="search" aria-label="搜索订单" placeholder="订单号、商品或客户" autocomplete="off"><button>查询</button></form>
+ <div class="section">${s.q?'查询结果':b?'最近查看':'待履约订单'}<small>${s.miss?0:1} 笔</small></div>`}
+ ${s.miss?`<div class="card message">未找到匹配的订单<button class="link" data-act="reset">查看全部样单</button></div>`:card(s.open,b)}
+ <footer><span>截至 2026-12-15 10:30</span><button class="link" data-act="reset">重置演示</button></footer></div></div>`
+ if(!detail)$('#'+id+' input').value=s.q||''
+}
+const dlg=$('#popup')
+function modal(act){
+ const scan=act==='scan',photo=act==='photo'
+ dlg.innerHTML=`<div class="row"><h2 id="dlgtitle">${scan?'模拟扫码':photo?'针式充气泵':'订单二维码'}</h2><button style="font-size:22px;width:34px" aria-label="关闭" data-act="close">×</button></div>
+ <img src="${photo?'pump.jpg':'order.png'}" alt="${photo?'产品原图':'演示订单码'}"><div>${photo?'绿色 · 标准款':num}</div>
+ ${scan?`<button class="primary" data-act="success">模拟识别订单码</button><div class="row" style="padding:17px 7px 0"><button data-act="bad">错码</button><button data-act="denied">无权限</button><button data-act="changed">原单已变更</button></div><div role="status" style="color:#a34804;margin-top:12px"></div>`:`<p class="small">${photo?'商品编码 0010102':'演示码只含样单标识，不连接生产系统'}</p>`}`
+ dlg.showModal()
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('button');if(!btn)return
+ if(btn.dataset.view){location.hash=btn.dataset.view;layout();return}
+ const act=btn.dataset.act,id=btn.closest('section')?.id
+ if(['scan','qr','photo'].includes(act))return modal(act)
+ if(act==='close')return dlg.close()
+ if(act==='success'){dlg.close();state.b={open:true};render('b');window.scrollTo(0,0);return}
+ if(['bad','denied','changed'].includes(act)){$('#popup [role=status]').textContent={bad:'无法识别，请重新扫描订单码。',denied:'无查看权限，请联系负责人。',changed:'原单已更新，请返回重新查询。'}[act];return}
+ if(!id||!act)return
+ if(act==='toggle')state[id].open=!state[id].open
+ if(act==='reset')state[id]={open:false}
+ render(id)
+ if(id==='b'||!state[id].open)window.scrollTo(0,0)
+})
+document.addEventListener('submit',e=>{
+ e.preventDefault();const id=e.target.closest('section').id,q=e.target.querySelector('input').value.trim()
+ const hit=[num,'针式充气泵','青禾户外','0010102','绿色','标准款',code].some(v=>v.toLowerCase().includes(q.toLowerCase()))
+ state[id]={q,miss:!hit,open:id==='b'&&!!q&&hit};render(id)
+})
+$('#full').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()}
+document.onfullscreenchange=()=>$('#full').textContent=document.fullscreenElement?'退出全屏':'全屏演示'
+window.onhashchange=layout;mobile.onchange=layout;render('a');render('b');layout()
+</script>
+</html>

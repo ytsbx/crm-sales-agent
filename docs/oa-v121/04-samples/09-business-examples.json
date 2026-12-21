@@ -1,0 +1,170 @@
+{
+  "notice": "合成场景，非实测接口。仅 metrics_200 和 comparisons_200 数组中的单个元素示范公共响应。指标编码待登记。",
+  "internal_checks": [
+    {
+      "order": "900",
+      "shipments": 2,
+      "due": "236.00",
+      "jst_paid": "100.00",
+      "outstanding": "136.00",
+      "customer_name": null
+    },
+    {
+      "order": "100",
+      "shipment": "10",
+      "owner": 8,
+      "gross_profit_verified": "68.00"
+    }
+  ],
+  "metrics_200": [
+    {
+      "tenant_id": "demo-co",
+      "metric_code": "gross_profit_verified",
+      "rule_version": 1,
+      "entity_ref": "owner-8",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": "68.00",
+      "unit": "CNY",
+      "status": "complete",
+      "reason": null,
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [
+        "fact-0"
+      ],
+      "correction_of": null,
+      "result_id": "M-0"
+    },
+    {
+      "tenant_id": "demo-co",
+      "metric_code": "gross_profit_verified",
+      "rule_version": 1,
+      "entity_ref": "owner-9",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": null,
+      "unit": "CNY",
+      "status": "pending_review",
+      "reason": "成本待核",
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [],
+      "correction_of": null,
+      "result_id": "M-1"
+    },
+    {
+      "tenant_id": "demo-co",
+      "metric_code": "cash_received",
+      "rule_version": 1,
+      "entity_ref": "owner-10",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": null,
+      "unit": "CNY",
+      "status": "missing",
+      "reason": "缺到账凭证",
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [],
+      "correction_of": null,
+      "result_id": "M-2"
+    },
+    {
+      "tenant_id": "demo-co",
+      "metric_code": "sales_net",
+      "rule_version": 1,
+      "entity_ref": "owner-11",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": "0.00",
+      "unit": "CNY",
+      "status": "complete",
+      "reason": null,
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [
+        "fact-3"
+      ],
+      "correction_of": null,
+      "result_id": "M-3"
+    }
+  ],
+  "comparisons_200": [
+    {
+      "quote_ref": "demo-0",
+      "base_version": 1,
+      "current_version": 2,
+      "revision": 1,
+      "comparable": true,
+      "reason": null,
+      "base": {
+        "item_ref": "A",
+        "version": 1,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "件",
+        "material_per_unit": null,
+        "unit_cost": "10.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "qa-1"
+        ]
+      },
+      "current": {
+        "item_ref": "A",
+        "version": 2,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "件",
+        "material_per_unit": null,
+        "unit_cost": "11.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "qa-2"
+        ]
+      },
+      "as_of": "2026-12-16T10:00:00+08:00"
+    },
+    {
+      "quote_ref": "demo-1",
+      "base_version": 1,
+      "current_version": 2,
+      "revision": 1,
+      "comparable": false,
+      "reason": "单位不同且无换算依据",
+      "base": {
+        "item_ref": "A",
+        "version": 1,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "件",
+        "material_per_unit": null,
+        "unit_cost": "10.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "qa-1"
+        ]
+      },
+      "current": {
+        "item_ref": "A",
+        "version": 2,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "箱",
+        "material_per_unit": null,
+        "unit_cost": "11.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "qa-2"
+        ]
+      },
+      "as_of": "2026-12-16T10:00:00+08:00"
+    }
+  ],
+  "scenarios": [
+    "无历史时不发起双版本请求",
+    "无底价授权且可能泄漏成本时建议对象级拒绝，不返回成本对象",
+    "超出员工范围拒绝读取"
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "notice": "仅为结构核验的合成响应，指标编码和期间边界未签认，不可作为已开放接口或真实账单",
+  "metrics": [
+    {
+      "tenant_id": "demo",
+      "metric_code": "gross_profit_verified",
+      "rule_version": 1,
+      "entity_ref": "employee-8",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": "68.00",
+      "unit": "CNY",
+      "status": "complete",
+      "reason": null,
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [
+        "ref-demo"
+      ],
+      "correction_of": null,
+      "result_id": "demo-1"
+    },
+    {
+      "tenant_id": "demo",
+      "metric_code": "sales_net",
+      "rule_version": 1,
+      "entity_ref": "employee-8",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": "0.00",
+      "unit": "CNY",
+      "status": "complete",
+      "reason": null,
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [
+        "ref-demo"
+      ],
+      "correction_of": null,
+      "result_id": "demo-2"
+    },
+    {
+      "tenant_id": "demo",
+      "metric_code": "cash_received",
+      "rule_version": 1,
+      "entity_ref": "employee-8",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": null,
+      "unit": "CNY",
+      "status": "missing",
+      "reason": "missing_receipt",
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [],
+      "correction_of": null,
+      "result_id": "demo-3"
+    },
+    {
+      "tenant_id": "demo",
+      "metric_code": "gross_profit_verified",
+      "rule_version": 1,
+      "entity_ref": "employee-8",
+      "period_start": "2026-12-08",
+      "period_end": "2026-12-09",
+      "value": null,
+      "unit": "CNY",
+      "status": "pending_review",
+      "reason": "missing_freight",
+      "as_of": "2026-12-16T10:00:00+08:00",
+      "evidence_refs": [],
+      "correction_of": null,
+      "result_id": "demo-4"
+    }
+  ],
+  "comparisons": [
+    {
+      "quote_ref": "demo-1",
+      "base_version": 1,
+      "current_version": 2,
+      "revision": 2,
+      "comparable": true,
+      "reason": null,
+      "base": {
+        "item_ref": "sku-a",
+        "version": 1,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "件",
+        "material_per_unit": null,
+        "unit_cost": "10.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "estimate-1"
+        ]
+      },
+      "current": {
+        "item_ref": "sku-a",
+        "version": 2,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "件",
+        "material_per_unit": null,
+        "unit_cost": "11.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "estimate-2"
+        ]
+      },
+      "as_of": "2026-12-16T10:00:00+08:00"
+    },
+    {
+      "quote_ref": "demo-2",
+      "base_version": 1,
+      "current_version": 2,
+      "revision": 2,
+      "comparable": false,
+      "reason": "unit_mismatch",
+      "base": {
+        "item_ref": "sku-a",
+        "version": 1,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "件",
+        "material_per_unit": null,
+        "unit_cost": "10.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "estimate-1"
+        ]
+      },
+      "current": {
+        "item_ref": "sku-a",
+        "version": 2,
+        "lot_ref": null,
+        "basis": "estimate",
+        "unit": "箱",
+        "material_per_unit": null,
+        "unit_cost": "11.00",
+        "currency": "CNY",
+        "tax_mode": "TAX_EXCLUSIVE",
+        "evidence_refs": [
+          "estimate-2"
+        ]
+      },
+      "as_of": "2026-12-16T10:00:00+08:00"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ from app.modules.analytics.planning_router import router as sales_planning_route
 from app.modules.agent.router import router as agent_router
 from app.modules.oa.approval_read_router import router as oa_approval_read_router
 from app.modules.oa.archive_access import configure_archive_access, router as oa_archive_router
+from app.modules.oa.employee_view import router as oa_employee_router
 from app.modules.oa.metric_router import router as oa_metrics_router
 from app.modules.oa.tasks import router as oa_tasks_router
 from app.modules.auth.router import router as auth_router
@@ -153,7 +154,7 @@ app.add_middleware(
 @app.middleware("http")
 async def protect_approval_read_responses(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(f"{settings.api_prefix}/oa/approval-read/"):
+    if request.url.path.startswith((f"{settings.api_prefix}/oa/approval-read/", f"{settings.api_prefix}/oa/employee/")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
     return response
@@ -162,6 +163,7 @@ async def protect_approval_read_responses(request: Request, call_next):
 register_exception_handlers(app)
 
 app.include_router(oa_tasks_router)
+app.include_router(oa_employee_router, prefix=settings.api_prefix)
 app.include_router(oa_metrics_router)
 app.include_router(oa_archive_router)
 app.include_router(oa_approval_read_router, prefix=settings.api_prefix)
