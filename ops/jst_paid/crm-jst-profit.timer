@@ -1,0 +1,11 @@
+[Unit]
+Description=CRM daily supply profit reconciliation
+
+[Timer]
+OnCalendar=*-*-* 05:12:00 Asia/Shanghai
+Persistent=false
+AccuracySec=1s
+Unit=crm-jst-profit.service
+
+[Install]
+WantedBy=timers.target

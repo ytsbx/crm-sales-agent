@@ -1,0 +1,106 @@
+// Group + leaf are both essential: 发货前退款 and 发货后退款 repeat the same labels.
+function readEvidence() {
+  const [header, body] = document.querySelectorAll('table')
+  const [top, leaves] = Array.from(header.rows, r => Array.from(r.cells))
+  const norm = s => s.replace(/\s/g, '').replaceAll('（','(').replaceAll('）',')').replaceAll('：',':')
+  let pos = 0
+  const keys = []
+  for (const group of top) {
+    const title = norm(group.innerText)
+    if (group.rowSpan === 2 && group.colSpan === 1) keys.push(title)
+    else if (group.rowSpan === 1) {
+      for (let i = 0; i < group.colSpan; i++) {
+        const leaf = leaves[pos++]
+        if (leaf?.colSpan !== 1) throw Error('report leaf layout')
+        keys.push(title + '/' + norm(leaf.innerText))
+      }
+    } else throw Error('report group layout')
+  }
+  const unique = key => keys.indexOf(key) === keys.lastIndexOf(key) ? keys.indexOf(key) : -1
+  if (pos !== leaves.length || unique('线上单号') < 0 || unique('内部单号') < 0) throw Error('report identity')
+  const fields = {
+    netSales:'订单利润/销售金额(扣退)', salesCost:'订单利润/销售成本(扣退)', gross:'订单利润/毛利额',
+    adjustment:'订单利润/其中:手动调整收入', expenses:'订单利润/订单费用', operatingProfit:'订单利润/经营利润',
+    freightIncome:'订单数据/运费收入', shippedCost:'订单数据/实发成本', shippedQty:'订单数据/实发数量',
+    refund:'退款合计/退款金额合计', refundCost:'退款合计/退款成本合计',
+    returnedQty:'发货后退款/退回数量', returnedCost:'发货后退款/退回成本', postRefund:'发货后退款/退款金额',
+    preRefund:'发货前退款/退款金额', packaging:'订单费用/包材费(自动匹配)',
+    estimatedFreight:'订单费用/快递费(自动匹配)', billExpense:'订单费用/账单费用(自动匹配)',
+    manualExpense:'订单费用/人工维护'
+  }
+  return Array.from(body.rows, row => {
+    const cells = Array.from(row.cells)
+    if (cells.length !== keys.length || cells.some(c => c.colSpan !== 1 || c.rowSpan !== 1)) throw Error('report alignment')
+    const value = k => cells[unique(k)]?.innerText.trim()
+    const item = {ref:value('线上单号'), oid:value('内部单号'), type:value('订单类型')}
+    for (const [name, key] of Object.entries(fields)) {
+      const s = value(key)
+      item[name] = s && /^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s) ? s.replaceAll(',','') : null
+    }
+    return item
+  })
+}
+
+function validate({start,end,orders}) {
+  const date = s => /^\d{4}-\d\d-\d\d$/.test(s) && new Date(s).toISOString().slice(0,10) === s
+  if (!date(start) || !date(end) || start > end || Date.parse(end)-Date.parse(start)>30*86400000 ||
+      !Array.isArray(orders) || !orders.length || orders.length>25 ||
+      orders.some(o => !/^[1-9]\d{0,17}$/.test(o.oid) || !/^[A-Za-z0-9_-]{2,100}$/.test(o.tracking)) ||
+      ['oid','tracking'].some(k => new Set(orders.map(o => o[k])).size !== orders.length)) throw Error('scope')
+}
+
+function matched(orders, rows) {
+  const wanted = new Map(orders.map(o => [o.oid, o.offline === true]))
+  return rows.filter(r => wanted.has(r.oid) && r.type &&
+    r.type.split(',').includes('供销Plus') === !wanted.get(r.oid) &&
+    /^[A-Za-z0-9_.-]{1,100}$/.test(r.ref) && rows.filter(a => a.oid === r.oid).length === 1)
+}
+
+async function query(page, batch) {
+  validate(batch)
+  const {start,end,orders} = batch
+  await page.goto('https://ss.erp321.com/profit-report/order-profit',{waitUntil:'domcontentloaded'})
+  const dates = [['开始日期',start],['结束日期',end]]
+  for (const [ph,v] of dates) {
+    const field = page.getByPlaceholder(ph).first()
+    await field.click()
+    await field.fill(v)
+    await field.press('Enter')
+    await page.waitForTimeout(350)
+  }
+  await page.getByText('高级筛选',{exact:true}).first().click()
+  const tracks = orders.map(o=>o.tracking).join(',')
+  const input = page.locator('#lIds')
+  await input.fill(tracks)
+  await input.press('Tab')
+  await page.keyboard.press('Escape')
+  if (await input.isVisible()) await page.mouse.click(16,145)
+  for (const [ph,v] of dates) {
+    if (await page.getByPlaceholder(ph).first().inputValue() !== v) throw Error('dates')
+  }
+  if (await input.inputValue() !== tracks || await page.locator('#idType').inputValue()) throw Error('filter')
+  await page.getByRole('button',{name:/^查\s*询$/}).first().click()
+  await page.waitForFunction(() => {
+    const table = document.querySelectorAll('table')[1]
+    return table?.rows[0]?.cells.length > 10 && !document.querySelector('.ant-spin-spinning')
+  },null,{timeout:35000})
+  const rows = await page.evaluate(readEvidence)
+  if (rows.length > orders.length || await page.locator('.ant-pagination-next:not(.ant-pagination-disabled)').count())
+    throw Error('incomplete')
+  return matched(orders,rows)
+}
+
+module.exports = {readEvidence, validate, matched, query}
+if (require.main === module) (async()=>{
+  const batch = JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+  validate(batch)
+  const {chromium} = require('/opt/crm-jst-browser-login/playwright')
+  const ctx = await chromium.launchPersistentContext('/var/lib/crm-jst-browser/profile',{
+    executablePath:'/usr/bin/google-chrome',headless:true,chromiumSandbox:true,
+    acceptDownloads:false,viewport:{width:1600,height:950}})
+  try {
+    const page = await ctx.newPage()
+    page.setDefaultTimeout(11000)
+    console.log(JSON.stringify(await query(page,batch)))
+  } finally { await ctx.close() }
+})().catch(()=>{console.error('聚胜算供销报表未通过核对');process.exitCode=1})

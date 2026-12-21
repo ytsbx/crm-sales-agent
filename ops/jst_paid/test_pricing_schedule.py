@@ -25,7 +25,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.session.scalars = AsyncMock(return_value=list(range(200)))
         self.session.commit = AsyncMock()
         self.session.rollback = AsyncMock()
-        self.session.execute = AsyncMock(return_value=[(i, True, False) for i in range(200)])
+        self.session.execute = AsyncMock(return_value=[(i, True, False, False) for i in range(200)])
         modules['app.modules.order.distribution_evidence'].ingest = AsyncMock(return_value=[1])
         self.enterContext(patch.dict(sys.modules, modules))
         spec = importlib.util.spec_from_file_location('pricing', Path(__file__).with_name('pricing.py'))
@@ -35,6 +35,48 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         p.time = Mock()
         p.time.monotonic.return_value = 0
         p.time.time.return_value = 1080
+
+    async def test_proxy_verified_only_and_partial_retry(self):
+        p = self.p
+        self.session.execute.return_value = [(i, True, False, i < 3) for i in range(1,6)]
+        (self.folder/'pricing-retry.json').write_text('[[1,2,3,4,5]]')
+        p.verified_proxy_ids = AsyncMock(return_value={1})
+        p.asyncio.to_thread.side_effect = [p.ScopeMismatch('部分', {2,4}), (Mock(), []), (Mock(), [])]
+        await p.refresh(self.db.SessionLocal, False, 675)
+        p.verified_proxy_ids.assert_awaited_once_with(self.session,[1,2])
+        self.assertEqual([c.args[1] for c in p.asyncio.to_thread.await_args_list],
+                         [[2,3,4,5], [2,4], [3,5]])
+        self.assertEqual(self.session.commit.await_count, 2)
+
+    def test_partial_scope_strict(self):
+        for raw in ('1,1','1,3','1,2','1x',''):
+            self.assertFalse(self.p.partial_ids('CRM_SCOPE_PARTIAL:'+raw, [1,2]))
+        self.assertEqual(self.p.partial_ids('CRM_SCOPE_PARTIAL:2', [1,2]), {2})
+
+    def test_proxy_requires_full_price_and_physical_match(self):
+        from types import SimpleNamespace
+        from decimal import Decimal
+        ship = SimpleNamespace(shop_id='8', raw={'items':[{'sku_id':'A','qty':8}]})
+        item = dict(sku='kit', quantity='1', price='11.55')
+        api = dict(status='Sent', shop_id='8', items=[item,item], freight='0', amount='23.1', is_split=True)
+        kits = {'kit':{'A':4}}
+        def check(**updates):
+            return self.p.proxy_matches(ship, {**api, **updates}, kits)
+        with patch.dict(sys.modules, {
+            'app.modules.order.jst_paid':SimpleNamespace(paid_value=lambda v:Decimal(v) if v is not None else None),
+            'app.modules.analytics.distribution_prices':SimpleNamespace(
+                distribution_rates=lambda rows:{} if rows[0].get('gift') else {'kit':[Decimal('11.55')]})}):
+            self.assertTrue(check())
+            ship.raw['items'][0]['combine_sku_id'] = 'other'
+            self.assertFalse(check())
+            ship.raw['items'][0]['combine_sku_id'] = 'kit'
+            self.assertTrue(check())
+            self.assertFalse(check(currency='USD'))
+            self.assertFalse(check(amount='24'))
+            self.assertFalse(check(items=[item,dict(item,gift=True)]))
+            self.assertFalse(check(items=[item,dict(item,price=None)]))
+            kits['kit']['A'] = 3
+            self.assertFalse(check())
 
     def test_beijing_freight_hours(self):
         from datetime import datetime, timezone
@@ -179,6 +221,26 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
             proc.run.assert_called_once()
             p.time.sleep.assert_called_once_with(15)
 
+    def test_busy_only_retries_launch(self):
+        p = self.p
+        with patch.object(p, 'subprocess') as proc:
+            proc.run.side_effect = [Mock(returncode=1, stderr='CRM_PROFILE_BUSY\n'),
+                                    Mock(returncode=1, stderr='服务器未按时收到文件')]
+            with self.assertRaisesRegex(RuntimeError, '未通过检查'):
+                p.export([42], 675)
+            self.assertEqual(proc.run.call_count, 2)
+            self.assertEqual(p.check_capacity.call_count, 2)
+            p.time.sleep.assert_called_once_with(5)
+
+    def test_busy_ends_before_deadline(self):
+        p = self.p
+        for deadline, count in [(254, 1), (675, 7)]:
+            with patch.object(p, 'subprocess') as proc:
+                proc.run.return_value = Mock(returncode=1, stderr='CRM_PROFILE_BUSY')
+                with self.assertRaisesRegex(RuntimeError, '仍被占用'):
+                    p.export([42], deadline)
+                self.assertEqual(proc.run.call_count, count)
+
     def test_no_browser_start_if_short_on_time_or_unsafe(self):
         p = self.p
         with patch.object(p, "subprocess") as proc:
@@ -190,7 +252,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
             proc.run.assert_not_called()
 
     async def test_recent_and_backlog_share_the_slot_even_with_cooldown(self):
-        self.session.execute.return_value = [(i, i < 150, False) for i in range(200)]
+        self.session.execute.return_value = [(i, i < 150, False, False) for i in range(200)]
         (self.folder / 'pricing-position.json').write_text('{"0":9999,"150":9999}')
         await self.p.refresh(self.db.SessionLocal, False, 675)
         batches = [c.args[1] for c in self.p.asyncio.to_thread.await_args_list]
@@ -199,14 +261,14 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(sum(batches, [])), set(range(1, 101)) | set(range(151, 171)))
 
     async def test_backlog_uses_free_capacity(self):
-        self.session.execute.return_value = [(i, i < 3, False) for i in range(200)]
+        self.session.execute.return_value = [(i, i < 3, False, False) for i in range(200)]
         await self.p.refresh(self.db.SessionLocal, False, 675)
         self.assertEqual(sum([c.args[1] for c in self.p.asyncio.to_thread.await_args_list], []),
                          list(range(120)))
 
     async def test_scope_failure_splits_without_blocking_later_batches(self):
         p = self.p
-        self.session.execute.return_value = [(i, i < 20, False) for i in range(40)]
+        self.session.execute.return_value = [(i, i < 20, False, False) for i in range(40)]
         def export(fn, keys, deadline):
             if 3 in keys:
                 raise p.ScopeMismatch('未找到：指定订单的结果数')
@@ -221,7 +283,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
 
     async def test_scope_mismatch_separates_split_children_before_bisection(self):
         p = self.p
-        self.session.execute.return_value = [(i, True, i in {4,5,6}) for i in range(1,21)]
+        self.session.execute.return_value = [(i, True, i in {4,5,6}, False) for i in range(1,21)]
         p.asyncio.to_thread.side_effect = [p.ScopeMismatch('范围'), (Mock(), []), (Mock(), [])]
         await p.refresh(self.db.SessionLocal, False, 675)
         groups = [c.args[1] for c in p.asyncio.to_thread.await_args_list]
@@ -240,7 +302,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
 
     async def test_resume_until_only_unavailable_order_remains(self):
         p = self.p
-        self.session.execute.return_value = [(i, True, False) for i in range(20)]
+        self.session.execute.return_value = [(i, True, False, False) for i in range(20)]
         def export(fn, keys, deadline):
             if 3 in keys:
                 raise p.ScopeMismatch('范围')
@@ -269,7 +331,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         retry = self.folder / 'pricing-retry.json'
         retry.write_text('[[1,2,300],[2,3],[4],[5],[6]]')
         (self.folder / 'pricing-position.json').write_text('{"1":9999}')
-        self.session.execute.return_value = [(i, i < 150, False) for i in range(200)]
+        self.session.execute.return_value = [(i, i < 150, False, False) for i in range(200)]
         await self.p.refresh(self.db.SessionLocal, True, 675)
         self.assertEqual(retry.read_text(), '[[1,2,300],[2,3],[4],[5],[6]]')
         self.p.asyncio.to_thread.reset_mock()
@@ -282,7 +344,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
     async def test_interrupted_run_preserves_children_and_rotates_singletons(self):
         p = self.p
         retry = self.folder / 'pricing-retry.json'
-        self.session.execute.return_value = [(i, True, False) for i in range(4)]
+        self.session.execute.return_value = [(i, True, False, False) for i in range(4)]
         retry.write_text('[[0],[1,2],[3]]')
         p.asyncio.to_thread.side_effect = [p.ScopeMismatch('范围'), p.ScopeMismatch('范围'),
                                            RuntimeError('冷却')]
@@ -293,7 +355,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
     async def test_unverified_batch_does_not_block_next_export(self):
         ingest = sys.modules['app.modules.order.distribution_evidence'].ingest
         ingest.side_effect = [set(), {21}]
-        self.session.execute.return_value = [(i, True, False) for i in range(1,22)]
+        self.session.execute.return_value = [(i, True, False, False) for i in range(1,22)]
         await self.p.refresh(self.db.SessionLocal, False, 675)
         self.assertEqual(ingest.await_count, 2)
         self.assertEqual(self.session.commit.await_count, 2)

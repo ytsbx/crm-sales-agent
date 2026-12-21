@@ -1,6 +1,7 @@
 """Bounded supply price recovery. No ERP mutations, no payment or stock writes."""
 import asyncio
-from collections import deque
+from collections import Counter, defaultdict, deque
+import re
 import fcntl
 import json
 import os
@@ -48,6 +49,19 @@ async def record_failure(factory):
 class ScopeMismatch(RuntimeError):
     """The requested order set was not confirmed. Never ingest this batch."""
 
+    def __init__(self, message, visible=()):
+        super().__init__(message)
+        self.visible = visible
+
+
+def partial_ids(stderr, keys):
+    match = re.fullmatch(r'CRM_SCOPE_PARTIAL:([0-9]{1,16}(?:,[0-9]{1,16})*)', stderr.strip())
+    if match:
+        ids = list(map(int, match[1].split(',')))
+        if len(set(ids)) == len(ids) and set(ids) < set(keys):
+            return set(ids)
+    return set()
+
 
 def export(keys, deadline):
     # Same transient pressure checks as the payment job, bounded by this slot.
@@ -64,14 +78,26 @@ def export(keys, deadline):
             time.sleep(15)
     if (RETRY_DIR / 'login-required').exists():
         raise RuntimeError('等待恢复网页登录')
-    result = subprocess.run(['runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
-                             '/usr/bin/node', str(HERE/'export.cjs'), '--pricing', *map(str, keys)],
-                            text=True, capture_output=True, timeout=EXPORT_TIMEOUT)
+    for attempt in range(7):
+        result = subprocess.run(['runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
+                                 '/usr/bin/node', str(HERE/'export.cjs'), '--pricing', *map(str, keys)],
+                                text=True, capture_output=True, timeout=EXPORT_TIMEOUT)
+        if not result.returncode or result.stderr.strip() != 'CRM_PROFILE_BUSY':
+            break
+        if attempt == 6 or time.monotonic() + 5 + RESERVE >= deadline:
+            raise RuntimeError('核价浏览器仍被占用，保留批次')
+        print('核价浏览器被占用，5 秒后重试启动', flush=True)
+        time.sleep(5)
+        if time.monotonic() + RESERVE >= deadline or (RETRY_DIR/'login-required').exists():
+            raise RuntimeError('核价浏览器重试条件不满足，保留批次')
+        check_capacity(browser=True)
     if result.returncode:
         if '登录已失效' in result.stderr or '短信验证' in result.stderr:
             raise PermissionError('登录需要验证')
         if '冷却' in result.stderr:
             raise RuntimeError('导出冷却，下轮继续')
+        if result.stderr.strip().startswith('CRM_SCOPE_PARTIAL:'):
+            raise ScopeMismatch('网页只返回部分订单', partial_ids(result.stderr, keys))
         for reason in ('未找到：指定订单的结果数', '未找到：对应的可见内部订单号', '内部订单号筛选值不一致'):
             if reason in result.stderr:
                 raise ScopeMismatch(reason)
@@ -222,6 +248,61 @@ async def fetch_freight(factory, expected, start, end):
     return saved
 
 
+def proxy_matches(ship, api, kits):
+    """Skip a repeat export only if every API line reconciles with shipped units."""
+    from app.modules.order.jst_paid import paid_value
+    from app.modules.analytics.distribution_prices import distribution_rates
+
+    if (not api or api.get('status') != 'Sent' or str(api.get('shop_id')) != ship.shop_id
+            or api.get('currency') not in (None, 'RMB', 'CNY') or api.get('unsupported_currency')
+            or api.get('original_order_id') or api.get('is_merge') or api.get('merged_split')):
+        return False
+    actual, expected = Counter(), Counter()
+    tagged = any(i.get("combine_sku_id") for i in (ship.raw or {}).get("items") or [])
+    for item in (ship.raw or {}).get('items') or []:
+        qty = paid_value(item.get('qty'))
+        if not qty or not item.get('sku_id'):
+            return False
+        actual[item.get('combine_sku_id') or None, item['sku_id']] += qty
+    total = paid_value(api.get('freight'))
+    if not actual or total is None:
+        return False
+    for item in api.get('items') or []:
+        code = item.get('sku')
+        qty, price = paid_value(item.get('quantity')), paid_value(item.get('price'))
+        if not code or not qty or not price or distribution_rates([item]).get(code) != [price]:
+            return False
+        total += qty * price
+        for part, units in kits.get(code, {code: 1}).items():
+            if not units or units <= 0:
+                return False
+            expected[code if tagged and code in kits else None, part] += qty * units
+    return actual == expected and total == paid_value(api.get('amount'))
+
+
+async def verified_proxy_ids(session, ids):
+    from sqlalchemy import select
+    from app.modules.product.model import Sku, SkuBundleComponent as Part
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment as Ship
+
+    verified = set()
+    for pos in range(0, len(ids), 400):
+        rows = list(await session.execute(select(Ship, JstOrder.payload)
+            .join(JstOrder, Ship.o_id == JstOrder.order_id)
+            .where(Ship.status == 'Confirmed', Ship.o_id.in_(ids[pos:pos+400]),
+                   Ship.customer_id.is_not(None), JstOrder.quote_version_id.is_(None))))
+        codes = {i.get('sku') for _, p in rows for i in (p or {}).get('items') or []}
+        kits = defaultdict(dict)
+        for code, part, qty in await session.execute(select(Sku.sku_code, Part.component_code, Part.quantity)
+                .join(Part, Part.bundle_sku_id == Sku.id).where(Sku.deleted_at.is_(None),
+                    Sku.jst_enabled == 1, Sku.jst_id.is_(None), Sku.jst_bundle_code == Sku.sku_code,
+                    Sku.sku_code.in_(codes))):
+            kits[code][part] = qty
+        verified.update(ship.o_id for ship, api in rows if proxy_matches(ship, api, kits))
+    return verified
+
+
 async def refresh(factory, dry, deadline):
     from sqlalchemy import text
     from app.modules.order.distribution_evidence import ingest
@@ -233,7 +314,8 @@ async def refresh(factory, dry, deadline):
     async with factory() as session:
         rows = list(await session.execute(text("""
             SELECT s.o_id, max(s.io_date) >= now() - interval '72 hours' AS recent,
-                   bool_or(o.q_is_split = 'true') AS split_child
+                   bool_or(o.q_is_split = 'true') AS split_child,
+                   bool_or('代客下单' = ANY(string_to_array(s.labels, ','))) AS proxy_order
             FROM jst_shipments s
             LEFT JOIN jst_orders o ON o.order_id=s.o_id
             WHERE s.status='Confirmed' AND s.io_date IS NOT NULL AND s.o_id>0
@@ -257,9 +339,13 @@ async def refresh(factory, dry, deadline):
                                     AT TIME ZONE 'Asia/Shanghai')
             ORDER BY max(s.io_date) DESC, s.o_id DESC
         """)))
+        proxies = [row[0] for row in rows if row[3]]
+        verified = await verified_proxy_ids(session, proxies) if proxies else set()
+        rows = [row for row in rows if row[0] not in verified]
+        print('代客单已核实单价', len(verified), flush=True)
     recent, backlog = [], []
     split_children = set()
-    for oid, is_recent, is_split in rows:
+    for oid, is_recent, is_split, _ in rows:
         if is_split:
             split_children.add(oid)
         if str(oid) not in state:
@@ -311,11 +397,17 @@ async def refresh(factory, dry, deadline):
                 # Isolate it from regular orders, still requiring exact proof for both.
                 first = [k for k in keys if k not in split_children]
                 second = [k for k in keys if k in split_children]
+                if exc.visible:
+                    first = [k for k in keys if k in exc.visible]
+                    second = [k for k in keys if k not in exc.visible]
                 if not first or not second:
                     middle = len(keys) // 2
                     first, second = keys[:middle], keys[middle:]
                 retries.extend([first, second])
-                if resuming:
+                if exc.visible:
+                    pending.appendleft(first)
+                    pending.append(second)
+                elif resuming:
                     pending.extend([first, second])
                 else:
                     pending.insert(min(1, len(pending)), first)

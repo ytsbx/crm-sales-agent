@@ -39,8 +39,8 @@ async function orderFilter(page) {
   return await firstVisible(page,frame=>frame.getByRole('textbox',{name:'内部订单号',exact:true}),4500)
     ?? await need(page,frame=>frame.locator('input[placeholder*="批量搜索"]').first(),'内部订单号')
 }
-async function scope(page, values) {
-  await need(page,text(new RegExp(`总共\\s*\\d+\\s*页\\s*${values.length}\\s*条记录`),false),'指定订单的结果数')
+async function scope(page, values, timeout) {
+  await need(page,text(new RegExp(`总共\\s*\\d+\\s*页\\s*${values.length}\\s*条记录`),false),'指定订单的结果数',timeout)
   const filter = await orderFilter(page)
   if ((await filter.inputValue()).trim() !== values.join(',')) throw Error('内部订单号筛选值不一致')
   await need(page,text(new RegExp(`^(?:${values.join('|')})$`)),'对应的可见内部订单号',5000)
@@ -58,6 +58,11 @@ async function hideIntro(page) {
   const context=await chromium.launchPersistentContext(profile,{
     executablePath:'/usr/bin/google-chrome',args:['--restore-last-session'],headless:true,chromiumSandbox:true,
     acceptDownloads:true, viewport:{width:1280,height:840},
+  }).catch(error=>{
+    // Only a failed launch is safe to retry. Never replay a submitted export.
+    if (pricing && /ProcessSingleton|SingletonLock|user data directory is already in use/i.test(error.message))
+      throw Error('CRM_PROFILE_BUSY')
+    throw error
   })
   try{
     await fs.mkdir(downloads,{recursive:true,mode:0o700})
@@ -74,7 +79,29 @@ async function hideIntro(page) {
     const filter=await orderFilter(page)
     await filter.fill(orders.join(','))
     await filter.press('Enter')
-    await scope(page,orders)
+    try {
+      await scope(page,orders,pricing ? 12000 : undefined)
+    } catch (error) {
+      // Only a scheduling hint. Never download a partial grid.
+      if (!pricing || error.message !== '未找到：指定订单的结果数') throw error
+      const current = await orderFilter(page)
+      if ((await current.inputValue()).trim() !== orders.join(',')) throw error
+      await page.setViewportSize({width:1700,height:4200})
+      await page.waitForTimeout(900)
+      const grids = await Promise.all(page.frames().map(frame => frame.evaluate(() => ({
+        ids: Array.from(document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id'))
+          .filter(e=>e.getClientRects().length).map(e=>e.innerText.trim()),
+        counts: Array.from(document.body.innerText.matchAll(/总共\s*1\s*页\s*(\d+)\s*条记录/g),m=>Number(m[1]))
+      })).catch(()=>null)))
+      const visible = grids.filter(g=>g && g.ids.length)
+      if (visible.length !== 1) throw error
+      const {ids,counts} = visible[0]
+      if (counts.length === 1 && counts[0] === ids.length && ids.length && ids.length < orders.length &&
+          new Set(ids).size === ids.length && ids.every(id=>orders.includes(id))) {
+        throw Error('CRM_SCOPE_PARTIAL:'+ids.join(','))
+      }
+      throw error
+    }
     const estimates = {}
     if (pricing) {
       await page.setViewportSize({width:1800,height:Math.min(4600,550+orders.length*160)})
