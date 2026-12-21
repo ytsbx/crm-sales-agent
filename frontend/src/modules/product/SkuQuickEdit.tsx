@@ -82,23 +82,25 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     setError('')
     setEdit({original,values:original.map(v => v == null ? '' : size ? String(Number((Number(v)/10).toFixed(4))) : v)})
   }
+  const hasSize = size && !!edit?.original.some(v => v !== null)
+  const clearing = hasSize && edit?.values.every(v => !v.trim())
   async function save() {
     if (!edit || busy) return
     const values = edit.values.map(v => v.trim())
     const precision = group === 'carton_qty' ? 0 : size ? 4 : 3
-    if (values.some(v => !/^\d+(\.\d+)?$/.test(v) || !(Number(v)>0) || !Number.isFinite(Number(v)) ||
+    if (!clearing && values.some(v => !/^\d+(\.\d+)?$/.test(v) || !(Number(v)>0) || !Number.isFinite(Number(v)) ||
       (v.split('.')[1]?.length ?? 0)>precision)) {
-      setError(size ? '请填写正数长宽高（cm）' : precision ? '毛重须为正数，最多三位小数' : '请填正整数')
+      setError(size ? '长宽高须全部填正数（cm）或全部留空清除' : precision ? '毛重须为正数，最多三位小数' : '请填正整数')
       return
     }
-    const patch = Object.fromEntries(fields.map((k,i) => [k,size ? Number((Number(values[i])*10).toFixed(3)) : Number(values[i])]))
+    const patch = Object.fromEntries(fields.map((k,i) => [k,clearing ? null : size ? Number((Number(values[i])*10).toFixed(3)) : Number(values[i])]))
     const expected_fields = Object.fromEntries(fields.map((k,i) => [k,edit.original[i]]))
     setBusy(true)
     try {
       await api.patch('/skus/'+row.id+(restricted ? '' : '/packaging'), {...patch,expected_fields})
       setEdit(null)
       await refresh()
-      Toast.success('已保存')
+      Toast.success(clearing ? title + '已清空' : '已保存')
     } catch(e) { setError(e instanceof Error ? e.message : '保存失败，请刷新重试') }
     finally { setBusy(false) }
   }
@@ -148,8 +150,13 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
           {hint && <div className="sku-edit-product">{hint}</div>}
           {error && <div role="alert">{error}</div>}
           <div className="sku-edit-actions">
+            {hasSize && !clearing && <Button type="danger" theme="borderless" style={{marginRight:'auto'}}
+              disabled={busy} onClick={() => {
+                setEdit({...edit,values:fields.map(() => '')})
+                setError('')
+              }}>清空箱规</Button>}
             <Button type="tertiary" theme="borderless" disabled={busy} onClick={cancel}>取消</Button>
-            <Button theme="solid" loading={busy} onClick={() => void save()}>保存</Button>
+            <Button theme="solid" loading={busy} onClick={() => void save()}>{clearing ? '确认清空' : '保存'}</Button>
           </div>
         </div>
       }>

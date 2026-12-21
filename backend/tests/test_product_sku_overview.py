@@ -285,6 +285,19 @@ async def test_overview_supplement_photo_and_inline_packaging(catalog):
         assert (await client.patch(url, json={**payload, 'carton_qty': 6})).status_code == 409
         assert sku.carton_qty == 5 and db.scalar(select(AuditLog)).operator_id == 1
 
+        for group in ('bulk', 'carton'):
+            keys = [group + '_' + axis for axis in ('length', 'width', 'height')]
+            original = dict(zip(keys, [111111110, 222220, 33330]))
+            blank = dict.fromkeys(keys)
+            assert (await client.patch(url, json={**original, 'expected_fields': blank})).status_code == 200
+            clear = {**blank, 'expected_fields': {k: str(v) for k,v in original.items()}}
+            assert (await client.patch(url, json=clear)).status_code == 200
+            assert all(getattr(sku,k) is None for k in keys) and sku.carton_qty == 5
+            assert (await client.patch(url, json=clear)).status_code == 200
+            assert (await client.patch(url, json={**original, keys[0]: 300, 'expected_fields': blank})).status_code == 200
+            assert (await client.patch(url, json=clear)).status_code == 409
+
+
 @pytest.mark.anyio
 async def test_jst_missing_photo(catalog, tmp_path, monkeypatch):
     import io
