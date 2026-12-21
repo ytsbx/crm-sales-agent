@@ -272,7 +272,7 @@ async def list_quotes(
     for item, quote in zip(items, rows):
         item["deletable"] = quote.id in eligible_drafts
         item["submitted_jst_order_id"], item["order_progress"] = jst_orders.get(quote.id, (None, None))
-        if _can_preview_sandbox_order(quote, user):
+        if not item["distribution_pricing"] and _can_preview_sandbox_order(quote, user):
             item["sandbox_order_enabled"] = True
         item["archive_reason"] = (quote.archive_reason or "客户已拒绝") if quote.in_archive else None
         profile = profiles.get(quote.customer_id)
@@ -1361,7 +1361,7 @@ async def get_version(
                             ctx["titles"].get(quote.opportunity_id) if quote.opportunity_id else None
                         ),
                     ),
-                    "sandbox_order_enabled": _can_preview_sandbox_order(quote, user),
+                    "sandbox_order_enabled": not version.distribution_pricing and _can_preview_sandbox_order(quote, user),
                 }
                 if quote
                 else None
@@ -2652,7 +2652,8 @@ async def jst_order_submission_recheck(quote_id: int, version_id: int,
 @router.get("/quote-fulfillment-skus")
 async def fulfillment_skus(keyword: str = Query(min_length=1, max_length=100),
                            user: CurrentUser = Depends(require_permission("quote:manage")),
-                           session: AsyncSession = Depends(get_db)):
+                           session: AsyncSession = Depends(get_db),
+                           reference_kind: Literal["basic", "combo"] | None = None):
     from app.modules.product.model import Sku, Product
     from app.modules.product.service import SKU_AVAILABLE_STATUSES
 
@@ -2666,6 +2667,9 @@ async def fulfillment_skus(keyword: str = Query(min_length=1, max_length=100),
         or_(Sku.sku_code.icontains(term, autoescape=True), Sku.name.icontains(term, autoescape=True),
             Product.name.icontains(term, autoescape=True))
     ).order_by((Sku.sku_code == term).desc(), Sku.sku_code).limit(30)
+    if reference_kind:
+        source = Sku.jst_id if reference_kind == "basic" else Sku.jst_bundle_code
+        stmt = stmt.where(source.is_not(None), source != "")
     return ok([dict(id=s.id, code=s.sku_code, name=s.name or name, spec=s.specification)
                for s, name in (await session.execute(stmt)).all()])
 

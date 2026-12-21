@@ -367,6 +367,7 @@ async def prepare(session, user, quote_id, version_id):
     require(version and version.quote_id == quote_id and version.currency == "CNY"
             and version.approval_status == "approved" and version.sent_at and version.accepted_at,
             "仅可使用审批通过、已发送且客户已接受的人民币报价")
+    require(not version.distribution_pricing, "分销报价仅用于核价，不能从 CRM 下单")
     tax = version.invoice_tax_amount or Decimal(0)
     rate = version.invoice_tax_rate or Decimal(0)
     extra_tax = Decimal(0) if version.price_includes_tax else tax

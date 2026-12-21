@@ -131,7 +131,11 @@ async def send_prepared_approval(session, business, row, payload, uploads: Appro
                 current.error = exc.message
                 await session.commit()
                 raise
-        current.form_snapshot = payload["fields"]
+        # Reviewer hints belong to the reason, not to the OA template fields.
+        if current.oa_type == "product_code" and (current.form_snapshot or {}).get("_suggestions"):
+            current.form_snapshot = {**payload["fields"], "_suggestions": current.form_snapshot["_suggestions"]}
+        else:
+            current.form_snapshot = payload["fields"]
         current.last_attempt_at = datetime.now(UTC)
         await session.commit()
         sending = True

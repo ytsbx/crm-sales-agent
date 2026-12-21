@@ -10,6 +10,7 @@ import { useAuthStore } from '../../shared/store/auth'
 import './product-code.css'
 
 type Receipt = {
+  suggestions?: {line:string; code:string}[]
   id: number; inquiry_id: number; title: string; status: string; instance_id?: string
   round: number; items: string[]; code_type: string; created_at: string; error?: string
 }
@@ -122,6 +123,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
             <Popconfirm title="确认撤回本次编码申请？" onConfirm={()=>action.mutate({kind:'withdraw'})}><Button disabled={busy}>撤回申请</Button></Popconfirm>
           </div>}</div>
           <p>{latest.items.join('、')}</p>
+          {latest.suggestions?.map(h=><p key={h.line}>{h.line} · 建议编码 {h.code}</p>)}
           {latest.status==='needs_review' && <>
             <p>提交结果未确认，请先查找 OA 原单，避免重复申请。</p>
             <div className="pc-fields">
@@ -133,7 +135,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
           {latest.status==='approved' && <p>审批已通过。待聚水潭商品同步后，在报价明细逐行选择对应商品。</p>}
         </section>}
         {!data.current && <p>本版已归档或修订，请在有效需求申请。</p>}
-        {canApply && (options.data ? <ApplyForm id={formId} options={options.data} data={data} name={line?.name || data.title} busy={busy} submit={form=>action.mutate({kind:'submit',form})}/> :
+        {canApply && (options.data ? <ApplyForm inquiry={inquiry} id={formId} options={options.data} data={data} name={line?.name || data.title} busy={busy} submit={form=>action.mutate({kind:'submit',form})}/> :
           options.isError ? <div role="alert">{options.error.message} <Button onClick={()=>options.refetch()}>重新加载</Button></div> : '正在读取 OA 申请资料…')}
       </>}
       {action.isError && <div role="alert">{action.error.message}</div>}
@@ -141,7 +143,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
   </Modal>
 }
 
-function ApplyForm({id,options,data,name,busy,submit}:{id:string;options:Options;data:Source;name:string;busy:boolean;submit:(form:HTMLFormElement)=>void}) {
+function ApplyForm({inquiry,id,options,data,name,busy,submit}:{inquiry:number;id:string;options:Options;data:Source;name:string;busy:boolean;submit:(form:HTMLFormElement)=>void}) {
   const [type,setType] = useState('基础商品编码')
   const [purpose,setPurpose] = useState('销售发货用')
   const [applicant,setApplicant] = useState(options.applicant)
@@ -184,17 +186,17 @@ function ApplyForm({id,options,data,name,busy,submit}:{id:string;options:Options
     </fieldset>
     {['基础','组合'].map(kind=>
       <fieldset className="pc-group" key={kind} hidden={!type.includes(kind)} disabled={!type.includes(kind) || busy}>
-        <Rows name={name} combo={kind==='组合'}/>
+        <Rows inquiry={inquiry} name={name} combo={kind==='组合'}/>
       </fieldset>)}
   </form>
 }
 
-function Rows({name,combo}:{name:string;combo:boolean}) {
+function Rows({name,combo,inquiry}:{name:string;combo:boolean;inquiry:number}) {
   const [keys,setKeys] = useState([0])
   const seq = useRef(0)
   const title = combo?'组合商品':'基础商品'
   return <div>{keys.map((key,i)=><section key={key} data-row={combo?'combo':'basic'}>
-    <div className="pc-bar"><strong>{title}编码信息 <small>{String(i+1).padStart(2,'0')}</small></strong>
+    <div className="pc-bar"><strong>{title}编码信息</strong>
       {keys.length>1 && <button type="button" className="crm-text-action" onClick={()=>setKeys(keys.filter(k=>k!==key))}>移除</button>}</div>
     <div className="pc-fields pc-line">
       {combo ? <label><span>主商品编码</span><input required name="primary_product_code"/></label> : <>
@@ -204,11 +206,17 @@ function Rows({name,combo}:{name:string;combo:boolean}) {
         <label><span>产品重量（kg）</span><input required type="number" step="0.000001" min="0.000001" name="weight"/></label>
       </>}
     </div>
+    <CodeSuggestion inquiry={inquiry} kind={combo ? "combo":"basic"}/>
     <div className="pc-excel">
       <div className="pc-bar">
         <strong>{combo?'组合商品明细':'基础商品编码信息表'}</strong>
-        <Button htmlType="button" theme="borderless" onClick={()=>
-          api.download(path+'/templates/'+(combo?'combo':'basic')).catch(error)}>下载 Excel 模板</Button>
+        <Button htmlType="button" theme="borderless" onClick={e=>{
+          const row=e.currentTarget.closest('section')
+          if(row?.querySelector('[data-unconfirmed]')) return Toast.warning('请先确认建议编码或取消推荐')
+          const hint=row?.querySelector<HTMLInputElement>('[name=suggestion]')?.value
+          const query=hint ? '?code='+encodeURIComponent(JSON.parse(hint).code) : ''
+          api.download(path+'/templates/'+(combo?'combo':'basic')+query).catch(error)
+        }}>下载 Excel 模板</Button>
       </div>
       <label>
         <input type="file" required name="sheet" accept=".xlsx" aria-label={title+' Excel 文件 '+(i+1)}/>
@@ -240,13 +248,94 @@ function readForm(form: HTMLFormElement) {
       throw new Error('请为每行选择不超过 20 MB 的 .xlsx 文件')
     }
     body.append('files', file)
+    if (row.querySelector('[data-unconfirmed]')) {
+      row.querySelector<HTMLInputElement>('[aria-label="建议编码"]')?.focus()
+      throw new Error('请确认建议编码，或取消推荐后再提交')
+    }
+    const confirmed = value(row, 'suggestion')
+    const suggestion = confirmed ? JSON.parse(confirmed) : undefined
     if (row.dataset.row === 'basic') {
-      metadata.basic_items.push(Object.fromEntries(
-        ['product_name','customized','weight','size'].map(k => [k,value(row,k)])))
+      metadata.basic_items.push({suggestion,...Object.fromEntries(
+        ['product_name','customized','weight','size'].map(k => [k,value(row,k)]))})
     } else {
-      metadata.combo_items.push({primary_product_code: value(row, 'primary_product_code')})
+      metadata.combo_items.push({suggestion,primary_product_code: value(row, 'primary_product_code')})
     }
   }
   body.append('metadata', JSON.stringify(metadata))
   return body
+}
+
+function CodeSuggestion({inquiry,kind}:{inquiry:number;kind:'basic'|'combo'}) {
+  const [open,setOpen] = useState(false)
+  const [term,setTerm] = useState('')
+  const [reference,setReference] = useState<SKU>()
+  const [exclude,setExclude] = useState('')
+  const [edited,setEdited] = useState<string>()
+  const [confirmed,setConfirmed] = useState(false)
+  const user = useAuthStore(s=>s.user?.id)
+  const search = useQuery({
+    queryKey:['code-reference',user,kind,term.trim()], enabled:open && !reference && !!term.trim(),
+    queryFn:()=>api.get<SKU[]>('/quote-fulfillment-skus',{keyword:term.trim(),reference_kind:kind}),
+  })
+  const hint = useQuery({
+    queryKey:['recommend-code',user,inquiry,kind,reference?.id,exclude], enabled:!!reference,
+    queryFn:()=>api.get<{code:string|null;reference_code:string}>(path+'/'+inquiry+'/recommend',
+      {reference_id:reference!.id,kind,exclude}), retry:false, gcTime:0, refetchOnWindowFocus:false,
+  })
+  const candidate = edited ?? hint.data?.code ?? ''
+  const valid = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(candidate)
+  function reset() {
+    setReference(undefined)
+    setEdited(undefined)
+    setConfirmed(false)
+  }
+  if (!open) return <div className="pc-recommend-start">
+    <button type="button" className="crm-text-action" onClick={e=>{
+      const row = e.currentTarget.closest('section')
+      setTerm(row?.querySelector<HTMLInputElement>('[name=product_name]')?.value.slice(0,100) ?? '')
+      setOpen(true)
+    }}>推荐编码</button>
+    <span>选相似商品作参考，可选</span>
+  </div>
+  return <div className="pc-recommend" data-unconfirmed={reference && !confirmed ? true : undefined}>
+    <div className="pc-bar">
+      <strong>{confirmed?'已确认建议编码':'推荐编码'}</strong>
+      <button type="button" className="crm-text-action" onClick={()=>{reset();setOpen(false)}}>取消推荐</button>
+    </div>
+    {!reference ? <>
+      <input aria-label="搜索参考商品" placeholder="搜索相似商品名称或编码" maxLength={100}
+        value={term} onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault()}}/>
+      {term.trim() && <div className="pc-results">
+        {search.isLoading ? '搜索中…' : search.isError ? search.error.message :
+          !search.data?.length ? '没找到同类型商品，请换个关键词' :
+          search.data.map(s=><button type="button" key={s.id} onClick={e=>{
+            const choices = e.currentTarget.form?.querySelectorAll<HTMLInputElement>('fieldset:not([hidden]) [name=suggestion]')
+            setExclude(Array.from(choices ?? [], field=>JSON.parse(field.value).code).join(','))
+            setReference(s)
+          }}>
+            <strong>{s.code}</strong><span>{s.name}</span><span>{s.spec}</span></button>)}
+      </div>}
+    </> : <>
+      <div className="pc-bar"><span>参考商品　{reference.code} · {reference.name} {reference.spec}</span>
+        <button type="button" className="crm-text-action" onClick={reset}>重选</button></div>
+      {hint.isLoading ? '正在核对编码…' : hint.isError ? hint.error.message :
+        hint.data?.reference_code !== reference.code ? '商品编码已变化，请重选' : <>
+        <div className="pc-recommend-edit">
+          <input aria-label="建议编码" placeholder="填写建议编码" maxLength={64} value={candidate}
+            onKeyDown={e=>{if(e.key==='Enter')e.preventDefault()}}
+            onChange={e=>{setEdited(e.target.value);setConfirmed(false)}}/>
+          <Button htmlType="button" disabled={!valid || confirmed} onClick={()=>{
+            setEdited(candidate)
+            setConfirmed(true)
+          }}>{confirmed?'已确认':'确认编码'}</Button>
+        </div>
+        {confirmed && <input type="hidden" name="suggestion" value={JSON.stringify({
+          reference_id:reference.id,reference_code:reference.code,code:candidate})}/>}
+        <small role="status">{confirmed ? '下载的 Excel 副本会带上建议编码。修改 C8 后，请在此同步修改并确认，正式编码以聚水潭为准' :
+          candidate && !valid ? '请以字母或数字开头，只用字母、数字、短横线或下划线' :
+          hint.data.code ? '按同格式历史最高序号递增，可修改，确认后随 OA 申请理由发送' :
+          '未找到可用序号，可手填建议编码或取消推荐'}</small>
+      </>}
+    </>}
+  </div>
 }

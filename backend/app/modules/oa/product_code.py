@@ -1,7 +1,7 @@
 """定制需求的商品编码申请，与询价审批分别记账。"""
 from datetime import UTC, datetime
 
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile
@@ -18,8 +18,9 @@ from app.modules.dingtalk.model import OaInstance
 from app.modules.dingtalk.service import get_by_business_key
 from app.modules.inquiry import service
 from app.modules.inquiry.model import CustomInquiry
-from app.modules.oa import client
-from app.modules.oa.product_code_sheet import Application, MAX_SIZE, MIME, NAMES, TEMPLATES, validate_excel
+from app.modules.oa import client, code_suggestion
+from app.modules.oa.product_code_sheet import (Application, MAX_SIZE, MIME, NAMES, TEMPLATES, validate_excel,
+                                                suggested_copy, verify_sheet_hint)
 from app.modules.oa.service import ApprovalUploads, send_prepared_approval, apply_adopted_receipt, _RESTARTABLE
 from app.modules.user.model import User
 
@@ -40,7 +41,7 @@ def receipt(row):
     form = row.form_snapshot or {}
     return dict(id=row.id, inquiry_id=row.inquiry_id, status=row.status, instance_id=row.instance_id,
                 round=row.submit_round, created_at=row.created_at, error=row.error,
-                code_type=form.get("code_type"), purpose=form.get("purpose"),
+                suggestions=form.get("_suggestions", []), code_type=form.get("code_type"), purpose=form.get("purpose"),
                 items=[i["product_name"] for i in form.get("basic_items", [])]
                 + [i["primary_product_code"] for i in form.get("combo_items", [])])
 
@@ -71,13 +72,35 @@ async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(g
                    latest=receipt(row) if row else None, current=inquiry.superseded_at is None and inquiry.status != "archived"))
 
 
+@router.get("/{inquiry_id}/recommend")
+async def recommend(inquiry_id: int, reference_id: int, kind: Literal["basic", "combo"],
+                    user: CurrentUser = manage, session=Depends(get_db), exclude: str = ""):
+    await service.get_visible_or_404(session, user, inquiry_id)
+    code = (await code_suggestion.references(session, [reference_id], kind == "combo")).get(reference_id)
+    if not code:
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择同类型且已启用的参考商品", 422)
+    taken = await code_suggestion.taken_codes(session)
+    taken.update(exclude[:1950].upper().split(","))
+    candidate = code_suggestion.next_code(code, taken)
+    return ok(dict(reference_code=code, code=candidate))
+
+
 @router.get("/templates/{kind}")
-async def download_template(kind: Literal["basic", "combo"], user: CurrentUser = manage):
+async def download_template(kind: Literal["basic", "combo"], user: CurrentUser = manage,
+                            code: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")] = None,
+                            session=Depends(get_db)):
     path = TEMPLATES / f"{kind}.xlsx"
     if not path.is_file():
         raise AppError(ErrorCode.NOT_FOUND, "编码申请模板不存在，请联系管理员", 404)
-    return Response(path.read_bytes(), media_type=MIME, headers={
-        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(NAMES[kind])}",
+    content, name = path.read_bytes(), NAMES[kind]
+    if code:
+        if code.upper() in await code_suggestion.taken_codes(session):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "编码已被使用，请修改后重新确认", 409)
+        content = suggested_copy(content, code)
+        name = name.replace(".xlsx", f"-建议{code}.xlsx")
+    return Response(content, media_type=MIME, headers={
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
     })
 
 
@@ -143,9 +166,10 @@ async def build_payload(form, identity, template, reference, inquiry, uploads, f
             file = files[len(ids)]
             content = await file.read(MAX_SIZE + 1)
             validate_excel(file.filename or "", content)
+            verify_sheet_hint(content, item.suggestion.code if item.suggestion else None)
             attachment = await uploads.stage(identity, file.filename, content, MIME)
             ids.append(attachment["id"])
-            fields.setdefault(key, []).append({**item.model_dump(), column: [ids[-1]]})
+            fields.setdefault(key, []).append({**item.model_dump(exclude={"suggestion"}), column: [ids[-1]]})
     return dict(external_ref=reference, **client.applicant_fields(identity), template_id=template["id"],
                 title=f"商品编码申请 · {inquiry.title}"[:150], reason=f"定制需求 {inquiry.inquiry_no or inquiry.id}",
                 amount="0", fields=fields, attachment_ids=ids)
@@ -187,10 +211,15 @@ async def submit(inquiry_id: int, files: list[UploadFile], metadata: str = Form(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已有编码申请，请先查看审批进度", 409)
     number = last.submit_round + 1 if last else 1
     ref = client.approval_external_ref(KIND, inquiry_id, number)
+    hints = await code_suggestion.check_suggestions(session, form)
     uploads = ApprovalUploads()
     payload = await build_payload(form, identity, template, ref, inquiry, uploads, files)
+    if hints:
+        payload["reason"] += "\n建议编码（待审核）\n" + "\n".join(
+            f'{h["line"]} {h["code"]}' for h in hints)
     now = datetime.now(UTC)
-    row = OaInstance(customer_id=selected.id if selected else inquiry.customer_id, inquiry_id=inquiry_id, inquiry_version=inquiry.version,
+    row = OaInstance(form_snapshot={"_suggestions": hints} if hints else None,
+                     customer_id=selected.id if selected else inquiry.customer_id, inquiry_id=inquiry_id, inquiry_version=inquiry.version,
                      oa_type=KIND, provider="self_oa", idempotency_key=ref, submit_round=number,
                      process_code=CODE, originator_user_id=str(identity), status="submitting",
                      attempt_count=1, created_by=user.id, created_at=now, last_attempt_at=now)

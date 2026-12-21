@@ -67,6 +67,7 @@ async def prepare(db, user, quote_id, version_id):
     v = await db.get(QuoteVersion, version_id)
     require(v and v.quote_id == quote_id and v.approval_status == "approved" and v.sent_at
             and v.accepted_at and not v.declined_at, "报价缺少审批、发送或接受记录")
+    require(not v.distribution_pricing, "分销报价仅用于核价，不能从 CRM 下单")
     require(v.currency == "CNY", "仅支持人民币")
     require(not v.invoice_tax_amount and not v.discount_amount and not v.other_charge_amount,
             "沙箱暂不支持额外税费、折扣或其他费用，请勿拆改原报价")

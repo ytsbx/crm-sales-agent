@@ -7,6 +7,7 @@ export interface Quote {
   order_progress?: string | null
   submitted_jst_order_id?: string | null
   sandbox_order_enabled?: boolean
+  distribution_pricing?: boolean
   archive_reason?: string | null
   customer_address?: string | null
   product_summary?: string[]

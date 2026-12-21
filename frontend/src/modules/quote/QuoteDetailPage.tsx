@@ -983,7 +983,7 @@ export default function QuoteDetailPage() {
   // 「这一步还差什么」的清单（判据在 shared/quote-todo.ts，单一真源）
   const canCreateSandboxOrder = quote.sandbox_order_enabled === true
     && quote.status === 'accepted' && quote.current_version_id === version.id
-  const quoteTodoList = quoteTodos({
+  const quoteTodoList = version.distribution_pricing && version.accepted_at ? [] : quoteTodos({
     canCreateSandboxOrder,
     itemCount: detail.items.length,
     costProblems: detail.cost_problems?.map((p) => `${p.label}：${p.reason}`),
@@ -1450,7 +1450,7 @@ export default function QuoteDetailPage() {
                 </>
               )}
               {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' &&
-                guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
+                !distribution && guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
                   missingCodes > 0 && (!detail.order_progress || detail.order_progress === '订单已取消') ?
                   <Button onClick={()=>document.getElementById('quote-items')?.scrollIntoView({block:'center'})}>
                     请先关联商品（{missingCodes}）
@@ -1481,7 +1481,7 @@ export default function QuoteDetailPage() {
             {/* 版本号原来是个实心蓝标签，跟主按钮抢眼、也把页头压得很重。
                 版本号是次要信息，用描边款就够了（2026-11-16）。 */}
             {allVersionIds.length > 1 && <Tag className="tag-plain">V{version.version_no}</Tag>}
-            {!detail.submitted_jst_order_id && !hasActiveOrder && (detail.order_progress || (isCurrentVersion && quote.status === 'accepted')) &&
+            {!detail.submitted_jst_order_id && !hasActiveOrder && (detail.order_progress || (!distribution && isCurrentVersion && quote.status === 'accepted')) &&
               <Tag color="grey">{detail.order_progress ?? '待下单'}</Tag>}
             {version.approval_required && <Tag color="orange">超出价格权限</Tag>}
           </>
@@ -1542,7 +1542,7 @@ export default function QuoteDetailPage() {
                     Modal.confirm({
                       title: enabled ? '改用含运单价？' : '恢复普通报价？',
                       content: enabled
-                        ? '现有金额不变，交付条款将改为单价含基础运费。请逐款核对价格，偏远地区加收的运费不参与核价。'
+                        ? '勾选后不能从 CRM 下单。现有金额不变，交付条款将改为单价含基础运费。请逐款核对价格，偏远地区加收的运费不参与核价'
                         : '现有金额不变，交付条款将恢复为普通报价。请重新核对商品单价和运费。',
                       onOk: () => saveDistributionPricing.mutate({ id: version.id, enabled }),
                     })
@@ -1557,7 +1557,7 @@ export default function QuoteDetailPage() {
             </div>
             {distribution && detailView === 'quote' && <div className="workflow-guide" role="status">
               <strong>分销核价 · {quote.status === 'accepted' ? '客户已接受' : '客户接受后生效'}</strong>
-              <span>　单价包含基础运费，偏远地区加收的运费另列。每天按商品核价，低于报价时发送站内提醒。</span>
+              <span>　仅用于核价，不能从 CRM 下单。单价包含基础运费，偏远地区加收的运费另列。每天按商品核价，低于报价时发送站内提醒</span>
             </div>}
             {detailView === 'quote' && !!detail.cancelled_jst_orders?.length && (
               <div className="quote-meta-row quote-cancel-history">

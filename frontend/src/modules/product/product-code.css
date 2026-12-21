@@ -39,7 +39,6 @@
 .pc-modal .pc-panel form {gap:22px}
 .pc-modal .pc-group section {padding:18px 20px;border:1px solid #dae4f0;border-radius:10px;background:#f8fafd;display:grid;gap:16px;min-width:0}
 .pc-group .pc-bar strong {font-size:15px;color:var(--crm-text)}
-.pc-group .pc-bar small {color:var(--semi-color-primary);margin-left:4px}
 .pc-modal .pc-line {grid-template-columns:2fr 1fr 1.45fr 1fr;gap:14px}
 .pc-line label:only-child {grid-column:1/-1}
 .pc-modal .pc-excel {border-top:1px solid #dfe6ef;gap:6px;min-width:0}
@@ -57,3 +56,9 @@
   .pc-modal .pc-info,.pc-modal .pc-line {grid-template-columns:minmax(0,1fr)}
   .pc-customer {grid-column:auto}
 }
+.pc-recommend-start,.pc-recommend-edit {display:flex;align-items:center;gap:12px}
+.pc-recommend-start span,.pc-recommend small {font-size:12px;color:var(--crm-text-2)}
+.pc-recommend {display:grid;gap:10px;padding:14px 16px;border:1px solid #dbe5f2;border-radius:8px;background:var(--semi-color-bg-0);min-width:0;overflow-wrap:anywhere}
+.pc-recommend .pc-results {min-height:0;max-height:190px;overflow:auto}
+.pc-recommend .pc-bar button,.pc-recommend-edit button {flex:none}
+.pc-recommend-edit input {font-weight:600;letter-spacing:.04em}

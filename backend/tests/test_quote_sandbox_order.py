@@ -588,3 +588,41 @@ async def test_disabled_sku_blocks_new_jst_order_but_keeps_quote(local):
     with pytest.raises(AppError, match='停用'):
         await formal.preview(session, ACTOR, 20, 20)
     assert db.get(QuoteItem, 20).sku_code_snapshot == SKU
+
+
+@pytest.mark.anyio
+async def test_distribution_pricing_blocks_order_even_after_acceptance(local, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.modules.quote import jst_order_submit as formal
+
+    db, session, calls = local
+    version = db.get(QuoteVersion, 20)
+    version.distribution_pricing = True
+    version.delivery_terms = formal.service.DISTRIBUTION_TERMS
+    db.delete(db.query(QuoteCharge).filter_by(quote_version_id=20).one())
+    version.charge_amount = version.logistics_amount = 0
+    version.total_amount = version.subtotal_amount
+    db.commit()
+    monkeypatch.setattr(formal, "gateway", upload := AsyncMock())
+    path = "/quotes/20/versions/20/jst-order-submission"
+    async with client(session) as http:
+        detail = (await http.get("/quote-versions/20")).json()["data"]
+        assert detail["quote"]["distribution_pricing"] is True
+        assert detail["quote"]["sandbox_order_enabled"] is False
+        rows = (await http.get("/quotes?scope=active")).json()["data"]["items"]
+        row = next(item for item in rows if item["id"] == 20)
+        assert row["distribution_pricing"] and not row.get("sandbox_order_enabled")
+        for url in (path, PATH):
+            with pytest.raises(AppError, match="仅用于核价"):
+                await http.get(url)
+        with pytest.raises(AppError, match="仅用于核价"):
+            await http.post(PATH, json=dict(fingerprint="a"*64, confirm=True))
+        for kind in ("custom", "offline_bulk"):
+            with pytest.raises(AppError, match="仅用于核价"):
+                await http.post(path, json=dict(
+                    kind=kind, shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
+                    province="浙江省", city="金华市", district="义乌市", address="模拟地址",
+                    confirm_unpaid=True, fingerprint="a"*64))
+    upload.assert_not_called()
+    assert not calls
+    assert db.get(Quote, 20).status == "accepted"

@@ -548,6 +548,7 @@ def serialize_quote(
         "status": quote.status,
         "status_label": QUOTE_STATUS_LABEL.get(quote.status, quote.status),
         "current_version_id": quote.current_version_id,
+        "distribution_pricing": bool(version and version.distribution_pricing),
         "current_version_no": version.version_no if version else None,
         "current_version_amount": _f(version.total_amount) if version else None,
         "current_version_amount_exact": str(version.total_amount) if version and version.total_amount is not None else None,

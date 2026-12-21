@@ -64,7 +64,8 @@ async def test_binding(local):
 
 
 @pytest.mark.anyio
-async def test_application(local, monkeypatch):
+@pytest.mark.parametrize("suggest", [False, True])
+async def test_application(local, monkeypatch, suggest):
     db, session, _ = local
     inquiry = CustomInquiry(id=333, title="泳池", customer_id=1, created_by=1)
     db.add(inquiry)
@@ -75,6 +76,14 @@ async def test_application(local, monkeypatch):
     form = pc.Application(code_type="基础+组合编码", purpose="销售发货用", sales_customer="客户",
         basic_items=[dict(product_name=name, customized="是", size="2*2*2", weight=2) for name in ["红色", "蓝色"]],
         combo_items=[dict(primary_product_code="001")])
+
+    if suggest:
+        from app.modules.oa.product_code_sheet import Suggestion
+        sku = db.get(Sku, 1)
+        sku.jst_id, sku.jst_enabled = "QA-1", 1
+        db.commit()
+        sheets[1] = (await pc.download_template("basic", ACTOR, "QA-009", session)).body
+        form.basic_items[1].suggestion = Suggestion(reference_id=1, reference_code="QA-1", code="QA-009")
 
     async def submit():
         files = [UploadFile(filename=f"资料{i}.xlsx", file=BytesIO(data)) for i, data in enumerate(sheets)]
@@ -87,6 +96,8 @@ async def test_application(local, monkeypatch):
     upload = AsyncMock(side_effect=[{"id": str(i)} for i in range(3)] * 2)
     monkeypatch.setattr(pc.client, "upload_file", upload)
     async def create(body):
+        assert ("基础商品第2行 QA-009" in body["reason"]) == suggest
+        assert "suggestion" not in str(body["fields"])
         assert body["fields"]["basic_items"][1]["files"] == ["1"]
         assert body["fields"]["combo_items"][0]["details"] == ["2"]
         assert body["attachment_ids"] == ["0", "1", "2"]
@@ -107,6 +118,8 @@ async def test_application(local, monkeypatch):
         response.raise_for_status()
         result = response.json()["data"]
     assert result["status"] == "pending"
+    assert bool(result["suggestions"]) == suggest
+    assert ("QA-009" in await pc.code_suggestion.taken_codes(session)) == suggest
     for i, call in enumerate(upload.await_args_list):
         assert call.args[1:] == (f"资料{i}.xlsx", sheets[i], pc.MIME)
     with pytest.raises(AppError):
@@ -241,3 +254,82 @@ async def test_customer_and_oa_choices(local, monkeypatch):
     monkeypatch.setattr(pc.client, "create_approval", create)
     row = db.get(OaInstance, (await send())["data"]["id"])
     assert row.customer_id == 81 and inquiry.customer_id == 1 and row.originator_user_id == "actor"
+
+
+@pytest.mark.parametrize(("reference", "expected"), [
+    ("DZ0061011NL", "DZ0061012NL"), ("DZ3343Q-12", "DZ3344Q-12"),
+    ("800605", "800606"), ("N0999", "N1000"), ("N999", None),
+    ("QA-1", None), ("3344MX-12", "3345MX-12"), ("蓝色", None),
+])
+def test_suggest_sequence(reference, expected):
+    assert pc.code_suggestion.next_code(reference, set()) == expected
+
+
+@pytest.mark.anyio
+async def test_suggest_known_and_duplicate_codes(local):
+    db, session, calls = local
+    sku = db.get(Sku, 1)
+    sku.jst_id, sku.jst_enabled, sku.sku_code = "DZ0100", 1, "DZ0100"
+    db.add(CustomInquiry(id=333, title="泳池", customer_id=1, created_by=1))
+    db.add(Sku(id=2, product_id=1, sku_code="dz0101", status="disabled"))
+    db.add(Sku(id=3, product_id=1, sku_code="DZ0102", jst_bundle_code="DZ0102", jst_enabled=1))
+    db.commit()
+    assert (await pc.recommend(333, 1, "basic", ACTOR, session))["data"]["code"] == "DZ0103"
+    assert (await pc.recommend(333, 3, "combo", ACTOR, session))["data"]["code"] == "DZ0103"
+    assert [s["id"] for s in (await router.fulfillment_skus("DZ", ACTOR, session, "combo"))["data"]] == [3]
+    with pytest.raises(AppError):
+        await pc.recommend(333, 3, "basic", ACTOR, session)
+    def form(*codes):
+        return pc.Application(code_type="基础商品编码", purpose="大货生产用", basic_items=[
+            dict(product_name="泳池", customized="是", size="3m", weight=1,
+                 suggestion=dict(reference_id=1, reference_code="DZ0100", code=code)) for code in codes])
+    for codes in [("DZ0101",), ("DZ0103", "dz0103")]:
+        with pytest.raises(AppError, match="已存在或重复"):
+            await pc.code_suggestion.check_suggestions(session, form(*codes))
+    with pytest.raises(ValueError):
+        form("A\nB")
+    assert not calls
+
+
+@pytest.mark.anyio
+async def test_archived_order_codes_and_gaps_are_not_recommended(local):
+    from datetime import datetime, UTC
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.product.model import SkuIdentitySource
+    db, session, _ = local
+    now = datetime.now(UTC)
+    db.add(JstOrder(order_id=8888, ordered_at=now, synced_at=now,
+                    payload={"items": [{"sku":"dz0120-B", "bundle":"DZ0150-B"}]}))
+    db.add(SkuIdentitySource(external_code="DZ0090-B", system_type="JST", superseded_by_code="DZ0100-B",
+                             first_seen_at=now, last_seen_at=now))
+    db.commit()
+    codes = await pc.code_suggestion.taken_codes(session)
+    assert {"DZ0120-B", "DZ0150-B", "DZ0090-B", "DZ0100-B"} <= codes
+    assert pc.code_suggestion.next_code("DZ0100-B", codes) == "DZ0151-B"
+    with pytest.raises(AppError, match="编码已被使用"):
+        await pc.download_template("basic", ACTOR, "dz0150-b", session)
+
+
+@pytest.mark.parametrize("kind", ["basic", "combo"])
+def test_excel_hint_roundtrip(kind):
+    from openpyxl import load_workbook
+    from app.modules.oa.product_code_sheet import TEMPLATES, suggested_copy, verify_sheet_hint
+    original = (TEMPLATES / (kind + ".xlsx")).read_bytes()
+    verify_sheet_hint(original, None)
+    copy = suggested_copy(original, "000123")
+    verify_sheet_hint(copy, "000123")
+    workbook = load_workbook(BytesIO(copy))
+    sheet = workbook.active
+    assert sheet["C8"].value == "000123" and sheet["C8"].number_format == "@"
+    assert sheet["C3"].value == ("商品名称" if kind == "basic" else "主商品编码")
+    for content, expected in [(original, "000123"), (copy, None), (copy, "000124")]:
+        with pytest.raises(AppError):
+            verify_sheet_hint(content, expected)
+    for code in ("DZ0200", "=1+1"):
+        sheet["C8"] = code
+        edited = BytesIO()
+        workbook.save(edited)
+        with pytest.raises(AppError):
+            verify_sheet_hint(edited.getvalue(), "000123")
+        if code == "DZ0200":
+            verify_sheet_hint(edited.getvalue(), code)
