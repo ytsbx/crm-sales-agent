@@ -1801,6 +1801,17 @@ def _supply_shipment_filter():
     return func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%")
 
 
+def _quality_parts_filter():
+    # Preserve the original ERP type and payment records. Only pure parts qualify.
+    from .outbound_cost import PART_SKU, QUALITY_TAG, SERVICE_NUMBER
+    item = JstShipmentItem
+    lines = select(item.id).where(item.shipment_id == JstShipment.id).correlate(JstShipment)
+    return (func.trim(func.coalesce(JstShipment.so_id, "")).regexp_match(SERVICE_NUMBER)
+            & func.coalesce(JstShipment.labels, "").regexp_match(QUALITY_TAG)
+            & lines.where(item.sku_id == PART_SKU).exists()
+            & ~lines.where(or_(item.sku_id.is_(None), item.sku_id != PART_SKU)).exists())
+
+
 def _board_filters(owner_ids: list[int] | None) -> list:
     from app.modules.order.jst_order_store import JstOrder
 
@@ -1812,6 +1823,7 @@ def _board_filters(owner_ids: list[int] | None) -> list:
         JstOrder.q_status.in_((*BOARD_VOID_STATUSES, "Merged")),
     ))
     filters = [JstShipment.status.notin_(BOARD_VOID_STATUSES), ~service_order_filter(JstShipment.order_type),
+               ~_quality_parts_filter(),
                or_(JstShipment.o_id.is_(None), JstShipment.o_id.notin_(excluded))]
     if owner_ids is not None:
         filters.append(JstShipment.sales_owner_id.in_(owner_ids))

@@ -1,3 +1,5 @@
+import { api } from '../../shared/api/client'
+import { ApplicationRecords } from './ProductCode'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { displayName } from '../../shared/display-name'
 import { useEffect, useRef, useState } from 'react'
@@ -11,7 +13,7 @@ import {
   listProducts,
   getJstProductSync,
   runJstProductSync,
-  updateProduct,
+
 } from '../../shared/api/product'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
 import PageHeader from '../../shared/components/PageHeader'
@@ -67,8 +69,8 @@ export default function ProductListPage() {
   const initialKeyword = (searchParams.get('keyword') ?? '').trim()
   const [keywordInput, setKeywordInput] = useState(initialKeyword)
   const [keyword, setKeyword] = useState(initialKeyword)
-  const [categoryFilter, setCategoryFilter] = useState('')
-  const [styleFilter, setStyleFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([])
+  const [styleFilter, setStyleFilter] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // 页签被复用时组件不会重新挂载，只靠 useState 初值会停在旧搜索词。
@@ -118,13 +120,13 @@ export default function ProductListPage() {
     queryKey: ['products', { keyword, categoryFilter, styleFilter, page, pageSize }],
     queryFn: () => listProducts({
       keyword,
-      product_category: categoryFilter || undefined,
-      style_category: styleFilter || undefined,
+      product_category: categoryFilter.join(',') || undefined,
+      style_category: styleFilter.join(',') || undefined,
       page,
       page_size: pageSize,
     }),
   })
-  const hasCategoryFilter = Boolean(categoryFilter || styleFilter)
+  const hasCategoryFilter = Boolean(categoryFilter.length || styleFilter.length)
   const productCategoryQuery = useQuery({
     queryKey: ['dictionaries', 'product_category'],
     queryFn: () => listDictionaries('product_category', false),
@@ -145,7 +147,10 @@ export default function ProductListPage() {
           expected[field] = original
         }
       }
-      return updateProduct(product.id, { ...patch, expected_fields: expected })
+      return api.post('/products/classification/batch', {
+        products: [{ id: product.id, product_category_code: product.product_category_code ?? null,
+          style_category_code: product.style_category_code ?? null, ...expected }], ...patch,
+      }).then(() => product)
     },
     onSuccess: product => {
       setClassification(null)
@@ -233,10 +238,10 @@ export default function ProductListPage() {
             {main ? (
               <span className="product-category-main" title={main}>{main}</span>
             ) : (
-              <span className="product-category-main is-empty">未分类</span>
+              <span className="product-category-main is-empty">大类待分类</span>
             )}
-            {sub && <span className="product-category-sub" title={sub}>{sub}</span>}
-            {canManageProduct && (
+            {sub ? <span className="product-category-sub" title={sub}>{sub}</span> : <span className="product-category-sub">款式待分类</span>}
+            {can('product:view') && (
               <button
                 type="button"
                 className="crm-text-action product-classification-edit"
@@ -301,14 +306,14 @@ export default function ProductListPage() {
       <PageHeader
         title="产品中心"
         subtitle="产品资料来自聚水潭"
-        extra={activeTab === 'products' ? (
+        extra={<>{can('quote:manage') && <ApplicationRecords/>}{activeTab === 'products' ? (
           <div className="product-header-extra">
             <span className="product-total">
               <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
               <span>{hasCategoryFilter ? '个筛选结果' : '个产品'}</span>
             </span>
           </div>
-        ) : undefined}
+        ) : null}</>}
       />
 
       <Tabs type="line" activeKey={activeTab} onChange={changeTab}>
@@ -379,10 +384,10 @@ export default function ProductListPage() {
                 className="product-filter-select"
                 placeholder="全部产品大类"
                 showClear
-                value={categoryFilter || undefined}
+                multiple maxTagCount={1} value={categoryFilter}
                 optionList={filterOptions(productCategoryQuery.data)}
                 onChange={(value) => {
-                  setCategoryFilter(value ? String(value) : '')
+                  setCategoryFilter(Array.isArray(value) ? value.map(String) : [])
                   setPage(1)
                 }}
               />
@@ -390,10 +395,10 @@ export default function ProductListPage() {
                 className="product-filter-select"
                 placeholder="全部款式分类"
                 showClear
-                value={styleFilter || undefined}
+                multiple maxTagCount={1} value={styleFilter}
                 optionList={filterOptions(styleCategoryQuery.data)}
                 onChange={(value) => {
-                  setStyleFilter(value ? String(value) : '')
+                  setStyleFilter(Array.isArray(value) ? value.map(String) : [])
                   setPage(1)
                 }}
               />
@@ -402,8 +407,8 @@ export default function ProductListPage() {
                   type="button"
                   className="crm-text-action product-filter-reset"
                   onClick={() => {
-                    setCategoryFilter('')
-                    setStyleFilter('')
+                    setCategoryFilter([])
+                    setStyleFilter([])
                     setPage(1)
                   }}
                 >

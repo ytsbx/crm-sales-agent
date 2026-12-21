@@ -9,6 +9,9 @@
 """
 
 import re
+from fastapi import Response, UploadFile
+from starlette.concurrency import run_in_threadpool
+from . import sku_sheet
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -31,6 +34,7 @@ from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import warehouse_payloads
 from app.modules.product.schema import (
+    CategoryBatch,
     ProductCreate,
     ProductUpdate,
     SkuAuthorityRequest,
@@ -98,8 +102,8 @@ async def list_products(
     keyword: str | None = None,
     status: str | None = None,
     exclude_bundles: bool = Query(False),
-    product_category: str | None = Query(None, max_length=64),
-    style_category: str | None = Query(None, max_length=64),
+    product_category: str | None = Query(None, max_length=2048),
+    style_category: str | None = Query(None, max_length=2048),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: CurrentUser = Depends(require_permission("product:view")),
@@ -218,6 +222,45 @@ def _check_edit_baseline(record, changes: dict, expected: dict[str, str | None] 
             conflicts.append(label)
     if conflicts:
         raise AppError(ErrorCode.VERSION_CONFLICT, f"同事已修改「{'、'.join(conflicts)}」，请核对最新值后保存。", 409)
+
+
+@router.post("/products/classification/batch")
+async def classify_products(
+    payload: CategoryBatch,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    targets = {item.id: item for item in payload.products}
+    changes = payload.model_dump(exclude_unset=True, exclude={"products"})
+    if not changes or len(targets) != len(payload.products):
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择分类并检查产品是否重复", 422)
+    for key, kind, label in (("product_category_code", "product_category", "产品大类"),
+                             ("style_category_code", "product_style_category", "款式分类")):
+        if key in changes:
+            await ensure_dictionary_value(session, type=kind, code=changes[key], field_label=label)
+    products = (await session.scalars(select(Product).where(
+        Product.id.in_(list(targets)), Product.deleted_at.is_(None)
+    ).order_by(Product.id).with_for_update().execution_options(populate_existing=True))).all()
+    if len(products) != len(targets):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "产品已删除，请刷新后重新选择", 409)
+    for product in products:
+        _check_edit_baseline(product, changes, {k: getattr(targets[product.id], k) for k in changes})
+    updated = 0
+    for product in products:
+        modified = [k for k, v in changes.items() if getattr(product, k) != v]
+        if not modified:
+            continue
+        before = svc.serialize_product(product)
+        for key in modified:
+            setattr(product, key, changes[key])
+            mark_manual_override(product, key, user_id=user.id)
+        await write_audit(session, operator_id=user.id, action="update", business_type="product",
+                          business_id=product.id, before=before, after=svc.serialize_product(product),
+                          ip=client_ip(request))
+        updated += 1
+    await session.commit()
+    return ok({"updated": updated})
 
 
 @router.patch("/products/{product_id}")
@@ -442,15 +485,17 @@ async def create_sku(
 
 @router.get("/skus/overview")
 async def list_sku_overview(
+    issue: str | None = Query(None, max_length=64, pattern="^(image|cost|box|stock)(,(image|cost|box|stock))*$"),
+    export_xlsx: bool = False,
     keyword: str | None = None,
     status: str | None = "active",
-    product_category: str | None = Query(None, max_length=64),
-    style_category: str | None = Query(None, max_length=64),
+    product_category: str | None = Query(None, max_length=2048),
+    style_category: str | None = Query(None, max_length=2048),
     sku_type: str | None = Query(None, pattern="^(single|bundle)$"),
     sort: str = Query("series", pattern="^(series|code|newest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    _: CurrentUser = Depends(require_permission("product:view")),
+    user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
     """产品中心首页：按 SKU 平铺，一行一个 SKU。
@@ -463,6 +508,24 @@ async def list_sku_overview(
         keyword=keyword, status=status, product_category=product_category,
         style_category=style_category, sku_type=sku_type, sort=sort,
     )
+    selected_issues = set(issue.split(",")) if issue else set()
+    if selected_issues or export_xlsx:
+        matched = []
+        offset = 0
+        while True:
+            batch = (await session.execute(stmt.offset(offset).limit(500))).all()
+            if not batch:
+                break
+            matched.extend(item for item in await _overview_items(session, batch)
+                           if not selected_issues or selected_issues.intersection(item["issues"]))
+            offset += len(batch)
+            if len(batch) < 500:
+                break
+        if export_xlsx:
+            return Response(await run_in_threadpool(sku_sheet.export_sheet, matched),
+                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": "attachment; filename=sku.xlsx"})
+        return ok(page_data(matched[(page-1)*page_size:page*page_size], len(matched), page, page_size))
     # `paginate` 只取第一列（scalars），这里要同时拿 Sku 和 Product，
     # 所以自己分页；总数仍按同一语句的子查询算，筛选条件不会漏。
     total = int((await session.execute(
@@ -473,7 +536,14 @@ async def list_sku_overview(
     rows = (await session.execute(
         stmt.offset((page - 1) * page_size).limit(page_size)
     )).all()
+    return ok(page_data(await _overview_items(session, rows), total, page, page_size))
+
+
+async def _overview_items(session, rows):
     products = list({product.id: product for _, product in rows}.values())
+    counts = dict((await session.execute(select(Sku.product_id, func.count()).where(
+        Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None)
+    ).group_by(Sku.product_id))).all())
     details = await svc.product_display_details(session, products)
     from app.modules.pricing.service import effective_costs_for_skus
     costs = await effective_costs_for_skus(session, [sku.id for sku, _ in rows])
@@ -484,6 +554,7 @@ async def list_sku_overview(
         cost = costs.get(sku.id)
         items.append({
             **svc.serialize_sku(sku, product_name=product.name),
+            "product_sku_count": counts.get(product.id, 0),
             "product_display_name": detail.get("display_name") or product.name,
             "product_sku_summary": detail.get("sku_summary") or "",
             "jst_style_code": product.jst_style_code,
@@ -492,7 +563,6 @@ async def list_sku_overview(
             "product_image_url": (
                 sku.source_image_url
                 or product.source_image_url
-                or detail.get("source_image_url")
             ),
             "sku_type": "bundle" if sku.jst_bundle_code else "single",
             "factory_cost": cost.factory_cost if cost is not None else None,
@@ -500,7 +570,76 @@ async def list_sku_overview(
             "price_visible": True,
             "warehouses": warehouses.get(sku.id, {}),
         })
-    return ok(page_data(items, total, page, page_size))
+        items[-1]["issues"] = sku_sheet.issues(items[-1])
+    return items
+
+
+async def _check_sku_editable(session, sku, values):
+    if sku.jst_id or sku.jst_bundle_code:
+        changed = [key for key, value in values.items() if getattr(sku, key) != value]
+        require_source_readonly(changed, is_sku=True, is_catalog_sku=bool(sku.jst_id))
+    await master_svc.require_local_editable(session, sku, values)
+
+
+@router.post("/skus/packaging/import")
+async def import_packaging(file: UploadFile, request: Request, replace: bool = False,
+                           apply: bool = False,
+                           user: CurrentUser = Depends(require_permission("product:view")),
+                           session: AsyncSession = Depends(get_db)):
+    raw = await file.read(8000001)
+    if len(raw) > 8000000:
+        raise AppError(ErrorCode.PARAM_ERROR, "文件不能超过 8 MB", 422)
+    try:
+        records = await run_in_threadpool(sku_sheet.parse_sheet, raw, replace)
+    except Exception as exc:
+        message = str(exc) if type(exc) is ValueError else "请上传有效的 Excel 导出表"
+        raise AppError(ErrorCode.PARAM_ERROR, message, 422) from exc
+    where = (Sku.sku_code.in_(records.keys()), Sku.deleted_at.is_(None), Product.deleted_at.is_(None))
+    parents = select(Product).join(Sku, Sku.product_id == Product.id).where(*where).order_by(Product.id)
+    query = select(Sku).join(Product, Sku.product_id == Product.id).where(*where).order_by(Sku.id)
+    if apply:
+        await session.execute(parents.with_for_update(of=Product))
+        query = query.with_for_update(of=Sku)
+    rows = (await session.scalars(query)).all()
+    if len(rows) != len(records):
+        raise AppError(ErrorCode.PARAM_ERROR, "存在无效或已删除的商品编码，请重新导出", 422)
+    pending = []
+    cleared = 0
+    filled = overwritten = 0
+    details = []
+    labels = dict(zip(sku_sheet.FIELDS, sku_sheet.HEADER[7:14]))
+    for sku in rows:
+        baseline, values = records[sku.sku_code]
+        if sku_sheet.version(svc.serialize_sku(sku)) != baseline:
+            raise AppError(ErrorCode.VERSION_CONFLICT, f"{sku.sku_code} 包装资料已变化，请重新导出", 409)
+        changes = {k:v for k,v in values.items() if getattr(sku, k) != v}
+        if changes:
+            await _check_sku_editable(session, sku, changes)
+            pending.append((sku, changes))
+            for key, value in sorted(changes.items(), key=lambda pair: sku_sheet.FIELDS.index(pair[0])):
+                old = getattr(sku, key)
+                if value is None:
+                    cleared += 1
+                elif old is None:
+                    filled += 1
+                else:
+                    overwritten += 1
+                if not apply:
+                    scale = 1 if key == "carton_qty" else 10
+                    details.append([sku.sku_code, labels[key],
+                                    float(old / scale) if old is not None else None,
+                                    float(value / scale) if value is not None else None])
+    if apply:
+        for sku, changes in pending:
+            before = svc.serialize_sku(sku)
+            for field, value in changes.items():
+                setattr(sku, field, value)
+                mark_manual_override(sku, field, user_id=user.id)
+            await write_audit(session, operator_id=user.id, action="update", business_type="sku",
+                              business_id=sku.id, before=before, after=svc.serialize_sku(sku), ip=client_ip(request))
+        await session.commit()
+    return ok({"rows": len(rows), "changed": len(pending), "cleared": cleared,
+               "filled": filled, "overwritten": overwritten, "details": details})
 
 
 @router.get("/skus")
@@ -548,6 +687,17 @@ async def list_skus(
     return ok(page_data(items, total, page, page_size))
 
 
+@router.patch("/skus/{sku_id}/packaging")
+async def edit_packaging(sku_id: int, payload: SkuUpdate, request: Request,
+                         user: CurrentUser = Depends(require_permission("product:view")),
+                         session: AsyncSession = Depends(get_db)):
+    # Same field boundary as the packaging spreadsheet. Reuse SKU locking and audit.
+    keys = payload.model_fields_set - {"expected_fields"}
+    if not keys or not keys.issubset(sku_sheet.FIELDS) or payload.expected_fields is None:
+        raise AppError(ErrorCode.PARAM_ERROR, "请仅提交包装字段和修改前的值", 422)
+    return await update_sku(sku_id, payload, request, user, session)
+
+
 @router.patch("/skus/{sku_id}")
 async def update_sku(
     sku_id: int,
@@ -574,10 +724,8 @@ async def update_sku(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此商品启停由聚水潭维护，请在聚水潭修改", 409)
     if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
-    if sku.jst_id or sku.jst_bundle_code:
-        require_source_readonly(changed_fields, is_sku=True, is_catalog_sku=bool(sku.jst_id))
+    await _check_sku_editable(session, sku, data)
     _check_edit_baseline(sku, data, payload.expected_fields)
-    await master_svc.require_local_editable(session, sku, data)
     if "sku_code" in data:
         await svc.ensure_sku_code_unique(session, data["sku_code"], exclude_id=sku.id)
     before = svc.serialize_sku(sku)
@@ -1309,3 +1457,93 @@ async def product_bundles(
 
 from app.modules.product.inventory_api import router as inventory_router
 router.include_router(inventory_router)
+
+def _photo_path(key):
+    from app.modules.file.storage import file_root
+    return file_root() / "published-sku" / (key + ".jpg")
+
+
+@router.get("/sku-photos/{key}.jpg", include_in_schema=False)
+async def published_photo(key: str):
+    from fastapi.responses import FileResponse
+    if not re.fullmatch("[0-9a-f]{64}", key) or not _photo_path(key).is_file():
+        return Response(status_code=404)
+    return FileResponse(_photo_path(key), media_type="image/jpeg",
+                        headers={"X-Content-Type-Options": "nosniff"})
+
+
+def _photo_bytes(data):
+    import io
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
+            if image.width * image.height > 16000000:
+                raise ValueError
+            image = ImageOps.exif_transpose(image).convert("RGBA")
+            image.thumbnail((2400, 2400))
+            clean = Image.new("RGB", image.size, "white")
+            clean.paste(image, mask=image.getchannel("A"))
+            out = io.BytesIO()
+            clean.save(out, "JPEG", quality=92)
+            return out.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请上传有效图片，最多 1600 万像素", 422) from exc
+
+
+def _send_photo(root, args):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("jst_photo.py").resolve())],
+                              cwd=root, input=json.dumps(args), text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=35,
+                              env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "Asia/Shanghai"})
+        return proc.stdout.strip() if proc.returncode == 0 else "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+@router.post("/skus/{sku_id}/jst-photo")
+async def add_jst_photo(sku_id: int, file: UploadFile, request: Request, code: str,
+                        user: CurrentUser = Depends(require_permission("product:manage")),
+                        session: AsyncSession = Depends(get_db)):
+    import secrets
+    from app.core.config import settings
+    if not {"file:manage", "file:view", "product:view"} <= set(user.permissions):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "缺少产品查看或文件权限", 403)
+    if not settings.jst_product_sync_enabled:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "聚水潭产品同步未开启", 409)
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "图片不得超过 10 MB", 422)
+    photo = await run_in_threadpool(_photo_bytes, data)
+    locked = await svc.lock_sku_with_product(session, sku_id)
+    if not locked:
+        raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
+    sku, product = locked
+    if (sku.deleted_at or product.deleted_at or sku.sku_code != code or not sku.jst_id
+            or sku.jst_bundle_code or not product.jst_style_code or sku.source_image_url
+            or product.source_image_url):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "仅支持补充聚水潭无图的普通 SKU，请刷新核对", 409)
+    key = secrets.token_hex(32)
+    path = _photo_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(photo)
+    url = f"https://crm.mandla.cn/api/v1/sku-photos/{key}.jpg"
+    status = await run_in_threadpool(_send_photo, settings.jst_product_bridge_root,
+                                    dict(code=code, style=product.jst_style_code, identity=str(sku.jst_id), url=url))
+    if status == "confirmed":
+        sku.source_image_url = url
+    elif status in ("blocked", "occupied"):
+        path.unlink(missing_ok=True)
+    await write_audit(session, operator_id=user.id, action="jst_photo", business_type="sku",
+                      business_id=sku.id, before={"source_image_url": None},
+                      after={"sku_code": code, "result": status, "url": url}, ip=client_ip(request))
+    await session.commit()
+    if status != "confirmed":
+        msg = {"blocked": "款式资料不匹配或已有主图，请在聚水潭核对",
+               "occupied": "聚水潭已有图片，未覆盖，请等待同步"}
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, msg.get(status, "未确认回传结果，请先在聚水潭核对，勿重复提交"), 409)
+    return ok({"url": url}, "聚水潭已确认图片")

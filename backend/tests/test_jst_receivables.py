@@ -611,3 +611,42 @@ async def test_split_cost_requires_matching_export_and_unique_receipt(ledger):
     db.add(JstOrder(order_id=82, ordered_at=MOMENT, synced_at=MOMENT, payload=payload))
     db.commit()
     assert not await web_totals(session, [ship])
+
+
+@pytest.mark.anyio
+async def test_split_samples_keep_one_payment_and_require_complete_family(ledger):
+    from app.modules.payment.jst_exceptions import paid_sample_splits
+    from app.modules.shipment.model import JstShipment
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    for oid in (700, 701, 702):
+        p = dict(amount="0", shop_id="1001", source_group="shared", split_checked=True,
+                 paid_amount="0" if oid == 701 else "98", status="Split" if oid == 700 else "Sent",
+                 paid_at=None if oid == 701 else "2026-11-02 09:27:33")
+        if oid != 700:
+            p.update(is_split=True, original_order_id=700)
+            await upsert_shipment(session, row(oid, o_id=oid, labels="寄样", so_id="S123", pay_amount="0",
+                items=[dict(ioi_id=oid, sale_price=0, qty=1, sale_amount=0)]), now=MOMENT)
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT, online_order_no="S123", payload=p))
+    db.commit()
+    user = SimpleNamespace(id=99, data_scope="all")
+    async def page(**kw):
+        return await list_order_receivables(session, user, order_no=None, page=1, page_size=20, **kw)
+    bill, = (await page())['items']
+    assert (bill['payment_status'], bill['received_amount'], bill['outstanding_amount']) == ('寄样已支付','98.00','0.00')
+    assert bill['confirmed_batches']==2 and bill['amount']=='0.00'
+    assert not (await page(outstanding_only=True))['items']
+    assert await paid_sample_splits(session,{700}) == {700:{701,702}}
+    c=db.get(JstOrder,702)
+    orig=c.payload
+    for change in [dict(paid_amount="97"),dict(finance_settled=True),dict(amount="1"),dict(paid_at=None),
+                   dict(source_group="other"),dict(unsupported_currency=True),dict(monthly_billing=True)]:
+        c.payload=dict(orig,**change)
+        db.commit()
+        assert not await paid_sample_splits(session,{700})
+    c.payload=orig
+    db.query(JstShipment).filter_by(o_id=701).one().labels="非寄样"
+    db.commit()
+    assert (await page())['items'][0]['payment_status']=='超付'
+    assert not db.query(PaymentRecord).count()

@@ -378,13 +378,14 @@ async def prepare(session, user, quote_id, version_id):
     specs = []
     goods = []
     for line in await service.version_items(session, version_id):
-        require(line.sku_id and line.sku_code_snapshot, "请先为报价商品关联聚水潭商品编码")
+        code = line.sku_code_snapshot if line.sku_id else line.fulfillment_sku_code
+        require(code and (line.sku_id or (line.inquiry_id and line.fulfillment_sku_id)), "请先为报价商品关联聚水潭商品编码")
         require(line.quantity > 0 and line.quantity == int(line.quantity) and line.quoted_price > 0,
                 "下单商品数量须为正整数，单价须大于零")
         specs.append(getattr(line, "spec_snapshot", None))
-        goods.append({"sku_id": line.sku_code_snapshot, "qty": int(line.quantity), "price": line.quoted_price,
+        goods.append({"sku_id": code, "qty": int(line.quantity), "price": line.quoted_price,
                       "amount": line_amount(line.quantity, line.quoted_price),
-                      "name": line.sku_name_snapshot or line.sku_code_snapshot})
+                      "name": line.sku_name_snapshot or code})
     subtotal = sum((item["amount"] for item in goods), Decimal(0))
     discount = version.discount_amount or Decimal(0)
     payable = subtotal + freight + discount
@@ -454,8 +455,11 @@ async def preview(session, user, quote_id, version_id):
         from app.modules.product.model import SkuBundleComponent
         from app.modules.product.service import require_available_sku
         for item in await service.version_items(session, version_id):
-            sku = await require_available_sku(session, item.sku_id)
-            if sku.jst_id or sku.jst_bundle_code:
+            if item.sku_id is None:
+                sku = await validate_fulfillment(session, item.fulfillment_sku_id, item.fulfillment_sku_code)
+            else:
+                sku = await require_available_sku(session, item.sku_id)
+            if item.sku_id and (sku.jst_id or sku.jst_bundle_code):
                 require(sku.sku_code == item.sku_code_snapshot, "商品编码已变更，请重新核对报价")
             if sku.jst_bundle_code:
                 parts = (await session.scalars(select(SkuBundleComponent).where(
@@ -641,13 +645,7 @@ async def submit(session, user, quote_id, version_id, form):
             and form.confirm_manual == (form.manual_payment is not None), "请确认一种付款方式")
     if form.confirm_quick:
         require(settings.jst_quote_quick_pay_enabled, "快速支付尚未启用")
-    linked_order = await session.scalar(select(JstOrder.order_id).where(
-        JstOrder.quote_version_id == version_id,
-        ~JstOrder.order_id.cast(String).in_(select(AuditLog.after_data["order_id"].as_string()).where(
-            AuditLog.business_type == "quote", AuditLog.business_id == quote_id, AuditLog.action == CANCELLED,
-        )),
-    ).limit(1))
-    require(linked_order is None, "当前报价已关联聚水潭订单")
+    await require_unlinked(session, quote_id, version_id)
     require(os.access(settings.jst_quote_writer_python, os.X_OK), "聚水潭写单服务尚未就绪")
     so_id = f"CRM-Q{quote_id}-V{version_id}"
     if data.get("cancelled_order_id"):
@@ -748,3 +746,50 @@ async def verified_link(session, so_id, shop_id, order_id):
     customer = await session.scalar(select(Customer.id).where(
         Customer.id == record["customer_id"], Customer.deleted_at.is_(None)))
     return record if customer else None
+
+
+async def require_unlinked(session, quote_id, version_id):
+    linked_order = await session.scalar(select(JstOrder.order_id).where(
+        JstOrder.quote_version_id == version_id,
+        ~JstOrder.order_id.cast(String).in_(select(AuditLog.after_data["order_id"].as_string()).where(
+            AuditLog.business_type == "quote", AuditLog.business_id == quote_id, AuditLog.action == CANCELLED,
+        )),
+    ).limit(1))
+    require(linked_order is None, "当前报价已关联聚水潭订单")
+
+
+class FulfillmentSelection(BaseModel):
+    sku_id: int
+    sku_code: str
+    previous_sku_id: int | None
+
+
+async def validate_fulfillment(session, sku_id, code):
+    from app.modules.product.service import require_sku_for_new_business
+
+    sku = await require_sku_for_new_business(session, sku_id)
+    require((sku.jst_id or sku.jst_bundle_code) and sku.jst_enabled == 1 and sku.sku_code == code,
+            "商品编码已变更或未在聚水潭启用，请重新选择")
+    return sku
+
+
+async def bind_fulfillment(session, user, quote_id, version_id, item_id, choice):
+    from app.modules.quote.model import QuoteItem
+
+    quote = await service.get_visible_quote(session, user, quote_id, for_update=True)
+    require(quote.current_version_id == version_id and quote.status == "accepted" and not quote.in_archive,
+            "请在客户已接受的最新报价操作")
+    item = await session.get(QuoteItem, item_id)
+    require(item and item.quote_version_id == version_id and item.inquiry_id and item.sku_id is None,
+            "请选择该报价的定制明细")
+    require(item.fulfillment_sku_id == choice.previous_sku_id, "商品已由他人更新，请刷新报价")
+    action, record = await latest_submission(session, quote_id)
+    require(not record or action == CANCELLED, "已提交或待回查的订单不允许更换商品")
+    await require_unlinked(session, quote_id, version_id)
+    sku = await validate_fulfillment(session, choice.sku_id, choice.sku_code)
+    await write_audit(session, operator_id=user.id, action="bind_quote_sku", business_type="quote",
+                      business_id=quote_id, before={"sku_code": item.fulfillment_sku_code},
+                      after={"item_id": item_id, "version_id": version_id, "sku_id": sku.id, "sku_code": sku.sku_code})
+    item.fulfillment_sku_id = sku.id
+    item.fulfillment_sku_code = sku.sku_code
+    await session.commit()

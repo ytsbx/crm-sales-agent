@@ -281,11 +281,11 @@ async def list_templates(dingtalk_user_id: uuid.UUID | str) -> list[dict]:
     return list(data.get("results") or [])
 
 
-async def list_directory(applicant_dingtalk_user_id: str | None = None) -> dict:
+async def list_directory(applicant_dingtalk_user_id: uuid.UUID | str | None = None) -> dict:
     """天初 OA 的只读人员/部门目录（企业、部门树、在职人员及钉钉身份）。
 
     建账号、补部门以天初 OA 目录为准。
     """
-    params = ({"applicant_dingtalk_user_id": applicant_dingtalk_user_id}
+    params = (applicant_fields(applicant_dingtalk_user_id)
               if applicant_dingtalk_user_id else None)
     return await _request("GET", "/directory/", params=params)

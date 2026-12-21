@@ -47,7 +47,7 @@ export default function LoginPage() {
       if (!active) return
       setOaModeError(false)
       setOaMode(mode)
-      if (!mode.enabled || !task || useAuthStore.getState().token ||
+      if (!mode.enabled || !mode.required || !task || useAuthStore.getState().token ||
           searchParams.has('dingtalk_ticket') || searchParams.has('dingtalk_error') ||
           searchParams.has('oa_error')) return
       // 如果换码后会话立即失效，保留手动重试入口，避免浏览器循环跳转。

@@ -1,7 +1,7 @@
 import { ShipmentBoardCard, TeamOverview } from './SalesBoard'
 import { PeriodFilter, usePeriod } from './PeriodFilter'
 import { detailFields, downloadContribution } from './contributionCsv'
-import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, getTeamSummary, getDashboardTrend } from '../../shared/api/analytics'
+import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, type ReturnDifference, getTeamSummary, getDashboardTrend } from '../../shared/api/analytics'
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
 import SalesPlanningPage from './SalesPlanningPage'
@@ -105,8 +105,35 @@ function ReportSection({ title, note, children, extra, id, query }: {
   )
 }
 
-const marginViews = { contribution: '客户贡献', by_customer: '客户毛利', by_owner: '业务员', by_shipment: '单据' } as const
+const marginViews = { contribution: '客户贡献', by_customer: '客户毛利', by_owner: '业务员', by_shipment: '单据', return_differences: '退货商品不一致' } as const
 type MarginView = keyof typeof marginViews
+
+function ReturnDifferences({ rows }: { rows: ReturnDifference[] }) {
+  const { can } = usePermissions()
+  const reference = can('price:manage')
+  const money = (value: string | null) => value == null
+    ? <span className="margin-pending">待核实</span> : '¥' + value
+  return <div className="margin-grid">
+    <p>共 {rows.length} 单 · 业务员已冲回 {rows.filter(row => row.reversed_cost != null).length} 单
+      {reference && ' · 参考差额为差异商品发货成本减退回商品在价格中心的当前出厂成本，仅供核查，不计入公司毛利'}</p>
+    <Table<ReturnDifference> rowKey="io_id" size="small" scroll={{ x: reference ? 1340 : 1050 }}
+      pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={rows}
+      empty="本期未发现退货商品编码不一致的订单" columns={[
+        { title: '订单号', dataIndex: 'order_id', width: 110 },
+        { title: '出库单号', dataIndex: 'io_id', width: 120 },
+        { title: '发货编码 × 数量', dataIndex: 'sent' },
+        { title: '退回编码 × 数量', dataIndex: 'received' },
+        { title: '换商品依据', dataIndex: 'replaced_io_id', width: 185,
+          render: (id: string | null) => id ? <span>疑似换商品（同价同量）<br />原出库单 {id} 已取消</span> : '待核实' },
+        { title: '差异商品发货成本', dataIndex: 'sent_cost', render: money },
+        ...(reference ? [
+          { title: '退回商品参考成本', dataIndex: 'reference_cost', render: money },
+          { title: '参考差额', dataIndex: 'reference_difference', render: money },
+        ] : []),
+        { title: '业务员整单冲回成本', dataIndex: 'reversed_cost', render: money },
+      ]} />
+  </div>
+}
 
 function ContributionDrill({ id, start, end, close }: {
   id: number; start: string; end: string; close: () => void
@@ -156,7 +183,8 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
   return (
     <ReportSection title="客户贡献与毛利" note={view === 'contribution'
       ? '按出库建单日统计，含待出库，销售净额已扣确认退款。占比以可见范围全部销售净额为基数，含未关联订单。期内复购为本期净额为正的不同订单除首单外的次数，退款率为退款额除以退款前销售额'
-      : assessment ? '质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
+      : view === 'return_differences' ? '按出库建单日列出单批出库中退回编码与发货编码不同的商品。整单已全额退款、仓库已收齐且能唯一对应时，业务员按原发货成本冲回，运费照常扣除。公司毛利待入库成本核实'
+      : assessment ? '全额退货且编码差异已核对的订单按原发货成本冲回。质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
       extra={<div className="contribution-controls">
         <div className="margin-views" role="group" aria-label="查看毛利">
         {(Object.keys(marginViews) as MarginView[]).map(key =>
@@ -191,7 +219,8 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
             ]} />
         </div>
       </> : <p>暂无客户贡献数据</p>)}
-      {report && view !== 'contribution' && <>
+      {report && view === 'return_differences' && <ReturnDifferences rows={report.return_differences ?? []} />}
+      {report && view !== 'contribution' && view !== 'return_differences' && <>
         <dl className="margin-summary">
           <div><dt>出库单</dt><dd>{report.shipment_count.toLocaleString('zh-CN')} 张</dd></div>
           <div><dt>新客户</dt><dd>{report.new_customer_count} 家</dd></div>
@@ -210,6 +239,7 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
               { title: '成本', dataIndex: 'cost', align: 'right', render: amount },
               { title: '运费', dataIndex: 'freight', align: 'right', render: amount },
               { title: '退款', dataIndex: 'refund', align: 'right', render: amount },
+              ...(assessment ? [{ title: '商品毛利', dataIndex: 'product_gross', align: 'right' as const, render: amount }] : []),
               { title: assessment ? '考核毛利' : '毛利', dataIndex: 'gross', align: 'right', render: amount },
               { title: assessment ? '考核毛利率' : '毛利率', dataIndex: 'margin_rate', align: 'right',
                 render: (rate: number | null) => rate == null ? '—' : (rate * 100).toFixed(1) + '%' },

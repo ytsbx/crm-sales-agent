@@ -154,6 +154,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         months[detail['created'][:7]].append(detail)
     zero_candidates = set()
     provisional_count = 0
+    no_logistics_pending = 0
     actual, quoted, single, root_links, root_supply, charges, times, rates = await order_prices(
         session, [k for k in orders if isinstance(k, int)], customer_id, owners, user.has('quote:view'),
         zero_candidates=zero_candidates)
@@ -200,6 +201,10 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             additional = rows[0]['service_estimate']
             estimated = (str(Decimal(estimated) + additional)
                          if estimated is not None and additional is not None else None)
+        if (str(root) in hidden and not rows[0].get("main_billed") and len(rows) == 1
+                and rows[0]['freight'] is None
+                and (by_id[by_io[rows[0]['io_id']]].raw or {}).get("logistics_company") == "无需物流"):
+            no_logistics_pending += 1
         estimated_gross = (str(Decimal(product_gross) - Decimal(estimated))
                            if product_gross is not None and estimated is not None else None)
         records.append(dict(id=str(root), extra=extra, estimated=estimated, estimated_gross=estimated_gross, product_gross=product_gross, date=min(r['created'] for r in rows)[:10], batches=len(rows),
@@ -239,7 +244,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         known = [r for r in distribution if r[field] is not None
                  and (field != 'gross' or (r['product_gross'] is not None and r['freight'] is not None))]
         return dict(amount=total(known, field), missing=len(distribution)-len(known), count=len(known))
-    return dict(provisional_freight_count=provisional_count, kit_checks=[c for c in checks if c["price_check"]], distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
+    return dict(no_logistics_pending=no_logistics_pending, provisional_freight_count=provisional_count, kit_checks=[c for c in checks if c["price_check"]], distribution_fees={key:coverage(key) for key in ('extra','estimated','estimated_gross','freight','gross')},
                 latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
                 product_gross=total(records, 'product_gross'),

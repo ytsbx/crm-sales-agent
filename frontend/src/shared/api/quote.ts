@@ -109,6 +109,8 @@ export interface QuoteItemRow {
   opportunity_item_id?: number | null
   /** 定制项（场景09）没有 SKU，此时靠 inquiry_no 溯源 */
   sku_id: number | null
+  fulfillment_sku_id?: number | null
+  fulfillment_sku_code?: string | null
   sku_code?: string | null
   sku_name?: string | null
   inquiry_id?: number | null

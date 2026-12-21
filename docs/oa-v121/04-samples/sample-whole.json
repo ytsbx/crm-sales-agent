@@ -1,0 +1,36 @@
+{
+  "snapshot": {
+    "tenant_id": "00000000-0000-4000-8000-000000000001",
+    "request_source": "crm",
+    "request_id": "sample-6",
+    "design_id": "test-design-6",
+    "design_version": 1,
+    "round_no": 1,
+    "customer_ref": "7",
+    "qty": "1.000",
+    "unit": "件",
+    "requested_date": null,
+    "requirements": "联调样品\n标准款\n首轮联调",
+    "file_sha256": [
+      "1fc3508c71c5f73bc1f59e3f82917b3b9536087ff7e33d2a325117a360d2d761"
+    ]
+  },
+  "submission_fragment": {
+    "external_ref": "crm-sample-6-1",
+    "evidence": {
+      "template_ref": "00000000-0000-4000-8000-000000000003",
+      "template_version": 1,
+      "business_version": 1,
+      "round_no": 1,
+      "intent_hash": "f158e38f6cf815f05cb599c45ae6012ae98e2b3ef3e1e34e4db7301e97d20653"
+    }
+  },
+  "query": {
+    "external_ref": "crm-sample-6-1",
+    "template_ref": "00000000-0000-4000-8000-000000000003",
+    "template_version": 1,
+    "business_version": 1,
+    "round_no": 1,
+    "intent_hash": "f158e38f6cf815f05cb599c45ae6012ae98e2b3ef3e1e34e4db7301e97d20653"
+  }
+}

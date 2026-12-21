@@ -203,6 +203,13 @@ async def test_followup(db_session, monkeypatch):
         for i in range(3):
             await tasks.transmit(client, row)
     assert len(sent) == 2 and sent[0] == sent[1] and row.state == "applied"
+    from scripts.check_oa_task import inspect_task
+    report = await inspect_task(SyncSessionAsAsync(db_session), 7)
+    assert report["employee_read"] is None and report["crm_status"] == "done"
+    assert [r["reassigned"] for r in report["history"]] == [False, True, False]
+    assert [r["oa_processing"] for r in report["history"]] == ["applied", None, None]
+    assert "private" not in json.dumps(report)
+
     db_session.rollback()
     assert db_session.scalar(select(OaTaskEvent)) is None
 
@@ -392,3 +399,73 @@ async def test_lookup_permissions_and_latest_state(db_session, monkeypatch, stat
     with pytest.raises(HTTPException) as exc:
         await tasks.lookup(7, req, session)
     assert exc.value.status_code == 409
+
+
+@pytest.mark.parametrize("links,label", [
+    ({"quote_id": 32}, "报价跟进"),
+    ({"source_business_type": "sample", "source_business_id": 21}, "打样跟进"),
+])
+async def test_existing_followups_keep_one_event_and_legacy_link(db_session, monkeypatch, links, label):
+    monkeypatch.setattr(cfg, "oa_task_source", "urn:tongxu:demo:crm")
+    monkeypatch.setattr(cfg, "oa_task_scope", "sales")
+    monkeypatch.setattr(cfg, "oa_task_lookup_token", SecretStr("lookup"))
+    for table in (Task, OaTaskEvent):
+        table.__table__.create(db_session.get_bind(), checkfirst=True)
+    task = Task(id=7, task_type="followup", customer_id=9, title="private", owner_id=8, status="pending", **links)
+    db_session.add(task)
+    db_session.flush()
+    event = db_session.scalars(select(OaTaskEvent)).one()
+    assert event.body["data"]["title"] == label
+    assert "private" not in json.dumps(event.body)
+    event.body = {**event.body, "data": {**event.body["data"], "title": "客户跟进"}}
+    db_session.flush()
+    task.title = "other private text"
+    db_session.flush()
+    assert db_session.scalars(select(OaTaskEvent)).one() is event
+    req = NS(headers={"authorization": "Bearer lookup"})
+    assert (await tasks.lookup(7, req, SyncSessionAsAsync(db_session)))["title"] == "客户跟进"
+    task.status = "cancelled"
+    db_session.flush()
+    latest = await tasks.lookup(7, req, SyncSessionAsAsync(db_session))
+    assert (latest["revision"], latest["status"], latest["title"]) == (2, "cancelled", label)
+
+
+async def test_worker_checks_receipt_after_timeout_before_reassignment(db_session, monkeypatch):
+    from contextlib import asynccontextmanager
+    for key, value in dict(oa_task_source="urn:tongxu:demo:crm", oa_task_scope="sales",
+                           oa_base_url="https://oa.invalid", oa_task_token=SecretStr("test"),
+                           oa_task_lookup_token=SecretStr("test")).items():
+        monkeypatch.setattr(cfg, key, value)
+    for table in (Task, OaTaskEvent):
+        table.__table__.create(db_session.get_bind(), checkfirst=True)
+    task = Task(id=7, task_type="followup", customer_id=9, title="private", owner_id=8, status="pending")
+    db_session.add(task)
+    db_session.flush()
+    task.owner_id = 9
+    db_session.commit()
+    before, after = db_session.scalars(select(OaTaskEvent).order_by(OaTaskEvent.id)).all()
+    requests = []
+
+    @asynccontextmanager
+    async def isolated():
+        yield SyncSessionAsAsync(db_session)
+
+    def serve(req):
+        event_id = req.headers.get("Idempotency-Key") or req.url.params["id"]
+        requests.append((req.method, event_id))
+        if len(requests) == 1:
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(200, json=dict(source=cfg.oa_task_source, tenant_id="demo",
+                                              id=event_id, processing_status="applied", receipt_id="ok"))
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(tasks, "SessionLocal", isolated)
+    monkeypatch.setattr(tasks.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(serve)))
+    await tasks.deliver()
+    assert (before.state, after.state) == ("unknown", "queued")
+    await tasks.deliver()
+    assert (before.state, after.state) == ("applied", "queued")
+    await tasks.deliver()
+    await tasks.deliver()
+    assert requests == [("POST", before.body["id"]), ("GET", before.body["id"]), ("POST", after.body["id"])]
+    assert after.state == "applied"

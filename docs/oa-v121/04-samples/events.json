@@ -1,0 +1,118 @@
+[
+  {
+    "specversion": "1.0",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "id": "e18679dc-ef04-4808-a1c1-d1ad5e455566",
+    "correlationid": "e18679dc-ef04-4808-a1c1-d1ad5e455566",
+    "subject": "tasks/7",
+    "datacontenttype": "application/json",
+    "time": "2026-12-16T04:12:34.549+00:00",
+    "data": {
+      "tenant_id": "demo",
+      "task_id": "7",
+      "revision": 1,
+      "object_ref": {
+        "kind": "crm_task",
+        "id": "7",
+        "version": 1
+      },
+      "assignee_ref": "crm-user-8",
+      "scope_ref": "sales",
+      "status": "open",
+      "source_status": "pending",
+      "title": "客户跟进",
+      "action_code": "followup",
+      "route_key": "crm.followup",
+      "due_at": null,
+      "result_ref": null
+    }
+  },
+  {
+    "specversion": "1.0",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "id": "fefc6add-9573-4484-9f68-a7c0d385d15d",
+    "correlationid": "fefc6add-9573-4484-9f68-a7c0d385d15d",
+    "subject": "tasks/7",
+    "datacontenttype": "application/json",
+    "time": "2026-12-16T04:12:34.549+00:00",
+    "data": {
+      "tenant_id": "demo",
+      "task_id": "7",
+      "revision": 2,
+      "object_ref": {
+        "kind": "crm_task",
+        "id": "7",
+        "version": 2
+      },
+      "assignee_ref": "crm-user-9",
+      "scope_ref": "sales",
+      "status": "open",
+      "source_status": "pending",
+      "title": "客户跟进",
+      "action_code": "followup",
+      "route_key": "crm.followup",
+      "due_at": null,
+      "result_ref": null
+    }
+  },
+  {
+    "specversion": "1.0",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "id": "e8c386d4-441d-426c-8b8c-287838260cd6",
+    "correlationid": "e8c386d4-441d-426c-8b8c-287838260cd6",
+    "subject": "tasks/7",
+    "datacontenttype": "application/json",
+    "time": "2026-12-16T04:12:34.549+00:00",
+    "data": {
+      "tenant_id": "demo",
+      "task_id": "7",
+      "revision": 3,
+      "object_ref": {
+        "kind": "crm_task",
+        "id": "7",
+        "version": 3
+      },
+      "assignee_ref": "crm-user-9",
+      "scope_ref": "sales",
+      "status": "in_progress",
+      "source_status": "doing",
+      "title": "客户跟进",
+      "action_code": "followup",
+      "route_key": "crm.followup",
+      "due_at": null,
+      "result_ref": null
+    }
+  },
+  {
+    "specversion": "1.0",
+    "type": "cn.tongxu.task.snapshot.v1",
+    "source": "urn:tongxu:demo:crm",
+    "id": "d00da785-4f90-4a33-8fec-e1edfb88c50b",
+    "correlationid": "d00da785-4f90-4a33-8fec-e1edfb88c50b",
+    "subject": "tasks/7",
+    "datacontenttype": "application/json",
+    "time": "2026-12-16T04:12:34.549+00:00",
+    "data": {
+      "tenant_id": "demo",
+      "task_id": "7",
+      "revision": 4,
+      "object_ref": {
+        "kind": "crm_task",
+        "id": "7",
+        "version": 4
+      },
+      "assignee_ref": "crm-user-9",
+      "scope_ref": "sales",
+      "status": "done",
+      "source_status": "done",
+      "title": "客户跟进",
+      "action_code": "followup",
+      "route_key": "crm.followup",
+      "due_at": null,
+      "result_ref": "task-7-r4"
+    }
+  }
+]

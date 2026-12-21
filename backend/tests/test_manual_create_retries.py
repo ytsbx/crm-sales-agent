@@ -40,13 +40,17 @@ def isolated_inquiry_number(monkeypatch):
 @pytest.mark.parametrize("kind", ["task", "case", "inquiry", "insight", "product", "sku"])
 async def test_manual_create_replays_original_record(accounts, kind):
     raw, session = accounts
+    from app.modules.settings.model import DictionaryItem
+    DictionaryItem.__table__.create(raw.get_bind(), checkfirst=True)
+    raw.add(DictionaryItem(type="product_category", code="bath", label="浴桶"))
+    raw.flush()
     key = {"request_key": "original-submit"}
     entries = {
         "task": (task.create_task, TaskCreate(title="待办", **key), Task),
         "case": (cases.create_case, CaseCreate(title="案例", **key), SalesCase),
         "inquiry": (inquiry.create_inquiry, CustomInquiryCreate(title="询价", **key), CustomInquiry),
         "insight": (insight.create_insight, InsightCreate(title="洞察", **key), ProductInsight),
-        "product": (product.create_product, ProductCreate(name="产品", **key), Product),
+        "product": (product.create_product, ProductCreate(name="产品", product_category_code="bath", **key), Product),
         "sku": (product.create_standalone_sku, SkuStandaloneCreate(product_id=901, name="SKU", **key), Sku),
     }
     raw.add(Product(id=901, name="SKU 父产品"))

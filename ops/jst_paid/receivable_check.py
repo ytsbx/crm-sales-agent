@@ -79,6 +79,13 @@ async def refresh(factory, check, *, queue=None, only=None):
         for oid, shop, amount in await session.execute(stmt.distinct()):
             if str(oid) not in known:
                 candidates.setdefault(oid, set()).add((str(shop), amount))
+        if candidates:
+            from app.modules.payment.jst_exceptions import paid_sample_splits
+            roots = set(await session.scalars(select(JstOrder.q_original_order_id).where(
+                JstOrder.order_id.in_(list(candidates)), JstOrder.q_original_order_id.is_not(None))))
+            for children in (await paid_sample_splits(session, roots)).values():
+                for child in children:
+                    candidates.pop(child, None)
     rows = {k: next(iter(v)) for k,v in candidates.items() if len(v)==1}
     wanted = rows.keys() | needed
     keys = queue.schedule("exceptions", wanted) if queue else list(wanted)

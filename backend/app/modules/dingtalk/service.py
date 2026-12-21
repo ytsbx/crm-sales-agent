@@ -925,7 +925,7 @@ async def lock_oa_business_then_instance(session: AsyncSession, row: OaInstance)
     from app.modules.sample.model import SampleRequest
 
     model = {"contract": ContractDocument, "sample": SampleRequest}.get(row.oa_type)
-    if row.oa_type == "inquiry" and row.provider == "self_oa":
+    if row.oa_type in ("inquiry", "product_code") and row.provider == "self_oa":
         model = CustomInquiry
     if model is not None:
         business = select(model).where(model.id == row.inquiry_id)

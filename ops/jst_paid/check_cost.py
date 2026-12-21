@@ -90,7 +90,7 @@ async def missing_costs(factory, ids):
     """Revalidate by outbound ID before spending an API or browser request."""
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
-    from app.modules.shipment.outbound_cost import fee_codes, needs_cost, web_totals
+    from app.modules.shipment.outbound_cost import fee_codes, needs_cost, web_totals, quality_parts_only, number
 
     missing = set()
     for pos in range(0, len(ids), 500):
@@ -100,7 +100,10 @@ async def missing_costs(factory, ids):
                 recovery_window(S.io_date), S.o_id.is_not(None))))
             verified = await web_totals(session, ships)
             codes = await fee_codes(session)
-            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}, codes) and verified.get(r.id) is None)
+            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}, codes)
+                           and verified.get(r.id) is None
+                           and not (quality_parts_only(r.raw)
+                                    and all(number(i.get("cost_price")) == 0 for i in r.raw["items"])))
     return missing
 
 
@@ -187,8 +190,49 @@ async def schedule_costs(factory, lower, end, queue, *, changed_since=None):
     return due
 
 
+def pricing_cost(row, proof, due):
+    """Only reuse an exact one-SKU sale. The formula is a total, not a unit cost."""
+    from app.modules.shipment.outbound_cost import number, verified_web_costs
+    if (not proof or not due or '供销Plus' not in (row.get('order_type') or '')
+            or proof.get('shop_id') != str(row.get('shop_id'))
+            or number(proof.get('amount')) != due
+            or len(row.get('items') or []) != 1 or len(proof.get('items') or []) != 1):
+        return None
+    line, sale = row['items'][0], proof['items'][0]
+    qty, unit = number(line.get('qty')), number(sale.get('price'))
+    if (not line.get('sku_id') or line.get('combine_sku_id') or sale.get('gift') is not False
+            or line['sku_id'] != sale.get('sku') or not qty or qty != number(sale.get('quantity'))
+            or not unit or line.get('sale_amount') is not None):
+        return None
+    fee = number(proof.get('freight'))
+    formula = proof.get('estimate_source')
+    if fee is None or qty * unit + fee != due or not isinstance(formula, str):
+        return None
+    oid = int(row['o_id'])
+    cost = verified_web_costs([[str(oid), formula]], {oid: due}).get(oid)
+    if not cost or number(formula.rsplit('-', 1)[-1].rstrip(')')) != number(proof.get('estimated_freight')):
+        return None
+    return cost
+
+
+async def pricing_proofs(session, rows, expected, export_only):
+    from app.modules.order.distribution_evidence import lookup
+    from cost_export import eligible_cny_orders
+    candidates = {int(r['o_id']):r for r in rows if r.get('o_id') and
+                  int(r['o_id']) in expected and int(r['o_id']) not in export_only
+                  and '供销Plus' in (r.get('order_type') or '')
+                  and expected[int(r['o_id'])][0] == int(r['io_id'])}
+    if not candidates:
+        return {}
+    proofs = await lookup(session, candidates)
+    if not proofs:
+        return {}
+    cny = await eligible_cny_orders(session, {k:expected[k] for k in proofs})
+    return {k:cost for k in cny if (cost := pricing_cost(candidates[k], proofs[k], expected[k][2]))}
+
+
 async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=None,
-                        queue=None, deadline=None, api_only=False, export_reader=None, only_ids=None):
+                        queue=None, deadline=None, api_only=False, export_reader=None, only_ids=None, retry_selected=False):
     from app.modules.shipment.service import _read_page_default
     from app.modules.shipment.outbound_cost import reconcile_costs, verified_web_costs
 
@@ -197,7 +241,9 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
     else:
         from sqlalchemy import select
         from app.modules.shipment.model import JstShipment as S
-        due = [io for io in queue.due("cost") if only_ids is None or io in only_ids]
+        # Only a bounded history replay may retry selected IDs during cooldown.
+        source = queue.data["cost"] if retry_selected and only_ids else queue.due("cost")
+        due = [io for io in source if only_ids is None or io in only_ids]
         allowed = set()
         async with factory() as session:
             for pos in range(0, len(due), 500):
@@ -231,38 +277,45 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
             expected = await reconcile_costs(session, rows, export_only=export_only)
         # Only completed attempts consume the existing retry cooldown.
         checked = set(ids) - {v[0] for v in expected.values()}
+        async def store_proofs(costs, *, sku_checked=False):
+            if not costs:
+                return set()
+            from sqlalchemy import select
+            from app.modules.shipment.model import JstShipment
+            from app.modules.shipment.outbound_cost import web_totals
+            proofs = {k: (*expected[k], cost) for k, cost in costs.items()}
+            async with factory.begin() as session:
+                await reconcile_costs(session, rows, verified=proofs, sku_checked=sku_checked)
+            # Re-read after commit. Formula validation alone cannot prove adoption.
+            async with factory() as session:
+                ships = (await session.scalars(select(JstShipment).where(
+                    JstShipment.io_id.in_([p[0] for p in proofs.values()])))).all()
+                totals = await web_totals(session, ships)
+                saved = {s.io_id for s in ships if s.o_id in proofs
+                         and s.io_id == proofs[s.o_id][0] and s.id in totals
+                         and totals[s.id] == proofs[s.o_id][3]}
+            if queue and saved:
+                watch(queue, watched(queue) | saved)
+            return saved
+
+        if expected and not api_only:
+            async with factory() as session:
+                cached = await pricing_proofs(session, rows, expected, export_only)
+            if cached:
+                adopted = await store_proofs(cached)
+                print(f"核价公式复用 {len(cached)} 笔，入库复核通过 {len(adopted)} 笔", flush=True)
+                expected = {k:v for k,v in expected.items() if v[0] not in adopted}
         if expected and not api_only and not await browser_available(deadline):
             print("浏览器仍在使用，保留待查单号，本轮继续核对接口成本", flush=True)
             api_only = True
         if expected and not api_only and (deadline is None or time.monotonic() + 210 < deadline):
-            async def store_proofs(costs, *, sku_checked=False):
-                if not costs:
-                    return 0
-                from sqlalchemy import select
-                from app.modules.shipment.model import JstShipment
-                from app.modules.shipment.outbound_cost import web_totals
-                proofs = {k: (*expected[k], cost) for k, cost in costs.items()}
-                async with factory.begin() as session:
-                    await reconcile_costs(session, rows, verified=proofs, sku_checked=sku_checked)
-                # Re-read after commit. Formula validation alone cannot prove adoption.
-                async with factory() as session:
-                    ships = (await session.scalars(select(JstShipment).where(
-                        JstShipment.io_id.in_([p[0] for p in proofs.values()])))).all()
-                    totals = await web_totals(session, ships)
-                    saved = {s.io_id for s in ships if s.o_id in proofs
-                             and s.io_id == proofs[s.o_id][0] and s.id in totals
-                             and totals[s.id] == proofs[s.o_id][3]}
-                if queue and saved:
-                    watch(queue, watched(queue) | saved)
-                return len(saved)
-
             async def check_formulas(unresolved):
                 if not unresolved:
                     return
                 async for batch, data in scoped_batches(unresolved, web or read_costs, wait_capacity, deadline):
                     if data is not None:
                         costs = verified_web_costs(data, {k: unresolved[k] for k in batch})
-                        saved = await store_proofs(costs)
+                        saved = len(await store_proofs(costs))
                         print(f"网页核对 {len(batch)} 笔，入库复核通过 {saved} 笔，"
                               f"返回零成本 {sum(v == 0 for v in costs.values())} 笔", flush=True)
                     checked.update(expected[k][0] for k in batch)
@@ -298,7 +351,7 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
                             else:
                                 checked.add(expected[k][0])
                         continue
-                    saved = await store_proofs(costs, sku_checked=True)
+                    saved = len(await store_proofs(costs, sku_checked=True))
                     summary = Counter(reasons[k] for k in batch if k in reasons)
                     if saved < len(costs):
                         summary["入库未通过"] = len(costs) - saved

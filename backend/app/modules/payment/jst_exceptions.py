@@ -164,3 +164,75 @@ async def adjusted_monthly(session, unresolved, snapshots):
         else:
             verified_ids.update(k for k in members if k in unresolved and snapshots[k] == members[k].payload)
     return verified_ids
+
+
+async def paid_sample_splits(session, roots):
+    """Return child IDs only for fully reconciled zero-due sample families.
+
+    with_original_orders binds children by shop, online number and payment ID.
+    Never sum the parent and its allocations, or alter the ERP snapshots.
+    """
+    from collections import defaultdict
+    import re
+    from app.modules.order.jst_order_store import JstOrder as O
+    from app.modules.order.jst_after_sales import order_deductions
+    from app.modules.order.model import SalesOrder
+
+    if not roots:
+        return {}
+    parents = {o.order_id: o for o in await session.scalars(select(O).where(
+        O.order_id.in_(roots), O.q_status == "Split"))
+        if paid_value(o.payload.get("amount")) == 0 and paid_value(o.payload.get("paid_amount"))
+        and o.payload.get("paid_at") and o.payload.get("source_group")
+        and re.fullmatch(r"S[0-9]+", o.online_order_no or "")}
+    if not parents:
+        return {}
+    families = defaultdict(dict)
+    for child in await session.scalars(select(O).where(O.q_original_order_id.in_(list(parents)))):
+        families[int(child.payload["original_order_id"])][child.order_id] = child
+    if not families:
+        return {}
+    ids = set(parents).union(*families.values())
+    slips = defaultdict(list)
+    for slip in await session.scalars(select(S).where(S.o_id.in_(ids), S.status == "Confirmed")):
+        slips[slip.o_id].append(slip)
+    linked = set(await session.scalars(select(SalesOrder.jst_o_id).where(
+        SalesOrder.jst_o_id.in_([str(i) for i in ids]))))
+    refunds = await order_deductions(session, list(parents))
+    result = {}
+    for root, children in families.items():
+        parent = parents[root]
+        p = parent.payload
+        shop = p.get("shop_id")
+        if (not shop or shop == "0" or len(children) < 2 or slips[root] or refunds.get(root)
+                or p.get("is_split") or p.get("original_order_id")):
+            continue
+        members = [parent, *children.values()]
+        if any(str(o.order_id) in linked or o.online_order_no != parent.online_order_no
+               or o.payload.get("shop_id") != shop or o.payload.get("source_group") != p["source_group"]
+               or o.payload.get("split_checked") is not True or paid_value(o.payload.get("amount")) != 0
+               or o.payload.get("currency") not in (None, "", "CNY", "RMB")
+               or o.payload.get("freight") is not None and paid_value(o.payload["freight"]) != 0
+               or any(o.payload.get(k) for k in ("unsupported_currency", "finance_settled", "monthly_billing",
+                                                 "merged_split", "sales_review", "service_parent_id"))
+               for o in members):
+            continue
+        if any(c.payload.get("status") != "Sent" or not c.payload.get("is_split")
+               or not slips[c.order_id] for c in children.values()):
+            continue
+        def sample(s):
+            tags = {t.strip() for t in (s.labels or "").replace("，", ",").split(",")}
+            return ("寄样" in tags and not tags.intersection({"月结（业务用）", "已收款（财务用）"})
+                    and str(s.shop_id) == shop and s.so_id == parent.online_order_no
+                    and s.pay_amount == 0 and s.freight in (None, 0)
+                    and (s.raw or {}).get("currency") in (None, "", "CNY", "RMB"))
+        if not all(sample(s) for i in children for s in slips[i]):
+            continue
+        amounts = [paid_value(c.payload.get("paid_amount")) for c in children.values()]
+        if None in amounts or amounts.count(Decimal(0)) != len(children)-1:
+            continue
+        paid = next(c.payload for c in children.values() if paid_value(c.payload.get("paid_amount")))
+        if (paid_value(paid["paid_amount"]) == paid_value(p["paid_amount"])
+                and paid.get("paid_at") == p["paid_at"]):
+            result[root] = set(children)
+    return result

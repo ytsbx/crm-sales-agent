@@ -1,6 +1,6 @@
 """Carrier bills are expenses. Never mutate the buyer freight or receivables."""
 from collections import Counter
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 
 from sqlalchemy import select, func
 
@@ -63,7 +63,9 @@ async def ingest(session, rows, *, captured_at, currency):
 
 
 def money(value):
-    return format(value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), 'f')
+    # Keep every significant decimal from the freight report, including sub-cent fees.
+    whole, _, fraction = format(value, "f").partition(".")
+    return whole + "." + fraction.rstrip("0").ljust(2, "0")
 
 
 async def summary(session, order, batches, shipments, *, has_service):
@@ -83,6 +85,8 @@ async def summary(session, order, batches, shipments, *, has_service):
                        and bill.amount is not None for b in batches):
         cost = sum(bills[b.io_id].amount for b in batches)
         result.update(state='已出库运费', expense=money(cost))
+    elif len(batches) == 1 and (batches[0].raw or {}).get("logistics_company") == "无需物流":
+        result["state"] = "待月底对账"
     p = order.payload if order else {}
     if (not batches or has_service or p.get('unsupported_currency') or p.get('currency') not in (None,'RMB','CNY')
             or p.get('status') in ('Cancelled', 'Delete', 'SentCancelled', 'Merged')):

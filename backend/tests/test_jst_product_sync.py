@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import AuditLog
+from app.modules.settings.model import DictionaryItem
 from app.modules.integration.model import ExternalSyncWatermark
 from app.modules.product.model import (
     JstWritebackJob,
@@ -30,7 +31,7 @@ from conftest import make_user
 @pytest.fixture
 def catalog():
     engine = make_engine()
-    for model in (Product, ProductNameChange, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog, ProductCost, JstWritebackJob):
+    for model in (DictionaryItem, Product, ProductNameChange, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog, ProductCost, JstWritebackJob):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine, expire_on_commit=False) as db:
         yield db, SyncSessionAsAsync(db)

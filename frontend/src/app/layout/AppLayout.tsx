@@ -61,7 +61,7 @@ export default function AppLayout() {
     previousPathRef.current = location.pathname
   }, [location.pathname, navigationType])
   const user = useAuthStore((state) => state.user)
-  const canExitCrm = Boolean(user && !user.oa_embedded)
+  const canExitCrm = Boolean(user)
   const clear = useAuthStore((state) => state.clear)
   // 弹窗在改成密码之前一直有效；「我知道了」按用户记住，刷新后不再重复弹。
   const credentialsStorageKey = user?.id

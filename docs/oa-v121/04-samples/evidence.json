@@ -1,0 +1,36 @@
+{
+  "snapshot": {
+    "tenant_id": "00000000-0000-4000-8000-000000000001",
+    "request_source": "crm",
+    "request_id": "inquiry-5",
+    "design_id": "d",
+    "design_version": 2,
+    "round_no": 1,
+    "customer_ref": "7",
+    "qty": "2.000",
+    "unit": "套",
+    "requested_date": null,
+    "requirements": "测试询价",
+    "file_sha256": [
+      "a77de8a6daa1129516b14c8ca1e233a51a8414b202eac7c8acfbb9b485046ad4"
+    ]
+  },
+  "submission_fragment": {
+    "external_ref": "crm-inquiry-5-3",
+    "evidence": {
+      "template_ref": "00000000-0000-4000-8000-000000000002",
+      "template_version": 1,
+      "business_version": 2,
+      "round_no": 3,
+      "intent_hash": "96409c13f4b63f82b73fa674156ecd009d0a2e5d5427f036d875ba4cbda4ad9d"
+    }
+  },
+  "query": {
+    "external_ref": "crm-inquiry-5-3",
+    "template_ref": "00000000-0000-4000-8000-000000000002",
+    "template_version": 1,
+    "business_version": 2,
+    "round_no": 3,
+    "intent_hash": "96409c13f4b63f82b73fa674156ecd009d0a2e5d5427f036d875ba4cbda4ad9d"
+  }
+}

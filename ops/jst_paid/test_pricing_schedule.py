@@ -82,13 +82,32 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.p.asyncio.to_thread.side_effect = None
         self.p.asyncio.to_thread.return_value = SimpleNamespace(stdout='{"rows":[{}]}\n{"total":1}')
         await self.p.refresh_freight(self.db.SessionLocal, 675)
-        self.assertEqual(set(self.session.execute.await_args.args[1]['pending']), {1,2,3,4})
+        self.assertEqual(set(self.session.execute.await_args_list[-2].args[1]['pending']), {1,2,3,4})
         self.assertEqual(store.await_args.args[2], {'YT1':1,'YT2':2})
         await self.p.refresh_freight(self.db.SessionLocal, 675)
         self.assertEqual(store.await_args.args[2], {'YT3':3,'YT4':4})
         self.session.execute.return_value = []
         await self.p.refresh_freight(self.db.SessionLocal, 675)
         self.assertFalse(json.loads(path.read_text())['pending'])
+
+    async def test_partial_freight_only_retries_unverified_tracks(self):
+        from datetime import date
+        from types import SimpleNamespace
+        clock = SimpleNamespace(today_business=lambda:date(2026,12,21))
+        self.enterContext(patch.dict(sys.modules, {'app.core.timebase':clock}))
+        now = self.p.time.time.return_value
+        rows = [(i,f'YT{i}',date(2026,12,20)) for i in (1,2)]
+        path = self.folder/'estimate-queue.json'
+        (self.folder/'estimate-attempts.json').write_text(json.dumps({'2:YT2':now+86400}))
+        path.write_text(json.dumps({'pending':{'2:YT2':[0,now+86400]}}))
+        self.session.execute.side_effect = [rows, rows[1:]]
+        self.p.fetch_freight = AsyncMock(return_value=1)
+        await self.p.refresh_freight(self.db.SessionLocal, 675)
+        assert self.p.fetch_freight.await_args.args[1] == {'YT1':1,'YT2':2}
+        pending = json.loads(path.read_text())['pending']
+        assert pending == {'2:YT2':[1,now+1800]}
+        assert not self.p.freight_batch(rows[1:],pending,{},now+1799,clock.today_business())[1]
+        assert self.p.freight_batch(rows[1:],pending,{},now+1800,clock.today_business())[1] == rows[1:]
 
     async def test_retry_then_success(self):
         self.p.fcntl.flock.side_effect = [BlockingIOError(), None]

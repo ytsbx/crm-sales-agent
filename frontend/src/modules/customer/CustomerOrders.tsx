@@ -19,7 +19,7 @@ type PriceCheck = {
 }
 type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
 type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
-type Report = Figures & { provisional_freight_count?: number; kit_checks?: Pick<Summary, "name" | "code" | "price_check">[]; distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
+type Report = Figures & { no_logistics_pending?: number; provisional_freight_count?: number; kit_checks?: Pick<Summary, "name" | "code" | "price_check">[]; distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
 const qty = (n: Amount) => n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
 const price = (n: Amount) => n == null ? '—' : formatUnitPrice(n, 'CNY')
@@ -123,6 +123,7 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
           </div>
         })}</div>
         <small>向客户另收的运费已含在订单应付中。预估毛利扣预估运费，实际毛利按物流账单扣费。</small>
+        {!!d.no_logistics_pending && <small>有 {d.no_logistics_pending} 单标记为「无需物流」，运费和实际毛利待月底对账，商品毛利照常核算。</small>}
         {!!d.provisional_freight_count && <small>其中 {d.provisional_freight_count} 单中通天猫隐私面单运费暂按 0 元预估，未计入实际毛利。</small>}
       </section>}
       {quotes && d.kit_checks?.map(kit => <div key={kit.code} className="co-row">

@@ -107,6 +107,20 @@ async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
         category = (await client.get('/skus/overview', params={'product_category': 'chair'})).json()['data']
         assert category['total'] == 1 and category['items'][0]['sku_code'] == 'CHAIR-01'
 
+        filters = {"product_category": "bath,chair", "style_category": "bucket,__uncategorized__",
+                   "issue": "cost,stock"}
+        matched = (await client.get('/skus/overview', params=filters)).json()['data']
+        assert matched['total'] == 1 and matched['items'][0]['sku_code'] == 'CHAIR-01'
+        from io import BytesIO
+        from openpyxl import load_workbook
+        exported = await client.get('/skus/overview', params={**filters, "export_xlsx": True})
+        book = load_workbook(BytesIO(exported.content))
+        assert book.active.max_row == 2 and book.active['A2'].value == 'CHAIR-01'
+        filters["issue"] = "box,cost"
+        assert (await client.get('/skus/overview', params=filters)).json()['data']['total'] == 3
+        filters["style_category"] = "bucket,other"
+        assert (await client.get('/skus/overview', params=filters)).json()['data']['total'] == 2
+
         # 没有 price:manage 也能看到三个基础价格（2026-12-08 口径）。
         assert row['price_visible'] is True
 
@@ -146,3 +160,200 @@ async def test_sku_overview_preserves_source_status_and_filters_each_disabled_st
 
         page = (await client.get('/skus/overview', params={'status': 'disabled'})).json()['data']
         assert page['total'] == 3
+
+
+@pytest.mark.anyio
+async def test_packaging_filtered_export_and_import(catalog):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.modules.product.sku_sheet import issues, parse_sheet
+
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='产品')
+    session.add(product)
+    await session.flush()
+    sku = Sku(product_id=product.id, sku_code='00101', jst_id='JST-00101', name='=123', specification='原规格', carton_length=Decimal('125'))
+    session.add(sku)
+    await session.commit()
+    async with _client(session) as client:
+        response = await client.get('/skus/overview', params={'issue':'cost','export_xlsx':True})
+    book = load_workbook(BytesIO(response.content))
+    sheet = book.active
+    assert sheet['A2'].value == '00101' and sheet['B2'].data_type == 's'
+    assert sheet['K2'].value == 12.5
+    assert sheet['D2'].value == '缺产品图、缺成本价、缺箱规'
+    assert 'stock' in issues({'warehouses':{'a':{'qty':0}}})
+    sheet['K2'] = None
+    sheet['L2'] = 10.5
+    sheet['N2'] = 5
+    out = BytesIO()
+    book.save(out)
+    assert parse_sheet(out.getvalue(), True)['00101'][1]['carton_length'] is None
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(1, permissions={'product:view'})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        files = {'file':('sku.xlsx',out.getvalue())}
+        url = '/skus/packaging/import'
+        preview = await client.post(url,files=files)
+        assert preview.json()['data']['changed'] == 1 and sku.carton_width is None
+        saved = await client.post(url+'?apply=true',files=files)
+        assert saved.status_code == 200
+        assert sku.carton_width == 105 and sku.carton_length == 125 and sku.carton_qty == 5
+
+        assert preview.json()['data']['filled'] == 2
+        assert preview.json()['data']['cleared'] == 0
+        async with _client(session) as reader:
+            fresh = await reader.get('/skus/overview', params={'export_xlsx':True})
+        book = load_workbook(BytesIO(fresh.content))
+        book.active['B2'] = '不能覆盖名称'
+        book.active['C2'] = '不能覆盖规格'
+        book.active['K2'] = 14.5
+        book.active['N2'] = None
+        out = BytesIO()
+        book.save(out)
+        files = {'file':('sku.xlsx',out.getvalue())}
+        partial = (await client.post(url, files=files)).json()['data']
+        assert partial['details'] == [['00101', '外箱长(cm)', 12.5, 14.5]]
+        full = (await client.post(url+'?replace=true', files=files)).json()['data']
+        assert full['overwritten'] == full['cleared'] == 1
+        assert full['details'][-1] == ['00101', '装箱数', 5, None]
+        assert sku.carton_qty == 5
+        result = await client.post(url+'?replace=true&apply=true', files=files)
+        assert result.status_code == 200 and sku.carton_qty is None and sku.carton_length == 145
+
+        assert sku.name == '=123' and sku.specification == '原规格'
+
+
+@pytest.mark.anyio
+async def test_packaging_checks_external_authority_before_replace(catalog):
+    from app.core.errors import AppError
+    from app.modules.product.model import SkuFieldAuthority
+    from app.modules.product.router import _check_sku_editable
+    db, session = catalog
+    product = Product(name='产品')
+    session.add(product)
+    await session.flush()
+    sku = Sku(product_id=product.id, name='原名称', sku_code='0001', jst_id='J1', carton_qty=10)
+    session.add(sku)
+    await session.flush()
+    session.add(SkuFieldAuthority(sku_id=sku.id, field_name='carton_qty', source_verified=True,
+                                  source_system='JST', authority='JST'))
+    await session.commit()
+    for change in [{'carton_qty': None}, {'carton_qty': 20}, {'name': '改名'}, {'unit_net_weight': 2}]:
+        with pytest.raises(AppError):
+            await _check_sku_editable(session, sku, change)
+    await _check_sku_editable(session, sku, {'carton_width': Decimal('110')})
+
+
+@pytest.mark.anyio
+async def test_overview_supplement_photo_and_inline_packaging(catalog):
+    from app.core.errors import register_exception_handlers
+    from app.modules.file.model import BusinessFile, FileRecord
+    from app.core.audit import AuditLog
+    from sqlalchemy import select
+    db, session = catalog
+    for table in (SkuWarehouseStock, BusinessFile, FileRecord):
+        table.__table__.create(db.get_bind(), checkfirst=True)
+    p = Product(name='成品')
+    photo = FileRecord(object_key='photo', file_name='photo.jpg', mime_type='image/jpeg')
+    db.add_all([p, photo])
+    db.flush()
+    sku = Sku(product_id=p.id, sku_code='012', name='浴桶', status='active')
+    db.add(sku)
+    db.flush()
+    db.add(BusinessFile(business_type='sku', business_id=sku.id, file_id=photo.id, category='sku_photo'))
+    db.commit()
+    client = _client(session)
+    app = client._transport.app
+    register_exception_handlers(app)
+    async with client:
+        assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 1
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            1, roles=(), permissions={'product:view', 'file:view'})
+        assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 1
+        row = (await client.get('/skus/overview')).json()['data']['items'][0]
+        assert not row.get('supplement_image_id') and not row['source_image_url']
+        url = f'/skus/{sku.id}/packaging'
+        for key in ('name', 'unit_net_weight', 'unit_cost', 'unit_gross_weight'):
+            assert (await client.patch(url, json={key: '1', 'expected_fields': {key: None}})).status_code == 422
+        assert (await client.patch(url, json={'carton_qty': 5})).status_code == 422
+        payload = {'carton_qty': 5, 'expected_fields': {'carton_qty': None}}
+        assert (await client.patch(url, json=payload)).status_code == 200
+        assert (await client.patch(url, json={**payload, 'carton_qty': 6})).status_code == 409
+        assert sku.carton_qty == 5 and db.scalar(select(AuditLog)).operator_id == 1
+
+        for group in ('bulk', 'carton'):
+            keys = [group + '_' + axis for axis in ('length', 'width', 'height')]
+            original = dict(zip(keys, [111111110, 222220, 33330]))
+            blank = dict.fromkeys(keys)
+            assert (await client.patch(url, json={**original, 'expected_fields': blank})).status_code == 200
+            clear = {**blank, 'expected_fields': {k: str(v) for k,v in original.items()}}
+            assert (await client.patch(url, json=clear)).status_code == 200
+            assert all(getattr(sku,k) is None for k in keys) and sku.carton_qty == 5
+            assert (await client.patch(url, json=clear)).status_code == 200
+            assert (await client.patch(url, json={**original, keys[0]: 300, 'expected_fields': blank})).status_code == 200
+            assert (await client.patch(url, json=clear)).status_code == 409
+
+
+@pytest.mark.anyio
+async def test_jst_missing_photo(catalog, tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    from app.core.config import settings
+    from app.core.errors import register_exception_handlers
+    from app.modules.product import router as routes
+    monkeypatch.setattr(settings, 'file_root', str(tmp_path))
+    monkeypatch.setattr(settings, 'jst_product_sync_enabled', True)
+    db, session = catalog
+    p = Product(name='成品', jst_style_code='A')
+    db.add(p)
+    db.flush()
+    sku = Sku(product_id=p.id, sku_code='012', jst_id='42', name='成品')
+    db.add(sku)
+    db.commit()
+    client = _client(session)
+    app = client._transport.app
+    register_exception_handlers(app)
+    calls = []
+    def send(root, args):
+        calls.append(args)
+        return 'unknown' if len(calls) == 1 else 'confirmed'
+    monkeypatch.setattr(routes, '_send_photo', send)
+    buf = io.BytesIO()
+    Image.new('RGB', (4,4)).save(buf, 'PNG')
+    path = f'/skus/{sku.id}/jst-photo?code=012'
+    files = {'file': ('sku.png', buf.getvalue())}
+    async with client:
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            1, roles=(), permissions={'product:manage','product:view'})
+        assert (await client.post(path, files=files)).status_code == 403
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            1, roles=(), permissions={'product:manage','product:view','file:view','file:manage'})
+        assert (await client.post(path, files={'file': ('x.png', b'x')})).status_code == 422
+        assert (await client.post(path, files=files)).status_code == 409
+        assert not sku.source_image_url
+        assert (await client.post(path, files=files)).status_code == 200
+        assert sku.source_image_url == calls[-1]['url']
+        assert (await client.get(sku.source_image_url.split('/api/v1')[1])).content.startswith(b'\xff\xd8')
+        assert (await client.post(path, files=files)).status_code == 409
+        assert len(calls) == 2
+
+
+def test_photo_bridge():
+    from app.modules.product.jst_photo import transfer
+    from unittest.mock import Mock
+    url = 'https://crm.mandla.cn/api/v1/sku-photos/' + 'a'*64 + '.jpg'
+    c = Mock()
+    item = dict(sku_id='01', i_id='A', autoid=12, name='X')
+    c.query_sku.return_value = dict(datas=[dict(item, pic='old')])
+    assert transfer(c,'01','A','12',url) == 'occupied'
+    c._signed_request.assert_not_called()
+    c.query_sku.side_effect = [dict(datas=[item]), dict(datas=[dict(item, pic=url)])]
+    c.query_mall_items.return_value = dict(datas=[dict(i_id='A', name='X', skus=[item])])
+    c._signed_request.return_value = dict(datas=[dict(is_success=True,sku_id='01')])
+    assert transfer(c,'01','A','12',url) == 'confirmed'
+    c._signed_request.assert_called_once_with('POST','jushuitan.itemsku.upload',
+        {'items':[dict(sku_id='01', i_id='A', name='X', sku_pic=url)]}, log_to_db=False)

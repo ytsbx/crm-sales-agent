@@ -1,3 +1,4 @@
+import { CodeButton } from '../product/ProductCode'
 import { Checkbox } from '@douyinfe/semi-ui'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
@@ -998,6 +999,7 @@ export default function QuoteDetailPage() {
   })
   const needsQuoteItems = quoteTodoList[0]?.key === 'items_missing'
   const hasQuoteItems = detail.items.length > 0
+  const missingCodes = detail.items.filter(i => i.is_custom && i.inquiry_id && !i.fulfillment_sku_code).length
   const emptyDraft = !hasQuoteItems && quote.status === 'draft' && editable
   const canRequestSample = hasQuoteItems && can('sample:manage')
   const canRefreshItemDetails = canManage && editable
@@ -1068,6 +1070,15 @@ export default function QuoteDetailPage() {
               </Tag>
             )}
           </div>
+          {record.is_custom && record.inquiry_id && <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',marginTop:6}}>
+            {record.fulfillment_sku_code && <Tag>下单编码 {record.fulfillment_sku_code}</Tag>}
+            {canManage && version.id === quote.current_version_id && !detail.submitted_jst_order_id &&
+              (!detail.order_progress || detail.order_progress === '订单已取消') && (quote.status === 'accepted' ?
+                <CodeButton inquiry={record.inquiry_id} label={record.fulfillment_sku_code ? '更换商品' : '关联商品 / 申请编码'}
+                  line={{quote:quote.id,version:version.id,item:record.id,previous:record.fulfillment_sku_id,
+                    code:record.fulfillment_sku_code,name:record.sku_name}}/> :
+                <CodeButton inquiry={record.inquiry_id}/>)}
+          </div>}
           {/* 规格并进这一格，不再单占一列：它和产品是「同一条东西」的两行字，
               分两列反而要多横着看一次（十二列挤在 1130 里就是这个代价）。 */}
           {(record.specification || (v && record.sku_name)) && (
@@ -1440,6 +1451,10 @@ export default function QuoteDetailPage() {
               )}
               {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' &&
                 guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
+                  missingCodes > 0 && (!detail.order_progress || detail.order_progress === '订单已取消') ?
+                  <Button onClick={()=>document.getElementById('quote-items')?.scrollIntoView({block:'center'})}>
+                    请先关联商品（{missingCodes}）
+                  </Button> :
                   <QuoteOrderButton prominent label={detail.order_progress && detail.order_progress !== '订单已取消' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
                     quoteId={quote.id} versionId={version.id} />

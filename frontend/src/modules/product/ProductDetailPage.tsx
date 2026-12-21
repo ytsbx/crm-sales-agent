@@ -4,7 +4,7 @@ import { displayName } from '../../shared/display-name'
 import { formatBeijingDateTime, formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Button,
@@ -314,11 +314,7 @@ export default function ProductDetailPage() {
             <span>创建时间：{formatBeijingTime(product.created_at)}</span>
           </>
         }
-      >
-        <Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}`}>
-          {can('price:manage') ? '前往价格中心查看成本与售价' : '前往价格中心查看基本售价'}
-        </Link>
-      </DetailHeader>
+      />
 
       <Tabs type="line" activeKey={activeTab} onChange={tab => changeTab(tab)}>
       <Tabs.TabPane tab="产品信息卡" itemKey="card">

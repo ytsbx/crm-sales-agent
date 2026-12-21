@@ -349,6 +349,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             'new_value': json_value(new_value),
         })
 
+    new_styles = {}
     for raw in records:
         item = normalize_record(raw, kind=kind)
         if item is None:
@@ -401,6 +402,10 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             session.add(product)
             await session.flush()
 
+        if product_is_new:
+            new_styles[product.id] = (product, [])
+        if product.id in new_styles:
+            new_styles[product.id][1].append(item)
         if moved_from is not None:
             # 搬完最后一个组合装后，旧占位产品就空了；软删掉，别让它继续出现在产品列表。
             remaining = await session.scalar(
@@ -630,6 +635,9 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         if style_image_changed or name_filled:
             counts['updated'] += 1
 
+    if new_styles:
+        from .auto_category import classify_new_styles
+        await classify_new_styles(session, new_styles.values())
     if auto_changes:
         try:
             async with session.begin_nested():

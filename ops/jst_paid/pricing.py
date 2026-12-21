@@ -98,6 +98,10 @@ def freight_batch(rows, pending, cooldown, now, cutoff, *, catch_up=False, limit
     for io, track, day in rows:
         key = f'{io}:{track}'
         count, due = pending.get(key, [0, cooldown.get(key, 0)])
+        # Old workers cooled down even unreturned tracks for 24 h. Keep
+        # short in-flight leases, but release inherited, unverified misses.
+        if not count and due > now + 1800 and cooldown.get(key) == due:
+            due = 0
         active[key] = [count, due]
         if due > now:
             continue
@@ -139,7 +143,7 @@ async def refresh_freight(factory, deadline):
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     state = {k:v for k,v in state.items() if v > now}
     async with factory() as session:
-        rows = await session.execute(text("""
+        candidates = text("""
             SELECT s.io_id,s.q_l_id, DATE(s.io_date AT TIME ZONE 'Asia/Shanghai')
             FROM jst_shipments s
             LEFT JOIN external_records e ON e.system_type='jushuitan' AND e.shop_id='*'
@@ -159,7 +163,9 @@ async def refresh_freight(factory, deadline):
                        SELECT 1 FROM jst_orders o WHERE o.order_id=s.o_id
                          AND o.payload->>'freight' IS NOT NULL)))
             ORDER BY (s.order_type LIKE '%供销Plus%') DESC NULLS LAST, s.io_date, s.io_id
-        """),dict(start=start, cutoff=cutoff, pending=list({int(k.split(':')[0]) for k in pending})))
+        """)
+        rows = await session.execute(candidates, dict(start=start, cutoff=cutoff,
+            pending=list({int(k.split(':')[0]) for k in pending})))
         hour = datetime.fromtimestamp(now, UTC).astimezone(timezone(timedelta(hours=8))).hour
         active, batch = freight_batch(rows, pending, state, now, cutoff,
                                       catch_up=hour == 6, limit=queue.get('limit', 300))
@@ -177,10 +183,19 @@ async def refresh_freight(factory, deadline):
     queue['limit'] = max(1, len(batch)//2)
     save_groups(queue_path, queue)
     saved = await fetch_freight(factory, expected, start, end)
+    # Reuse the eligibility query restricted to this batch. A successful
+    # request can still leave individual tracks unmatched or incomplete.
+    async with factory() as session:
+        remaining = {(io,track) for io,track,_ in await session.execute(
+            candidates, dict(start=cutoff, cutoff=cutoff, pending=list(expected.values())))}
     for io,track,_ in batch:
         key = f'{io}:{track}'
-        count = min(3, active[key][0]+1)
-        active[key] = [count, now + 86400 * (7 if count == 3 else 1)]
+        if (io,track) not in remaining:
+            active.pop(key, None)
+            continue
+        count = min(4, active[key][0]+1)
+        delay = (1800, 3600, 86400, 7*86400)[count-1]
+        active[key] = [count, now + delay]
     queue['limit'] = 300
     save_groups(queue_path, queue)
     print('运费查询',len(expected),'匹配',saved,flush=True)

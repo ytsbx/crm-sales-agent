@@ -235,3 +235,34 @@ def test_template_approver_change_does_not_notify(monkeypatch):
         raw.commit()
         assert raw.query(Notification).count() == 0
         assert raw.query(SystemSetting).count() == 1
+
+
+def test_product_code_watch_follows_submission_version(monkeypatch):
+    from app.modules.oa.product_code import CODE
+    with Session(_engine()) as raw:
+        _seed(raw)
+        templates = [dict(FULL_BASE, code=CODE, version=1)]
+        _bind_watch(monkeypatch, templates)
+        session = SyncSessionAsAsync(raw)
+        assert asyncio.run(watch.check_all(session)) == 0
+        raw.commit()
+        templates.insert(0, dict(templates[0], version=2))
+        assert asyncio.run(watch.check_all(session)) == 1
+        raw.commit()
+        assert asyncio.run(watch.check_all(session)) == 0
+        note = raw.query(Notification).one()
+        assert note.title == "OA 商品编码申请模板字段已变更"
+        assert "OA 版本 2" in note.content
+
+
+def test_templates_visible_to_different_applicants(monkeypatch):
+    from app.modules.oa.product_code import CODE
+    with Session(_engine()) as raw:
+        _seed(raw)
+        _bind_watch(monkeypatch, [])
+        monkeypatch.setattr(watch, "_candidate_identities", AsyncMock(return_value=["a", "b", "c"]))
+        watch.client.list_templates.side_effect = [[FULL_BASE], [dict(FULL_BASE, code=CODE)]]
+        assert asyncio.run(watch.check_all(SyncSessionAsAsync(raw))) == 0
+        raw.commit()
+        assert raw.query(SystemSetting).count() == 2
+        assert watch.client.list_templates.await_count == 2

@@ -1,3 +1,4 @@
+import { CodeButton } from '../product/ProductCode'
 import { ApiError } from '../../shared/api/client'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import ApplicantIdentity from '../../shared/components/ApplicantIdentity'
@@ -718,6 +719,7 @@ export default function KnowledgePage() {
               alignItems: 'center',
             }}
           >
+            {canManage && <CodeButton inquiry={record.id} label="商品编码"/>}
             {canManage && <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>}
             {canManage && record.oa_price_approved && !record.is_superseded && record.status !== 'archived' && !record.linked_quotes?.length && record.extra?.factory_price && (
               <button type="button" className="crm-text-action" onClick={() => registerPrice(record)}>

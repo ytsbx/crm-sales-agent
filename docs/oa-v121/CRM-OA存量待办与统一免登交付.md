@@ -35,3 +35,9 @@ OA 内嵌入口继续使用 CRM `GET /api/v1/auth/oidc/start?next=/workbench` �
 - 候选保留在本地工作树，未提交、推送、部署或执行现网补投。
 
 隔离迁移记录包括 `0a121d17c001` 的升级、回退及重升，确认只导入合法且确已解除的 OA 员工绑定。[补投并发记录](/tmp/crm-oa-backfill.C5dOMz94/probe.log) · [免登迁移记录](/tmp/crm-oa-oidc.5o8IflCX/migrate.log)
+
+## CRM 只读核对待办
+
+在 backend 目录运行 `python -m scripts.check_oa_task 任务编号`，按修订查看事件编号、改派、投递状态、OA 处理结果和 CRM 办结状态。命令仅读本地数据库，不补投，不返回任务正文、客户资料或经办人姓名。employee_read 为空表示没有员工阅读凭证。OA 接收或处理成功不能证明员工已读或已办结。
+
+已关联客户的 followup 沿用 crm.followup。若关联打样则显示打样跟进，否则有关联报价则显示报价跟进。既有客户跟进事件仍能回查。按原任务编号投递，超时后先查回执，改派后旧经办人不能通过 OA 入口办理。未新增自动催交货或催款规则。未授权的旧 payment 任务不投递。

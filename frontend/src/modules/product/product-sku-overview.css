@@ -32,56 +32,27 @@
   font-size: 15px;
 }
 
-.sku-overview-table {
-  /* Semi 默认 auto 布局会把产品列撑到 450px，白白吃掉一列多的位置；
-     固定布局后，列宽按声明的像素走，首屏能多放价格和库存。
-     但不要锁死整表宽度：宽度交给 Semi 的 scroll.x 去管（宽屏铺满、窄屏在卡片内横向滚动）。
-     之前把 width 写死 1770px，屏宽不够时整张表撑破卡片，右侧几列被裁掉且没有滚动条（2026-12-11）。 */
-  table-layout: fixed !important;
+.sku-overview-table table { table-layout: fixed !important; }
+.sku-overview-table .product-cell { gap: 10px; justify-content: flex-start; }
+.sku-overview-table .semi-table-row > :is(th,td) {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  padding-inline: 10px !important;
 }
-
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:first-child,
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
-  /* colgroup 的 260px 在 Semi 里仍会被内容撑开，首列单独锁死。 */
-  width: 260px !important;
-  min-width: 260px !important;
-  max-width: 260px !important;
+.sku-overview-table .semi-table-row > .sku-align-left { text-align:left !important; }
+.sku-overview-table .semi-table-row > .sku-align-right { text-align:right !important; }
+.sku-overview-table .semi-table-row > .sku-align-center { text-align:center !important; }
+.sku-overview-table .sku-code { white-space: normal; }
+.sku-overview-table .sku-stock-name { overflow:hidden; text-overflow:ellipsis; }
+.sku-issues { display:flex; flex-wrap:wrap; gap:4px; }
+.sku-issues span {
+  margin-top:4px;
+  padding:1px 5px;
+  border-radius:4px;
+  color:#924815;
+  background:#fff2df;
+  font-size:11px;
 }
-
-.sku-overview-table .product-cell {
-  gap: 10px;
-}
-
-/* 全站表格有一条 `text-align: center !important`，会盖掉列上的 align。
-   这里按列重新定：文本左、金额/数量右、单位和状态居中。
-   选择器层级比全站规则多挂一个 .sku-overview-table，才能压住 !important。 */
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head,
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
-  text-align: left !important;
-}
-
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(6),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(7),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(7),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(14),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(14),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(15),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(15) {
-  text-align: center !important;
-}
-
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(5),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(4),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(8),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(8),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(9),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(9) {
-  text-align: right !important;
-}
-
 .sku-overview-table .product-thumb {
   width: 40px;
   height: 40px;
@@ -125,7 +96,6 @@
   line-height: 1.45;
 }
 
-.sku-number-cell,
 .sku-money-cell {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -194,3 +164,55 @@
   font-size: 11px;
 }
 
+
+.sku-overview-table .sku-category-edit .product-category-main {
+  color: var(--semi-color-primary);
+}
+.sku-overview-table .sku-category-edit:hover .product-category-main {
+  text-decoration: underline;
+}
+.sku-overview-table .sku-category-edit {
+  text-align: left;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.sku-photo { flex: none; }
+.sku-photo button {
+  display: grid; place-items: center; height: 42px; width: 42px; padding: 0;
+  border-radius: 6px; border: 1px dashed var(--semi-color-border);
+  background: var(--semi-color-fill-0); color: var(--semi-color-primary);
+  font-size: 11px; cursor: pointer; overflow: hidden;
+}
+.sku-photo button:disabled { cursor: default; color: var(--semi-color-text-2); }
+.sku-photo img { width: 40px; height: 40px; object-fit: contain; background: white; cursor: zoom-in; }
+.sku-overview-table button.product-cell-name { text-align: left; padding: 0; }
+.sku-overview-table .semi-table-row > :is(th,td).sku-size-cell {
+  text-align: center !important;
+  padding-inline: 5px !important;
+  font-variant-numeric: tabular-nums;
+}
+.sku-quick-value {
+  display: block; position: relative; width: 100%; margin: 0; padding: 5px 0;
+  font: inherit; text-align: center; color: inherit; background: transparent;
+  border: 0; border-radius: 5px; cursor: pointer;
+}
+.sku-quick-value.sku-muted { color: var(--semi-color-text-2); }
+.sku-quick-value .semi-icon { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.sku-quick-value:is(:hover,:focus-visible,[aria-expanded=true]) {
+  background: var(--semi-color-primary-light-default); color: var(--semi-color-primary);
+}
+.sku-quick-value:is(:hover,:focus-visible,[aria-expanded=true]) .semi-icon { opacity: 1; }
+.sku-edit-panel { width: min(326px, calc(100vw - 32px)); box-sizing: border-box; padding: 18px; color: var(--semi-color-text-0); font-size: 13px; }
+.sku-edit-panel strong { font-size: 15px; }
+.sku-edit-product { margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--semi-color-text-2); }
+.sku-edit-fields { display: flex; gap: 8px; margin-top: 16px; }
+.sku-edit-fields label { flex: 1; min-width: 0; }
+.sku-edit-fields label > span {
+  display: flex; align-items: center; gap: 3px; margin-top: 6px; padding: 0 8px;
+  border: 1px solid var(--semi-color-border); border-radius: 6px; color: var(--semi-color-text-2);
+}
+.sku-edit-fields label > span:focus-within { border-color: var(--semi-color-primary); box-shadow: 0 0 0 2px var(--semi-color-primary-light-default); }
+.sku-edit-fields input { min-width: 0; width: 100%; height: 34px; padding: 0; outline: none; border: 0; background: transparent; color: var(--semi-color-text-0); font-size: 14px; }
+.sku-edit-panel [role=alert] { margin-top: 8px; color: var(--semi-color-danger); }
+.sku-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }

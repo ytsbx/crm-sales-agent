@@ -90,6 +90,8 @@ def _names(ids: list[str], mapping: dict[str, dict]) -> str:
 
 def expected_field_ids(kind: str) -> set[str]:
     """CRM 当前会读取/预填的 OA 字段 id（按模块现有映射表取，不另抄一份）。"""
+    if kind == "product_code":
+        return {"applicant", "department", "purpose", "code_type", "sales_customer", "basic_items", "combo_items"}
     if kind == "sample":
         from app.modules.oa.sample import SOURCE_IDS
 
@@ -204,8 +206,16 @@ async def check_template(session, kind: str, template: dict) -> bool:
     old = await _load_snapshot(session, key)
     new = snapshot(template)
     message = field_change_summary(old, new, expected_field_ids(kind)) if old else None
-    if message:
+    if kind == "product_code":
+        from .product_code import SUPPORTED_VERSION
+        label = "商品编码申请"
+        # 此模板提交时严格锁版，即使字段相同也要提示版本变化。
+        version = new["version"]
+        if version != SUPPORTED_VERSION and (not old or old.get("version") != version):
+            message = f"当前只支持版本 {SUPPORTED_VERSION}，OA 版本 {version}，提交已暂停。" + (message or "")
+    else:
         label = KINDS.get(kind, (kind, "", ""))[0]
+    if message:
         await notification_service.notify_roles(
             session,
             role_codes=["admin"],
@@ -274,29 +284,34 @@ async def _candidate_identities(session) -> list:
 async def check_all(session) -> int:
     if not client.configured():
         return 0
-    templates = None
+    from .product_code import latest_template
+    wanted = {
+        kind: (getattr(settings, id_attr).strip(), getattr(settings, code_attr).strip())
+        for kind, (_, id_attr, code_attr) in KINDS.items()
+    }
+    wanted = {kind: keys for kind, keys in wanted.items() if any(keys)}
+    found = {}
+    # 不同申请人可见的模板不同。每类只检查一次，避免重复通知。
     for identity in await _candidate_identities(session):
         try:
             rows = await client.list_templates(_candidate_identity(identity))
         except Exception as exc:
-            logger.warning("读取 OA 模板失败（%s）：%s", identity, exc)
+            logger.warning("读取 OA 模板失败（%s）", type(exc).__name__)
             continue
-        if rows:
-            templates = rows
+        if not rows:
+            continue
+        for kind in [*wanted, "product_code"]:
+            if kind in found:
+                continue
+            template = latest_template(rows) if kind == "product_code" else pick_template(rows, *wanted[kind])
+            if template and template.get("fields"):
+                found[kind] = template
+        if len(found) == len(wanted) + 1:
             break
-    if not templates:
-        logger.warning("OA 模板检查跳过：没有可用于读取模板的申请身份")
-        return 0
+    if not found:
+        logger.warning("OA 模板检查跳过：未读取到可用模板")
     changed = 0
-
-    for kind, (_label, id_attr, code_attr) in KINDS.items():
-        template = pick_template(
-            templates,
-            getattr(settings, id_attr).strip(),
-            getattr(settings, code_attr).strip(),
-        )
-        if template is None:
-            continue
+    for kind, template in found.items():
         if await check_template(session, kind, template):
             changed += 1
     return changed
