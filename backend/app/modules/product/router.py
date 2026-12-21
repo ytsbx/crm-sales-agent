@@ -508,7 +508,6 @@ async def list_sku_overview(
         keyword=keyword, status=status, product_category=product_category,
         style_category=style_category, sku_type=sku_type, sort=sort,
     )
-    can_preview = "file:view" in user.permissions
     selected_issues = set(issue.split(",")) if issue else set()
     if selected_issues or export_xlsx:
         matched = []
@@ -517,7 +516,7 @@ async def list_sku_overview(
             batch = (await session.execute(stmt.offset(offset).limit(500))).all()
             if not batch:
                 break
-            matched.extend(item for item in await _overview_items(session, batch, can_preview)
+            matched.extend(item for item in await _overview_items(session, batch)
                            if not selected_issues or selected_issues.intersection(item["issues"]))
             offset += len(batch)
             if len(batch) < 500:
@@ -537,21 +536,10 @@ async def list_sku_overview(
     rows = (await session.execute(
         stmt.offset((page - 1) * page_size).limit(page_size)
     )).all()
-    return ok(page_data(await _overview_items(session, rows, can_preview), total, page, page_size))
+    return ok(page_data(await _overview_items(session, rows), total, page, page_size))
 
 
-async def _overview_items(session, rows, can_preview=False):
-    from app.modules.file.model import BusinessFile, FileRecord
-    photos = {}
-    if can_preview and rows:
-        photos = dict((await session.execute(
-            select(BusinessFile.business_id, BusinessFile.file_id)
-            .join(FileRecord, FileRecord.id == BusinessFile.file_id)
-            .where(BusinessFile.business_type == "sku",
-                   BusinessFile.business_id.in_([sku.id for sku, _ in rows]),
-                   FileRecord.mime_type.in_(["image/png", "image/jpeg", "image/webp", "image/gif"]))
-            .order_by(BusinessFile.id)
-        )).all())
+async def _overview_items(session, rows):
     products = list({product.id: product for _, product in rows}.values())
     counts = dict((await session.execute(select(Sku.product_id, func.count()).where(
         Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None)
@@ -572,11 +560,9 @@ async def _overview_items(session, rows, can_preview=False):
             "jst_style_code": product.jst_style_code,
             "product_category_code": product.product_category_code,
             "style_category_code": product.style_category_code,
-            "supplement_image_id": photos.get(sku.id),
             "product_image_url": (
                 sku.source_image_url
                 or product.source_image_url
-                or detail.get("source_image_url")
             ),
             "sku_type": "bundle" if sku.jst_bundle_code else "single",
             "factory_cost": cost.factory_cost if cost is not None else None,
@@ -1471,3 +1457,93 @@ async def product_bundles(
 
 from app.modules.product.inventory_api import router as inventory_router
 router.include_router(inventory_router)
+
+def _photo_path(key):
+    from app.modules.file.storage import file_root
+    return file_root() / "published-sku" / (key + ".jpg")
+
+
+@router.get("/sku-photos/{key}.jpg", include_in_schema=False)
+async def published_photo(key: str):
+    from fastapi.responses import FileResponse
+    if not re.fullmatch("[0-9a-f]{64}", key) or not _photo_path(key).is_file():
+        return Response(status_code=404)
+    return FileResponse(_photo_path(key), media_type="image/jpeg",
+                        headers={"X-Content-Type-Options": "nosniff"})
+
+
+def _photo_bytes(data):
+    import io
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
+            if image.width * image.height > 16000000:
+                raise ValueError
+            image = ImageOps.exif_transpose(image).convert("RGBA")
+            image.thumbnail((2400, 2400))
+            clean = Image.new("RGB", image.size, "white")
+            clean.paste(image, mask=image.getchannel("A"))
+            out = io.BytesIO()
+            clean.save(out, "JPEG", quality=92)
+            return out.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请上传有效图片，最多 1600 万像素", 422) from exc
+
+
+def _send_photo(root, args):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    try:
+        proc = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("jst_photo.py").resolve())],
+                              cwd=root, input=json.dumps(args), text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=35,
+                              env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "Asia/Shanghai"})
+        return proc.stdout.strip() if proc.returncode == 0 else "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+@router.post("/skus/{sku_id}/jst-photo")
+async def add_jst_photo(sku_id: int, file: UploadFile, request: Request, code: str,
+                        user: CurrentUser = Depends(require_permission("product:manage")),
+                        session: AsyncSession = Depends(get_db)):
+    import secrets
+    from app.core.config import settings
+    if not {"file:manage", "file:view", "product:view"} <= set(user.permissions):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "缺少产品查看或文件权限", 403)
+    if not settings.jst_product_sync_enabled:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "聚水潭产品同步未开启", 409)
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "图片不得超过 10 MB", 422)
+    photo = await run_in_threadpool(_photo_bytes, data)
+    locked = await svc.lock_sku_with_product(session, sku_id)
+    if not locked:
+        raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
+    sku, product = locked
+    if (sku.deleted_at or product.deleted_at or sku.sku_code != code or not sku.jst_id
+            or sku.jst_bundle_code or not product.jst_style_code or sku.source_image_url
+            or product.source_image_url):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "仅支持补充聚水潭无图的普通 SKU，请刷新核对", 409)
+    key = secrets.token_hex(32)
+    path = _photo_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(photo)
+    url = f"https://crm.mandla.cn/api/v1/sku-photos/{key}.jpg"
+    status = await run_in_threadpool(_send_photo, settings.jst_product_bridge_root,
+                                    dict(code=code, style=product.jst_style_code, identity=str(sku.jst_id), url=url))
+    if status == "confirmed":
+        sku.source_image_url = url
+    elif status in ("blocked", "occupied"):
+        path.unlink(missing_ok=True)
+    await write_audit(session, operator_id=user.id, action="jst_photo", business_type="sku",
+                      business_id=sku.id, before={"source_image_url": None},
+                      after={"sku_code": code, "result": status, "url": url}, ip=client_ip(request))
+    await session.commit()
+    if status != "confirmed":
+        msg = {"blocked": "款式资料不匹配或已有主图，请在聚水潭核对",
+               "occupied": "聚水潭已有图片，未覆盖，请等待同步"}
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, msg.get(status, "未确认回传结果，请先在聚水潭核对，勿重复提交"), 409)
+    return ok({"url": url}, "聚水潭已确认图片")

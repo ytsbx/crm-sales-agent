@@ -238,20 +238,12 @@ export default function ProductSkuOverviewPanel() {
         <QuickCell row={row} group="unit_gross_weight">{numberText(row.unit_gross_weight)}</QuickCell>,
     },
     {
-      title: '大货箱规 (cm)',
+      title: '内箱箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'bulk_length',
       width: 158,
       render: (_: unknown, row: SkuOverview) =>
         <QuickCell group="bulk" row={row}>{boxText(row.bulk_length, row.bulk_width, row.bulk_height)}</QuickCell>,
-    },
-    {
-      title: '快递箱规 (cm)',
-      className: 'sku-size-cell',
-      dataIndex: 'express_length',
-      width: 158,
-      render: (_: unknown, row: SkuOverview) =>
-        <QuickCell group="express" row={row}>{boxText(row.express_length, row.express_width, row.express_height)}</QuickCell>,
     },
     {
       title: '外箱箱规 (cm)',
@@ -443,7 +435,7 @@ export default function ProductSkuOverviewPanel() {
         loading={query.isLoading}
         rowKey="id"
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: manage ? 2123 : 2063, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 1965 : 1905, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,

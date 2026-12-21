@@ -273,9 +273,9 @@ async def test_overview_supplement_photo_and_inline_packaging(catalog):
         assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 1
         app.dependency_overrides[get_current_user] = lambda: make_user(
             1, roles=(), permissions={'product:view', 'file:view'})
-        assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 0
+        assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 1
         row = (await client.get('/skus/overview')).json()['data']['items'][0]
-        assert row['supplement_image_id'] == photo.id and not row['source_image_url']
+        assert not row.get('supplement_image_id') and not row['source_image_url']
         url = f'/skus/{sku.id}/packaging'
         for key in ('name', 'unit_net_weight', 'unit_cost', 'unit_gross_weight'):
             assert (await client.patch(url, json={key: '1', 'expected_fields': {key: None}})).status_code == 422
@@ -284,3 +284,63 @@ async def test_overview_supplement_photo_and_inline_packaging(catalog):
         assert (await client.patch(url, json=payload)).status_code == 200
         assert (await client.patch(url, json={**payload, 'carton_qty': 6})).status_code == 409
         assert sku.carton_qty == 5 and db.scalar(select(AuditLog)).operator_id == 1
+
+@pytest.mark.anyio
+async def test_jst_missing_photo(catalog, tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    from app.core.config import settings
+    from app.core.errors import register_exception_handlers
+    from app.modules.product import router as routes
+    monkeypatch.setattr(settings, 'file_root', str(tmp_path))
+    monkeypatch.setattr(settings, 'jst_product_sync_enabled', True)
+    db, session = catalog
+    p = Product(name='成品', jst_style_code='A')
+    db.add(p)
+    db.flush()
+    sku = Sku(product_id=p.id, sku_code='012', jst_id='42', name='成品')
+    db.add(sku)
+    db.commit()
+    client = _client(session)
+    app = client._transport.app
+    register_exception_handlers(app)
+    calls = []
+    def send(root, args):
+        calls.append(args)
+        return 'unknown' if len(calls) == 1 else 'confirmed'
+    monkeypatch.setattr(routes, '_send_photo', send)
+    buf = io.BytesIO()
+    Image.new('RGB', (4,4)).save(buf, 'PNG')
+    path = f'/skus/{sku.id}/jst-photo?code=012'
+    files = {'file': ('sku.png', buf.getvalue())}
+    async with client:
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            1, roles=(), permissions={'product:manage','product:view'})
+        assert (await client.post(path, files=files)).status_code == 403
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            1, roles=(), permissions={'product:manage','product:view','file:view','file:manage'})
+        assert (await client.post(path, files={'file': ('x.png', b'x')})).status_code == 422
+        assert (await client.post(path, files=files)).status_code == 409
+        assert not sku.source_image_url
+        assert (await client.post(path, files=files)).status_code == 200
+        assert sku.source_image_url == calls[-1]['url']
+        assert (await client.get(sku.source_image_url.split('/api/v1')[1])).content.startswith(b'\xff\xd8')
+        assert (await client.post(path, files=files)).status_code == 409
+        assert len(calls) == 2
+
+
+def test_photo_bridge():
+    from app.modules.product.jst_photo import transfer
+    from unittest.mock import Mock
+    url = 'https://crm.mandla.cn/api/v1/sku-photos/' + 'a'*64 + '.jpg'
+    c = Mock()
+    item = dict(sku_id='01', i_id='A', autoid=12, name='X')
+    c.query_sku.return_value = dict(datas=[dict(item, pic='old')])
+    assert transfer(c,'01','A','12',url) == 'occupied'
+    c._signed_request.assert_not_called()
+    c.query_sku.side_effect = [dict(datas=[item]), dict(datas=[dict(item, pic=url)])]
+    c.query_mall_items.return_value = dict(datas=[dict(i_id='A', name='X', skus=[item])])
+    c._signed_request.return_value = dict(datas=[dict(is_success=True,sku_id='01')])
+    assert transfer(c,'01','A','12',url) == 'confirmed'
+    c._signed_request.assert_called_once_with('POST','jushuitan.itemsku.upload',
+        {'items':[dict(sku_id='01', i_id='A', name='X', sku_pic=url)]}, log_to_db=False)
