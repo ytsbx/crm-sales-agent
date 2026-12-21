@@ -97,3 +97,68 @@ async def check_suggestions(session, form):
                                f'{hint["line"]}推荐编码 {hint["code"]} 已存在或重复，请修改后重新确认', 409)
             taken.add(code)
     return hints
+
+
+def _compact(value):
+    return re.sub(r"[^a-z0-9\u3400-\u9fff]", "", normalize("NFKC", value or "").lower().replace("×", "x").replace("*", "x"))
+
+
+def _name_score(query, name):
+    if not name:
+        return 0
+    if query == name:
+        return 1
+    if min(len(query), len(name)) >= 2 and (query in name or name in query):
+        return .7 + .25 * min(len(query), len(name)) / max(len(query), len(name))
+    def pairs(s):
+        return {s[i:i+2] for i in range(len(s)-1)}
+    a, b = pairs(query), pairs(name)
+    return 2 * len(a & b) / max(1, len(a) + len(b))
+
+
+def _spec_score(size, spec, name):
+    key = _compact(size)
+    if key and key == _compact(spec):
+        return 1
+    if len(key) >= 2 and not any(c.isdigit() for c in key) and key in _compact(name):
+        return .9
+    numbers = re.findall(r"\d+(?:\.\d+)?", normalize("NFKC", size))
+    if not numbers:
+        return 0
+    values = re.findall(r"\d+(?:\.\d+)?", normalize("NFKC", (spec or "") + " " + name))
+    if not values:
+        return 0
+    return .8 if any(values[i:i+len(numbers)] == numbers for i in range(len(values))) else -.4
+
+
+async def automatic_reference(session, name, size, customized, exclude):
+    """Rank visible catalog items only; use history solely to skip occupied numbers."""
+    query = _compact(name)
+    if len(query) < 2 or not _compact(size):
+        return None
+    stmt = select(Sku.id, Sku.sku_code, Sku.name, Product.name, Sku.specification).join(Product).where(
+        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+        Sku.status.in_(SKU_AVAILABLE_STATUSES), Product.status.in_(SKU_AVAILABLE_STATUSES),
+        Sku.jst_enabled == 1, Sku.jst_id.is_not(None), Sku.jst_id != "")
+    ranked = []
+    for key, code, sku, product, spec in await session.execute(stmt):
+        score = max(_name_score(query, _compact(value)) for value in (sku, product))
+        if score < .55 or not next_code(code, set()):
+            continue
+        fit = _spec_score(size, spec, f"{sku or ''} {product}")
+        score += .45 * fit + (.04 if code.upper().startswith("DZ") == customized else 0)
+        ranked.append((score, key, code, sku or product, spec))
+    if not ranked:
+        return None
+    taken = await taken_codes(session)
+    taken.update(value.upper() for value in exclude)
+    checked = set()
+    for _, key, ref, title, spec in sorted(ranked, reverse=True):
+        family = re.sub(r"[0-9]+", lambda m: "#" * len(m[0]), ref.upper(), count=1)
+        if family in checked:
+            continue
+        checked.add(family)
+        candidate = next_code(ref, taken)
+        if candidate:
+            return dict(id=key, code=ref, name=title, spec=spec, suggested=candidate)
+    return None

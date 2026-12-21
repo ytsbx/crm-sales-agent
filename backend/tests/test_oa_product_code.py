@@ -138,6 +138,11 @@ async def test_application(local, monkeypatch, suggest):
     await service.sync_self_oa_row(session, row)
     assert row.status == "approved" and inquiry.status == "open"
     assert (await pc.records(1, ACTOR, session))["data"]["total"] == 2
+    first = (await pc.current(333, ACTOR, session, result["id"]))["data"]["latest"]
+    assert first["round"] == 1 and first["status"] == "withdrawn"
+    with pytest.raises(AppError):
+        await pc.current(333, ACTOR, session, -1)
+    assert (await pc.current(333, ACTOR, session))["data"]["latest"]["round"] == 2
 
 
 @pytest.mark.anyio
@@ -333,3 +338,49 @@ def test_excel_hint_roundtrip(kind):
             verify_sheet_hint(edited.getvalue(), "000123")
         if code == "DZ0200":
             verify_sheet_hint(edited.getvalue(), code)
+
+
+@pytest.mark.anyio
+async def test_auto_reference_by_name_size_and_availability(local):
+    db, session, calls = local
+    db.add(CustomInquiry(id=333, title="儿童泳池", customer_id=1, created_by=1))
+    for key, code, title, spec, enabled in [
+        (2, "DZ0030-B", "儿童泳池", "150×90×50", 1),
+        (3, "DZ0020-R", "儿童泳池", "180*90*50", 1),
+        (4, "DZ0040-B", "儿童泳池", "150×90×50", 0),
+        (5, "DZ0090-G", "儿童泳池", "150×90×50", 1),
+        (6, "DZ0820", "折叠椅", "150×90×50", 1),
+    ]:
+        db.add(Sku(id=key, product_id=1, name=title, specification=spec, sku_code=code,
+                   jst_enabled=enabled, jst_id=code if key != 5 else None,
+                   jst_bundle_code=code if key == 5 else None))
+    db.commit()
+
+    async def match(name, size, **kw):
+        form = pc.AutoReference(name=name, size=size, customized=True, **kw)
+        return (await pc.auto_recommend(333, form, ACTOR, session))["data"]
+
+    result = await match("儿童泳池", "１５０ x ９０ x ５０", exclude=["DZ0041-B"])
+    assert result["id"] == 2 and result["suggested"] == "DZ0042-B"
+    assert (await match("加厚儿童泳池", "180 × 90 × 50"))["id"] == 3
+    assert await match("浴室拖鞋", "150×90×50") is None
+    assert await match("儿童泳池", " ") is None
+    with pytest.raises(AppError):
+        await pc.auto_recommend(999, pc.AutoReference(name="泳池", size="150", customized=True), ACTOR, session)
+    assert not calls
+
+
+def test_code_progress_only_reports_summary():
+    from types import SimpleNamespace
+    info = dict(owner_name="小李", submitted_at="2026-12-19T09:00:00+08:00",
+                pending_assignees=[{"id": 5, "name": "小周"}, {"id": 7, "name": "小王"}, {"id": 5, "name": "小周"}],
+                updated_at="2026-12-19T10:30:00+08:00", assignee_name="小周")
+    row = SimpleNamespace(status="pending", synced_at=None, result=info)
+    view = pc.approval_progress(row)
+    assert view["owner"] == "小李" and view["submitted_at"].hour == 1
+    assert view["pending"] == ["小周", "小王"]
+    info.update(pending_assignees=None, events=[dict(kind="approve", note="内部信息")])
+    view = pc.approval_progress(row)
+    assert view["pending"] == ["小周"] and "events" not in view and "内部信息" not in str(view)
+    row.status = "approved"
+    assert pc.approval_progress(row)["pending"] == []

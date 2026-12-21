@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button, Modal, Popconfirm, Select, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
@@ -9,7 +9,11 @@ import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
 import { useAuthStore } from '../../shared/store/auth'
 import './product-code.css'
 
+type Progress = {
+  owner:string; submitted_at:string|null; synced_at:string|null; pending:string[]; returned:boolean
+}
 type Receipt = {
+  progress?:Progress
   suggestions?: {line:string; code:string}[]
   id: number; inquiry_id: number; title: string; status: string; instance_id?: string
   round: number; items: string[]; code_type: string; created_at: string; error?: string
@@ -39,7 +43,7 @@ export function ApplicationRecords() {
           {list.data.items.map(r=><div key={r.id} className="pc-record">
             <span>{r.title}</span><span>{r.code_type} · 第 {r.round} 次<br/>{r.items.join('、')}</span>
             <span>{formatBeijingTime(r.created_at)}</span><span>{labels[r.status] ?? r.status}<br/>
-              <CodeButton inquiry={r.inquiry_id} label="查看进度"/></span>
+              <CodeButton inquiry={r.inquiry_id} recordId={r.id} label="查看进度"/></span>
           </div>)}
           <AppPagination page={page} pageSize={20} total={list.data.total} onPageChange={setPage}/>
         </>}
@@ -47,15 +51,31 @@ export function ApplicationRecords() {
   </>
 }
 
-export function CodeButton({inquiry,line,label='申请商品编码'}:{inquiry:number;line?:Line;label?:string}) {
+export function CodeButton({inquiry,recordId,line,label='申请商品编码'}:{inquiry:number;recordId?:number;line?:Line;label?:string}) {
   const [open,setOpen] = useState(false)
   return <>
     <button type="button" className="crm-text-action" onClick={()=>setOpen(true)}>{label}</button>
-    {open && <CodeDialog inquiry={inquiry} line={line} close={()=>setOpen(false)}/>}
+    {open && <CodeDialog recordId={recordId} inquiry={inquiry} line={line} close={()=>setOpen(false)}/>}
   </>
 }
 
-function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>void}) {
+function ApprovalProgress({receipt}:{receipt:Receipt}) {
+  const progress = receipt.progress
+  if(!progress || !receipt.instance_id) return null
+  const {owner,submitted_at,synced_at,pending,returned} = progress
+  return <div className="pc-progress">
+    <div className="pc-bar">
+      <span>{owner ? '申请人 '+owner : '审批进度'}{submitted_at && ' · '+formatBeijingTime(submitted_at)+' 提交'}</span>
+      {synced_at && <small>上次同步 {formatBeijingTime(synced_at)} · 北京时间</small>}
+    </div>
+    {receipt.status==='pending' && <div className="pc-waiting" role="status">
+      <strong>{returned?'退回修改':'当前处理人'}</strong>
+      <span>{pending.join('、') || 'OA 暂未提供处理人'}</span>
+    </div>}
+  </div>
+}
+
+function CodeDialog({inquiry,recordId,line,close}:{inquiry:number;recordId?:number;line?:Line;close:()=>void}) {
   const cache = useQueryClient()
   const formId = useId()
   const userId = useAuthStore(s=>s.user?.id)
@@ -64,7 +84,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
   const [keyword,setKeyword] = useState('')
   const [instance,setInstance] = useState('')
   const [selected,setSelected] = useState<SKU>()
-  const {data,isError,error:loadError} = useQuery({queryKey:['code-source',inquiry,userId],queryFn:()=>api.get<Source>(url),
+  const {data,isError,error:loadError} = useQuery({queryKey:['code-source',inquiry,userId,recordId],queryFn:()=>api.get<Source>(url,recordId ? {record_id:recordId} : {}),
     refetchInterval:q=>['pending','submitting'].includes(q.state.data?.latest?.status ?? '') ? 30000 : false})
   const results = useQuery({queryKey:['code-sku',keyword], enabled:!!keyword.trim() && !apply,
     queryFn:()=>api.get<SKU[]>('/quote-fulfillment-skus',{keyword:keyword.trim()})})
@@ -91,7 +111,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
     },onError:error,onSettled:()=>Promise.all(['code-source','code-records'].map(key=>cache.invalidateQueries({queryKey:[key]}))),
   })
   const busy = action.isPending
-  const canApply = data?.current && (!latest || ['rejected','withdrawn','failed','not_sent','skipped'].includes(latest.status))
+  const canApply = !recordId && data?.current && (!latest || ['rejected','withdrawn','failed','not_sent','skipped'].includes(latest.status))
   const editing = apply && canApply
   const options = useQuery({queryKey:['code-options',inquiry,userId],enabled:!!editing,
     queryFn:()=>api.get<Options>(url+'/options'),retry:false,gcTime:0,refetchOnWindowFocus:false})
@@ -124,6 +144,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
           </div>}</div>
           <p>{latest.items.join('、')}</p>
           {latest.suggestions?.map(h=><p key={h.line}>{h.line} · 建议编码 {h.code}</p>)}
+          <ApprovalProgress receipt={latest}/>
           {latest.status==='needs_review' && <>
             <p>提交结果未确认，请先查找 OA 原单，避免重复申请。</p>
             <div className="pc-fields">
@@ -134,7 +155,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
           {latest.error && <p role="alert">{latest.error}</p>}
           {latest.status==='approved' && <p>审批已通过。待聚水潭商品同步后，在报价明细逐行选择对应商品。</p>}
         </section>}
-        {!data.current && <p>本版已归档或修订，请在有效需求申请。</p>}
+        {!recordId && !data.current && <p>本版已归档或修订，请在有效需求申请。</p>}
         {canApply && (options.data ? <ApplyForm inquiry={inquiry} id={formId} options={options.data} data={data} name={line?.name || data.title} busy={busy} submit={form=>action.mutate({kind:'submit',form})}/> :
           options.isError ? <div role="alert">{options.error.message} <Button onClick={()=>options.refetch()}>重新加载</Button></div> : '正在读取 OA 申请资料…')}
       </>}
@@ -195,18 +216,31 @@ function Rows({name,combo,inquiry}:{name:string;combo:boolean;inquiry:number}) {
   const [keys,setKeys] = useState([0])
   const seq = useRef(0)
   const title = combo?'组合商品':'基础商品'
-  return <div>{keys.map((key,i)=><section key={key} data-row={combo?'combo':'basic'}>
+  return <div>{keys.map((key,i)=><CodeRow key={key} combo={combo} inquiry={inquiry} title={title}
+    initial={key===0?name:''} index={i} remove={keys.length>1 ? ()=>setKeys(keys.filter(k=>k!==key)) : undefined}/>)}
+    <Button htmlType="button" disabled={keys.length>=30} onClick={()=>setKeys([...keys,++seq.current])}>＋ 添加{title}</Button>
+  </div>
+}
+
+function CodeRow({combo,inquiry,title,initial,index,remove}:{
+  combo:boolean;inquiry:number;title:string;initial:string;index:number;remove?:()=>void
+}) {
+  const [name,setName]=useState(initial)
+  const [size,setSize]=useState('')
+  const [custom,setCustom]=useState(true)
+  const inputs={name:name.trim(),size:size.trim(),customized:custom}
+  return <section data-row={combo?'combo':'basic'}>
     <div className="pc-bar"><strong>{title}编码信息</strong>
-      {keys.length>1 && <button type="button" className="crm-text-action" onClick={()=>setKeys(keys.filter(k=>k!==key))}>移除</button>}</div>
+      {remove && <button type="button" className="crm-text-action" onClick={remove}>移除</button>}</div>
     <div className="pc-fields pc-line">
       {combo ? <label><span>主商品编码</span><input required name="primary_product_code"/></label> : <>
-        <label><span>商品名称</span><input required name="product_name" defaultValue={key===0?name:''}/></label>
-        <label><span>是否定制</span><select name="customized"><option>是</option><option>否</option></select></label>
-        <label><span>商品尺寸</span><input required name="size" placeholder="长 × 宽 × 高"/></label>
+        <label><span>商品名称</span><input required name="product_name" value={name} maxLength={200} onChange={e=>setName(e.target.value)}/></label>
+        <label><span>是否定制</span><select name="customized" onChange={e=>setCustom(e.target.value==="是")}><option>是</option><option>否</option></select></label>
+        <label><span>商品尺寸</span><input required name="size" value={size} maxLength={200} onChange={e=>setSize(e.target.value)} placeholder="长 × 宽 × 高"/></label>
         <label><span>产品重量（kg）</span><input required type="number" step="0.000001" min="0.000001" name="weight"/></label>
       </>}
     </div>
-    <CodeSuggestion inquiry={inquiry} kind={combo ? "combo":"basic"}/>
+    <CodeSuggestion key={JSON.stringify(inputs)} inquiry={inquiry} kind={combo ? "combo":"basic"} inputs={inputs}/>
     <div className="pc-excel">
       <div className="pc-bar">
         <strong>{combo?'组合商品明细':'基础商品编码信息表'}</strong>
@@ -219,13 +253,11 @@ function Rows({name,combo,inquiry}:{name:string;combo:boolean;inquiry:number}) {
         }}>下载 Excel 模板</Button>
       </div>
       <label>
-        <input type="file" required name="sheet" accept=".xlsx" aria-label={title+' Excel 文件 '+(i+1)}/>
+        <input type="file" required name="sheet" accept=".xlsx" aria-label={title+' Excel 文件 '+(index+1)}/>
       </label>
       <small>上传填写好的 Excel 文件（.xlsx），每份不超过 20 MB</small>
     </div>
-  </section>)}
-    <Button htmlType="button" disabled={keys.length>=30} onClick={()=>setKeys([...keys,++seq.current])}>＋ 添加{title}</Button>
-  </div>
+  </section>
 }
 
 function readForm(form: HTMLFormElement) {
@@ -265,42 +297,70 @@ function readForm(form: HTMLFormElement) {
   return body
 }
 
-function CodeSuggestion({inquiry,kind}:{inquiry:number;kind:'basic'|'combo'}) {
-  const [open,setOpen] = useState(false)
+function otherCodes(form:HTMLFormElement | null) {
+  const choices=form?.querySelectorAll<HTMLInputElement>('fieldset:not([hidden]) [name=suggestion]')
+  return Array.from(choices ?? [], field=>String(JSON.parse(field.value).code))
+}
+
+function CodeSuggestion({inquiry,kind,inputs}:{
+  inquiry:number;kind:'basic'|'combo';inputs:{name:string;size:string;customized:boolean}
+}) {
+  const container=useRef<HTMLDivElement>(null)
+  const ready=kind==='basic' && !!inputs.name && !!inputs.size
+  const [mode,setMode]=useState<'auto'|'manual'|'off'>(ready?'auto':'off')
   const [term,setTerm] = useState('')
-  const [reference,setReference] = useState<SKU>()
+  const [manual,setManual] = useState<SKU>()
   const [exclude,setExclude] = useState('')
+  const [enabled,setEnabled]=useState(false)
+  useEffect(()=>{
+    if(!ready || mode!=='auto') return
+    const timer=setTimeout(()=>{
+      setExclude(otherCodes(container.current?.closest('form') ?? null).join(','))
+      setEnabled(true)
+    },500)
+    return ()=>clearTimeout(timer)
+  },[ready,mode])
   const [edited,setEdited] = useState<string>()
   const [confirmed,setConfirmed] = useState(false)
   const user = useAuthStore(s=>s.user?.id)
+  const automatic=useQuery({
+    queryKey:['code-automatic',user,inquiry,inputs,enabled?exclude:null],enabled:enabled && mode==='auto',
+    queryFn:({signal})=>api.post<(SKU & {suggested:string}) | null>(path+'/'+inquiry+'/recommend',
+      {...inputs,exclude:exclude?exclude.split(','):[]},{signal}),
+    retry:false,gcTime:0,staleTime:Infinity,refetchOnWindowFocus:false,
+  })
+  const reference=mode==='auto'?automatic.data:manual
   const search = useQuery({
-    queryKey:['code-reference',user,kind,term.trim()], enabled:open && !reference && !!term.trim(),
+    queryKey:['code-reference',user,kind,term.trim()], enabled:mode==='manual' && !reference && !!term.trim(),
     queryFn:()=>api.get<SKU[]>('/quote-fulfillment-skus',{keyword:term.trim(),reference_kind:kind}),
   })
   const hint = useQuery({
-    queryKey:['recommend-code',user,inquiry,kind,reference?.id,exclude], enabled:!!reference,
+    queryKey:['recommend-code',user,inquiry,kind,manual?.id,exclude], enabled:!!manual,
     queryFn:()=>api.get<{code:string|null;reference_code:string}>(path+'/'+inquiry+'/recommend',
-      {reference_id:reference!.id,kind,exclude}), retry:false, gcTime:0, refetchOnWindowFocus:false,
+      {reference_id:manual!.id,kind,exclude}), retry:false, gcTime:0, refetchOnWindowFocus:false,
   })
-  const candidate = edited ?? hint.data?.code ?? ''
+  const proposed=mode==='auto'?automatic.data?.suggested:hint.data?.code
+  const candidate = edited ?? proposed ?? ''
   const valid = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(candidate)
-  function reset() {
-    setReference(undefined)
+  function switchMode(next:'manual'|'off') {
+    setManual(undefined)
     setEdited(undefined)
     setConfirmed(false)
+    setMode(next)
+    setTerm('')
   }
-  if (!open) return <div className="pc-recommend-start">
-    <button type="button" className="crm-text-action" onClick={e=>{
-      const row = e.currentTarget.closest('section')
-      setTerm(row?.querySelector<HTMLInputElement>('[name=product_name]')?.value.slice(0,100) ?? '')
-      setOpen(true)
-    }}>推荐编码</button>
-    <span>选相似商品作参考，可选</span>
+  const change=<button type="button" className="crm-text-action" onClick={()=>switchMode('manual')}>手动选择参考商品</button>
+  if(mode==='off') return <div className="pc-recommend-start">
+    {kind==='basic' && !ready ? <span>填完商品名称和尺寸后自动推荐编码</span> : change}
+  </div>
+  if(mode==='auto' && !reference) return <div ref={container} className="pc-recommend-start" role="status">
+    <span>{!enabled || automatic.isPending ? '正在匹配相似商品…' :
+      automatic.isError ? '暂时无法自动推荐' : '未找到合适的参考商品，可跳过推荐'}</span>{change}
   </div>
   return <div className="pc-recommend" data-unconfirmed={reference && !confirmed ? true : undefined}>
     <div className="pc-bar">
-      <strong>{confirmed?'已确认建议编码':'推荐编码'}</strong>
-      <button type="button" className="crm-text-action" onClick={()=>{reset();setOpen(false)}}>取消推荐</button>
+      <strong>{confirmed?'已确认建议编码':mode==='auto'?'自动推荐编码':'推荐编码'}</strong>
+      <button type="button" className="crm-text-action" onClick={()=>switchMode('off')}>取消推荐</button>
     </div>
     {!reference ? <>
       <input aria-label="搜索参考商品" placeholder="搜索相似商品名称或编码" maxLength={100}
@@ -309,22 +369,23 @@ function CodeSuggestion({inquiry,kind}:{inquiry:number;kind:'basic'|'combo'}) {
         {search.isLoading ? '搜索中…' : search.isError ? search.error.message :
           !search.data?.length ? '没找到同类型商品，请换个关键词' :
           search.data.map(s=><button type="button" key={s.id} onClick={e=>{
-            const choices = e.currentTarget.form?.querySelectorAll<HTMLInputElement>('fieldset:not([hidden]) [name=suggestion]')
-            setExclude(Array.from(choices ?? [], field=>JSON.parse(field.value).code).join(','))
-            setReference(s)
+            setExclude(otherCodes(e.currentTarget.form).join(','))
+            setManual(s)
           }}>
             <strong>{s.code}</strong><span>{s.name}</span><span>{s.spec}</span></button>)}
       </div>}
     </> : <>
       <div className="pc-bar"><span>参考商品　{reference.code} · {reference.name} {reference.spec}</span>
-        <button type="button" className="crm-text-action" onClick={reset}>重选</button></div>
-      {hint.isLoading ? '正在核对编码…' : hint.isError ? hint.error.message :
-        hint.data?.reference_code !== reference.code ? '商品编码已变化，请重选' : <>
+        {change}</div>
+      {manual && hint.isLoading ? '正在核对编码…' : manual && hint.isError ? hint.error.message :
+        manual && hint.data?.reference_code !== reference.code ? '商品编码已变化，请重选' : <>
         <div className="pc-recommend-edit">
           <input aria-label="建议编码" placeholder="填写建议编码" maxLength={64} value={candidate}
             onKeyDown={e=>{if(e.key==='Enter')e.preventDefault()}}
             onChange={e=>{setEdited(e.target.value);setConfirmed(false)}}/>
-          <Button htmlType="button" disabled={!valid || confirmed} onClick={()=>{
+          <Button htmlType="button" disabled={!valid || confirmed} onClick={e=>{
+            if(otherCodes(e.currentTarget.closest('form')).some(code=>code.toUpperCase()===candidate.toUpperCase()))
+              return Toast.warning('本次申请已有相同编码，请修改后确认')
             setEdited(candidate)
             setConfirmed(true)
           }}>{confirmed?'已确认':'确认编码'}</Button>
@@ -333,7 +394,7 @@ function CodeSuggestion({inquiry,kind}:{inquiry:number;kind:'basic'|'combo'}) {
           reference_id:reference.id,reference_code:reference.code,code:candidate})}/>}
         <small role="status">{confirmed ? '下载的 Excel 副本会带上建议编码。修改 C8 后，请在此同步修改并确认，正式编码以聚水潭为准' :
           candidate && !valid ? '请以字母或数字开头，只用字母、数字、短横线或下划线' :
-          hint.data.code ? '按同格式历史最高序号递增，可修改，确认后随 OA 申请理由发送' :
+          proposed ? '按同格式历史最高序号递增，可修改，确认后随 OA 申请理由发送' :
           '未找到可用序号，可手填建议编码或取消推荐'}</small>
       </>}
     </>}

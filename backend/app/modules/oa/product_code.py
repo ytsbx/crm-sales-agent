@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from app.core.audit import write_audit
@@ -37,9 +37,45 @@ def latest_template(templates):
 manage = Depends(require_permission("quote:manage"))
 
 
-def receipt(row):
+def approval_progress(row):
+    """仅展示 OA 明确返回的公开字段，不从处理人变化或更新时间推断审批。"""
+    info = row.result if isinstance(row.result, dict) else {}
+
+    def clean(value):
+        return value.strip() if isinstance(value, str) else ""
+
+    def timestamp(value):
+        try:
+            parsed = datetime.fromisoformat(clean(value))
+            return parsed.astimezone(UTC) if parsed.tzinfo else None
+        except (ValueError, OverflowError):
+            return None
+
+    def entries(key):
+        values = info.get(key)
+        return [v for v in values if isinstance(v, dict)] if isinstance(values, list) else []
+
+    pending = []
+    if row.status == "pending":
+        seen = set()
+        for person in entries("pending_assignees"):
+            name = clean(person.get("name"))
+            identity = str(person.get("id") or name)
+            if name and identity not in seen:
+                pending.append(name)
+                seen.add(identity)
+        if not pending and clean(info.get("assignee_name")):
+            pending.append(clean(info["assignee_name"]))
+
+    return dict(owner=clean(info.get("owner_name")), submitted_at=timestamp(info.get("submitted_at")),
+                pending=pending, synced_at=row.synced_at,
+                returned=info.get("status") == "returned")
+
+
+def receipt(row, *, detail=False):
     form = row.form_snapshot or {}
-    return dict(id=row.id, inquiry_id=row.inquiry_id, status=row.status, instance_id=row.instance_id,
+    return dict(**({"progress": approval_progress(row)} if detail else {}),
+                id=row.id, inquiry_id=row.inquiry_id, status=row.status, instance_id=row.instance_id,
                 round=row.submit_round, created_at=row.created_at, error=row.error,
                 suggestions=form.get("_suggestions", []), code_type=form.get("code_type"), purpose=form.get("purpose"),
                 items=[i["product_name"] for i in form.get("basic_items", [])]
@@ -57,8 +93,14 @@ async def records(page: int = Query(1, ge=1), user: CurrentUser = manage, sessio
 
 
 @router.get("/{inquiry_id}")
-async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(get_db)):
+async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(get_db), record_id: int | None = None):
     inquiry = await service.get_visible_or_404(session, user, inquiry_id)
+    if record_id is not None:
+        record = (await session.execute(select(OaInstance).where(
+            OaInstance.inquiry_id == inquiry_id, OaInstance.oa_type == KIND, OaInstance.id == record_id))).scalar_one_or_none()
+        if record is None:
+            raise AppError(ErrorCode.NOT_FOUND, "编码申请不存在", 404)
+        return ok(dict(title=inquiry.title, latest=receipt(record, detail=True), current=False))
     customer = None
     if inquiry.customer_id:
         try:
@@ -69,7 +111,21 @@ async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(g
                 raise
     row = await get_by_business_key(session, inquiry_id=inquiry_id, inquiry_version=inquiry.version, oa_type=KIND)
     return ok(dict(title=inquiry.title, customer_id=customer.id if customer else None, customer=customer.name if customer else "",
-                   latest=receipt(row) if row else None, current=inquiry.superseded_at is None and inquiry.status != "archived"))
+                   latest=receipt(row, detail=True) if row else None, current=inquiry.superseded_at is None and inquiry.status != "archived"))
+
+
+class AutoReference(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    size: str = Field(min_length=1, max_length=200)
+    customized: bool
+    exclude: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=30)
+
+
+@router.post("/{inquiry_id}/recommend")
+async def auto_recommend(inquiry_id: int, payload: AutoReference, user: CurrentUser = manage, session=Depends(get_db)):
+    await service.get_visible_or_404(session, user, inquiry_id)
+    return ok(await code_suggestion.automatic_reference(
+        session, payload.name, payload.size, payload.customized, payload.exclude))
 
 
 @router.get("/{inquiry_id}/recommend")
