@@ -405,7 +405,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         if product_is_new:
             new_styles[product.id] = (product, [])
         if product.id in new_styles:
-            new_styles[product.id][1].append(item['name'])
+            new_styles[product.id][1].append(item)
         if moved_from is not None:
             # 搬完最后一个组合装后，旧占位产品就空了；软删掉，别让它继续出现在产品列表。
             remaining = await session.scalar(

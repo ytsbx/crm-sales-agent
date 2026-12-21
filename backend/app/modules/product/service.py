@@ -19,6 +19,9 @@ UNCATEGORIZED_FILTER = "__uncategorized__"
 
 
 def _filter_categories(stmt, category, style):
+    if category == "__pending__":
+        stmt = stmt.where(or_(Product.product_category_code.is_(None), Product.style_category_code.is_(None)))
+        category = None
     for column, raw in ((Product.product_category_code, category), (Product.style_category_code, style)):
         if not raw:
             continue

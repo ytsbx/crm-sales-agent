@@ -19,6 +19,7 @@ import type { SkuOverviewQuery } from '../../shared/api/product'
 import './product-sku-overview.css'
 
 const issueNames: Record<string,string> = {image:'缺产品图', cost:'缺成本价', box:'缺箱规', stock:'库存不足'}
+const PENDING_FILTER = '__pending__'
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const DEFAULT_PAGE_SIZE = 30
@@ -299,8 +300,8 @@ export default function ProductSkuOverviewPanel() {
         const content = (
           <span className="product-category-cell">
             {main ? <span className="product-category-main">{main}</span>
-              : <span className="product-category-main is-empty">未分类</span>}
-            {sub && <span className="product-category-sub">{sub}</span>}
+              : <span className="product-category-main is-empty">大类待分类</span>}
+            <span className="product-category-sub">{sub || "款式待分类"}</span>
           </span>
         )
         return manage ? (
@@ -357,13 +358,14 @@ export default function ProductSkuOverviewPanel() {
             showClear
           />
         </div>
-        <Button theme={categoryFilter.includes(UNCATEGORIZED_FILTER) ? 'solid' : 'outline'}
+        <Button theme={categoryFilter.includes(PENDING_FILTER) ? 'solid' : 'outline'}
                 onClick={() => {
-                  setCategoryFilter(categoryFilter.includes(UNCATEGORIZED_FILTER) ? [] : [UNCATEGORIZED_FILTER])
+                  setCategoryFilter(categoryFilter.includes(PENDING_FILTER) ? [] : [PENDING_FILTER])
+                  setStyleFilter([])
                   setPage(1)
                 }}>待分类</Button>
         <Select
-          multiple maxTagCount={1} value={categoryFilter.filter(v => v !== UNCATEGORIZED_FILTER)}
+          multiple maxTagCount={1} value={categoryFilter.filter(v => v !== PENDING_FILTER)}
           placeholder="全部产品大类"
           optionList={categoryOptions(productCategoryQuery.data).filter(v => v.value !== UNCATEGORIZED_FILTER)}
           onChange={(value) => {

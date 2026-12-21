@@ -27,6 +27,7 @@ import ProductSkuOverviewPanel from './ProductSkuOverviewPanel'
 import './product-list-classification.css'
 
 // 和后端 service.UNCATEGORIZED_FILTER 保持一致：筛出分类字段仍为空的产品。
+const PENDING_FILTER = '__pending__'
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 
 const PRODUCT_MANAGE_PERMISSION_REASON =
@@ -238,9 +239,9 @@ export default function ProductListPage() {
             {main ? (
               <span className="product-category-main" title={main}>{main}</span>
             ) : (
-              <span className="product-category-main is-empty">未分类</span>
+              <span className="product-category-main is-empty">大类待分类</span>
             )}
-            {sub && <span className="product-category-sub" title={sub}>{sub}</span>}
+            {sub ? <span className="product-category-sub" title={sub}>{sub}</span> : <span className="product-category-sub">款式待分类</span>}
             {can('product:view') && (
               <button
                 type="button"
@@ -380,16 +381,17 @@ export default function ProductListPage() {
 
           <div className="product-toolbar-meta">
             <div className="product-filter-group">
-              <Button theme={categoryFilter.includes(UNCATEGORIZED_FILTER) ? 'solid' : 'outline'}
+              <Button theme={categoryFilter.includes(PENDING_FILTER) ? 'solid' : 'outline'}
                 onClick={() => {
-                  setCategoryFilter(categoryFilter.includes(UNCATEGORIZED_FILTER) ? [] : [UNCATEGORIZED_FILTER])
+                  setCategoryFilter(categoryFilter.includes(PENDING_FILTER) ? [] : [PENDING_FILTER])
+                  setStyleFilter([])
                   setPage(1)
                 }}>待分类</Button>
               <Select
                 className="product-filter-select"
                 placeholder="全部产品大类"
                 showClear
-                multiple maxTagCount={1} value={categoryFilter.filter(v => v !== UNCATEGORIZED_FILTER)}
+                multiple maxTagCount={1} value={categoryFilter.filter(v => v !== PENDING_FILTER)}
                 optionList={categoryOptions(productCategoryQuery.data).filter(v => v.value !== UNCATEGORIZED_FILTER)}
                 onChange={(value) => {
                   setCategoryFilter(Array.isArray(value) ? value.map(String) : [])
