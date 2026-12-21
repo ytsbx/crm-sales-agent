@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Modal, Toast } from '@douyinfe/semi-ui'
+import { IconEdit } from '@douyinfe/semi-icons'
+import { Button, Modal, Popover, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { uploadFile } from '../../shared/api/file'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -100,20 +101,58 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     } catch(e) { setError(e instanceof Error ? e.message : '保存失败，请刷新重试') }
     finally { setBusy(false) }
   }
-  if (restricted && !can('product:manage')) return <div title="需要产品管理权限">{children}</div>
-  if (!edit) return <button type="button" className="sku-quick-value" title="双击修改，或按 Enter 编辑"
-    onDoubleClick={start} onKeyDown={e => { if(e.key==='Enter') {e.preventDefault();start()} }}>{children}</button>
-  return <div className="sku-quick-form" onKeyDown={e => {
-    if(e.nativeEvent.isComposing) return
-    if(e.key==='Escape' && !busy) setEdit(null)
-    if(e.key==='Enter' && e.target instanceof HTMLInputElement) {e.preventDefault();void save()}
-  }}>
-    <div>{fields.map((k,i) => <input key={k} autoFocus={i===0} disabled={busy} inputMode="decimal"
-      aria-label={label[i]} placeholder={label[i]} value={edit.values[i]} onChange={e => {
-        const values = [...edit.values];values[i]=e.target.value;setEdit({...edit,values});setError('')
-      }}/>)}</div>
-    {error && <small role="alert">{error}</small>}
-    <button type="button" disabled={busy} onClick={() => void save()}>保存</button>
-    <button type="button" disabled={busy} onClick={() => setEdit(null)}>取消</button>
-  </div>
+  const title = {bulk:'大货箱规', express:'快递箱规', carton:'外箱箱规', carton_qty:'装箱数', unit_gross_weight:'单件毛重'}[group]
+  const unit = size ? 'cm' : group === 'carton_qty' ? '件' : 'kg'
+  const reference = group === 'unit_gross_weight' ? row.manual_fields?.packaging_reference : null
+  const hint = reference ? `标配重量 ${reference.standard_kg} kg · ${reference.sheet} 第 ${reference.row} 行` : ''
+  const empty = children === '—'
+  if (restricted && !can('product:manage')) {
+    return <span className={empty ? 'sku-muted' : ''} title={hint || '需要产品管理权限'}>{children}</span>
+  }
+  const trigger = (
+    <button type="button" className={'sku-quick-value' + (empty ? ' sku-muted' : '')}
+      aria-label={`编辑${title} ${row.sku_code}`} aria-expanded={!!edit}
+      title={hint || `点击编辑${title}`} onClick={start}>
+      {children}<IconEdit size="small" />
+    </button>
+  )
+  if (!edit) return trigger
+  function cancel() { if (!busy) setEdit(null) }
+  return (
+    <Popover trigger="custom" visible position="bottom" showArrow={false} onClickOutSide={cancel}
+      content={
+        <div className="sku-edit-panel" role="dialog" aria-label={title} onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') cancel()
+          if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); void save() }
+        }}>
+          <strong>编辑{title}</strong>
+          <div className="sku-edit-product" title={row.name || row.sku_code}>{row.sku_code} · {row.name}</div>
+          <div className="sku-edit-fields">
+            {fields.map((k,i) => <label key={k}>
+              {size ? label[i] : group === 'carton_qty' ? '每箱数量' : '含包装重量'}
+              <span>
+                <input autoFocus={i===0} disabled={busy} inputMode={group==='carton_qty'?'numeric':'decimal'}
+                  aria-label={label[i]} placeholder="请输入" value={edit.values[i]} onFocus={e => e.target.select()}
+                  onChange={e => {
+                    const values = [...edit.values]
+                    values[i] = e.target.value
+                    setEdit({...edit,values})
+                    setError('')
+                  }}/>
+                {unit}
+              </span>
+            </label>)}
+          </div>
+          {hint && <div className="sku-edit-product">{hint}</div>}
+          {error && <div role="alert">{error}</div>}
+          <div className="sku-edit-actions">
+            <Button type="tertiary" theme="borderless" disabled={busy} onClick={cancel}>取消</Button>
+            <Button theme="solid" loading={busy} onClick={() => void save()}>保存</Button>
+          </div>
+        </div>
+      }>
+      {trigger}
+    </Popover>
+  )
 }

@@ -221,38 +221,43 @@ export default function ProductSkuOverviewPanel() {
       render: (value: string | null) => value?.trim() ?? '',
     },
     {
-      title: '单件重量（kg）',
+      title: '单件净重 (kg)',
       dataIndex: 'unit_net_weight',
-      width: 130,
-      className: 'sku-number-cell',
-      render: (value: number | null, row: SkuOverview) => {
-        const ref = row.manual_fields?.packaging_reference
-        return <>
-          <div title="聚水潭同步，只读">净重 {numberText(value, 3)}</div>
-          <QuickCell row={row} group="unit_gross_weight">毛重 {numberText(row.unit_gross_weight)}</QuickCell>
-          {ref && <div title={`包装尺寸共享表 · ${ref.sheet} 第 ${ref.row} 行`}>标配 {numberText(ref.standard_kg)}</div>}
-        </>
-      },
+      width: 116,
+      className: 'sku-size-cell',
+      render: (value: number | null) => (
+        <span className={value == null ? 'sku-muted' : ''} title="聚水潭同步，只读">{numberText(value)}</span>
+      ),
     },
     {
-      title: '内箱箱规 (cm)',
+      title: '单件毛重 (kg)',
+      dataIndex: 'unit_gross_weight',
+      width: 116,
+      className: 'sku-size-cell',
+      render: (_: unknown, row: SkuOverview) =>
+        <QuickCell row={row} group="unit_gross_weight">{numberText(row.unit_gross_weight)}</QuickCell>,
+    },
+    {
+      title: '大货箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'bulk_length',
-      width: 186,
-      render: (_: unknown, row: SkuOverview) => {
-        const bulk = boxText(row.bulk_length, row.bulk_width, row.bulk_height)
-        const express = boxText(row.express_length, row.express_width, row.express_height)
-        return <>
-          <QuickCell group="bulk" row={row}>大货 {bulk}</QuickCell>
-          <QuickCell group="express" row={row}>快递 {express}</QuickCell>
-        </>
-      },
+      width: 158,
+      render: (_: unknown, row: SkuOverview) =>
+        <QuickCell group="bulk" row={row}>{boxText(row.bulk_length, row.bulk_width, row.bulk_height)}</QuickCell>,
+    },
+    {
+      title: '快递箱规 (cm)',
+      className: 'sku-size-cell',
+      dataIndex: 'express_length',
+      width: 158,
+      render: (_: unknown, row: SkuOverview) =>
+        <QuickCell group="express" row={row}>{boxText(row.express_length, row.express_width, row.express_height)}</QuickCell>,
     },
     {
       title: '外箱箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'carton_length',
-      width: 180,
+      width: 158,
       render: (_: unknown, row: SkuOverview) => <QuickCell group="carton" row={row}>{boxText(row.carton_length, row.carton_width, row.carton_height)}</QuickCell>,
     },
     {
@@ -314,7 +319,7 @@ export default function ProductSkuOverviewPanel() {
       ),
     },
   ].map(column => {
-    const align = ['sku-money-cell','sku-number-cell'].includes(column.className ?? '') ? 'right' as const
+    const align = column.className === 'sku-money-cell' ? 'right' as const
       : ['name','sku_code','jst_style_code','product_category_code'].includes(column.dataIndex ?? '') ? 'left' as const : 'center' as const
     const className = [column.className, 'sku-align-' + align].filter(Boolean).join(' ')
     return {...column, align, className, onHeaderCell: () => ({className})}
@@ -438,7 +443,7 @@ export default function ProductSkuOverviewPanel() {
         loading={query.isLoading}
         rowKey="id"
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: manage ? 1913 : 1853, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 2123 : 2063, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,
