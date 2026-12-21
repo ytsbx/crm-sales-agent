@@ -20,7 +20,7 @@ class ProductCreate(CreateModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None
     knowledge: str | None = None
-    product_category_code: str | None = Field(default=None, max_length=64)
+    product_category_code: str = Field(min_length=1, max_length=64, pattern=r"^\S+$")
     style_category_code: str | None = Field(default=None, max_length=64)
     #: 归属部门（产品信息卡）；空 = 未指定。
     department_id: int | None = None

@@ -105,16 +105,16 @@ function ProductThumb({ src }: { src?: string | null }) {
 
 export default function ProductSkuOverviewPanel() {
   const navigate = useNavigate()
-  const manage = usePermissions().can('product:manage')
+  const manage = usePermissions().can('product:view')
   const [selected, setSelected] = useState<SkuOverview[]>([])
   const [editing, setEditing] = useState<SkuOverview[]>([])
 
   const userId = useAuthStore((state) => state.user?.id)
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('')
-  const [issue,setIssue] = useState('')
-  const [styleFilter, setStyleFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([])
+  const [issue,setIssue] = useState<string[]>([])
+  const [styleFilter, setStyleFilter] = useState<string[]>([])
   const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
   const [statusFilter, setStatusFilter] = useState<SkuStatusFilter>('active')
   const [sort, setSort] = useState<'series' | 'code' | 'newest'>('series')
@@ -139,9 +139,9 @@ export default function ProductSkuOverviewPanel() {
   }, [keywordInput, keyword])
 
   const filters: SkuOverviewQuery = {
-    keyword, issue: issue || undefined,
-    product_category: categoryFilter || undefined,
-    style_category: styleFilter || undefined,
+    keyword, issue: issue.join(',') || undefined,
+    product_category: categoryFilter.join(',') || undefined,
+    style_category: styleFilter.join(',') || undefined,
     sku_type: skuType === 'all' ? undefined : skuType,
     status: statusFilter, sort,
   }
@@ -162,7 +162,7 @@ export default function ProductSkuOverviewPanel() {
     queryFn: () => listDictionaries('product_style_category', false),
   })
 
-  const hasFilter = Boolean(issue || categoryFilter || styleFilter || skuType !== 'all' || statusFilter !== 'active')
+  const hasFilter = Boolean(issue.length || categoryFilter.length || styleFilter.length || skuType !== 'all' || statusFilter !== 'active')
   const openSku = (row: SkuOverview) => {
     const route = row.sku_type === 'bundle'
       ? `/products/${row.product_id}?bundle=${row.id}`
@@ -357,23 +357,28 @@ export default function ProductSkuOverviewPanel() {
             showClear
           />
         </div>
+        <Button theme={categoryFilter.includes(UNCATEGORIZED_FILTER) ? 'solid' : 'outline'}
+                onClick={() => {
+                  setCategoryFilter(categoryFilter.includes(UNCATEGORIZED_FILTER) ? [] : [UNCATEGORIZED_FILTER])
+                  setPage(1)
+                }}>待分类</Button>
         <Select
-          value={categoryFilter || undefined}
+          multiple maxTagCount={1} value={categoryFilter.filter(v => v !== UNCATEGORIZED_FILTER)}
           placeholder="全部产品大类"
-          optionList={categoryOptions(productCategoryQuery.data)}
+          optionList={categoryOptions(productCategoryQuery.data).filter(v => v.value !== UNCATEGORIZED_FILTER)}
           onChange={(value) => {
-            setCategoryFilter(String(value ?? ''))
+            setCategoryFilter(Array.isArray(value) ? value.map(String) : [])
             setPage(1)
           }}
           style={{ width: 150 }}
           showClear
         />
         <Select
-          value={styleFilter || undefined}
+          multiple maxTagCount={1} value={styleFilter}
           placeholder="全部款式分类"
           optionList={categoryOptions(styleCategoryQuery.data)}
           onChange={(value) => {
-            setStyleFilter(String(value ?? ''))
+            setStyleFilter(Array.isArray(value) ? value.map(String) : [])
             setPage(1)
           }}
           style={{ width: 150 }}
@@ -422,9 +427,9 @@ export default function ProductSkuOverviewPanel() {
           }}
           style={{ width: 130 }}
         />
-        <Select placeholder="全部资料检查" value={issue || undefined} showClear style={{width:145}}
+        <Select placeholder="全部资料检查" multiple maxTagCount={1} value={issue} showClear style={{width:145}}
           optionList={Object.entries(issueNames).map(([value,label]) => ({value,label}))}
-          onChange={v => {setIssue(String(v ?? '')); setPage(1)}} />
+          onChange={v => {setIssue(Array.isArray(v) ? v.map(String) : []); setPage(1)}} />
         {manage && <Button disabled={!selected.length}
           onClick={() => setEditing(selected)}>批量分类{selected.length ? `（${selected.length}）` : ''}</Button>}
         {manage && selected.length > 0 && <Button theme="borderless" onClick={() => setSelected([])}>清空选择</Button>}

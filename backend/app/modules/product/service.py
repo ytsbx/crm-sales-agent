@@ -18,6 +18,18 @@ from app.modules.product.model import Product, Sku
 UNCATEGORIZED_FILTER = "__uncategorized__"
 
 
+def _filter_categories(stmt, category, style):
+    for column, raw in ((Product.product_category_code, category), (Product.style_category_code, style)):
+        if not raw:
+            continue
+        codes = set(raw.split(","))
+        condition = column.in_(codes - {UNCATEGORIZED_FILTER})
+        if UNCATEGORIZED_FILTER in codes:
+            condition = or_(condition, column.is_(None))
+        stmt = stmt.where(condition)
+    return stmt
+
+
 def _number(value: Decimal | None) -> Decimal | None:
     """物理量序列化保留 Decimal 原值（float→Decimal 专项批4，B20-07）。"""
     return value
@@ -238,14 +250,7 @@ def build_product_stmt(
             stmt = stmt.where(or_(*branches))
     if status:
         stmt = stmt.where(Product.status == status)
-    if product_category == UNCATEGORIZED_FILTER:
-        stmt = stmt.where(Product.product_category_code.is_(None))
-    elif product_category:
-        stmt = stmt.where(Product.product_category_code == product_category)
-    if style_category == UNCATEGORIZED_FILTER:
-        stmt = stmt.where(Product.style_category_code.is_(None))
-    elif style_category:
-        stmt = stmt.where(Product.style_category_code == style_category)
+    stmt = _filter_categories(stmt, product_category, style_category)
     return stmt.order_by(Product.id.desc())
 
 
@@ -305,14 +310,7 @@ def build_sku_overview_stmt(
         stmt = stmt.where(Sku.jst_bundle_code.is_(None))
     elif sku_type == "bundle":
         stmt = stmt.where(Sku.jst_bundle_code.is_not(None))
-    if product_category == UNCATEGORIZED_FILTER:
-        stmt = stmt.where(Product.product_category_code.is_(None))
-    elif product_category:
-        stmt = stmt.where(Product.product_category_code == product_category)
-    if style_category == UNCATEGORIZED_FILTER:
-        stmt = stmt.where(Product.style_category_code.is_(None))
-    elif style_category:
-        stmt = stmt.where(Product.style_category_code == style_category)
+    stmt = _filter_categories(stmt, product_category, style_category)
     if sort == "code":
         stmt = stmt.order_by(Sku.sku_code.asc(), Sku.id.asc())
     elif sort == "newest":

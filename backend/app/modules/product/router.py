@@ -102,8 +102,8 @@ async def list_products(
     keyword: str | None = None,
     status: str | None = None,
     exclude_bundles: bool = Query(False),
-    product_category: str | None = Query(None, max_length=64),
-    style_category: str | None = Query(None, max_length=64),
+    product_category: str | None = Query(None, max_length=2048),
+    style_category: str | None = Query(None, max_length=2048),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: CurrentUser = Depends(require_permission("product:view")),
@@ -228,7 +228,7 @@ def _check_edit_baseline(record, changes: dict, expected: dict[str, str | None] 
 async def classify_products(
     payload: CategoryBatch,
     request: Request,
-    user: CurrentUser = Depends(require_permission("product:manage")),
+    user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
     targets = {item.id: item for item in payload.products}
@@ -485,12 +485,12 @@ async def create_sku(
 
 @router.get("/skus/overview")
 async def list_sku_overview(
-    issue: str | None = Query(None, pattern="^(image|cost|box|stock)$"),
+    issue: str | None = Query(None, max_length=64, pattern="^(image|cost|box|stock)(,(image|cost|box|stock))*$"),
     export_xlsx: bool = False,
     keyword: str | None = None,
     status: str | None = "active",
-    product_category: str | None = Query(None, max_length=64),
-    style_category: str | None = Query(None, max_length=64),
+    product_category: str | None = Query(None, max_length=2048),
+    style_category: str | None = Query(None, max_length=2048),
     sku_type: str | None = Query(None, pattern="^(single|bundle)$"),
     sort: str = Query("series", pattern="^(series|code|newest)$"),
     page: int = Query(1, ge=1),
@@ -508,7 +508,8 @@ async def list_sku_overview(
         keyword=keyword, status=status, product_category=product_category,
         style_category=style_category, sku_type=sku_type, sort=sort,
     )
-    if issue or export_xlsx:
+    selected_issues = set(issue.split(",")) if issue else set()
+    if selected_issues or export_xlsx:
         matched = []
         offset = 0
         while True:
@@ -516,7 +517,7 @@ async def list_sku_overview(
             if not batch:
                 break
             matched.extend(item for item in await _overview_items(session, batch)
-                           if not issue or issue in item["issues"])
+                           if not selected_issues or selected_issues.intersection(item["issues"]))
             offset += len(batch)
             if len(batch) < 500:
                 break
@@ -584,7 +585,7 @@ async def _check_sku_editable(session, sku, values):
 @router.post("/skus/packaging/import")
 async def import_packaging(file: UploadFile, request: Request, replace: bool = False,
                            apply: bool = False,
-                           user: CurrentUser = Depends(require_permission("product:manage")),
+                           user: CurrentUser = Depends(require_permission("product:view")),
                            session: AsyncSession = Depends(get_db)):
     raw = await file.read(8000001)
     if len(raw) > 8000000:

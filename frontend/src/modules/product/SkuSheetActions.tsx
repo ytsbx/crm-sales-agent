@@ -57,7 +57,7 @@ export default function SkuSheetActions({ filters }: { filters: SkuOverviewQuery
   }
   return <>
     <Button disabled={busy} onClick={download}>导出筛选结果</Button>
-    {can('product:manage') && <Button disabled={busy} onClick={() => {
+    {can('product:view') && <Button disabled={busy} onClick={() => {
       reset(); setFile(undefined); setReplace(false); setOpen(true)
     }}>导入包装资料</Button>}
     {open && <Modal visible title="导入包装资料" width="min(560px, 94vw)"

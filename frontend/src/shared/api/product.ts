@@ -110,7 +110,7 @@ export function getProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
 }
 
-export function createProduct(payload: ProductPayload) {
+export function createProduct(payload: ProductPayload & { product_category_code: string }) {
   return createWithRetry<Product>('/products', payload)
 }
 

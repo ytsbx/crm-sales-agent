@@ -107,6 +107,20 @@ async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
         category = (await client.get('/skus/overview', params={'product_category': 'chair'})).json()['data']
         assert category['total'] == 1 and category['items'][0]['sku_code'] == 'CHAIR-01'
 
+        filters = {"product_category": "bath,chair", "style_category": "bucket,__uncategorized__",
+                   "issue": "cost,stock"}
+        matched = (await client.get('/skus/overview', params=filters)).json()['data']
+        assert matched['total'] == 1 and matched['items'][0]['sku_code'] == 'CHAIR-01'
+        from io import BytesIO
+        from openpyxl import load_workbook
+        exported = await client.get('/skus/overview', params={**filters, "export_xlsx": True})
+        book = load_workbook(BytesIO(exported.content))
+        assert book.active.max_row == 2 and book.active['A2'].value == 'CHAIR-01'
+        filters["issue"] = "box,cost"
+        assert (await client.get('/skus/overview', params=filters)).json()['data']['total'] == 3
+        filters["style_category"] = "bucket,other"
+        assert (await client.get('/skus/overview', params=filters)).json()['data']['total'] == 2
+
         # 没有 price:manage 也能看到三个基础价格（2026-12-08 口径）。
         assert row['price_visible'] is True
 
@@ -179,7 +193,7 @@ async def test_packaging_filtered_export_and_import(catalog):
     app = FastAPI(default_response_class=DecimalJSONResponse)
     app.include_router(router)
     app.dependency_overrides[get_db] = lambda: session
-    app.dependency_overrides[get_current_user] = lambda: make_user(1, permissions={'product:manage','product:view'})
+    app.dependency_overrides[get_current_user] = lambda: make_user(1, permissions={'product:view'})
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         files = {'file':('sku.xlsx',out.getvalue())}
         url = '/skus/packaging/import'
