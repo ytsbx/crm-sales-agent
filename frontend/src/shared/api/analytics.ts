@@ -386,6 +386,7 @@ export function listAuditLogs(query: {
 
 /** 客户 / 业务员 / 单据三种粒度的毛利与新客户（只读汇总）。 */
 export interface MarginRow {
+  product_gross?: number | null
   name: string
   sales: number | null
   refund: number
@@ -405,7 +406,20 @@ export interface ContributionRow {
   refund_rate: string | null
   period_repeats: number | null
 }
+export interface ReturnDifference {
+  replaced_io_id: string | null
+  order_id: string
+  io_id: string
+  sent: string
+  received: string
+  sent_cost: string | null
+  reference_cost: string | null
+  reference_difference: string | null
+  reversed_cost: string | null
+}
+
 export interface MarginReport {
+  return_differences?: ReturnDifference[]
   contribution?: {
     total: string | null
     unassigned: string | null

@@ -75,6 +75,45 @@ def _whole_bundle(batches, cases, costs, originals):
     return True
 
 
+def physical_returns(cases, batches, exchanges):
+    """一笔同款换发另有整件签收单时，只冲回已实际签收的一次。"""
+    if len(cases) != 2 or len(batches) != 1 or len(exchanges) != 1:
+        return cases
+    original = batches[0]
+    replacement, linked_case = exchanges[0]
+    received = [(oid, c) for oid, c in cases if c.get("type") == "普通退货"]
+    swaps = [c for oid, c in cases if c.get("type") == "换货"]
+    if len(received) != 1 or len(swaps) != 1:
+        return cases
+    receipt, swap = received[0][1], swaps[0]
+    sent = (original.raw or {}).get("items") or []
+    resent = (replacement.raw or {}).get("items") or []
+    returned = receipt.get("return_lines") or []
+    placeholders = swap.get("return_lines") or []
+    if (not all(oid == original.o_id and c.get("status") == "Confirmed"
+                and not c.get("unsupported_currency") and c.get("currency") in (None, "CNY", "RMB")
+                for oid, c in cases)
+            or not receipt.get("case_id") or receipt["case_id"] == linked_case
+            or str(swap.get("case_id")) != linked_case or swap.get("goods_status")
+            or receipt.get("goods_status") != "SELLER_RECEIVED"
+            or number(receipt.get("refund_amount")) != 0
+            or any(c.get("buyer_received_refund") is not None
+                   and number(c["buyer_received_refund"]) != 0 for _, c in cases)
+            or original.shop_id != replacement.shop_id or original.o_id == replacement.o_id
+            or len(sent) != 1 or len(resent) != 1 or len(returned) != 1 or not placeholders):
+        return cases
+    sku = sent[0].get("sku_id")
+    qty = number(sent[0].get("qty"))
+    if (sku and qty and resent[0].get("sku_id") == sku and number(resent[0].get("qty")) == qty
+            and returned[0].get("sku") == sku and number(returned[0].get("received")) == qty
+            and all(line.get("sku") == sku and not line.get("bundle")
+                    and number(line.get("received")) == 0
+                    and (line.get("defective") in (None, "") or number(line["defective"]) == 0)
+                    for line in placeholders)):
+        return received
+    return cases
+
+
 def returned_cost(batches, cases, costs, *, originals=None):
     """无法确定实际退回哪批时不按查询顺序猜测，超量或冲突不出毛利。"""
     if any(line.get("bundle") for _, case in cases for line in case.get("return_lines") or []):
@@ -128,7 +167,7 @@ def company_service(*sources):
     return False
 
 
-async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=()):
+async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=(), differences=None):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
     if not ids:
@@ -156,6 +195,7 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
         # 关联只用聚水潭明确给出的原单号及售后单号，不按买家、金额或日期猜测
         origin = JstOrder.q_service_parent_id
         services = defaultdict(list)
+        exchanges = defaultdict(list)
         records = await session.execute(select(JstOrder.payload, JstShipment, JstFreightBill)
             .join_from(JstOrder, JstShipment, JstShipment.o_id == JstOrder.order_id)
             .outerjoin(JstFreightBill, JstFreightBill.io_id == JstShipment.io_id)
@@ -167,6 +207,9 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
                 exempt = (root, str(payload["service_case_id"])) in exempt_cases or company_service(
                     payload.get("labels"), ship.labels)
                 services[root].append((ship, bill, exempt))
+                if (service_kind(payload.get("order_type")) == service_kind(ship.order_type) == "换货订单"
+                        and payload.get("status") == "Sent" and not payload.get("unsupported_currency")):
+                    exchanges[root].append((ship, str(payload["service_case_id"])))
         affected = set(returns) | set(services)
         if not affected:
             continue
@@ -179,7 +222,17 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
         originals = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
                           .where(JstOrder.order_id.in_(kits)))).all()) if kits else {}
         for key, cases in returns.items():
+            if len(services.get(key, ())) == 1:
+                cases = physical_returns(cases, batches[key], exchanges[key])
             if not returned_cost(batches[key], cases, costs, originals=originals):
+                if differences is not None and len(batches[key]) == 1:
+                    from .return_difference import difference
+                    batch = batches[key][0]
+                    if batch.id in costs and batch.status == "Confirmed":
+                        row = difference(batch, cases, costs[batch.id])
+                        if row:
+                            row["eligible"] &= not services.get(key)
+                            differences[batch.id] = row
                 for ship in batches[key]:
                     if ship.id in costs:  # 不向查询范围引入其他月份或其他业务员的批次
                         costs[ship.id] = None

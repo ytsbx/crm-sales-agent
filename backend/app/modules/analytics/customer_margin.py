@@ -12,6 +12,7 @@ from app.modules.customer.visibility import customer_scope_clause_from
 from .contribution import customer_contribution
 from app.modules.order.jst_freight import matches
 from app.modules.shipment.outbound_cost import web_totals, closed_day, fee_codes, zero_cost_sale
+from .return_difference import render_differences
 from .return_cost import apply_after_sales, outbound_total
 from app.modules.shipment.model import JstFreightBill, JstShipment
 from app.modules.shipment.service import (
@@ -21,7 +22,7 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None):
+async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None):
     codes = await fee_codes(session) if ships else set()
     costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
              else outbound_total(s) for s in ships}
@@ -37,7 +38,8 @@ async def shipment_costs(session, ships, *, service_estimates=None, billed_main=
     # 缺补发账单会让合计为空，合并前保留主单已匹配账单的标记。
     if billed_main is not None:
         billed_main.update(key for key, fee in fees.items() if fee is not None)
-    personal = await apply_after_sales(session, ships, costs, fees, service_estimates=service_estimates, fee_skus=codes)
+    personal = await apply_after_sales(session, ships, costs, fees, service_estimates=service_estimates,
+                                       fee_skus=codes, differences=differences)
     # Keep today's sales visible, but withhold both customer and owner margins.
     for ship in ships:
         if not closed_day(ship):
@@ -100,8 +102,11 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
 
     service_estimates = {} if order_view else None
     billed_main = set() if order_view else None
-    costs, fees, personal = await shipment_costs(session, ships, service_estimates=service_estimates,
-                                               billed_main=billed_main)
+    differences = {}
+    costs, fees, personal = await shipment_costs(
+        session, ships, service_estimates=service_estimates, billed_main=billed_main,
+        differences=differences if customer_id is None else None,
+    )
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
@@ -128,10 +133,17 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             continue
         details.append(dict(name=str(s.io_id), count=1, **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
+        if diff := differences.get(s.id):
+            diff["reversed_cost"] = None
+            if diff["eligible"] and not later and sales == refund == diff["refund"]:
+                owner_cost = Decimal(0)
+                diff["reversed_cost"] = diff["original_cost"]
         owner_gross = (None if None in (sales, owner_cost, owner_fee)
                        else sales - refund - owner_cost - owner_fee)
         owner_missing += int(owner_gross is None)
-        owner_amounts = dict(amounts, cost=owner_cost, freight=owner_fee, gross=owner_gross)
+        product_gross = None if None in (sales, owner_cost) else sales - refund - owner_cost
+        owner_amounts = dict(amounts, cost=owner_cost, freight=owner_fee, gross=owner_gross,
+                             product_gross=product_gross)
         for table, key, label in (
             (customers, s.customer_id, names.get(s.customer_id)),
             (sellers, s.sales_owner_id, users.get(s.sales_owner_id)),
@@ -160,6 +172,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         return sorted(result, key=lambda r: (r["gross"] is not None, r["gross"] or 0), reverse=True)
 
     return {
+        "return_differences": await render_differences(session, list(differences.values()), user, owners),
         "contribution": customer_contribution(customers, names, ships, net, first),
         "period": period,
         "shipment_count": len(ships), "missing_margin_count": missing,

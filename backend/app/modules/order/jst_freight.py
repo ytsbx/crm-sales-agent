@@ -85,6 +85,8 @@ async def summary(session, order, batches, shipments, *, has_service):
                        and bill.amount is not None for b in batches):
         cost = sum(bills[b.io_id].amount for b in batches)
         result.update(state='已出库运费', expense=money(cost))
+    elif len(batches) == 1 and (batches[0].raw or {}).get("logistics_company") == "无需物流":
+        result["state"] = "待月底对账"
     p = order.payload if order else {}
     if (not batches or has_service or p.get('unsupported_currency') or p.get('currency') not in (None,'RMB','CNY')
             or p.get('status') in ('Cancelled', 'Delete', 'SentCancelled', 'Merged')):
