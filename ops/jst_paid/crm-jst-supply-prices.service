@@ -1,0 +1,18 @@
+[Unit]
+Description=CRM pre-order supply price alerts
+After=crm-sales.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/crm-sales-agent/app/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/crm-sales-agent/app/backend/.venv/bin/python /opt/crm-jst-browser-login/prices/supply_prices.py --notify
+TimeoutStartSec=15min
+MemoryHigh=2G
+MemoryMax=3G
+MemorySwapMax=0
+CPUQuota=100%
+Nice=10
+TasksMax=256
+KillMode=control-group
+OOMPolicy=kill

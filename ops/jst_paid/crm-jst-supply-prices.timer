@@ -1,0 +1,11 @@
+[Unit]
+Description=CRM daily pre-order supply price alerts
+
+[Timer]
+OnCalendar=*-*-* 08:10:00 Asia/Shanghai
+Persistent=false
+AccuracySec=1s
+Unit=crm-jst-supply-prices.service
+
+[Install]
+WantedBy=timers.target
