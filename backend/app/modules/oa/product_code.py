@@ -1,9 +1,12 @@
 """定制需求的商品编码申请，与询价审批分别记账。"""
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from typing import Literal
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile
+from pydantic import ValidationError
 from sqlalchemy import select
-from starlette.concurrency import run_in_threadpool
 
 from app.core.audit import write_audit
 from app.core.database import get_db
@@ -16,7 +19,7 @@ from app.modules.dingtalk.service import get_by_business_key
 from app.modules.inquiry import service
 from app.modules.inquiry.model import CustomInquiry
 from app.modules.oa import client
-from app.modules.oa.product_code_sheet import Application, sheet
+from app.modules.oa.product_code_sheet import Application, MAX_SIZE, MIME, NAMES, TEMPLATES, validate_excel
 from app.modules.oa.service import ApprovalUploads, send_prepared_approval, apply_adopted_receipt, _RESTARTABLE
 from app.modules.user.model import User
 
@@ -54,28 +57,46 @@ async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(g
                    latest=receipt(row) if row else None, current=inquiry.superseded_at is None and inquiry.status != "archived"))
 
 
-async def build_payload(form, identity, template, reference, inquiry, uploads):
+@router.get("/templates/{kind}")
+async def download_template(kind: Literal["basic", "combo"], user: CurrentUser = manage):
+    path = TEMPLATES / f"{kind}.xlsx"
+    if not path.is_file():
+        raise AppError(ErrorCode.NOT_FOUND, "编码申请模板不存在，请联系管理员", 404)
+    return Response(path.read_bytes(), media_type=MIME, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(NAMES[kind])}",
+    })
+
+
+async def build_payload(form, identity, template, reference, inquiry, uploads, files):
     person = template["applicant"]
     fields = dict(applicant=person["id"], department=person["department_id"],
                   purpose=form.purpose, code_type=form.code_type)
     if form.purpose == "销售发货用":
         fields["sales_customer"] = form.sales_customer
     ids = []
-    for key, rows, name, column in (("basic_items", form.basic_items, "基础商品编码信息表", "files"),
-                                     ("combo_items", form.combo_items, "组合商品编码信息表", "details")):
-        for index, item in enumerate(rows, 1):
-            attachment = await uploads.stage(identity, f"{name}-{index}.xlsx", await run_in_threadpool(sheet, item),
-                                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    for key, rows, column in (("basic_items", form.basic_items, "files"),
+                              ("combo_items", form.combo_items, "details")):
+        for item in rows:
+            file = files[len(ids)]
+            content = await file.read(MAX_SIZE + 1)
+            validate_excel(file.filename or "", content)
+            attachment = await uploads.stage(identity, file.filename, content, MIME)
             ids.append(attachment["id"])
-            fields.setdefault(key, []).append({
-                **item.model_dump(exclude={"photo", "material", "packing", "parts"}), column: [ids[-1]]})
+            fields.setdefault(key, []).append({**item.model_dump(), column: [ids[-1]]})
     return dict(external_ref=reference, **client.applicant_fields(identity), template_id=template["id"],
                 title=f"商品编码申请 · {inquiry.title}"[:150], reason=f"定制需求 {inquiry.inquiry_no or inquiry.id}",
                 amount="0", fields=fields, attachment_ids=ids)
 
 
 @router.post("/{inquiry_id}")
-async def submit(inquiry_id: int, form: Application, user: CurrentUser = manage, session=Depends(get_db)):
+async def submit(inquiry_id: int, files: list[UploadFile], metadata: str = Form(...),
+                 user: CurrentUser = manage, session=Depends(get_db)):
+    try:
+        form = Application.model_validate_json(metadata)
+    except ValidationError as exc:
+        raise AppError(ErrorCode.PARAM_ERROR, "请核对编码类型、用途和商品明细，重量需为正数且最多六位小数", 422) from exc
+    if len(files) != len(form.basic_items) + len(form.combo_items):
+        raise AppError(ErrorCode.PARAM_ERROR, "每条编码明细都需要上传对应的 Excel 文件", 422)
     await service.get_visible_or_404(session, user, inquiry_id)
     if not client.configured():
         raise AppError(ErrorCode.PARAM_ERROR, "天初 OA 尚未配置", 422)
@@ -102,7 +123,7 @@ async def submit(inquiry_id: int, form: Application, user: CurrentUser = manage,
     number = last.submit_round + 1 if last else 1
     ref = client.approval_external_ref(KIND, inquiry_id, number)
     uploads = ApprovalUploads()
-    payload = await build_payload(form, identity, template, ref, inquiry, uploads)
+    payload = await build_payload(form, identity, template, ref, inquiry, uploads, files)
     now = datetime.now(UTC)
     row = OaInstance(customer_id=inquiry.customer_id, inquiry_id=inquiry_id, inquiry_version=inquiry.version,
                      oa_type=KIND, provider="self_oa", idempotency_key=ref, submit_round=number,

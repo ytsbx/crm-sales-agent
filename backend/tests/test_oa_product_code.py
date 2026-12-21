@@ -1,4 +1,4 @@
-from base64 import b64encode
+from hashlib import sha256
 from io import BytesIO
 from unittest.mock import AsyncMock
 
@@ -6,8 +6,7 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
-from openpyxl import load_workbook
-from PIL import Image
+from fastapi import UploadFile
 from sqlalchemy import create_engine, inspect
 
 from app.core.errors import AppError
@@ -70,13 +69,17 @@ async def test_application(local, monkeypatch):
     inquiry = CustomInquiry(id=333, title="泳池", customer_id=1, created_by=1)
     db.add(inquiry)
     db.commit()
-    stream = BytesIO()
-    Image.new("RGB", (10, 10)).save(stream, "PNG")
-    photo = b64encode(stream.getvalue()).decode()
+    sheets = [(await pc.download_template(kind, ACTOR)).body for kind in ("basic", "basic", "combo")]
+    assert sha256(sheets[0]).hexdigest() == "f1718211e4df74f5760a17be2ab85dd29dd26874702129cf801be754e9740a42"
+    assert sha256(sheets[2]).hexdigest() == "80d7cff191040a458b3d7c7544619645663a89b91cfa86e2138939849aa342d7"
     form = pc.Application(code_type="基础+组合编码", purpose="销售发货用", sales_customer="客户",
-        basic_items=[dict(photo=photo, product_name=name, customized="是", size="2*2*2", weight=2,
-                          material="PVC", packing="10*10*10") for name in ["=2+1", "蓝色"]],
-        combo_items=[dict(photo=photo, primary_product_code="001", parts=[dict(name="盖", code="002")])])
+        basic_items=[dict(product_name=name, customized="是", size="2*2*2", weight=2) for name in ["红色", "蓝色"]],
+        combo_items=[dict(primary_product_code="001")])
+
+    async def submit():
+        files = [UploadFile(filename=f"资料{i}.xlsx", file=BytesIO(data)) for i, data in enumerate(sheets)]
+        return await pc.submit(333, files, form.model_dump_json(), ACTOR, session)
+
     monkeypatch.setattr(pc.client, "configured", lambda: True)
     monkeypatch.setattr(pc.client, "resolve_applicant", AsyncMock(return_value="abc"))
     monkeypatch.setattr(pc.client, "list_templates", AsyncMock(return_value=[
@@ -89,12 +92,25 @@ async def test_application(local, monkeypatch):
         assert body["attachment_ids"] == ["0", "1", "2"]
         return dict(id="approval"+body["external_ref"][-1], external_ref=body["external_ref"], template_code=pc.CODE, status="pending")
     monkeypatch.setattr(pc.client, "create_approval", create)
-    result = (await pc.submit(333, form, ACTOR, session))["data"]
+    from fastapi import FastAPI
+    import httpx
+    from app.core.deps import get_current_user
+    app = FastAPI()
+    app.include_router(pc.router)
+    app.dependency_overrides[pc.get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: ACTOR
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://isolated") as http:
+        path = "/product-code-applications"
+        assert (await http.get(path + "/templates/combo")).content == sheets[2]
+        response = await http.post(path + "/333", data={"metadata": form.model_dump_json()},
+            files=[("files", (f"资料{i}.xlsx", data, pc.MIME)) for i, data in enumerate(sheets)])
+        response.raise_for_status()
+        result = response.json()["data"]
     assert result["status"] == "pending"
-    ws = load_workbook(BytesIO(upload.await_args_list[0].args[2])).active
-    assert ws["C4"].data_type == "s" and ws["C4"].value == "=2+1" and len(ws._images) == 1
+    for i, call in enumerate(upload.await_args_list):
+        assert call.args[1:] == (f"资料{i}.xlsx", sheets[i], pc.MIME)
     with pytest.raises(AppError):
-        await pc.submit(333, form, ACTOR, session)
+        await submit()
     row = db.get(OaInstance, result["id"])
     with pytest.raises(AppError):
         await service.apply_adopted_receipt(session, row, {**row.result, "external_ref": "wrong", "status": "approved"})
@@ -102,7 +118,7 @@ async def test_application(local, monkeypatch):
     monkeypatch.setattr(pc.client, "withdraw_approval", AsyncMock(return_value={**row.result, "status": "withdrawn"}))
     await service.withdraw_self_oa_row(session, row, "撤回")
     assert row.status == "withdrawn"
-    again = (await pc.submit(333, form, ACTOR, session))["data"]
+    again = (await submit())["data"]
     assert again["round"] == 2 and again["id"] != row.id
     row = db.get(OaInstance, again["id"])
     monkeypatch.setattr(pc.client, "get_approval", AsyncMock(return_value={**row.result, "status": "approved"}))
@@ -169,3 +185,9 @@ async def test_two_custom_styles_sent_once(local, monkeypatch):
     order = upload.await_args.args[1][0]
     assert order["pay_amount"] == 32
     assert [(r["sku_id"], r["qty"]) for r in order["items"]] == [("QA-1", 2), ("QA-2", 1)]
+
+
+@pytest.mark.parametrize("name, content", [("图片.png", b"data"), ("资料.xlsx", b"PKbadzip"), ("空.xlsx", b"")])
+def test_invalid_attachment(name, content):
+    with pytest.raises(AppError):
+        pc.validate_excel(name, content)

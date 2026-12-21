@@ -74,7 +74,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
         await api.post('/oa-instances/'+latest.id+'/resolve',{action:'adopt',instance_id:instance.trim()})
         Toast.success('已核对并关联 OA 原单')
       } else if (form) {
-        const body = await readForm(form)
+        const body = readForm(form)
         await api.post(url,body,{timeout:120000})
         Toast.success('已提交天初 OA')
       } else if(latest && ['sync','withdraw'].includes(kind)){
@@ -137,7 +137,7 @@ function ApplyForm({data,name,busy,submit}:{data:Source;name:string;busy:boolean
       <label>申请用途<select name="purpose" value={purpose} onChange={e=>setPurpose(e.target.value)}><option>销售发货用</option><option>大货生产用</option></select></label>
       {purpose==='销售发货用' && <label>销售客户名称<input name="sales_customer" required defaultValue={data.customer}/></label>}
     </fieldset>
-    <p>申请人和部门由 OA 账号带入。每行上传一张商品图，系统自动生成 Excel 附件。</p>
+    <p>申请人和部门由 OA 账号带入。下载对应模板，填写后上传。已有填好的文件可直接选择。</p>
     {['基础','组合'].map(kind=>
       <fieldset className="pc-group" key={kind} hidden={!type.includes(kind)} disabled={!type.includes(kind) || busy}>
         <Rows name={name} combo={kind==='组合'}/>
@@ -159,45 +159,45 @@ function Rows({name,combo}:{name:string;combo:boolean}) {
         <label>是否定制<select name="customized"><option>是</option><option>否</option></select></label>
         <label>产品重量（kg）<input required type="number" step="0.000001" min="0.000001" name="weight"/></label>
         <label>商品尺寸<input required name="size" placeholder="长 × 宽 × 高"/></label>
-        <label>产品属性<input required name="material" placeholder="如 PVC + 牛津布"/></label>
-        <label>包装尺寸<input required name="packing" placeholder="长 × 宽 × 高"/></label>
       </>}
-      <label style={{gridColumn:'1 / -1'}}>商品图片（JPG / PNG，最多 2 MB）<input type="file" required name="photo" accept="image/jpeg,image/png"/></label>
     </div>
-    {combo && <Parts/>}
+    <div className="pc-excel">
+      <div className="pc-bar">
+        <strong>{title}编码信息表</strong>
+        <Button htmlType="button" theme="borderless" onClick={()=>
+          api.download(path+'/templates/'+(combo?'combo':'basic')).catch(error)}>下载 Excel 模板</Button>
+      </div>
+      <label>上传填好的表格（.xlsx，最多 20 MB）
+        <input type="file" required name="sheet" accept=".xlsx" aria-label={title+' Excel 文件 '+(i+1)}/>
+      </label>
+    </div>
   </section>)}
     <Button disabled={keys.length>=30} onClick={()=>setKeys([...keys,++seq.current])}>＋ 添加{title}</Button>
   </div>
 }
 
-function Parts(){
-  const [keys,setKeys] = useState([0])
-  const seq = useRef(0)
-  return <>{keys.map(key=><div key={key} className="pc-fields" data-part="">
-    <label>配件名称<input required name="name"/></label><label>配件编码<input required name="code"/></label>
-    {keys.length>1 && <Button onClick={()=>setKeys(keys.filter(k=>k!==key))}>移除配件</Button>}
-  </div>)}<Button disabled={keys.length>=30} onClick={()=>setKeys([...keys,++seq.current])}>＋ 添加配件</Button></>
-}
-
-async function readForm(form:HTMLFormElement){
+function readForm(form: HTMLFormElement) {
   const rows = Array.from(form.querySelectorAll<HTMLElement>('fieldset:not([hidden]) [data-row]'))
-  if(rows.length>30) throw new Error('每次最多申请 30 行')
-  const value = (elem:Element,key:string)=>elem.querySelector<HTMLInputElement>('[name="'+key+'"]')?.value.trim()
-  const body = {code_type:value(form,'code_type'),purpose:value(form,'purpose'),sales_customer:value(form,'sales_customer'),
-    basic_items:[] as object[],combo_items:[] as object[]}
-  for(const row of rows){
-    const file = row.querySelector<HTMLInputElement>('input[type=file]')?.files?.[0]
-    if(!file || file.size>2_000_000) throw new Error('请选择不超过 2 MB 的商品图片')
-    const photo = await new Promise<string>((resolve,reject)=>{
-      const reader = new FileReader()
-      reader.onload=()=>resolve(String(reader.result).split(',')[1])
-      reader.onerror=()=>reject(new Error('图片读取失败'))
-      reader.readAsDataURL(file)
-    })
-    if(row.dataset.row==='basic') body.basic_items.push({photo,...Object.fromEntries(
-      ['product_name','customized','weight','size','material','packing'].map(k=>[k,value(row,k)]))})
-    else body.combo_items.push({photo,primary_product_code:value(row,'primary_product_code'),
-      parts:Array.from(row.querySelectorAll('[data-part]'),p=>({name:value(p,'name'),code:value(p,'code')}))})
+  if (rows.length > 30) throw new Error('每次最多申请 30 行')
+  const value = (elem: Element, key: string) => elem.querySelector<HTMLInputElement>('[name="'+key+'"]')?.value.trim()
+  const metadata = {
+    code_type: value(form, 'code_type'), purpose: value(form, 'purpose'),
+    sales_customer: value(form, 'sales_customer'), basic_items: [] as object[], combo_items: [] as object[],
   }
+  const body = new FormData()
+  for (const row of rows) {
+    const file = row.querySelector<HTMLInputElement>('input[type=file]')?.files?.[0]
+    if (!file?.size || !file.name.toLowerCase().endsWith('.xlsx') || file.size > 20 * 1024 * 1024) {
+      throw new Error('请为每行选择不超过 20 MB 的 .xlsx 文件')
+    }
+    body.append('files', file)
+    if (row.dataset.row === 'basic') {
+      metadata.basic_items.push(Object.fromEntries(
+        ['product_name','customized','weight','size'].map(k => [k,value(row,k)])))
+    } else {
+      metadata.combo_items.push({primary_product_code: value(row, 'primary_product_code')})
+    }
+  }
+  body.append('metadata', JSON.stringify(metadata))
   return body
 }
