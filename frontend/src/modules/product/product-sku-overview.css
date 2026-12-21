@@ -177,3 +177,23 @@
   max-width: 100%;
   white-space: normal;
 }
+
+.sku-photo { flex: none; }
+.sku-photo button {
+  display: grid; place-items: center; height: 42px; width: 42px; padding: 0;
+  border-radius: 6px; border: 1px dashed var(--semi-color-border);
+  background: var(--semi-color-fill-0); color: var(--semi-color-primary);
+  font-size: 11px; cursor: pointer; overflow: hidden;
+}
+.sku-photo button:disabled { cursor: default; color: var(--semi-color-text-2); }
+.sku-photo img { width: 40px; height: 40px; object-fit: contain; background: white; cursor: zoom-in; }
+.sku-overview-table button.product-cell-name { text-align: left; padding: 0; }
+.sku-quick-value {
+  display: block; width: 100%; padding: 3px 0; font: inherit; color: inherit;
+  background: transparent; border: 0; text-align: inherit; cursor: text; border-radius: 4px;
+}
+.sku-quick-value:hover, .sku-quick-value:focus-visible { background: var(--semi-color-primary-light-default); color: var(--semi-color-primary); }
+.sku-quick-form > div { display: flex; gap: 3px; }
+.sku-quick-form input { min-width: 0; width: 100%; padding: 4px 1px; border: 1px solid var(--semi-color-border); border-radius: 4px; text-align: center; }
+.sku-quick-form button { color: var(--semi-color-primary); cursor: pointer; background: none; border: none; font-size: 12px; padding: 4px 2px; }
+.sku-quick-form small { display: block; color: var(--semi-color-danger); white-space: normal; }

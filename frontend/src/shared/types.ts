@@ -150,6 +150,7 @@ export interface SkuWithWarehouses extends Sku {
 
 /** 产品中心首页：一行一个 SKU，带产品级字段、价格与两仓库存。 */
 export interface SkuOverview extends Sku {
+  supplement_image_id?: number | null
   product_sku_count: number
   issues?: string[]
   product_display_name?: string | null

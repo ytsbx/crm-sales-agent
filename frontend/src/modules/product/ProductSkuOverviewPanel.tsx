@@ -1,3 +1,4 @@
+import { QuickCell, SkuPhoto } from './SkuQuickEdit'
 import { useEffect, useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { useNavigate } from 'react-router-dom'
@@ -81,28 +82,6 @@ const stockSummary = (warehouses?: Record<string, SkuWarehouseStock>) => {
   return { total, rows }
 }
 
-function ProductThumb({ src }: { src?: string | null }) {
-  return (
-    <span className="product-thumb" aria-hidden>
-      <svg className="product-thumb-placeholder" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 8l-9-5-9 5 9 5 9-5z" />
-        <path d="M3 8v8l9 5 9-5V8" />
-        <path d="M12 13v8" />
-      </svg>
-      {src && (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(event) => { event.currentTarget.style.display = 'none' }}
-        />
-      )}
-    </span>
-  )
-}
-
 export default function ProductSkuOverviewPanel() {
   const navigate = useNavigate()
   const manage = usePermissions().can('product:view')
@@ -177,11 +156,11 @@ export default function ProductSkuOverviewPanel() {
       width: 300,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
-          <ProductThumb src={row.source_image_url || row.product_image_url} />
+          <SkuPhoto key={row.id} row={row} />
           <div style={{minWidth:0}}>
-          <span className="product-cell-name" title={displayName(row.name).trim() || row.sku_code}>
+          <button type="button" onClick={() => openSku(row)} className="product-cell-name crm-text-action" title={displayName(row.name).trim() || row.sku_code}>
             {displayName(row.name).trim() || row.sku_code}
-          </span>
+          </button>
           {row.specification && row.specification !== row.name && <span className="sku-spec" title={row.specification}>{row.specification}</span>}
           <div className="sku-issues">{row.issues?.map(k => <span key={k}>{issueNames[k]}</span>)}</div>
           </div>
@@ -249,7 +228,8 @@ export default function ProductSkuOverviewPanel() {
       render: (value: number | null, row: SkuOverview) => {
         const ref = row.manual_fields?.packaging_reference
         return <>
-          <div>净重 {numberText(value, 3)}</div>
+          <div title="聚水潭同步，只读">净重 {numberText(value, 3)}</div>
+          <QuickCell row={row} group="unit_gross_weight">毛重 {numberText(row.unit_gross_weight)}</QuickCell>
           {ref && <div title={`包装尺寸共享表 · ${ref.sheet} 第 ${ref.row} 行`}>标配 {numberText(ref.standard_kg)}</div>}
         </>
       },
@@ -262,10 +242,9 @@ export default function ProductSkuOverviewPanel() {
       render: (_: unknown, row: SkuOverview) => {
         const bulk = boxText(row.bulk_length, row.bulk_width, row.bulk_height)
         const express = boxText(row.express_length, row.express_width, row.express_height)
-        if (express === '—') return bulk
         return <>
-          {bulk !== '—' && <div>大货 {bulk}</div>}
-          <div>快递 {express}</div>
+          <QuickCell group="bulk" row={row}>大货 {bulk}</QuickCell>
+          <QuickCell group="express" row={row}>快递 {express}</QuickCell>
         </>
       },
     },
@@ -273,15 +252,15 @@ export default function ProductSkuOverviewPanel() {
       title: '外箱箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'carton_length',
-      width: 130,
-      render: (_: unknown, row: SkuOverview) => boxText(row.carton_length, row.carton_width, row.carton_height),
+      width: 180,
+      render: (_: unknown, row: SkuOverview) => <QuickCell group="carton" row={row}>{boxText(row.carton_length, row.carton_width, row.carton_height)}</QuickCell>,
     },
     {
       title: '装箱数',
       dataIndex: 'carton_qty',
       width: 80,
       className: 'sku-size-cell',
-      render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
+      render: (value: number | null, row: SkuOverview) => <QuickCell group="carton_qty" row={row}>{numberText(value, 0)}</QuickCell>,
     },
     {
       title: '款号',
@@ -458,15 +437,8 @@ export default function ProductSkuOverviewPanel() {
         dataSource={query.data?.items ?? []}
         loading={query.isLoading}
         rowKey="id"
-        onRow={(row?: SkuOverview) => ({
-          onClick: (event: React.MouseEvent) => {
-            if ((event.target as HTMLElement).closest('.semi-checkbox, .semi-table-column-selection, input, label, button')) return
-            if (row) openSku(row)
-          },
-          style: { cursor: 'pointer' },
-        })}
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: manage ? 1863 : 1803, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 1913 : 1853, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,

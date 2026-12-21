@@ -495,7 +495,7 @@ async def list_sku_overview(
     sort: str = Query("series", pattern="^(series|code|newest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    _: CurrentUser = Depends(require_permission("product:view")),
+    user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
     """产品中心首页：按 SKU 平铺，一行一个 SKU。
@@ -508,6 +508,7 @@ async def list_sku_overview(
         keyword=keyword, status=status, product_category=product_category,
         style_category=style_category, sku_type=sku_type, sort=sort,
     )
+    can_preview = "file:view" in user.permissions
     selected_issues = set(issue.split(",")) if issue else set()
     if selected_issues or export_xlsx:
         matched = []
@@ -516,7 +517,7 @@ async def list_sku_overview(
             batch = (await session.execute(stmt.offset(offset).limit(500))).all()
             if not batch:
                 break
-            matched.extend(item for item in await _overview_items(session, batch)
+            matched.extend(item for item in await _overview_items(session, batch, can_preview)
                            if not selected_issues or selected_issues.intersection(item["issues"]))
             offset += len(batch)
             if len(batch) < 500:
@@ -536,10 +537,21 @@ async def list_sku_overview(
     rows = (await session.execute(
         stmt.offset((page - 1) * page_size).limit(page_size)
     )).all()
-    return ok(page_data(await _overview_items(session, rows), total, page, page_size))
+    return ok(page_data(await _overview_items(session, rows, can_preview), total, page, page_size))
 
 
-async def _overview_items(session, rows):
+async def _overview_items(session, rows, can_preview=False):
+    from app.modules.file.model import BusinessFile, FileRecord
+    photos = {}
+    if can_preview and rows:
+        photos = dict((await session.execute(
+            select(BusinessFile.business_id, BusinessFile.file_id)
+            .join(FileRecord, FileRecord.id == BusinessFile.file_id)
+            .where(BusinessFile.business_type == "sku",
+                   BusinessFile.business_id.in_([sku.id for sku, _ in rows]),
+                   FileRecord.mime_type.in_(["image/png", "image/jpeg", "image/webp", "image/gif"]))
+            .order_by(BusinessFile.id)
+        )).all())
     products = list({product.id: product for _, product in rows}.values())
     counts = dict((await session.execute(select(Sku.product_id, func.count()).where(
         Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None)
@@ -560,6 +572,7 @@ async def _overview_items(session, rows):
             "jst_style_code": product.jst_style_code,
             "product_category_code": product.product_category_code,
             "style_category_code": product.style_category_code,
+            "supplement_image_id": photos.get(sku.id),
             "product_image_url": (
                 sku.source_image_url
                 or product.source_image_url
@@ -686,6 +699,17 @@ async def list_skus(
     items = [{**svc.serialize_sku(sku, product_name=name),
               "cost_status": cost_statuses[sku.id]} for sku, name in rows]
     return ok(page_data(items, total, page, page_size))
+
+
+@router.patch("/skus/{sku_id}/packaging")
+async def edit_packaging(sku_id: int, payload: SkuUpdate, request: Request,
+                         user: CurrentUser = Depends(require_permission("product:view")),
+                         session: AsyncSession = Depends(get_db)):
+    # Same field boundary as the packaging spreadsheet. Reuse SKU locking and audit.
+    keys = payload.model_fields_set - {"expected_fields"}
+    if not keys or not keys.issubset(sku_sheet.FIELDS) or payload.expected_fields is None:
+        raise AppError(ErrorCode.PARAM_ERROR, "请仅提交包装字段和修改前的值", 422)
+    return await update_sku(sku_id, payload, request, user, session)
 
 
 @router.patch("/skus/{sku_id}")

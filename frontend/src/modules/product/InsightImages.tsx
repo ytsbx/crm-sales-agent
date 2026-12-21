@@ -44,7 +44,7 @@ export function tokenFileId(src: string): number | null {
  * 把一个条目变成能塞进 `<img src>` 的地址。
  * `file:` 走鉴权接口取 blob；http/https 直接用；其它（历史脏数据）返回 null 不渲染。
  */
-function useImageUrl(src: string): { url: string | null; failed: boolean } {
+export function useImageUrl(src: string): { url: string | null; failed: boolean } {
   const [url, setUrl] = useState<string | null>(() =>
     isSafeExternalUrl(src) ? src : null,
   )

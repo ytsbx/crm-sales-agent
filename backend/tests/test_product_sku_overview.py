@@ -246,3 +246,41 @@ async def test_packaging_checks_external_authority_before_replace(catalog):
         with pytest.raises(AppError):
             await _check_sku_editable(session, sku, change)
     await _check_sku_editable(session, sku, {'carton_width': Decimal('110')})
+
+
+@pytest.mark.anyio
+async def test_overview_supplement_photo_and_inline_packaging(catalog):
+    from app.core.errors import register_exception_handlers
+    from app.modules.file.model import BusinessFile, FileRecord
+    from app.core.audit import AuditLog
+    from sqlalchemy import select
+    db, session = catalog
+    for table in (SkuWarehouseStock, BusinessFile, FileRecord):
+        table.__table__.create(db.get_bind(), checkfirst=True)
+    p = Product(name='成品')
+    photo = FileRecord(object_key='photo', file_name='photo.jpg', mime_type='image/jpeg')
+    db.add_all([p, photo])
+    db.flush()
+    sku = Sku(product_id=p.id, sku_code='012', name='浴桶', status='active')
+    db.add(sku)
+    db.flush()
+    db.add(BusinessFile(business_type='sku', business_id=sku.id, file_id=photo.id, category='sku_photo'))
+    db.commit()
+    client = _client(session)
+    app = client._transport.app
+    register_exception_handlers(app)
+    async with client:
+        assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 1
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            1, roles=(), permissions={'product:view', 'file:view'})
+        assert (await client.get('/skus/overview?issue=image')).json()['data']['total'] == 0
+        row = (await client.get('/skus/overview')).json()['data']['items'][0]
+        assert row['supplement_image_id'] == photo.id and not row['source_image_url']
+        url = f'/skus/{sku.id}/packaging'
+        for key in ('name', 'unit_net_weight', 'unit_cost', 'unit_gross_weight'):
+            assert (await client.patch(url, json={key: '1', 'expected_fields': {key: None}})).status_code == 422
+        assert (await client.patch(url, json={'carton_qty': 5})).status_code == 422
+        payload = {'carton_qty': 5, 'expected_fields': {'carton_qty': None}}
+        assert (await client.patch(url, json=payload)).status_code == 200
+        assert (await client.patch(url, json={**payload, 'carton_qty': 6})).status_code == 409
+        assert sku.carton_qty == 5 and db.scalar(select(AuditLog)).operator_id == 1
