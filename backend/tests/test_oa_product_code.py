@@ -191,3 +191,53 @@ async def test_two_custom_styles_sent_once(local, monkeypatch):
 def test_invalid_attachment(name, content):
     with pytest.raises(AppError):
         pc.validate_excel(name, content)
+
+
+@pytest.mark.anyio
+async def test_customer_and_oa_choices(local, monkeypatch):
+    from fastapi import Response
+    from app.modules.customer.model import Customer
+    db, session, _ = local
+    inquiry = CustomInquiry(id=333, title="泳池", customer_id=1, created_by=1)
+    db.add_all([inquiry, Customer(id=81, name="新客户", owner_id=1)])
+    db.commit()
+    monkeypatch.setattr(pc.client, "configured", lambda: True)
+    monkeypatch.setattr(pc.client, "resolve_applicant", AsyncMock(return_value="actor"))
+    template = dict(id="t", code=pc.CODE, version=1,
+                    applicant=dict(id="a", name="本人", department_id="d", department_name="业务部"),
+                    people=[dict(id="b"), dict(id="c")])
+    monkeypatch.setattr(pc.client, "list_templates", AsyncMock(return_value=[template]))
+    directory = dict(departments=[dict(id="e", name="运营部"), dict(id="f", name="隐藏", restricted=True)],
+                     users=[dict(id="b", name="同事", department_id="e", employee_number="private"),
+                            dict(id="c", name="隐藏", department_id="f")])
+    monkeypatch.setattr(pc.client, "list_directory", AsyncMock(return_value=directory))
+    choices = (await pc.options(333, Response(), ACTOR, session))["data"]
+    assert choices["applicant"] == "a" and choices["department"] == "d"
+    assert "private" not in str(choices) and "隐藏" not in str(choices)
+    assert (await pc.current(333, ACTOR, session))["data"]["customer_id"] == 1
+    form = pc.Application(code_type="基础商品编码", purpose="销售发货用", customer_id=81,
+                          sales_customer="不能以此为准", applicant="b", department="d",
+                          basic_items=[dict(product_name="泳池", customized="是", size="1*1*1", weight=1)])
+    content = (await pc.download_template("basic", ACTOR)).body
+    upload = AsyncMock(return_value={"id": "file"})
+    monkeypatch.setattr(pc.client, "upload_file", upload)
+
+    async def send(**changes):
+        files = [UploadFile(filename="表格.xlsx", file=BytesIO(content))]
+        metadata = form.model_copy(update=changes).model_dump_json()
+        return await pc.submit(333, files, metadata, ACTOR, session)
+
+    for changes in (dict(applicant="c"), dict(department="f"), dict(customer_id=99999), dict(customer_id=None)):
+        with pytest.raises(AppError):
+            await send(**changes)
+    upload.assert_not_awaited()
+
+    async def create(body):
+        assert body["applicant_dingtalk_user_id"] == "actor"
+        fields = body["fields"]
+        assert (fields["applicant"], fields["department"], fields["sales_customer"]) == ("b", "d", "新客户")
+        assert "customer_id" not in fields
+        return dict(id="approved-1", external_ref=body["external_ref"], template_code=pc.CODE, status="pending")
+    monkeypatch.setattr(pc.client, "create_approval", create)
+    row = db.get(OaInstance, (await send())["data"]["id"])
+    assert row.customer_id == 81 and inquiry.customer_id == 1 and row.originator_user_id == "actor"

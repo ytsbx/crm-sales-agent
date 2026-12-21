@@ -10,10 +10,10 @@ from sqlalchemy import select
 
 from app.core.audit import write_audit
 from app.core.database import get_db
-from app.core.deps import CurrentUser, require_permission
+from app.core.deps import CurrentUser, ensure_permission, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data, paginate
-from app.modules.customer.model import Customer
+from app.modules.customer.service import get_visible_customer
 from app.modules.dingtalk.model import OaInstance
 from app.modules.dingtalk.service import get_by_business_key
 from app.modules.inquiry import service
@@ -58,9 +58,16 @@ async def records(page: int = Query(1, ge=1), user: CurrentUser = manage, sessio
 @router.get("/{inquiry_id}")
 async def current(inquiry_id: int, user: CurrentUser = manage, session=Depends(get_db)):
     inquiry = await service.get_visible_or_404(session, user, inquiry_id)
-    customer = await session.get(Customer, inquiry.customer_id) if inquiry.customer_id else None
+    customer = None
+    if inquiry.customer_id:
+        try:
+            ensure_permission(user, "customer:view")
+            customer = await get_visible_customer(session, user, inquiry.customer_id)
+        except AppError as exc:
+            if exc.http_status not in (403, 404):
+                raise
     row = await get_by_business_key(session, inquiry_id=inquiry_id, inquiry_version=inquiry.version, oa_type=KIND)
-    return ok(dict(title=inquiry.title, customer=customer.name if customer else "",
+    return ok(dict(title=inquiry.title, customer_id=customer.id if customer else None, customer=customer.name if customer else "",
                    latest=receipt(row) if row else None, current=inquiry.superseded_at is None and inquiry.status != "archived"))
 
 
@@ -74,9 +81,58 @@ async def download_template(kind: Literal["basic", "combo"], user: CurrentUser =
     })
 
 
+async def application_template(user, session):
+    if not client.configured():
+        raise AppError(ErrorCode.PARAM_ERROR, "天初 OA 尚未配置", 422)
+    try:
+        identity = await client.resolve_applicant(await session.get(User, user.id), actor=user)
+        if not identity:
+            raise AppError(ErrorCode.FORBIDDEN, "请先绑定天初 OA 账号", 403)
+        templates = await client.list_templates(identity)
+    except client.OaError as exc:
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初 OA 商品编码申请模板，请稍后重试", 502) from exc
+    template = latest_template(templates)
+    if not template or template["version"] != SUPPORTED_VERSION:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "OA 商品编码申请模板不可用或版本已变化，请联系管理员", 409)
+    person = template.get("applicant") or {}
+    if not person.get("id") or not person.get("department_id"):
+        raise AppError(ErrorCode.PARAM_ERROR, "请先在 OA 完善申请人和部门", 422)
+    return identity, template
+
+
+async def form_options(identity, template):
+    person = template["applicant"]
+    if not person.get("name") or not person.get("department_name"):
+        raise AppError(ErrorCode.PARAM_ERROR, "OA 未返回申请人或部门名称，请核对账号资料", 422)
+    warning = None
+    try:
+        directory = await client.list_directory(identity)
+    except client.OaError:
+        directory = {}
+        warning = "OA 通讯录暂不可用，当前只能使用本人的姓名和部门。"
+    departments = {d["id"]: d["name"] for d in directory.get("departments", [])
+                   if not d.get("restricted") and d.get("id") and d.get("name")}
+    departments[person["department_id"]] = person["department_name"]
+    allowed = {p["id"] for p in template.get("people", [])}
+    people = {p["id"]: dict(id=p["id"], name=p["name"], department_id=p.get("department_id"))
+              for p in directory.get("users", []) if p.get("id") in allowed
+              and p.get("name") and p.get("department_id") in departments}
+    people[person["id"]] = dict(id=person["id"], name=person["name"], department_id=person["department_id"])
+    return dict(warning=warning, applicant=person["id"], department=person["department_id"], people=list(people.values()),
+                departments=[dict(id=k, name=v) for k, v in departments.items()])
+
+
+@router.get("/{inquiry_id}/options")
+async def options(inquiry_id: int, response: Response, user: CurrentUser = manage, session=Depends(get_db)):
+    await service.get_visible_or_404(session, user, inquiry_id)
+    identity, template = await application_template(user, session)
+    response.headers["Cache-Control"] = "private, no-store"
+    return ok(await form_options(identity, template))
+
+
 async def build_payload(form, identity, template, reference, inquiry, uploads, files):
     person = template["applicant"]
-    fields = dict(applicant=person["id"], department=person["department_id"],
+    fields = dict(applicant=form.applicant or person["id"], department=form.department or person["department_id"],
                   purpose=form.purpose, code_type=form.code_type)
     if form.purpose == "销售发货用":
         fields["sales_customer"] = form.sales_customer
@@ -105,21 +161,23 @@ async def submit(inquiry_id: int, files: list[UploadFile], metadata: str = Form(
     if len(files) != len(form.basic_items) + len(form.combo_items):
         raise AppError(ErrorCode.PARAM_ERROR, "每条编码明细都需要上传对应的 Excel 文件", 422)
     await service.get_visible_or_404(session, user, inquiry_id)
-    if not client.configured():
-        raise AppError(ErrorCode.PARAM_ERROR, "天初 OA 尚未配置", 422)
-    try:
-        identity = await client.resolve_applicant(await session.get(User, user.id), actor=user)
-        if not identity:
-            raise AppError(ErrorCode.FORBIDDEN, "请先绑定天初 OA 账号", 403)
-        templates = await client.list_templates(identity)
-    except client.OaError as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初 OA 商品编码申请模板，请稍后重试", 502) from exc
-    template = latest_template(templates)
-    if not template or template["version"] != SUPPORTED_VERSION:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "OA 商品编码申请模板不可用或版本已变化，请联系管理员", 409)
-    person = template.get("applicant") or {}
-    if not person.get("id") or not person.get("department_id"):
-        raise AppError(ErrorCode.PARAM_ERROR, "请先在 OA 完善申请人和部门", 422)
+    identity, template = await application_template(user, session)
+    person = template["applicant"]
+    if form.applicant or form.department:
+        if not form.applicant or not form.department:
+            raise AppError(ErrorCode.PARAM_ERROR, "请选择申请人和归属部门", 422)
+        if (form.applicant, form.department) != (person["id"], person["department_id"]):
+            choices = await form_options(identity, template)
+            if (not any(p["id"] == form.applicant for p in choices["people"])
+                    or not any(d["id"] == form.department for d in choices["departments"])):
+                raise AppError(ErrorCode.PARAM_ERROR, "申请人或部门已不可选，请重新打开申请", 422)
+    selected = None
+    if form.purpose == "销售发货用" and form.customer_id:
+        ensure_permission(user, "customer:view")
+        selected = await get_visible_customer(session, user, form.customer_id)
+        form.sales_customer = selected.name
+    elif form.purpose == "销售发货用" and form.applicant:
+        raise AppError(ErrorCode.PARAM_ERROR, "请从客户中心选择销售客户", 422)
     await session.get(CustomInquiry, inquiry_id, with_for_update=True, populate_existing=True)
     inquiry = await service.get_visible_or_404(session, user, inquiry_id)
     if inquiry.superseded_at or inquiry.status == "archived":
@@ -132,7 +190,7 @@ async def submit(inquiry_id: int, files: list[UploadFile], metadata: str = Form(
     uploads = ApprovalUploads()
     payload = await build_payload(form, identity, template, ref, inquiry, uploads, files)
     now = datetime.now(UTC)
-    row = OaInstance(customer_id=inquiry.customer_id, inquiry_id=inquiry_id, inquiry_version=inquiry.version,
+    row = OaInstance(customer_id=selected.id if selected else inquiry.customer_id, inquiry_id=inquiry_id, inquiry_version=inquiry.version,
                      oa_type=KIND, provider="self_oa", idempotency_key=ref, submit_round=number,
                      process_code=CODE, originator_user_id=str(identity), status="submitting",
                      attempt_count=1, created_by=user.id, created_at=now, last_attempt_at=now)

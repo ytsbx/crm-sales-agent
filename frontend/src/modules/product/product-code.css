@@ -9,8 +9,8 @@
 .pc-panel button[aria-pressed=true] {background:var(--semi-color-primary-light-default);border-color:var(--semi-color-primary);color:var(--semi-color-primary)}
 .pc-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:14px;align-items:end;padding:0;border:0;margin:14px 0;min-width:0}
 .pc-panel label {display:grid;gap:6px;font-size:13px;min-width:0}
-.pc-panel input,.pc-panel select {width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--semi-color-border);background:var(--semi-color-bg-0);border-radius:6px;min-height:38px;padding:7px 10px;color:inherit}
-.pc-panel input:focus,.pc-panel select:focus {outline:1px solid var(--semi-color-primary)}
+.pc-panel input:is([required],[placeholder]):not(.semi-input):not([role=combobox]),.pc-panel select {width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--semi-color-border);background:var(--semi-color-bg-0);border-radius:6px;min-height:38px;padding:7px 10px;color:inherit}
+.pc-panel input:not(.semi-input):not([role=combobox]):focus,.pc-panel select:focus {outline:1px solid var(--semi-color-primary)}
 .pc-end {justify-content:flex-end;position:sticky;bottom:0;background:var(--semi-color-bg-2);padding:12px 0 0;border-top:1px solid var(--semi-color-border)}
 .pc-results {display:grid;gap:8px;min-height:100px;align-content:start}
 .pc-results button,.pc-record {display:grid;grid-template-columns:1fr 2fr 1fr;text-align:left;gap:12px;overflow-wrap:anywhere}
@@ -21,3 +21,39 @@
 .pc-group>div>button {justify-self:start}
 .pc-excel {display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--semi-color-border)}
 .pc-excel input::file-selector-button {background:var(--semi-color-primary-light-default);color:var(--semi-color-primary);border:0;padding:6px 12px;margin-right:12px;border-radius:5px;cursor:pointer}
+
+.pc-modal .semi-modal-content {display:flex;flex-direction:column;max-height:92dvh}
+.pc-modal .semi-modal-body {overflow:auto;min-height:0}
+.pc-modal .semi-modal-header,.pc-modal .semi-modal-footer {flex:none}
+.pc-modal .pc-panel {display:block;max-height:none;overflow:visible;padding:0}
+.pc-modal .pc-panel>*+* {margin-top:18px}
+.pc-source {display:flex;gap:14px;align-items:baseline;color:var(--crm-text-2);font-size:13px}
+.pc-source strong {font-size:15px;color:var(--crm-text);overflow-wrap:anywhere}
+.pc-modal .pc-fields {gap:16px 20px;margin:0;align-items:start}
+.pc-info {grid-template-columns:repeat(3,minmax(0,1fr))}
+.pc-customer {grid-column:span 2}
+.pc-info>div,.pc-line label {display:grid;gap:6px;min-width:0;font-size:13px}
+.pc-info>div>span,.pc-line label>span {font-weight:500;color:var(--crm-text-2)}
+.pc-info>div>span:after,.pc-line label>span:after,.pc-excel strong:after {content:' *';color:#d43836}
+.pc-info .semi-select {width:100%;min-width:0}
+.pc-modal .pc-panel form {gap:22px}
+.pc-modal .pc-group section {padding:18px 20px;border:1px solid #dae4f0;border-radius:10px;background:#f8fafd;display:grid;gap:16px;min-width:0}
+.pc-group .pc-bar strong {font-size:15px;color:var(--crm-text)}
+.pc-group .pc-bar small {color:var(--semi-color-primary);margin-left:4px}
+.pc-modal .pc-line {grid-template-columns:2fr 1fr 1.45fr 1fr;gap:14px}
+.pc-line label:only-child {grid-column:1/-1}
+.pc-modal .pc-excel {border-top:1px solid #dfe6ef;gap:6px;min-width:0}
+.pc-modal .pc-excel strong {font-size:13px;font-weight:500}
+.pc-modal .pc-excel small {color:var(--crm-text-2);font-size:12px}
+.pc-modal .pc-excel input[type=file] {border:1px dashed #b7c8e0;padding:9px 12px;cursor:pointer}
+.pc-excel input[type=file]::file-selector-button {font-size:13px;font-weight:500}
+.pc-modal .pc-group[hidden] {display:none}
+.pc-modal .pc-group>div {gap:12px}
+@media(max-width:760px) {
+  .pc-modal .pc-info,.pc-modal .pc-line {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pc-modal .pc-group section {padding:14px}
+}
+@media(max-width:480px) {
+  .pc-modal .pc-info,.pc-modal .pc-line {grid-template-columns:minmax(0,1fr)}
+  .pc-customer {grid-column:auto}
+}

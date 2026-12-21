@@ -1,16 +1,20 @@
-import { useRef, useState } from 'react'
-import { Button, Modal, Popconfirm, Toast } from '@douyinfe/semi-ui'
+import { useId, useRef, useState } from 'react'
+import { Button, Modal, Popconfirm, Select, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import { AppPagination } from '../../shared/components/AppPagination'
 import { formatBeijingTime } from '../../shared/beijing-time'
+import { getCustomer, listCustomers } from '../../shared/api/customer'
+import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
+import { useAuthStore } from '../../shared/store/auth'
 import './product-code.css'
 
 type Receipt = {
   id: number; inquiry_id: number; title: string; status: string; instance_id?: string
   round: number; items: string[]; code_type: string; created_at: string; error?: string
 }
-type Source = { title: string; customer: string; current: boolean; latest?: Receipt }
+type Options = {warning?:string;applicant:string; department:string; people:{id:string;name:string;department_id:string}[]; departments:{id:string;name:string}[]}
+type Source = { customer_id?:number; title: string; customer: string; current: boolean; latest?: Receipt }
 type SKU = { id: number; code: string; name: string; spec?: string }
 type Line = { quote: number; version: number; item: number; previous?: number | null; code?: string | null; name?: string | null }
 const path = '/product-code-applications'
@@ -19,7 +23,7 @@ const labels: Record<string,string> = {
   failed:'提交失败', not_sent:'未提交', needs_review:'请核对 OA 原单', skipped:'已跳过',
 }
 const error = (e: Error) => Toast.error(e.message)
-const types = ['基础商品编码', '组合商品编码', '基础+组合编码']
+const types = ['组合商品编码', '基础商品编码', '基础+组合编码']
 
 export function ApplicationRecords() {
   const [open,setOpen] = useState(false)
@@ -52,12 +56,14 @@ export function CodeButton({inquiry,line,label='申请商品编码'}:{inquiry:nu
 
 function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>void}) {
   const cache = useQueryClient()
+  const formId = useId()
+  const userId = useAuthStore(s=>s.user?.id)
   const url = path+'/'+inquiry
   const [apply,setApply] = useState(!line)
   const [keyword,setKeyword] = useState('')
   const [instance,setInstance] = useState('')
   const [selected,setSelected] = useState<SKU>()
-  const {data,isError,error:loadError} = useQuery({queryKey:['code-source',inquiry],queryFn:()=>api.get<Source>(url),
+  const {data,isError,error:loadError} = useQuery({queryKey:['code-source',inquiry,userId],queryFn:()=>api.get<Source>(url),
     refetchInterval:q=>['pending','submitting'].includes(q.state.data?.latest?.status ?? '') ? 30000 : false})
   const results = useQuery({queryKey:['code-sku',keyword], enabled:!!keyword.trim() && !apply,
     queryFn:()=>api.get<SKU[]>('/quote-fulfillment-skus',{keyword:keyword.trim()})})
@@ -85,8 +91,14 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
   })
   const busy = action.isPending
   const canApply = data?.current && (!latest || ['rejected','withdrawn','failed','not_sent','skipped'].includes(latest.status))
-  return <Modal visible width="min(880px,95vw)" title={line?'关联聚水潭商品':'商品编码申请'} maskClosable={false}
-    onCancel={()=>{if(!busy)close()}} footer={null}>
+  const editing = apply && canApply
+  const options = useQuery({queryKey:['code-options',inquiry,userId],enabled:!!editing,
+    queryFn:()=>api.get<Options>(url+'/options'),retry:false,gcTime:0,refetchOnWindowFocus:false})
+  return <Modal visible className="pc-modal" width="min(960px,95vw)" title={line?'关联聚水潭商品':'商品编码申请'} maskClosable={false}
+    onCancel={()=>{if(!busy)close()}} footer={editing && options.data ? <>
+      <Button theme="borderless" disabled={busy} onClick={close}>取消</Button>
+      <Button loading={busy} htmlType="submit" form={formId}>提交天初 OA 审批</Button>
+    </> : null}>
     <div className="pc-panel">
       {line && <div className="pc-bar">
         <strong>{line.name || data?.title}</strong>
@@ -103,7 +115,7 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
         </div>
         <div className="pc-end"><Button disabled={!selected} loading={busy} onClick={()=>action.mutate({kind:'bind'})}>确认关联 {selected?.code}</Button></div>
       </> : !data ? (isError ? loadError.message : '读取需求中…') : <>
-        {!line && <strong>{data.title}</strong>}
+        {!line && <div className="pc-source"><span>定制需求</span><strong>{data.title}</strong></div>}
         {latest && <section><div className="pc-bar"><strong>第 {latest.round} 次 · {labels[latest.status] ?? latest.status}</strong>
           {latest.instance_id && latest.status==='pending' && <div>
             <Button loading={busy} onClick={()=>action.mutate({kind:'sync'})}>立即同步</Button>
@@ -121,28 +133,59 @@ function CodeDialog({inquiry,line,close}:{inquiry:number;line?:Line;close:()=>vo
           {latest.status==='approved' && <p>审批已通过。待聚水潭商品同步后，在报价明细逐行选择对应商品。</p>}
         </section>}
         {!data.current && <p>本版已归档或修订，请在有效需求申请。</p>}
-        {canApply && <ApplyForm data={data} name={line?.name || data.title} busy={busy} submit={form=>action.mutate({kind:'submit',form})}/>}
+        {canApply && (options.data ? <ApplyForm id={formId} options={options.data} data={data} name={line?.name || data.title} busy={busy} submit={form=>action.mutate({kind:'submit',form})}/> :
+          options.isError ? <div role="alert">{options.error.message} <Button onClick={()=>options.refetch()}>重新加载</Button></div> : '正在读取 OA 申请资料…')}
       </>}
       {action.isError && <div role="alert">{action.error.message}</div>}
     </div>
   </Modal>
 }
 
-function ApplyForm({data,name,busy,submit}:{data:Source;name:string;busy:boolean;submit:(form:HTMLFormElement)=>void}) {
-  const [type,setType] = useState(types[0])
+function ApplyForm({id,options,data,name,busy,submit}:{id:string;options:Options;data:Source;name:string;busy:boolean;submit:(form:HTMLFormElement)=>void}) {
+  const [type,setType] = useState('基础商品编码')
   const [purpose,setPurpose] = useState('销售发货用')
-  return <form onSubmit={e=>{e.preventDefault();submit(e.currentTarget)}}>
-    <fieldset disabled={busy} className="pc-fields">
-      <label>编码类型<select name="code_type" value={type} onChange={e=>setType(e.target.value)}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
-      <label>申请用途<select name="purpose" value={purpose} onChange={e=>setPurpose(e.target.value)}><option>销售发货用</option><option>大货生产用</option></select></label>
-      {purpose==='销售发货用' && <label>销售客户名称<input name="sales_customer" required defaultValue={data.customer}/></label>}
+  const [applicant,setApplicant] = useState(options.applicant)
+  const [department,setDepartment] = useState(options.department)
+  const [customer,setCustomer] = useState(data.customer_id)
+  const departmentName = (key:string)=>options.departments.find(d=>d.id===key)?.name
+  const counts = new Map<string,number>()
+  for(const p of options.people) counts.set(p.name,(counts.get(p.name)??0)+1)
+  const people = options.people.map(p=>({value:p.id,label:counts.get(p.name)===1 ? p.name : p.name+' · '+departmentName(p.department_id)}))
+  return <form id={id} onSubmit={e=>{e.preventDefault();submit(e.currentTarget)}}>
+    {options.warning && <p role="alert">{options.warning}</p>}
+    <fieldset disabled={busy} className="pc-fields pc-info">
+      <div><span>编码类型</span>
+        <Select aria-label="编码类型" value={type} disabled={busy} optionList={types.map(value=>({value,label:value}))} onChange={v=>setType(String(v))}/>
+        <input type="hidden" name="code_type" value={type}/>
+      </div>
+      <div><span>申请人</span>
+        <Select aria-label="申请人" filter disabled={busy} value={applicant} optionList={people} onChange={v=>{
+          const person=options.people.find(p=>p.id===v)
+          if(person){setApplicant(person.id);setDepartment(person.department_id)}
+        }}/>
+        <input type="hidden" name="applicant" value={applicant}/>
+      </div>
+      <div><span>归属部门</span>
+        <Select aria-label="归属部门" filter disabled={busy} value={department}
+          optionList={options.departments.map(d=>({value:d.id,label:d.name}))} onChange={v=>setDepartment(String(v))}/>
+        <input type="hidden" name="department" value={department}/>
+      </div>
+      <div><span>申请用途</span>
+        <Select aria-label="申请用途" value={purpose} disabled={busy} onChange={v=>setPurpose(String(v))}
+          optionList={['大货生产用','销售发货用'].map(value=>({value,label:value}))}/>
+        <input type="hidden" name="purpose" value={purpose}/>
+      </div>
+      {purpose==='销售发货用' && <div className="pc-customer"><span>销售客户名称</span>
+        <RecordSearchSelect scope="product-code-customer" enabled disabled={busy} placeholder="按客户名称或编号搜索"
+          value={customer} fallbackLabel={customer===data.customer_id?data.customer:undefined} list={listCustomers}
+          lookup={getCustomer} labelOf={c=>c.name} onChange={c=>setCustomer(c?.id)}/>
+        <input type="hidden" name="customer_id" value={customer??''}/>
+      </div>}
     </fieldset>
-    <p>申请人和部门由 OA 账号带入。下载对应模板，填写后上传。已有填好的文件可直接选择。</p>
     {['基础','组合'].map(kind=>
       <fieldset className="pc-group" key={kind} hidden={!type.includes(kind)} disabled={!type.includes(kind) || busy}>
         <Rows name={name} combo={kind==='组合'}/>
       </fieldset>)}
-    <div className="pc-end"><Button htmlType="submit" loading={busy}>提交天初 OA 审批</Button></div>
   </form>
 }
 
@@ -151,28 +194,29 @@ function Rows({name,combo}:{name:string;combo:boolean}) {
   const seq = useRef(0)
   const title = combo?'组合商品':'基础商品'
   return <div>{keys.map((key,i)=><section key={key} data-row={combo?'combo':'basic'}>
-    <div className="pc-bar"><strong>{title} {i+1}</strong>
+    <div className="pc-bar"><strong>{title}编码信息 <small>{String(i+1).padStart(2,'0')}</small></strong>
       {keys.length>1 && <button type="button" className="crm-text-action" onClick={()=>setKeys(keys.filter(k=>k!==key))}>移除</button>}</div>
-    <div className="pc-fields">
-      {combo ? <label>主商品编码<input required name="primary_product_code"/></label> : <>
-        <label>商品名称<input required name="product_name" defaultValue={key===0?name:''}/></label>
-        <label>是否定制<select name="customized"><option>是</option><option>否</option></select></label>
-        <label>产品重量（kg）<input required type="number" step="0.000001" min="0.000001" name="weight"/></label>
-        <label>商品尺寸<input required name="size" placeholder="长 × 宽 × 高"/></label>
+    <div className="pc-fields pc-line">
+      {combo ? <label><span>主商品编码</span><input required name="primary_product_code"/></label> : <>
+        <label><span>商品名称</span><input required name="product_name" defaultValue={key===0?name:''}/></label>
+        <label><span>是否定制</span><select name="customized"><option>是</option><option>否</option></select></label>
+        <label><span>商品尺寸</span><input required name="size" placeholder="长 × 宽 × 高"/></label>
+        <label><span>产品重量（kg）</span><input required type="number" step="0.000001" min="0.000001" name="weight"/></label>
       </>}
     </div>
     <div className="pc-excel">
       <div className="pc-bar">
-        <strong>{title}编码信息表</strong>
+        <strong>{combo?'组合商品明细':'基础商品编码信息表'}</strong>
         <Button htmlType="button" theme="borderless" onClick={()=>
           api.download(path+'/templates/'+(combo?'combo':'basic')).catch(error)}>下载 Excel 模板</Button>
       </div>
-      <label>上传填好的表格（.xlsx，最多 20 MB）
+      <label>
         <input type="file" required name="sheet" accept=".xlsx" aria-label={title+' Excel 文件 '+(i+1)}/>
       </label>
+      <small>上传填写好的 Excel 文件（.xlsx），每份不超过 20 MB</small>
     </div>
   </section>)}
-    <Button disabled={keys.length>=30} onClick={()=>setKeys([...keys,++seq.current])}>＋ 添加{title}</Button>
+    <Button htmlType="button" disabled={keys.length>=30} onClick={()=>setKeys([...keys,++seq.current])}>＋ 添加{title}</Button>
   </div>
 }
 
@@ -182,7 +226,12 @@ function readForm(form: HTMLFormElement) {
   const value = (elem: Element, key: string) => elem.querySelector<HTMLInputElement>('[name="'+key+'"]')?.value.trim()
   const metadata = {
     code_type: value(form, 'code_type'), purpose: value(form, 'purpose'),
-    sales_customer: value(form, 'sales_customer'), basic_items: [] as object[], combo_items: [] as object[],
+    applicant:value(form,'applicant'), department:value(form,'department'),
+    customer_id: value(form,'customer_id') || undefined, basic_items: [] as object[], combo_items: [] as object[],
+  }
+  if(metadata.purpose==='销售发货用' && !metadata.customer_id){
+    form.querySelector<HTMLElement>('.pc-customer')?.scrollIntoView({block:'center'})
+    throw new Error('请从客户中心选择销售客户')
   }
   const body = new FormData()
   for (const row of rows) {

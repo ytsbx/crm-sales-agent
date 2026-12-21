@@ -11325,3 +11325,14 @@
 - 仅缺图普通 SKU，校验产品管理、查看与文件管理、查看权限。原名、款号、编码、autoid 和远端空图交叉核验，拒绝覆盖、组合装及名称不一致。重新编码 JPEG，随机单图链接，确认回读再更新 CRM，记录操作结果。附件不再抵消缺图。
 - 隔离 test_product_sku_overview + test_jst_product_sync 共 43 项通过，tsc -b、git diff --check 通过。新图由 CRM 长期提供无登录单图链接需用户确认，尚未部署、未验证公网取图。回传不明需先核对远端。快递箱规为既有 express 长宽高，启用未删除 4819 条中 58 条完整，未调整。
 - 用户确认上线公开单图链接和 SKU 回传。SKU 列表恢复内箱箱规、外箱箱规和装箱数，对齐原导入表，保留快递包装数据。
+
+### 商品编码申请表核对
+- 截图对应 ProductCode.tsx，申请人与部门此前仅有文字说明，销售客户为自由输入。对照 OA prepare_product_code.py 和 crm_api.py，表单人员、部门与真实提交身份分开。按用户要求显示并允许调整预填项，以客户中心可见档案关联本次申请，不修改报价或需求归属。
+- CRM 编码申请展示 OA 本人、归属部门并支持搜索更换。按 OA 模板在职名单与部门目录核实选项，目录不可用时提示仅可使用原身份。销售发货时用客户中心选择器，服务端核权取正式客户名称，申请记录保存选中档案，原需求与报价不改。OA 审批节点、真实发起身份和原样 Excel 保持不变。当前 CRM 接口不处理额外抄送及委托提交。
+- 374 项隔离定向回归通过，覆盖选人、部门调整、不可选人员/部门、客户不存在、提交身份与原始关联不变。TypeScript、Vite 构建、git diff --check 通过。独立浏览器 1678×856 模拟更换申请人后联动部门、改选客户、上传和点击提交，捕获本地表单编号、商品字段与选择一致。未发真实审批、未上线。待现场核对 OA 实际目录及审批展示。
+- SKU 清空箱规：原前端拒绝全空。内外箱组支持全部留空、确认清空，保留并发检查与操作审计。
+
+### CRM 线上统一登录只读核对
+- 公开 mode 返回 enabled、required、identity_platform_bindings_enabled 均为 false。新机 CRM 已有员工查询代码，员工查询开关关闭。应用配置缺 OA_OIDC_ISSUER、OA_OIDC_CALLBACK、OA_OIDC_CLIENT_ID、OA_OIDC_CLIENT_SECRET、OA_TENANT_ID、OA_SSO_SERVICE_TOKEN，运行进程无对应额外配置。既有审批凭据不能用于登录。
+- 服务器访问 https://oa.mandla.cn/.well-known/openid-configuration 返回 200，issuer 一致。CRM 已部署 /sso/callback 前端处理，正式地址 https://crm.mandla.cn/sso/callback 返回 HTML 200。未核实 OA 端是否登记，未改生产、未测试真实登录。下一步由 OA 核对授权和绑定并安全配置凭据，保留独立登录后联验撤权。
+- 按用户反馈去掉清空按钮和动态按钮名，删空三项后直接保存。

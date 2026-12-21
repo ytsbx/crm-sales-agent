@@ -30,6 +30,9 @@ class Application(BaseModel):
     code_type: Literal["基础商品编码", "组合商品编码", "基础+组合编码"]
     purpose: Literal["大货生产用", "销售发货用"]
     sales_customer: Text | None = None
+    customer_id: int | None = Field(default=None, gt=0, lt=2**63)
+    applicant: Text | None = None
+    department: Text | None = None
     basic_items: list[Basic] = Field(default_factory=list, max_length=30)
     combo_items: list[Combo] = Field(default_factory=list, max_length=30)
 
@@ -39,7 +42,7 @@ class Application(BaseModel):
                 or bool(self.combo_items) != ("组合" in self.code_type)
                 or not 1 <= len(self.basic_items) + len(self.combo_items) <= 30):
             raise ValueError("请按编码类型填写对应明细，每次最多 30 行")
-        if self.purpose == "销售发货用" and not self.sales_customer:
+        if self.purpose == "销售发货用" and not (self.sales_customer or self.customer_id):
             raise ValueError("请填写销售客户名称")
         return self
 
