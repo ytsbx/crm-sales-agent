@@ -15,8 +15,8 @@ def upgrade():
     ], 1):
         op.get_bind().execute(sa.text("""
             INSERT INTO dictionary_items (type, code, label, sort_no, enabled)
-            SELECT 'product_category', :code, :label, :n, true
-            WHERE NOT EXISTS (SELECT 1 FROM dictionary_items WHERE type='product_category' AND label=:label)
+            SELECT 'product_category', :code, CAST(:label AS VARCHAR), :n, true
+            WHERE NOT EXISTS (SELECT 1 FROM dictionary_items WHERE type='product_category' AND label=CAST(:label AS VARCHAR))
             ON CONFLICT (type, code) DO NOTHING
         """), dict(code=code, label=label, n=n))
 
