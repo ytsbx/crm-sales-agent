@@ -119,6 +119,54 @@ async def lookup(session, roots):
         Fact.external_id.in_([str(k) for k in roots])))}
 
 
+def matches_kit(kit, io, raw):
+    """A replaced shipment or changed component list invalidates the match."""
+    actual = defaultdict(Decimal)
+    for line in (raw or {}).get('items') or []:
+        n = paid_value(line.get('qty'))
+        if not n or line.get('combine_sku_id') or not line.get('sku_id'):
+            return False
+        actual[line['sku_id']] += n
+    return bool(actual) and str(io) == kit['io_id'] and actual == {
+        k: Decimal(q)*Decimal(kit['quantity']) for k,q in kit['components'].items()}
+
+
+async def catalog_kit(session, lines, ship, physical, api):
+    """Only a complete shipment of one explicit kit SKU can use the catalog fallback."""
+    from app.modules.product.model import Sku, SkuBundleComponent as Part
+
+    code = str(lines[0]['商品编码'] or '').strip()
+    if (not code or not physical or code in physical or api.get('is_split') or api.get('is_merge')
+            or api.get('merged_split') or any(i.get('combine_sku_id') for i in (ship.raw or {}).get('items') or [])
+            or any(r['原组合装商品编码'] or str(r['商品编码']).strip() != code
+                   or str(r['是否赠品']).strip() not in ('否', '0', 'False') for r in lines)):
+        return
+    units = [paid_value(r['数量']) for r in lines]
+    if any(not n or n != n.to_integral_value() for n in units):
+        return
+    if api:
+        if str(api.get('shop_id')) != ship.shop_id or api.get('status') != 'Sent':
+            return
+        original = api.get('items') or []
+        if any(i.get('sku') != code or i.get('bundle') or i.get('gift') not in (None, False, '0')
+               for i in original):
+            return
+        from collections import Counter
+        if Counter((paid_value(i.get('quantity')), paid_value(i.get('price'))) for i in original) != Counter(
+                (n, paid_value(r['商品单价'])) for n, r in zip(units, lines)):
+            return
+    parts = dict((await session.execute(select(Part.component_code, Part.quantity)
+        .join(Sku, Sku.id == Part.bundle_sku_id).where(
+            Sku.sku_code == code, Sku.jst_bundle_code == code, Sku.deleted_at.is_(None),
+            Sku.jst_id.is_(None), Sku.jst_enabled == 1))).all())
+    count = sum(units)
+    if not parts or any(q <= 0 for q in parts.values()) or physical != {k:q*count for k,q in parts.items()}:
+        return
+    kit = dict(sku=code, quantity=str(count), io_id=str(ship.io_id),
+               components={k:str(q) for k,q in parts.items()})
+    return kit if matches_kit(kit, ship.io_id, ship.raw) else None
+
+
 async def ingest(session, path, expected, estimates, *, dry=False):
     groups = read_lines(path, expected)
     dues = await exported_supply_totals(session, set(groups))
@@ -150,10 +198,17 @@ async def ingest(session, path, expected, estimates, *, dry=False):
         if due is not None and web_due is not None and due != web_due:
             continue
         sold = sale_quantities(rows[0].raw, quantities[oid])
+        kit = None
+        if sold and any(str(r['商品编码']).strip() not in sold for r in lines):
+            kit = await catalog_kit(session, lines, rows[0], quantities[oid], api)
+            if kit:
+                sold = {kit['sku']: Decimal(kit['quantity'])}
         payload = verified(lines, rows[0].shop_id, sold, due if due is not None else web_due,
                            estimates.get(str(oid)))
         if not payload:
             continue
+        if kit:
+            payload['catalog_kit'] = kit
         payload['file_name'] = path.name
         if payload['estimated_freight'] is not None:
             payload['estimate_source'] = estimates[str(oid)]['formula']

@@ -204,3 +204,55 @@ def test_component_with_parent_code_cannot_become_a_standalone_price():
     result = verified([standalone], '1001', {'B2242CZ':1}, Decimal('30.24'), proof)
     assert result['items'][0]['price'] == '30.24'
     assert result['estimated_freight'] == '3.57'
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('has_api',[True,False])
+async def test_complete_catalog_kit_retains_kit_price_only(ledger,tmp_path,has_api):
+    from app.modules.product.model import Sku, SkuBundleComponent as Part
+    from app.modules.order.distribution_evidence import matches_kit
+    from app.modules.order.distribution_alerts import _low_prices
+    db,session=ledger
+    for m in (JstOrder,QuoteItem,Sku,Part):
+        m.__table__.create(db.get_bind(),checkfirst=True)
+    kit=Sku(id=89,product_id=3,sku_code='KIT',jst_bundle_code='KIT',jst_enabled=1)
+    bag=Part(bundle_sku_id=89,component_code='BAG',quantity=2)
+    db.add_all([kit,bag,Part(bundle_sku_id=89,component_code='TUB',quantity=1)])
+    ship,_=await svc.upsert_shipment(session,row(1,o_id=700,order_type='普通订单,供销Plus',
+        items=[dict(ioi_id=11,sku_id='TUB',qty=1),dict(ioi_id=12,sku_id='BAG',qty=2)]),now=NOW)
+    ship.customer_id=31
+    path=tmp_path/'kit.xlsx'
+    w=Workbook()
+    w.active.append(FIELDS+['已付金额'])
+    w.active.append([*{**SAMPLE,'商品编码':'KIT'}.values(),78.5])
+    w.save(path)
+    if has_api:
+        p=dict(shop_id='1001',amount='78.5',status='Sent',channel='供销分销',
+               items=[dict(sku='KIT',price='36.50',quantity=1)])
+        order=JstOrder(order_id=700,ordered_at=NOW,synced_at=NOW,payload=p)
+        db.add(order)
+        db.flush()
+        for change in (dict(is_split=True),dict(shop_id='X'),dict(items=[dict(sku='KIT',price='36',quantity=1)])):
+            order.payload=dict(p,**change)
+            db.flush()
+            assert not await ingest(session,path,[700],{})
+        order.payload=p
+    else:
+        db.flush()
+        await ingest_export(session,path)
+    for qty in (1,3):
+        bag.quantity=qty
+        db.flush()
+        assert not await ingest(session,path,[700],{})
+    bag.quantity=2
+    db.flush()
+    assert await ingest(session,path,[700],{})=={700}
+    proof=(await lookup(session,[700]))[700]
+    assert [(i['sku'],i['price']) for i in proof['items']]==[('KIT','36.5')]
+    assert matches_kit(proof['catalog_kit'],1,ship.raw)
+    assert not matches_kit(proof['catalog_kit'],2,ship.raw)
+    assert not matches_kit(proof['catalog_kit'],1,dict(items=ship.raw['items'][:1]))
+    from datetime import timedelta
+    index={code:[(NOW-timedelta(days=90),None,code,Decimal('40'))] for code in ('KIT','BAG','TUB')}
+    found=await _low_prices(session,31,index,None)
+    assert dict(found)=={'KIT':[(700,'KIT',Decimal('40'),Decimal('36.5'))]}

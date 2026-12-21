@@ -36,7 +36,7 @@ async def _owner_scope(session, uid, cid):
 
 
 async def _low_prices(session, cid, index, owners):
-    stmt = (select(shipment_order_key(), JstShipment.id, JstShipment.raw).select_from(JstShipment)
+    stmt = (select(shipment_order_key(), JstShipment.id, JstShipment.raw, JstShipment.io_id).select_from(JstShipment)
             .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
             .where(*confirmed_outbound_filters(), *_board_filters(owners),
                    JstShipment.customer_id == cid, supply_flag() == 1,
@@ -45,14 +45,24 @@ async def _low_prices(session, cid, index, owners):
     # Preserve physical SKUs for ordinary lines, and include a verified kit code once.
     from app.modules.shipment.model import JstShipmentItem
     batches = {}
-    for root, sid, raw in await session.execute(stmt):
+    shipments = defaultdict(list)
+    for root, sid, raw, io in await session.execute(stmt):
         if not root:
             continue
         batches[sid] = root
+        shipments[root].append((io, raw))
         for item in (raw or {}).get('items') or []:
             kit = item.get('combine_sku_id')
             if kit and kit in index:
                 codes[root].add(kit)
+    from .distribution_evidence import lookup, matches_kit
+    roots = list(shipments)
+    for offset in range(0, len(roots), 500):
+        for oid, proof in (await lookup(session, roots[offset:offset+500])).items():
+            kit = proof.get('catalog_kit')
+            if (kit and kit['sku'] in index and len(shipments[oid]) == 1
+                    and matches_kit(kit, *shipments[oid][0])):
+                codes[oid].add(kit['sku'])
     ids = list(batches)
     for offset in range(0, len(ids), 1000):
         for sid, sku in await session.execute(select(JstShipmentItem.shipment_id, JstShipmentItem.sku_id)
