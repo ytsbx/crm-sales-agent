@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Input, Select, Table } from '@douyinfe/semi-ui'
+import { Button, Input, Select, Table, Toast } from '@douyinfe/semi-ui'
 
 import { emptyText } from '../../shared/hooks/emptyText'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
@@ -12,6 +12,8 @@ import SectionCard from '../../shared/components/SectionCard'
 import { useAuthStore } from '../../shared/store/auth'
 import type { SkuOverview, SkuWarehouseStock } from '../../shared/types'
 import SkuStatusDot from './SkuStatusDot'
+import SkuClassification from './SkuClassification'
+import { usePermissions } from '../../shared/hooks/permissions'
 import SkuSheetActions from './SkuSheetActions'
 import type { SkuOverviewQuery } from '../../shared/api/product'
 import './product-sku-overview.css'
@@ -103,6 +105,10 @@ function ProductThumb({ src }: { src?: string | null }) {
 
 export default function ProductSkuOverviewPanel() {
   const navigate = useNavigate()
+  const manage = usePermissions().can('product:manage')
+  const [selected, setSelected] = useState<SkuOverview[]>([])
+  const [editing, setEditing] = useState<SkuOverview[]>([])
+
   const userId = useAuthStore((state) => state.user?.id)
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -139,6 +145,9 @@ export default function ProductSkuOverviewPanel() {
     sku_type: skuType === 'all' ? undefined : skuType,
     status: statusFilter, sort,
   }
+  useEffect(() => {
+    setSelected([])
+  }, [userId, keyword, issue, categoryFilter, styleFilter, skuType, statusFilter, sort])
   const query = useQuery({
     queryKey: ['sku-overview', filters, page, pageSize],
     queryFn: () => listSkuOverview({...filters, page, page_size: pageSize}),
@@ -246,7 +255,7 @@ export default function ProductSkuOverviewPanel() {
       },
     },
     {
-      title: '内箱箱规（cm）',
+      title: '内箱箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'bulk_length',
       width: 186,
@@ -261,7 +270,7 @@ export default function ProductSkuOverviewPanel() {
       },
     },
     {
-      title: '外箱箱规（cm）',
+      title: '外箱箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'carton_length',
       width: 130,
@@ -271,7 +280,7 @@ export default function ProductSkuOverviewPanel() {
       title: '装箱数',
       dataIndex: 'carton_qty',
       width: 80,
-      className: 'sku-number-cell',
+      className: 'sku-size-cell',
       render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
     },
     {
@@ -287,13 +296,20 @@ export default function ProductSkuOverviewPanel() {
       render: (_: unknown, row: SkuOverview) => {
         const main = categoryLabel(productCategoryQuery.data, row.product_category_code)
         const sub = categoryLabel(styleCategoryQuery.data, row.style_category_code)
-        return (
+        const content = (
           <span className="product-category-cell">
             {main ? <span className="product-category-main">{main}</span>
               : <span className="product-category-main is-empty">未分类</span>}
             {sub && <span className="product-category-sub">{sub}</span>}
           </span>
         )
+        return manage ? (
+          <button type="button" className="crm-text-action sku-category-edit"
+            aria-label={`编辑 ${row.sku_code} 分类`} title="编辑同款产品分类"
+            onClick={event => { event.stopPropagation(); setEditing([row]) }}>
+            {content}
+          </button>
+        ) : content
       },
     },
     {
@@ -409,6 +425,9 @@ export default function ProductSkuOverviewPanel() {
         <Select placeholder="全部资料检查" value={issue || undefined} showClear style={{width:145}}
           optionList={Object.entries(issueNames).map(([value,label]) => ({value,label}))}
           onChange={v => {setIssue(String(v ?? '')); setPage(1)}} />
+        {manage && <Button disabled={!selected.length}
+          onClick={() => setEditing(selected)}>批量分类{selected.length ? `（${selected.length}）` : ''}</Button>}
+        {manage && selected.length > 0 && <Button theme="borderless" onClick={() => setSelected([])}>清空选择</Button>}
         <SkuSheetActions filters={filters} />
         <span className="sku-overview-total">
           共 <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong> 个 SKU
@@ -416,18 +435,38 @@ export default function ProductSkuOverviewPanel() {
       </div>
 
       {/* 表体限高在视口内滚动：横向滚动条固定贴表格底部，一打开就看得见（2026-12-11） */}
+      {manage && editing.length > 0 && <SkuClassification rows={editing}
+        categories={productCategoryQuery.data} styles={styleCategoryQuery.data}
+        close={saved => {
+          setEditing([])
+          if (saved) { setSelected([]); setPage(1) }
+        }} />}
       <Table<SkuOverview>
+        rowSelection={manage ? {
+          selectedRowKeys: selected.map(r => r.id),
+          onChange: keys => {
+            const ids = new Set((keys ?? []).map(Number))
+            const pageRows = query.data?.items ?? []
+            const pageIds = new Set(pageRows.map(r => r.id))
+            const next = [...selected.filter(r => !pageIds.has(r.id)), ...pageRows.filter(r => ids.has(r.id))]
+            if (next.length > 200) { Toast.warning('一次最多选择 200 个 SKU'); return }
+            setSelected(next)
+          },
+        } : undefined}
         className="sku-overview-table"
         columns={columns}
         dataSource={query.data?.items ?? []}
         loading={query.isLoading}
         rowKey="id"
         onRow={(row?: SkuOverview) => ({
-          onClick: () => { if (row) openSku(row) },
+          onClick: (event: React.MouseEvent) => {
+            if ((event.target as HTMLElement).closest('.semi-checkbox, .semi-table-column-selection, input, label, button')) return
+            if (row) openSku(row)
+          },
           style: { cursor: 'pointer' },
         })}
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: 1803, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 1863 : 1803, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,

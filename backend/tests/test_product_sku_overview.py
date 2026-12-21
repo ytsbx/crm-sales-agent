@@ -159,7 +159,7 @@ async def test_packaging_filtered_export_and_import(catalog):
     product = Product(name='产品')
     session.add(product)
     await session.flush()
-    sku = Sku(product_id=product.id, sku_code='00101', name='=123', carton_length=Decimal('125'))
+    sku = Sku(product_id=product.id, sku_code='00101', jst_id='JST-00101', name='=123', specification='原规格', carton_length=Decimal('125'))
     session.add(sku)
     await session.commit()
     async with _client(session) as client:
@@ -188,3 +188,47 @@ async def test_packaging_filtered_export_and_import(catalog):
         saved = await client.post(url+'?apply=true',files=files)
         assert saved.status_code == 200
         assert sku.carton_width == 105 and sku.carton_length == 125 and sku.carton_qty == 5
+
+        assert preview.json()['data']['filled'] == 2
+        assert preview.json()['data']['cleared'] == 0
+        async with _client(session) as reader:
+            fresh = await reader.get('/skus/overview', params={'export_xlsx':True})
+        book = load_workbook(BytesIO(fresh.content))
+        book.active['B2'] = '不能覆盖名称'
+        book.active['C2'] = '不能覆盖规格'
+        book.active['K2'] = 14.5
+        book.active['N2'] = None
+        out = BytesIO()
+        book.save(out)
+        files = {'file':('sku.xlsx',out.getvalue())}
+        partial = (await client.post(url, files=files)).json()['data']
+        assert partial['details'] == [['00101', '外箱长(cm)', 12.5, 14.5]]
+        full = (await client.post(url+'?replace=true', files=files)).json()['data']
+        assert full['overwritten'] == full['cleared'] == 1
+        assert full['details'][-1] == ['00101', '装箱数', 5, None]
+        assert sku.carton_qty == 5
+        result = await client.post(url+'?replace=true&apply=true', files=files)
+        assert result.status_code == 200 and sku.carton_qty is None and sku.carton_length == 145
+
+        assert sku.name == '=123' and sku.specification == '原规格'
+
+
+@pytest.mark.anyio
+async def test_packaging_checks_external_authority_before_replace(catalog):
+    from app.core.errors import AppError
+    from app.modules.product.model import SkuFieldAuthority
+    from app.modules.product.router import _check_sku_editable
+    db, session = catalog
+    product = Product(name='产品')
+    session.add(product)
+    await session.flush()
+    sku = Sku(product_id=product.id, name='原名称', sku_code='0001', jst_id='J1', carton_qty=10)
+    session.add(sku)
+    await session.flush()
+    session.add(SkuFieldAuthority(sku_id=sku.id, field_name='carton_qty', source_verified=True,
+                                  source_system='JST', authority='JST'))
+    await session.commit()
+    for change in [{'carton_qty': None}, {'carton_qty': 20}, {'name': '改名'}, {'unit_net_weight': 2}]:
+        with pytest.raises(AppError):
+            await _check_sku_editable(session, sku, change)
+    await _check_sku_editable(session, sku, {'carton_width': Decimal('110')})

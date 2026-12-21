@@ -258,3 +258,17 @@ class SkuMasterDiffConfirmRequest(BaseModel):
 
     resolution: str = Field(min_length=1, max_length=32)
     note: str | None = Field(default=None, max_length=1000)
+
+
+class CategoryTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int = Field(gt=0)
+    product_category_code: str | None
+    style_category_code: str | None
+
+
+class CategoryBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    products: list[CategoryTarget] = Field(min_length=1, max_length=200)
+    product_category_code: str | None = Field(None, min_length=1, max_length=64)
+    style_category_code: str | None = Field(None, min_length=1, max_length=64)

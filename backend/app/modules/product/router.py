@@ -34,6 +34,7 @@ from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import warehouse_payloads
 from app.modules.product.schema import (
+    CategoryBatch,
     ProductCreate,
     ProductUpdate,
     SkuAuthorityRequest,
@@ -221,6 +222,45 @@ def _check_edit_baseline(record, changes: dict, expected: dict[str, str | None] 
             conflicts.append(label)
     if conflicts:
         raise AppError(ErrorCode.VERSION_CONFLICT, f"同事已修改「{'、'.join(conflicts)}」，请核对最新值后保存。", 409)
+
+
+@router.post("/products/classification/batch")
+async def classify_products(
+    payload: CategoryBatch,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    targets = {item.id: item for item in payload.products}
+    changes = payload.model_dump(exclude_unset=True, exclude={"products"})
+    if not changes or len(targets) != len(payload.products):
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择分类并检查产品是否重复", 422)
+    for key, kind, label in (("product_category_code", "product_category", "产品大类"),
+                             ("style_category_code", "product_style_category", "款式分类")):
+        if key in changes:
+            await ensure_dictionary_value(session, type=kind, code=changes[key], field_label=label)
+    products = (await session.scalars(select(Product).where(
+        Product.id.in_(list(targets)), Product.deleted_at.is_(None)
+    ).order_by(Product.id).with_for_update().execution_options(populate_existing=True))).all()
+    if len(products) != len(targets):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "产品已删除，请刷新后重新选择", 409)
+    for product in products:
+        _check_edit_baseline(product, changes, {k: getattr(targets[product.id], k) for k in changes})
+    updated = 0
+    for product in products:
+        modified = [k for k, v in changes.items() if getattr(product, k) != v]
+        if not modified:
+            continue
+        before = svc.serialize_product(product)
+        for key in modified:
+            setattr(product, key, changes[key])
+            mark_manual_override(product, key, user_id=user.id)
+        await write_audit(session, operator_id=user.id, action="update", business_type="product",
+                          business_id=product.id, before=before, after=svc.serialize_product(product),
+                          ip=client_ip(request))
+        updated += 1
+    await session.commit()
+    return ok({"updated": updated})
 
 
 @router.patch("/products/{product_id}")
@@ -500,6 +540,9 @@ async def list_sku_overview(
 
 async def _overview_items(session, rows):
     products = list({product.id: product for _, product in rows}.values())
+    counts = dict((await session.execute(select(Sku.product_id, func.count()).where(
+        Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None)
+    ).group_by(Sku.product_id))).all())
     details = await svc.product_display_details(session, products)
     from app.modules.pricing.service import effective_costs_for_skus
     costs = await effective_costs_for_skus(session, [sku.id for sku, _ in rows])
@@ -510,6 +553,7 @@ async def _overview_items(session, rows):
         cost = costs.get(sku.id)
         items.append({
             **svc.serialize_sku(sku, product_name=product.name),
+            "product_sku_count": counts.get(product.id, 0),
             "product_display_name": detail.get("display_name") or product.name,
             "product_sku_summary": detail.get("sku_summary") or "",
             "jst_style_code": product.jst_style_code,
@@ -528,6 +572,13 @@ async def _overview_items(session, rows):
         })
         items[-1]["issues"] = sku_sheet.issues(items[-1])
     return items
+
+
+async def _check_sku_editable(session, sku, values):
+    if sku.jst_id or sku.jst_bundle_code:
+        changed = [key for key, value in values.items() if getattr(sku, key) != value]
+        require_source_readonly(changed, is_sku=True, is_catalog_sku=bool(sku.jst_id))
+    await master_svc.require_local_editable(session, sku, values)
 
 
 @router.post("/skus/packaging/import")
@@ -554,15 +605,30 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
         raise AppError(ErrorCode.PARAM_ERROR, "存在无效或已删除的商品编码，请重新导出", 422)
     pending = []
     cleared = 0
+    filled = overwritten = 0
+    details = []
+    labels = dict(zip(sku_sheet.FIELDS, sku_sheet.HEADER[7:14]))
     for sku in rows:
         baseline, values = records[sku.sku_code]
         if sku_sheet.version(svc.serialize_sku(sku)) != baseline:
             raise AppError(ErrorCode.VERSION_CONFLICT, f"{sku.sku_code} 包装资料已变化，请重新导出", 409)
         changes = {k:v for k,v in values.items() if getattr(sku, k) != v}
         if changes:
-            await master_svc.require_local_editable(session, sku, changes)
+            await _check_sku_editable(session, sku, changes)
             pending.append((sku, changes))
-            cleared += sum(v is None for v in changes.values())
+            for key, value in sorted(changes.items(), key=lambda pair: sku_sheet.FIELDS.index(pair[0])):
+                old = getattr(sku, key)
+                if value is None:
+                    cleared += 1
+                elif old is None:
+                    filled += 1
+                else:
+                    overwritten += 1
+                if not apply:
+                    scale = 1 if key == "carton_qty" else 10
+                    details.append([sku.sku_code, labels[key],
+                                    float(old / scale) if old is not None else None,
+                                    float(value / scale) if value is not None else None])
     if apply:
         for sku, changes in pending:
             before = svc.serialize_sku(sku)
@@ -572,7 +638,8 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
             await write_audit(session, operator_id=user.id, action="update", business_type="sku",
                               business_id=sku.id, before=before, after=svc.serialize_sku(sku), ip=client_ip(request))
         await session.commit()
-    return ok({"rows": len(rows), "changed": len(pending), "cleared": cleared})
+    return ok({"rows": len(rows), "changed": len(pending), "cleared": cleared,
+               "filled": filled, "overwritten": overwritten, "details": details})
 
 
 @router.get("/skus")
@@ -646,10 +713,8 @@ async def update_sku(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此商品启停由聚水潭维护，请在聚水潭修改", 409)
     if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
-    if sku.jst_id or sku.jst_bundle_code:
-        require_source_readonly(changed_fields, is_sku=True, is_catalog_sku=bool(sku.jst_id))
+    await _check_sku_editable(session, sku, data)
     _check_edit_baseline(sku, data, payload.expected_fields)
-    await master_svc.require_local_editable(session, sku, data)
     if "sku_code" in data:
         await svc.ensure_sku_code_unique(session, data["sku_code"], exclude_id=sku.id)
     before = svc.serialize_sku(sku)

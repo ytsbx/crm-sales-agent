@@ -124,3 +124,28 @@ async def test_product_serialization_keeps_codes_not_labels(classified):
     product = db.scalars(select(Product)).one()
     assert product.product_category_code == "bathtub"
     assert product.style_category_code == "one_click_fold_g"
+
+
+@pytest.mark.anyio
+async def test_bulk_classification_is_atomic_and_preserves_untouched_style(classified):
+    db, session = classified
+    first = Product(name="甲", style_category_code="one_click_fold_g")
+    second = Product(name="乙")
+    db.add_all([first, second])
+    db.commit()
+    app = _api(session)
+    url = "/products/classification/batch"
+    payload = {"products": [{"id": p.id, "product_category_code": None,
+                             "style_category_code": p.style_category_code} for p in (first, second)],
+               "product_category_code": "bathtub"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        payload["products"][1]["product_category_code"] = "stale"
+        assert (await client.post(url, json=payload)).status_code == 409
+        assert first.product_category_code is None
+        payload["products"][1]["product_category_code"] = None
+        assert (await client.post(url, json={**payload, "style_category_code": "disabled_style"})).status_code >= 400
+        assert (await client.post(url, json=payload)).json()["data"]["updated"] == 2
+        assert first.style_category_code == "one_click_fold_g" and second.style_category_code is None
+        assert (await client.post(url, json=payload)).json()["data"]["updated"] == 0
+        app.dependency_overrides[get_current_user] = lambda: make_user(2, roles=(), permissions={"product:view"})
+        assert (await client.post(url, json=payload)).status_code == 403
