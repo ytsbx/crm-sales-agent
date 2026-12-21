@@ -150,13 +150,8 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
           {hint && <div className="sku-edit-product">{hint}</div>}
           {error && <div role="alert">{error}</div>}
           <div className="sku-edit-actions">
-            {hasSize && !clearing && <Button type="danger" theme="borderless" style={{marginRight:'auto'}}
-              disabled={busy} onClick={() => {
-                setEdit({...edit,values:fields.map(() => '')})
-                setError('')
-              }}>清空箱规</Button>}
             <Button type="tertiary" theme="borderless" disabled={busy} onClick={cancel}>取消</Button>
-            <Button theme="solid" loading={busy} onClick={() => void save()}>{clearing ? '确认清空' : '保存'}</Button>
+            <Button theme="solid" loading={busy} onClick={() => void save()}>保存</Button>
           </div>
         </div>
       }>
