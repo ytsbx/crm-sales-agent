@@ -152,7 +152,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
             <Select aria-label="产品" placeholder="搜索产品名称或编码" value={skuId}
               onChange={value => setSkuId(value as number | undefined)}
               loading={skusQuery.isLoading} showClear filter={optionMatcher} style={{ width: '100%' }}
-              optionList={(skusQuery.data ?? []).map(sku => ({ value: sku.id, label: <ProductChoice src={sku.source_image_url}>{skuLabel(sku)}</ProductChoice> }))} />
+              optionList={(skusQuery.data ?? []).map(sku => ({ value: sku.id, label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{skuLabel(sku)}</ProductChoice> }))} />
             {skusQuery.isError && <Button size="small" type="danger" theme="borderless" onClick={() => void skusQuery.refetch()}>产品列表加载失败，重试</Button>}
           </div>
           <div>

@@ -354,6 +354,11 @@ async def test_auto_reference_by_name_size_and_availability(local):
         db.add(Sku(id=key, product_id=1, name=title, specification=spec, sku_code=code,
                    jst_enabled=enabled, jst_id=code if key != 5 else None,
                    jst_bundle_code=code if key == 5 else None))
+    from app.modules.product.model import Product
+    product = db.get(Product, 1)
+    product.source_image_url = "https://example.com/product.jpg"
+    product.jst_style_image_url = "https://example.com/style.jpg"
+    db.get(Sku, 2).source_image_url = "https://example.com/sku.jpg"
     db.commit()
 
     async def match(name, size, **kw):
@@ -362,6 +367,10 @@ async def test_auto_reference_by_name_size_and_availability(local):
 
     result = await match("儿童泳池", "１５０ x ９０ x ５０", exclude=["DZ0041-B"])
     assert result["id"] == 2 and result["suggested"] == "DZ0042-B"
+    assert result["source_image_url"] == "https://example.com/sku.jpg"
+    assert result["reference_images"] == ["https://example.com/style.jpg", "https://example.com/product.jpg"]
+    combo = (await router.fulfillment_skus("DZ0090", ACTOR, session, "combo"))["data"][0]
+    assert not combo["source_image_url"] and combo["reference_images"] == result["reference_images"]
     assert (await match("加厚儿童泳池", "180 × 90 × 50"))["id"] == 3
     assert await match("浴室拖鞋", "150×90×50") is None
     assert await match("儿童泳池", " ") is None
@@ -384,3 +393,34 @@ def test_code_progress_only_reports_summary():
     assert view["pending"] == ["小周"] and "events" not in view and "内部信息" not in str(view)
     row.status = "approved"
     assert pc.approval_progress(row)["pending"] == []
+
+
+@pytest.mark.anyio
+async def test_combo_series_requires_consistent_bundle_evidence(local):
+    db, session, _ = local
+    db.add(CustomInquiry(id=333, title="浴桶", customer_id=1, created_by=1))
+    for i in range(1, 9):
+        code = f"993083WS{i:02d}"
+        db.add(Sku(id=20+i, product_id=1, sku_code=code, jst_bundle_code=code,
+                   name=f"折叠浴桶70#白色+配件{chr(64+i)}", jst_enabled=1))
+    db.commit()
+
+    async def suggest(exclude=""):
+        return (await pc.recommend(333, 21, "combo", ACTOR, session, exclude))["data"]["code"]
+
+    assert await suggest() == "993083WS09"
+    assert await suggest("993083ws09,993083MX15") == "993083WS10"
+    assert await suggest("993083WS99") is None
+    assert await suggest("993083WS11") is None
+    for i in range(1, 9):
+        db.get(Sku, 20+i).name = f"折叠浴桶70#白色+浴袋*{i}"
+    db.commit()
+    assert await suggest() is None
+    db.get(Sku, 24).name = "另一款+配件"
+    db.commit()
+    assert await suggest() is None
+    db.get(Sku, 24).jst_bundle_code = None
+    db.commit()
+    assert await suggest() is None
+    for code in ("993083WS-12", "993083PCS02", "993083X03", "993083WS1", "993083WS02A"):
+        assert await pc.code_suggestion.combo_sequence(session, code, set()) is None

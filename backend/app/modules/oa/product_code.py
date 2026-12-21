@@ -138,6 +138,8 @@ async def recommend(inquiry_id: int, reference_id: int, kind: Literal["basic", "
     taken = await code_suggestion.taken_codes(session)
     taken.update(exclude[:1950].upper().split(","))
     candidate = code_suggestion.next_code(code, taken)
+    if not candidate and kind == "combo":
+        candidate = await code_suggestion.combo_sequence(session, code, taken)
     return ok(dict(reference_code=code, code=candidate))
 
 

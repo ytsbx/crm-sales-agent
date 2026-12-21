@@ -13,7 +13,7 @@
 .pc-panel input:not(.semi-input):not([role=combobox]):focus,.pc-panel select:focus {outline:1px solid var(--semi-color-primary)}
 .pc-end {justify-content:flex-end;position:sticky;bottom:0;background:var(--semi-color-bg-2);padding:12px 0 0;border-top:1px solid var(--semi-color-border)}
 .pc-results {display:grid;gap:8px;min-height:100px;align-content:start}
-.pc-results button,.pc-record {display:grid;grid-template-columns:1fr 2fr 1fr;text-align:left;gap:12px;overflow-wrap:anywhere}
+.pc-record {display:grid;grid-template-columns:1fr 2fr 1fr;text-align:left;gap:12px;overflow-wrap:anywhere}
 .pc-record {padding:14px;grid-template-columns:1fr 1.4fr 1fr 100px;border-bottom:1px solid var(--semi-color-border);align-items:center}
 .pc-heading {background:var(--semi-color-fill-0);font-weight:600}
 .pc-group {padding:0;border:0;margin:0;min-width:0}
@@ -65,3 +65,12 @@
 .pc-progress {margin-top:16px;padding:16px 18px;background:var(--semi-color-bg-2);border-radius:10px;overflow-wrap:anywhere}
 .pc-progress small {font-size:12px;color:var(--semi-color-text-2);font-variant-numeric:tabular-nums}
 .pc-waiting {display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 14px;margin-top:14px;border-radius:8px;background:var(--semi-color-primary-light-default);color:var(--semi-color-primary)}
+
+.pc-results button {display:flex;align-items:center;min-width:0;text-align:left}
+.pc-results button:hover,.pc-results button[aria-pressed=true] {background:var(--semi-color-primary-light-default);border-color:var(--semi-color-primary)}
+.pc-panel .crm-choice-image {width:60px;height:60px}
+.pc-panel .crm-choice-copy {display:grid;gap:3px}
+.pc-reference .crm-product-choice {flex:1 1 240px}
+.pc-reference .crm-choice-image {width:78px;height:78px}
+.pc-panel .crm-choice-caption {font-size:11px;line-height:16px}
+.pc-panel .crm-choice-copy small {color:var(--semi-color-text-2)}

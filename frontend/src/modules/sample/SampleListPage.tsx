@@ -127,6 +127,7 @@ type ItemDraft = {
 
 type SampleProductChoice = {
   image?: string | null
+  references?: string[]
   value: string | number
   label: string
   inquiry?: CustomInquiryRow
@@ -206,7 +207,7 @@ function SampleProductName({ item, skuChoices, scope, enabled, onChange }: {
     value={text}
     data={choices}
     renderItem={choice => typeof choice.value === 'number'
-      ? <ProductChoice src={choice.image}>{choice.label}</ProductChoice> : choice.label}
+      ? <ProductChoice src={choice.image} references={choice.references}>{choice.label}</ProductChoice> : choice.label}
     showClear
     loading={inquiryQuery.isFetching || currentSearch !== keyword}
     defaultActiveFirstOption={false}
@@ -1149,7 +1150,7 @@ export default function SampleListPage() {
   const skuOptions = (skusQuery.data ?? []).map((sku) => ({
     value: sku.id,
     // 下拉里带上 SKU 名称：只有 `编码 · 规格` 时，一个产品下几个 SKU 认不出区别
-    label: skuLabel(sku), image: sku.source_image_url,
+    label: skuLabel(sku), image: sku.source_image_url, references: sku.reference_images,
   }))
 
   useEffect(() => {
@@ -1362,7 +1363,7 @@ export default function SampleListPage() {
           {directItems.map((item,i) => <div className="direct-sample-line" key={i}>
             <Select aria-label="寄送商品" placeholder="搜索商品名称或编码" filter={optionMatcher}
               loading={skusQuery.isFetching} value={item.sku_id} style={{width:'100%'}}
-              optionList={skuOptions.map(sku => ({value:sku.value,label:<ProductChoice src={sku.image}>{sku.label}</ProductChoice>}))}
+              optionList={skuOptions.map(sku => ({value:sku.value,label:<ProductChoice src={sku.image} references={sku.references}>{sku.label}</ProductChoice>}))}
               onChange={id => setDirectItems(rows => rows.map((r,j)=> i===j ? {...r,sku_id:Number(id)} : r))}/>
             <Input aria-label="寄送数量" prefix="数量" inputMode="decimal" value={item.quantity}
               onChange={quantity => setDirectItems(rows => rows.map((r,j)=> i===j ? {...r,quantity} : r))}/>

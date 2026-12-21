@@ -15,13 +15,14 @@ async def test_quote_options_keep_sku_identity_and_prefer_its_image():
                                moq=1, unit='件', weight=None, jst_id=id if id == 1 else None,
                                jst_bundle_code='KIT' if id == 2 else None)
 
-    rows = [(sku(1, '/sku.png'), '系列名称', '/product.png'),
-            (sku(2, None), '系列名称', '/product.png'),
-            (sku(3, None), '无图系列', None)]
+    rows = [(sku(1, '/sku.png'), '系列名称', None, '/product.png'),
+            (sku(2, None), '系列名称', None, '/product.png'),
+            (sku(3, None), '无图系列', None, None)]
     result = SimpleNamespace(all=lambda: rows)
     session = SimpleNamespace(execute=AsyncMock(return_value=result))
     data = (await products_for_pricing(None, session))['data']
     assert [row['source_image_url'] for row in data] == ['/sku.png', '/product.png', None]
+    assert [row['reference_images'] for row in data] == [['/product.png'], ['/product.png'], []]
     assert [row['source_price_readonly'] for row in data] == [True, True, False]
     assert data[0]['name'] == '规格1'
     assert data[0]['sku_code'] == 'SKU-1'

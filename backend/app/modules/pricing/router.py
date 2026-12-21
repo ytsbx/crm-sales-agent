@@ -1946,9 +1946,10 @@ async def products_for_pricing(
 
     注意：不要挂在 /products/xxx 下面——那会被 /products/{product_id} 抢先匹配。
     """
+    from app.modules.product.service import choice_image_columns, reference_images
     rows = (
         await session.execute(
-            select(Sku, Product.name, Product.source_image_url)
+            select(Sku, Product.name, *choice_image_columns())
             .join(Product, Product.id == Sku.product_id)
             .where(Sku.in_catalog(), Sku.status == "active")
             .order_by(Sku.id.asc())
@@ -1966,13 +1967,14 @@ async def products_for_pricing(
                 "name": sku.name,
                 "specification": sku.specification,
                 "product_name": product_name,
-                "source_image_url": sku.source_image_url or product_image_url,
+                "source_image_url": sku.source_image_url or style_image or product_image_url,
+                "reference_images": reference_images(style_image, product_image_url),
                 "moq": sku.moq,
                 "unit": sku.unit,
                 "weight": sku.weight if sku.weight is not None else None,
                 "source_price_readonly": bool(sku.jst_id or sku.jst_bundle_code),
             }
-            for sku, product_name, product_image_url in rows
+            for sku, product_name, style_image, product_image_url in rows
         ]
     )
 

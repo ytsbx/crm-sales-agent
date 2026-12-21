@@ -1234,7 +1234,7 @@ export default function QuoteDetailPage() {
   const skuOptions = (skusQuery.data ?? []).map((sku) => ({
     value: sku.id,
     // 下拉里带上 SKU 名称：只有 `编码 · 规格` 时，一个产品下几个 SKU 认不出区别
-    label: <ProductChoice src={sku.source_image_url}>{quoteSkuLabel(sku)}</ProductChoice>,
+    label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{quoteSkuLabel(sku)}</ProductChoice>,
   }))
   return (
     <div className={`page-container quote-document${emptyDraft && detailView === 'quote' ? ' quote-document--empty' : ''}`}>

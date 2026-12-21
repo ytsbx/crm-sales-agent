@@ -162,11 +162,11 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
             const sku = skus.data?.find(s => s.id === item.sku_id)
             return {
               value: item.sku_id, sku_code: sku?.sku_code,
-              label: <ProductChoice src={sku?.source_image_url}>{item.label}</ProductChoice>,
+              label: <ProductChoice src={sku?.source_image_url} references={sku?.reference_images}>{item.label}</ProductChoice>,
             }
           }) : (skus.data ?? []).map(sku => ({
             value: sku.id,
-            label: <ProductChoice src={sku.source_image_url}>{quoteSkuLabel(sku)}</ProductChoice>,
+            label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{quoteSkuLabel(sku)}</ProductChoice>,
           }))}
           onChange={v=>{setSkuId(v as number|undefined);setOverrides({});setTail({});setCartonQtyOverride(undefined);const item=quoteItems?.find(i=>i.sku_id===v);if(item)setCount(item.quantity)}} style={{width:'100%'}} />
         {quoteItems && quoteItems.length>1 && <p className="freight-hint">仅试算所选商品，多商品订单请核对后手动填写整单运费</p>}

@@ -214,6 +214,7 @@ export interface LogisticsRouteRow {
 }
 
 export interface PricingSkuOption {
+  reference_images?: string[]
   id: number
   sku_code: string
   /** SKU 名称。下拉选项用它区分同一产品下的不同 SKU（与 product_name 不同层） */

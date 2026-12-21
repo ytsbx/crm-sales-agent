@@ -134,7 +134,7 @@ export default function QuoteListPage() {
   const quoteCustomer = selectedCustomer ?? (initialCustomer ? { label: initialCustomer.name, value: initialCustomer.id } : null)
 
   const skus = useQuery({queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing, enabled: createVisible && can('quote:manage')})
-  const options = (skus.data ?? []).map(sku => ({value: sku.id, label: <ProductChoice src={sku.source_image_url}>{quoteSkuLabel(sku)}</ProductChoice>}))
+  const options = (skus.data ?? []).map(sku => ({value: sku.id, label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{quoteSkuLabel(sku)}</ProductChoice>}))
   const closeCreate = () => {
     setLines([blankLine()])
     setQuoteOwnerId(undefined)

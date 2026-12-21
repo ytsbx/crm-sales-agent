@@ -122,6 +122,14 @@ async def product_display_details(session: AsyncSession, products: list[Product]
     return result
 
 
+def choice_image_columns():
+    return Product.manual_fields["jst_style_image_url"].as_string(), Product.source_image_url
+
+
+def reference_images(style, product):
+    return list(dict.fromkeys(url.strip() for url in (style, product) if isinstance(url, str) and url.strip()))
+
+
 def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
     return {
         "id": sku.id,

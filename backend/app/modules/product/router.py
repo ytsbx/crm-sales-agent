@@ -652,7 +652,7 @@ async def list_skus(
     _: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Sku, Product.name).join(Product, Product.id == Sku.product_id).where(
+    stmt = select(Sku, Product.name, *svc.choice_image_columns()).join(Product, Product.id == Sku.product_id).where(
         Sku.in_catalog()
     )
     if keyword:
@@ -681,9 +681,10 @@ async def list_skus(
         await session.execute(stmt.offset((page - 1) * page_size).limit(page_size))
     ).all()
     from app.modules.pricing.service import sku_cost_statuses
-    cost_statuses = await sku_cost_statuses(session, [sku.id for sku, _ in rows])
+    cost_statuses = await sku_cost_statuses(session, [row[0].id for row in rows])
     items = [{**svc.serialize_sku(sku, product_name=name),
-              "cost_status": cost_statuses[sku.id]} for sku, name in rows]
+              "reference_images": svc.reference_images(style, photo),
+              "cost_status": cost_statuses[sku.id]} for sku, name, style, photo in rows]
     return ok(page_data(items, total, page, page_size))
 
 

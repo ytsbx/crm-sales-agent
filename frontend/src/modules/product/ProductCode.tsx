@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Button, Modal, Popconfirm, Select, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { AppPagination } from '../../shared/components/AppPagination'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { getCustomer, listCustomers } from '../../shared/api/customer'
@@ -20,7 +21,7 @@ type Receipt = {
 }
 type Options = {warning?:string;applicant:string; department:string; people:{id:string;name:string;department_id:string}[]; departments:{id:string;name:string}[]}
 type Source = { customer_id?:number; title: string; customer: string; current: boolean; latest?: Receipt }
-type SKU = { id: number; code: string; name: string; spec?: string }
+type SKU = { source_image_url?:string|null; reference_images?:string[]; id: number; code: string; name: string; spec?: string }
 type Line = { quote: number; version: number; item: number; previous?: number | null; code?: string | null; name?: string | null }
 const path = '/product-code-applications'
 const labels: Record<string,string> = {
@@ -29,6 +30,14 @@ const labels: Record<string,string> = {
 }
 const error = (e: Error) => Toast.error(e.message)
 const types = ['组合商品编码', '基础商品编码', '基础+组合编码']
+
+function SkuChoice({sku}:{sku:SKU}) {
+  return <ProductChoice src={sku.source_image_url} references={sku.reference_images}>
+    <strong>{sku.code}</strong>
+    <span>{sku.name}</span>
+    {sku.spec && <small>{sku.spec}</small>}
+  </ProductChoice>
+}
 
 export function ApplicationRecords() {
   const [open,setOpen] = useState(false)
@@ -132,7 +141,7 @@ function CodeDialog({inquiry,recordId,line,close}:{inquiry:number;recordId?:numb
           results.isLoading ? '搜索中…' : results.isError ? results.error.message : !results.data?.length ? '没有匹配的在用商品，请确认编码已同步。' :
           null}
           {results.data?.map(s=><button key={s.id} aria-pressed={s.id===selected?.id} onClick={()=>setSelected(s)}>
-            <strong>{s.code}</strong><span>{s.name}</span><span>{s.spec}</span></button>)}
+            <SkuChoice sku={s}/></button>)}
         </div>
         <div className="pc-end"><Button disabled={!selected} loading={busy} onClick={()=>action.mutate({kind:'bind'})}>确认关联 {selected?.code}</Button></div>
       </> : !data ? (isError ? loadError.message : '读取需求中…') : <>
@@ -372,10 +381,10 @@ function CodeSuggestion({inquiry,kind,inputs}:{
             setExclude(otherCodes(e.currentTarget.form).join(','))
             setManual(s)
           }}>
-            <strong>{s.code}</strong><span>{s.name}</span><span>{s.spec}</span></button>)}
+            <SkuChoice sku={s}/></button>)}
       </div>}
     </> : <>
-      <div className="pc-bar"><span>参考商品　{reference.code} · {reference.name} {reference.spec}</span>
+      <div className="pc-bar pc-reference" aria-label="参考商品"><SkuChoice sku={reference}/>
         {change}</div>
       {manual && hint.isLoading ? '正在核对编码…' : manual && hint.isError ? hint.error.message :
         manual && hint.data?.reference_code !== reference.code ? '商品编码已变化，请重选' : <>
@@ -395,7 +404,7 @@ function CodeSuggestion({inquiry,kind,inputs}:{
         <small role="status">{confirmed ? '下载的 Excel 副本会带上建议编码。修改 C8 后，请在此同步修改并确认，正式编码以聚水潭为准' :
           candidate && !valid ? '请以字母或数字开头，只用字母、数字、短横线或下划线' :
           proposed ? '按同格式历史最高序号递增，可修改，确认后随 OA 申请理由发送' :
-          '未找到可用序号，可手填建议编码或取消推荐'}</small>
+          '无法确定编号规律或序号已用完，可手填建议编码或取消推荐'}</small>
       </>}
     </>}
   </div>

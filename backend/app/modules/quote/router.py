@@ -2655,12 +2655,12 @@ async def fulfillment_skus(keyword: str = Query(min_length=1, max_length=100),
                            session: AsyncSession = Depends(get_db),
                            reference_kind: Literal["basic", "combo"] | None = None):
     from app.modules.product.model import Sku, Product
-    from app.modules.product.service import SKU_AVAILABLE_STATUSES
+    from app.modules.product.service import SKU_AVAILABLE_STATUSES, choice_image_columns, reference_images
 
     term = keyword.strip()
     if not term:
         return ok([])
-    stmt = select(Sku, Product.name).join(Product, Product.id == Sku.product_id).where(
+    stmt = select(Sku, Product.name, *choice_image_columns()).join(Product, Product.id == Sku.product_id).where(
         Sku.deleted_at.is_(None), Product.deleted_at.is_(None), Sku.jst_enabled == 1,
         Sku.status.in_(SKU_AVAILABLE_STATUSES), Product.status.in_(SKU_AVAILABLE_STATUSES),
         or_(Sku.jst_id.is_not(None), Sku.jst_bundle_code.is_not(None)),
@@ -2670,8 +2670,9 @@ async def fulfillment_skus(keyword: str = Query(min_length=1, max_length=100),
     if reference_kind:
         source = Sku.jst_id if reference_kind == "basic" else Sku.jst_bundle_code
         stmt = stmt.where(source.is_not(None), source != "")
-    return ok([dict(id=s.id, code=s.sku_code, name=s.name or name, spec=s.specification)
-               for s, name in (await session.execute(stmt)).all()])
+    return ok([dict(id=s.id, code=s.sku_code, name=s.name or name, spec=s.specification,
+                    source_image_url=s.source_image_url, reference_images=reference_images(style, photo))
+               for s, name, style, photo in (await session.execute(stmt)).all()])
 
 
 @router.post("/quotes/{quote_id}/versions/{version_id}/items/{item_id}/fulfillment-sku")

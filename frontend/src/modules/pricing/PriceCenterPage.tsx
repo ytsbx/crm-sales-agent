@@ -948,7 +948,7 @@ export default function PriceCenterPage() {
   const skuImages = new Map(skusQuery.data?.map(s => [s.id, s.source_image_url]))
   const skuOptions = (skusQuery.data ?? []).map((sku) => ({
     value: sku.id,
-    label: <ProductChoice src={sku.source_image_url}>{skuLabel(sku)}</ProductChoice>,
+    label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{skuLabel(sku)}</ProductChoice>,
   }))
 
   const lookupIssue = !lookupCustomerId || !lookupSkuId

@@ -10,7 +10,7 @@ from app.modules.product.model import (
 )
 from app.modules.quote.model import QuoteItem
 from app.modules.shipment.model import JstShipmentItem
-from app.modules.product.service import SKU_AVAILABLE_STATUSES
+from app.modules.product.service import SKU_AVAILABLE_STATUSES, choice_image_columns, reference_images
 
 
 def next_code(reference, taken):
@@ -29,6 +29,42 @@ def next_code(reference, taken):
     if highest + 1 >= 10 ** len(digits):
         return None
     return prefix + str(highest + 1).zfill(len(digits)) + suffix
+
+
+async def combo_sequence(session, reference, taken):
+    """Only extend established zero-padded bundle series, never a quantity suffix."""
+    match = re.fullmatch(r"([A-Za-z0-9]*[0-9]{3,}[A-Za-z]+)([0-9]{2,4})", reference)
+    if not match:
+        return None
+    prefix, digits = match.groups()
+    if re.search(r"(?:PCS?|PACK|SET|BOX|KG|ML|CM|MM|X)$", prefix, re.I):
+        return None
+    family = re.compile(re.escape(prefix) + r"([0-9]{%d})" % len(digits), re.I)
+    rows = await session.execute(select(Sku.sku_code, Sku.name).where(
+        Sku.sku_code.istartswith(prefix, autoescape=True),
+        Sku.jst_bundle_code.is_not(None), Sku.jst_bundle_code != ""))
+    numbers = set()
+    bases = set()
+    compositions = set()
+    for code, name in rows:
+        member = family.fullmatch(code)
+        if not member:
+            continue
+        number = int(member[1])
+        parts = re.split(r"[+＋]", name or "")
+        if len(parts) < 2 or not parts[0].strip():
+            return None
+        # A family differing only in counts may encode the pack size.
+        compositions.add(re.sub(r"[0-9０-９\s]+", "", "+".join(parts[1:])))
+        bases.add(parts[0].strip())
+        numbers.add(number)
+    if len(bases) != 1 or len(compositions) < 2 or len(numbers) < 3 or min(numbers) != 1 or max(numbers) != len(numbers):
+        return None
+    occupied = numbers | {int(m[1]) for code in taken if (m := family.fullmatch(code))}
+    highest = max(occupied)
+    if 0 in occupied or highest != len(occupied) or highest + 1 >= 10 ** len(digits):
+        return None
+    return prefix + str(highest + 1).zfill(len(digits))
 
 
 async def historical_codes(session):
@@ -160,5 +196,9 @@ async def automatic_reference(session, name, size, customized, exclude):
         checked.add(family)
         candidate = next_code(ref, taken)
         if candidate:
-            return dict(id=key, code=ref, name=title, spec=spec, suggested=candidate)
+            photo, style, product = (await session.execute(
+                select(Sku.source_image_url, *choice_image_columns()).join(Product).where(Sku.id == key)
+            )).one()
+            return dict(id=key, code=ref, name=title, spec=spec, suggested=candidate,
+                        source_image_url=photo, reference_images=reference_images(style, product))
     return None
