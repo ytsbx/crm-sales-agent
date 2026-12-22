@@ -156,11 +156,13 @@ export default function ProductSkuOverviewPanel() {
     setSelected([])
   }, [userId, keyword, stockState, issue, categoryFilter, styleFilter, skuType, statusFilter, sort])
   const query = useQuery({
-    refetchInterval: stockSku ? 60000 : false,
+    refetchInterval: 60000,
     queryKey: ['sku-overview', filters, page, pageSize],
     queryFn: () => listSkuOverview({...filters, page, page_size: pageSize}),
   })
 
+  const interrupted = Object.values(query.data?.items[0]?.warehouses ?? {})
+    .filter(w => w.warehouse_failed).map(w => w.name)
   const currentStock = query.data?.items.find(row => row.id === stockSku?.id)
   const detail = currentStock ?? stockSku
   const productCategoryQuery = useQuery({
@@ -253,20 +255,18 @@ export default function ProductSkuOverviewPanel() {
       render: (_: unknown, row: SkuOverview) => {
         const rows = Object.values(row.warehouses ?? {})
         const partial = rows.some(w => w.remaining_qty == null)
-        const failed = rows.some(w => w.sync_status === 'failed')
         const total = row.known_remaining_qty
         return (
           <button type="button" className="sku-stock sku-stock-link" title="剩余现货＝实际库存－订单占用，点击查看分仓详情"
             aria-label={`查看 ${skuCodeLabel(row)} 的库存详情`} onClick={() => setStockSku(row)}>
-            <strong data-negative={Number(total) < 0 || failed}>
-              {failed && '同步失败 · '}
+            <strong data-negative={Number(total) < 0}>
               {total == null ? (rows.some(w => w.qty != null) ? '待核实' : '无记录') : (partial ? '已知 ' : '') + numberText(total)}
             </strong>
             <span className="sku-stock-warehouses">
               {rows.map((warehouse, index) => (
                 <span className="sku-stock-line" key={`${warehouse.name}-${index}`}>
                   <span className="sku-stock-name" title={warehouse.name}>{warehouse.name}</span>
-                  <span className="sku-stock-qty" data-negative={Number(warehouse.remaining_qty) < 0}>{remainingLabel(warehouse)}</span>
+                  <span className="sku-stock-qty" data-negative={Number(warehouse.remaining_qty) < 0}>{remainingLabel(warehouse)}{warehouse.sync_status === 'failed' && '（上次）'}</span>
                 </span>
               ))}
             </span>
@@ -363,6 +363,9 @@ export default function ProductSkuOverviewPanel() {
 
   return (
     <SectionCard>
+      {interrupted.length > 0 && <div role="status" style={{padding: '10px 14px', marginBottom: 12, borderRadius: 8, background: 'var(--semi-color-warning-light-default)'}}>
+        {interrupted.join('、')}本轮同步未完成。标有「上次」的仓库沿用旧数据，点击库存可查看更新时间。
+      </div>}
       <div className="sku-overview-toolbar">
         <div className="product-search">
           <Input
@@ -480,7 +483,7 @@ export default function ProductSkuOverviewPanel() {
             const failed = stock.sync_status === 'failed'
             return <section key={stock.name}>
               <header><strong>{stock.name}</strong>
-                <span data-negative={failed}>{failed ? '同步失败，以下为上次记录' : stock.synced_at ? '已同步' : '待同步'}</span>
+                <span data-negative={failed}>{failed ? (stock.synced_at ? '本轮未更新，显示上次记录' : '尚未同步') : stock.synced_at ? '已同步' : '待同步'}</span>
               </header>
               <dl>
                 <div><dt>剩余现货</dt><dd data-negative={Number(stock.remaining_qty) < 0}>{remainingLabel(stock)}</dd></div>

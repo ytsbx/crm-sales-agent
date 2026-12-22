@@ -76,3 +76,40 @@ def test_live_inventory_response_shape_and_field_allowlist(wrapped):
  assert 'cost_price' not in result['records'][0]
  with pytest.raises(ValueError):parse_stock_page(data,2)
  with pytest.raises(ValueError):parse_stock_page({'page_index':1,'has_next':False},1)
+
+
+def test_failed_batch_does_not_mark_updated_rows_as_failed():
+    from datetime import datetime, UTC
+    from types import SimpleNamespace
+    from app.modules.product.stocks import _sync_status
+    now = datetime.now(UTC)
+    cursor = SimpleNamespace(status='failed', last_started_at=now)
+    assert _sync_status(SimpleNamespace(synced_at=now.replace(tzinfo=None)), cursor) == 'idle'
+    assert _sync_status(SimpleNamespace(synced_at=datetime(2020, 1, 1)), cursor) == 'failed'
+    assert _sync_status(None, cursor) == 'failed'
+
+
+@pytest.mark.anyio
+async def test_inventory_queue_retries_same_page(inventory_db, monkeypatch):
+    from app.modules.product import stocks
+    from app.modules.product.jst_stock_read import failure_kind
+    class Busy(RuntimeError):
+        pass
+    assert failure_kind(Busy('聚水潭调用排队超时')) == 'queue'
+    db, s = inventory_db
+    await jst_sync.apply_records(s, [record()])
+    await s.commit()
+    @asynccontextmanager
+    async def sessions():
+        yield s
+    calls = []
+    async def reader(codes, warehouse, page):
+        calls.append((warehouse, page))
+        if len(calls) <= 2:
+            raise stocks.StockReadError('queue')
+        return {'has_next': False, 'records': [{'sku_id': codes[0], 'qty': 12}]}
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(stocks.asyncio, 'sleep', AsyncMock())
+    await run_stock_sync(sessions=sessions, reader=reader)
+    assert calls == [('13673110', 1)] * 3 + [('13708115', 1)]
+    assert len(db.scalars(select(SkuWarehouseStock)).all()) == 2

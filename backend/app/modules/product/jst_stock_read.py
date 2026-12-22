@@ -26,7 +26,23 @@ def main():
     print(json.dumps(parse_stock_page(r,data['page'])))
 
 
+def failure_kind(exc):
+    # Only emit allowlisted diagnostics, never provider messages or credentials.
+    if type(exc).__name__ == 'Busy':
+        return {'聚水潭调用排队超时': 'queue', '聚水潭调用预算已用完': 'budget',
+                '聚水潭接口冷却中': 'cooldown', '聚水潭要求降低调用频率': 'throttle'}.get(str(exc), 'busy')
+    code = str(getattr(exc, 'code', ''))
+    if code in ('NETWORK', 'TIMEOUT'):
+        return code.lower()
+    if code.isdecimal() and len(code) <= 8:
+        return 'api_' + code
+    if isinstance(exc, ValueError):
+        return 'invalid_response'
+    return 'reader'
+
+
 if __name__=='__main__':
     try:main()
-    except BaseException:
-        print('{"error":"库存读取失败，请检查授权及接口状态"}');sys.exit(1)
+    except Exception as exc:
+        print(json.dumps({'error': failure_kind(exc)}))
+        sys.exit(1)

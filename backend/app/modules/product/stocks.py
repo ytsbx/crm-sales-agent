@@ -32,6 +32,17 @@ def filter_warehouse_stock(stmt, state):
     return stmt.where(stock.where(condition).exists())
 
 
+def _sync_status(row, cursor):
+    if not cursor:
+        return 'not_started'
+    if cursor.status == 'failed' and row and row.synced_at and cursor.last_started_at:
+        def utc(t):
+            return t if t.tzinfo else t.replace(tzinfo=UTC)
+        if utc(row.synced_at) >= utc(cursor.last_started_at):
+            return 'idle'
+    return cursor.status
+
+
 async def warehouse_payloads(session, sku_ids: list[int]) -> dict[int, dict[str, dict]]:
     """批量返回 SKU 的两仓库存与同步状态，库存页和产品详情共用。"""
     ids = list(dict.fromkeys(sku_ids))
@@ -64,7 +75,8 @@ async def warehouse_payloads(session, sku_ids: list[int]) -> dict[int, dict[str,
                 'pick_lock': str(row.pick_lock) if row and row.pick_lock is not None else None,
                 'source_modified_at': row.source_modified_at if row else None,
                 'synced_at': row.synced_at if row else None,
-                'sync_status': cursor.status if cursor else 'not_started',
+                'sync_status': _sync_status(row, cursor),
+                'warehouse_failed': bool(cursor and cursor.status == 'failed'),
             }
         result[sku_id] = warehouses
     return result
@@ -97,6 +109,10 @@ def normalize_records(records,codes,warehouse):
     return result
 
 
+class StockReadError(ValueError):
+    pass
+
+
 async def read_stock_page(codes,warehouse,page):
     process=await asyncio.create_subprocess_exec(settings.jst_product_reader_python,
         str(Path(__file__).with_name('jst_stock_read.py')),settings.jst_product_bridge_root,
@@ -106,7 +122,19 @@ async def read_stock_page(codes,warehouse,page):
         output,_=await asyncio.wait_for(process.communicate(json.dumps({'codes':codes,'warehouse':warehouse,'page':page}).encode()),45)
     except BaseException:
         process.kill();await process.wait();raise
-    if process.returncode or len(output)>2000000:raise ValueError('库存读取失败，上次库存保留')
+    if len(output)>2000000:
+        raise StockReadError('oversize')
+    if process.returncode:
+        import re
+        try:
+            reason = json.loads(output).get('error')
+        except (ValueError, AttributeError):
+            reason = None
+        if not isinstance(reason, str) or not re.fullmatch(
+            r'queue|budget|cooldown|throttle|busy|network|timeout|api_[0-9]{1,8}|invalid_response|reader', reason
+        ):
+            reason = 'process'
+        raise StockReadError(reason)
     d=json.loads(output)
     if d.get('page')!=page or type(d.get('has_next')) is not bool or not isinstance(d.get('records'),list):raise ValueError('库存分页返回不完整')
     if d['has_next'] and not d['records']:raise ValueError('库存分页返回空页')
@@ -116,6 +144,7 @@ async def read_stock_page(codes,warehouse,page):
 async def run_stock_sync(*,sessions=SessionLocal,reader=read_stock_page):
     for warehouse in WAREHOUSES:
         token=None
+        offset=page=0
         try:
             async with sessions() as s:
                 cursor=await get_or_create_cursor(s,system_type='JST',shop_id=warehouse,object_type='product_stock')
@@ -128,9 +157,23 @@ async def run_stock_sync(*,sessions=SessionLocal,reader=read_stock_page):
             for offset in range(0,len(ids),100):
                 batch=ids[offset:offset+100];codes=[code for _,code in batch];records=[]
                 for page in range(1,101):
-                    async with sessions() as s:
-                        await _lock_owned_cursor(s,cursor_id,token,lease_seconds=120);await s.commit()
-                    d=await reader(codes,warehouse,page);records.extend(d['records'])
+                    for attempt in range(3):
+                        async with sessions() as s:
+                            await _lock_owned_cursor(s,cursor_id,token,lease_seconds=120)
+                            await s.commit()
+                        try:
+                            d=await reader(codes,warehouse,page)
+                            break
+                        except (StockReadError, TimeoutError) as exc:
+                            reason = 'timeout' if isinstance(exc, TimeoutError) else str(exc)
+                            if attempt == 2 or reason not in ('timeout','queue','budget','network','api_502','api_503','api_504'):
+                                raise
+                            delay = (12, 30)[attempt] if reason == 'budget' else (3, 10)[attempt]
+                            logging.getLogger(__name__).warning(
+                                '库存读取重试 warehouse=%s offset=%d page=%d reason=%s delay=%d',
+                                warehouse, offset, page, reason, delay)
+                            await asyncio.sleep(delay)
+                    records.extend(d['records'])
                     if not d['has_next']:break
                 else:raise ValueError('库存页数超出安全上限，本批次未更新')
                 normalized=normalize_records(records,set(codes),warehouse)
@@ -155,7 +198,9 @@ async def run_stock_sync(*,sessions=SessionLocal,reader=read_stock_page):
                 cursor.status='idle';cursor.lease_expires_at=None;cursor.last_error=None;cursor.last_finished_at=datetime.now(UTC)
                 await s.commit()
         except Exception as error:
-            logging.getLogger(__name__).warning('分仓库存同步未完成：%s',type(error).__name__)
+            reason = str(error) if isinstance(error, StockReadError) else type(error).__name__
+            logging.getLogger(__name__).warning('分仓库存同步未完成 warehouse=%s offset=%d page=%d reason=%s',
+                                                warehouse, offset, page, reason)
             if token:
                 async with sessions() as s:
                     try:
