@@ -66,6 +66,19 @@ def checked(ship, order, p):
         return None
 
 
+def refund_only(case):
+    if (not isinstance(case, dict) or case.get('type') != '仅退款'
+            or case.get('status') != 'Confirmed'):
+        return False
+    # 聚水潭仅退款也会列出原商品。只有明确零签收才可忽略这些行。
+    lines = case.get('return_lines', [])
+    return isinstance(lines, list) and all(
+        isinstance(line, dict) and number(line.get('received')) == 0
+        and (line.get('defective') is None or number(line['defective']) == 0)
+        for line in lines
+    )
+
+
 async def verified(session, ships):
     candidates = {s.id: s for s in ships if s.o_id and s.status == 'Confirmed' and s.raw and closed_day(s)}
     ids = list(candidates)
@@ -97,8 +110,7 @@ async def verified(session, ships):
         part = [i for i in part if candidates[i].o_id not in blocked and str(candidates[i].o_id) not in parents]
         refunds = {}
         for oid, case, seen in await session.execute(cases.where(E.order_key.in_(keys))):
-            if (oid in refunds or not isinstance(case, dict) or case.get('type') != '仅退款'
-                    or case.get('status') != 'Confirmed' or case.get('return_lines')):
+            if oid in refunds or not refund_only(case):
                 refunds[oid] = None
             else:
                 refunds[oid] = (number(case.get('refund_amount')), seen)

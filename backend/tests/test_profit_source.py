@@ -62,6 +62,9 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     db.add(case)
     db.commit()
     assert (await verified(session, [ship]))[ship.id]['net'] == 90
+    case.payload = dict(case.payload, return_lines=[dict(sku='SKU-1', received='0', defective=None)])
+    db.commit()
+    assert (await verified(session, [ship]))[ship.id]['net'] == 90
     case.payload = dict(case.payload, refund_amount='9')
     db.commit()
     assert not await verified(session, [ship])
@@ -85,3 +88,11 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     db.add(JstOrder(order_id=2, ordered_at=NOW, synced_at=stamp, payload=dict(service_parent_id='1')))
     db.commit()
     assert not await verified(session, [ship])
+
+
+@pytest.mark.parametrize('lines', [None, {}, [None], [{}], [{'received': '1'}],
+                         [{'received': '0', 'defective': '1'}],
+                         [{'received': '0'}, {'received': None}], [{'received': '-1'}]])
+def test_uncertain_or_physical_returns_stay_in_review(lines):
+    from app.modules.analytics.profit_source import refund_only
+    assert not refund_only(dict(type='仅退款', status='Confirmed', return_lines=lines))
