@@ -503,8 +503,9 @@ export default function AnalyticsPage() {
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
         {!overviewEnabled ? <p>查看销售业绩需要订单查看权限</p> : <>
           <PeriodFilter />
-          <ShipmentBoardCard key={start + end} date={start} endDay={end} />
-          {can('customer:view') && <CustomerMargin key={'margin'+start+end} start={start} end={end} />}
+          {start > end ? <p>今天是本月第一天，明天起显示本月业绩。可切换到上月查看。</p>
+            : <ShipmentBoardCard key={start + end} date={start} endDay={end} />}
+          {start <= end && can('customer:view') && <CustomerMargin key={'margin'+start+end} start={start} end={end} />}
           {can('customer:view') && <ReportSection title="近六个月聚水潭销售业绩" query={netTrend}
             note="按出库单建单月统计，分批不重复，含已核实调账和售后扣减">
             {netTrend.data?.length ? <EChart height={264} ariaLabel="聚水潭销售业绩趋势"
