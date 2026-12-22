@@ -225,3 +225,18 @@ async def test_delete_only_after_relabel(setup):
     await c.post("1/trash?restore=false&confirm=true")
     with pytest.raises(AppError):
         await c.delete(f"categories/{cid}")
+
+
+@pytest.mark.parametrize("filename", ["视频.mp4", "图册.pdf", "图片.png", "文档.docx", "资料.zip"])
+async def test_shared_upload_limit(filename):
+    from io import BytesIO
+    from fastapi import UploadFile
+    from app.modules.library.shared import upload as save
+    from unittest.mock import AsyncMock
+
+    db = AsyncMock()
+    db.get.side_effect = RuntimeError("size accepted")
+    for extra, expected, msg in [(0, RuntimeError, "size accepted"), (1, AppError, "200 MB")]:
+        file = UploadFile(BytesIO(), filename=filename, size=200*1024**2 + extra)
+        with pytest.raises(expected, match=msg):
+            await save(db, ADMIN, file, title="资料", category=1)

@@ -1,3 +1,4 @@
+import { UploadProgress, useUploadProgress } from '../../shared/components/UploadProgress'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
@@ -104,11 +105,12 @@ function AddLabel({ data, select }: { data: Catalog; select: (id: number) => voi
 }
 
 function Upload({ data, row, target, close, initial }: { data: Catalog; initial?: number; row?: Material; target?: Target; close: () => void }) {
+  const progress = useUploadProgress()
   const [file, pick] = useState<File>()
   const [title, name] = useState(row?.title ?? '')
   const [category, select] = useState(row?.category ?? (initial || data.categories[0]?.id))
   const { run, busy } = useAction()
-  return <Modal title={row ? '上传新版本' : '上传共享资料'} visible width={530} onCancel={close}
+  return <Modal title={row ? '上传新版本' : '上传共享资料'} visible width={530} maskClosable={!busy} onCancel={()=>{if (!busy) close()}}
     okText="保存" confirmLoading={busy} okButtonProps={{ disabled: !file || !title.trim() || !category }}
     onOk={() => run(async () => {
       if (!file) return
@@ -118,17 +120,28 @@ function Upload({ data, row, target, close, initial }: { data: Catalog; initial?
       form.set('category', String(category))
       if (row) { form.set('mid', String(row.id)); form.set('base', String(row.editions[0].version)) }
       if (target) { form.set('product', String(target.product)); form.set('sku', String(target.sku ?? 0)) }
-      await api.post(root + '/upload', form, { timeout: 600000 })
+      progress.prepare('正在连接服务器')
+      await api.post(root + '/upload', form, progress.config)
+      progress.prepare('已保存，正在刷新资料')
       Toast.success('资料已保存')
     }, close)}>
     <div className="lib-form">
       <label className="lib-drop"><IconUpload size="extra-large" />{file?.name ?? '选择视频、图片、PDF、Office 文档或 ZIP'}
-        <input type="file" onChange={e => {
-          const f = e.target.files?.[0]; pick(f)
+        <input type="file" disabled={busy} onChange={e => {
+          const f = e.target.files?.[0]
+          if (f && f.size > 200 * 1024**2) {
+            pick(undefined)
+            e.target.value = ''
+            Toast.error('单个文件不能超过 200 MB')
+            return
+          }
+          pick(f)
           if (f && !title) name(f.name.replace(/\.[^.]+$/, '').slice(0, 160))
         }} /></label>
-      <Input prefix="资料名称" value={title} onChange={name} maxLength={160} />
-      <div className="lib-pills">{data.categories.map(c => <button key={c.id} aria-pressed={category === c.id} onClick={() => select(c.id)}>{c.name}</button>)}<AddLabel data={data} select={select} /></div>
+      {!busy && <small>单个文件最大 200 MB{file && " · 已选择 " + bytes(file.size)}</small>}
+      {busy && file && <UploadProgress stage={progress.stage} size={file.size}/>}
+      <Input disabled={busy} prefix="资料名称" value={title} onChange={name} maxLength={160} />
+      <div className="lib-pills">{data.categories.map(c => <button key={c.id} disabled={busy} aria-pressed={category === c.id} onClick={() => select(c.id)}>{c.name}</button>)}{!busy && <AddLabel data={data} select={select} />}</div>
       {row && <p>保存后，所有关联产品和已发出的有效链接都会打开新版本。旧版保留在版本记录里。</p>}
     </div>
   </Modal>

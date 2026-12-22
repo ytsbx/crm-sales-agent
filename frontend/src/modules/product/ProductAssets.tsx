@@ -1,3 +1,4 @@
+import { UploadProgress, useUploadProgress } from '../../shared/components/UploadProgress'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Input, Modal, Pagination, Select, Toast } from '@douyinfe/semi-ui'
@@ -78,6 +79,7 @@ function UploadVideo({limit,close,done,productId}:{limit:number;close:()=>void;d
   const [term,setTerm] = useState('')
   const [chosen,choose] = useState<Sku[]>([])
   const [kind,setKind] = useState(kinds[0].value)
+  const progress = useUploadProgress()
   const [file,pick] = useState<File>()
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -87,6 +89,7 @@ function UploadVideo({limit,close,done,productId}:{limit:number;close:()=>void;d
   async function save() {
     if (!file || busy || !chosen.length) return
     if (file.size>limit*1048576) { setError('视频超过 '+limit+' MB');return }
+    progress.prepare('正在生成视频封面')
     setBusy(true);setError('')
     try {
       const form = new FormData()
@@ -95,7 +98,8 @@ function UploadVideo({limit,close,done,productId}:{limit:number;close:()=>void;d
       chosen.forEach(s=>form.append('sku_ids',String(s.id)))
       const cover = await makeCover(file)
       if (cover) form.append('cover',cover,'cover.jpg')
-      await api.post(base,form,{timeout:900000})
+      progress.prepare('正在连接服务器')
+      await api.post(base,form,progress.config)
       Toast.success('视频已上传并关联 '+chosen.length+' 个规格')
       done()
     } catch(e) { setError(errorText(e)); setBusy(false) }
@@ -115,6 +119,7 @@ function UploadVideo({limit,close,done,productId}:{limit:number;close:()=>void;d
       <b>视频类型</b>
       <Select disabled={busy} value={kind} optionList={kinds} onChange={v=>setKind(String(v))}/>
       <div className="pa-note">{chosen.length ? '以首选商品 '+chosen[0].crm_code+' 命名，自动附加商品名称、视频类型和唯一编号。':'同一视频可关联多个规格，只保存一份。'}</div>
+      {busy && file && <UploadProgress stage={progress.stage} size={file.size}/>}
       {error && <div role="alert">{error}</div>}
     </div>
   </Modal>

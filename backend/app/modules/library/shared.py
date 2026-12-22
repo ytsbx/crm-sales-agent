@@ -154,6 +154,7 @@ async def target(db, user, product, sku):
 async def upload(db: DB, user: Reader, file: UploadFile, title: str = Form(max_length=160),
                  category: int = Form(), mid: int | None = Form(None), base: int = Form(0),
                  product: int = Form(0), sku: int = Form(0)):
+    check(file.size is not None and file.size <= 200 * 1024**2, "单个文件不能超过 200 MB")
     name = (file.filename or "").strip()
     check(title.strip() and 0 < len(name) <= 255 and not any(ord(c) < 32 for c in name)
           and "/" not in name and "\\" not in name, "请填写资料名并选择有效文件")
