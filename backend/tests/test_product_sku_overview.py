@@ -572,3 +572,73 @@ def test_style_photo_bridge(monkeypatch):
     changed = dict(master, pic=url, skus=[child, dict(other, pic=url)])
     read.side_effect = [dict(datas=[master])] + [dict(datas=[changed])]*2
     assert jst_photo.transfer(*args, style_photo=True) == 'unknown'
+
+
+@pytest.mark.anyio
+async def test_overview_filters_each_warehouse_before_pagination_and_export(catalog):
+    from datetime import UTC, datetime
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='库存核对')
+    session.add(product)
+    await session.flush()
+    for code, values in [('A', (15, -2)), ('B', (0, None)), ('C', ())]:
+        sku = Sku(product_id=product.id, sku_code=code, name=code, status='active')
+        session.add(sku)
+        await session.flush()
+        for warehouse, qty in zip(('13673110', '13708115'), values):
+            session.add(SkuWarehouseStock(sku_id=sku.id, warehouse_code=warehouse, qty=qty,
+                                          order_lock=1, pick_lock=1, synced_at=datetime.now(UTC)))
+    await session.commit()
+    async with _client(session) as client:
+        for state, codes in [('positive', {'A'}), ('negative', {'A'}), ('zero', {'B'}), ('missing', {'B', 'C'})]:
+            params = {'stock_state': state, 'page_size': 1}
+            result = (await client.get('/skus/overview', params=params)).json()['data']
+            assert result['total'] == len(codes)
+            assert result['items'][0]['sku_code'] in codes
+            if state == 'negative':
+                assert Decimal(result['items'][0]['known_remaining_qty']) == 11
+            export = await client.get('/skus/overview', params={**params, 'export_xlsx': True})
+            sheet = load_workbook(BytesIO(export.content)).active
+            assert {cell.value for cell in sheet['A'][1:]} == codes
+
+
+@pytest.mark.anyio
+async def test_remaining_stock_subtracts_orders_only_and_preserves_unknowns(catalog):
+    from datetime import UTC, datetime
+
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='现货核对')
+    session.add(product)
+    await session.flush()
+    cases = [
+        ('3203ZYSG', 121, 4, 4, 117),
+        ('B2201ZDH-B', 196, 150, 147, 46),
+        ('3203FZYSG', -16, 2, 1, -18),
+        ('ZERO', 0, 0, None, 0),
+        ('UNKNOWN', 10, None, 1, None),
+        ('MISSING', None, 0, 0, None),
+        ('PART', Decimal('1.125'), Decimal('0.25'), None, Decimal('0.875')),
+    ]
+    for code, qty, orders, pending, _ in cases:
+        sku = Sku(product_id=product.id, sku_code=code, name=code, status='active')
+        session.add(sku)
+        await session.flush()
+        session.add(SkuWarehouseStock(sku_id=sku.id, warehouse_code='13673110', qty=qty,
+                                      order_lock=orders, pick_lock=pending, synced_at=datetime.now(UTC)))
+    await session.commit()
+    async with _client(session) as client:
+        result = (await client.get('/skus/overview')).json()['data']
+        rows = {r['sku_code']: r for r in result['items']}
+        for code, _, _, _, expected in cases:
+            row = rows[code]
+            assert row['warehouses']['13708115']['remaining_qty'] is None
+            for value in (row['known_remaining_qty'], row['warehouses']['13673110']['remaining_qty']):
+                if expected is None:
+                    assert value is None
+                else:
+                    assert Decimal(value) == expected

@@ -33,7 +33,7 @@ from app.modules.product import service as svc
 from app.modules.product.source_fields import require_source_readonly
 from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product.model import Product, Sku
-from app.modules.product.stocks import warehouse_payloads
+from app.modules.product.stocks import filter_warehouse_stock, warehouse_payloads
 from app.modules.product.schema import (
     CategoryBatch,
     SkuDeletion, SkuCodeChange,
@@ -505,6 +505,7 @@ async def create_sku(
 
 @router.get("/skus/overview")
 async def list_sku_overview(
+    stock_state: str | None = Query(None, pattern="^(positive|zero|negative|missing)$"),
     issue: str | None = Query(None, max_length=64, pattern="^(image|sale_price|cost|box|stock)(,(image|sale_price|cost|box|stock))*$"),
     export_xlsx: bool = False,
     keyword: str | None = None,
@@ -528,6 +529,7 @@ async def list_sku_overview(
         keyword=keyword, status=status, product_category=product_category,
         style_category=style_category, sku_type=sku_type, sort=sort,
     )
+    stmt = filter_warehouse_stock(stmt, stock_state)
     selected_issues = set(issue.split(",")) if issue else set()
     if selected_issues or export_xlsx:
         matched = []
@@ -582,6 +584,8 @@ async def _overview_items(session, rows, user):
     for sku, product in rows:
         detail = details.get(product.id, {})
         cost = costs.get(sku.id)
+        stocks = warehouses.get(sku.id, {})
+        remaining = [Decimal(w["remaining_qty"]) for w in stocks.values() if w.get("remaining_qty") is not None]
         items.append({
             **svc.serialize_sku(sku, product_name=product.name),
             "product_sku_count": counts.get(product.id, 0),
@@ -599,7 +603,8 @@ async def _overview_items(session, rows, user):
             "factory_cost": cost.factory_cost if cost is not None else None,
             "sale_price": cost.sale_price if cost is not None else None,
             "price_visible": True,
-            "warehouses": warehouses.get(sku.id, {}),
+            "warehouses": stocks,
+            "known_remaining_qty": str(sum(remaining)) if remaining else None,
         })
         items[-1]["issues"] = sku_sheet.issues(items[-1])
     return items

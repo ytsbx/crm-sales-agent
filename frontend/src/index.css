@@ -12215,7 +12215,7 @@ table:not(.semi-table) td.cell-right {
 /* SKU 长规格和包装尺寸需要完整显示。 */
 .product-sku-table tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell,
 .product-sku-table .semi-table-tbody .crm-text-action,
-:is(.sku-overview-table, .product-inventory-table) tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell.sku-size-cell {
+.sku-overview-table tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell.sku-size-cell {
   white-space: normal;
   overflow-wrap: anywhere;
   text-overflow: clip;
@@ -12225,7 +12225,7 @@ table:not(.semi-table) td.cell-right {
   padding-inline: 7px !important;
   font-size: 13px !important;
 }
-:is(.product-sku-table, .sku-overview-table, .product-inventory-table) tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell.sku-size-cell {
+:is(.product-sku-table, .sku-overview-table) tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell.sku-size-cell {
   padding-inline: 5px !important;
   font-size: 12px !important;
   font-variant-numeric: tabular-nums;

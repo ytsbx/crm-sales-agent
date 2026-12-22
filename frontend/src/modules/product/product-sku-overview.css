@@ -228,3 +228,41 @@
 }
 .sku-code-action .sku-code { overflow-wrap: anywhere; color: var(--crm-text); }
 .sku-code-action:is(:hover, :focus-visible) .sku-code { text-decoration: underline; }
+
+.sku-stock-link {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.sku-stock-link strong { color: var(--semi-color-primary); }
+.sku-stock-link:hover { background: var(--semi-color-primary-light-default); }
+.stock-inspector { display: grid; gap: 14px; padding-bottom: 18px; }
+.stock-inspector section { border: 1px solid var(--semi-color-border); border-radius: 10px; padding: 16px; }
+.stock-inspector header, .stock-inspector footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.stock-inspector header span, .stock-inspector dt, .stock-inspector footer {
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+.stock-inspector dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 14px 0;
+  background: var(--semi-color-fill-0);
+  border-radius: 8px;
+  padding: 12px;
+}
+.stock-inspector dd { margin: 4px 0 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.stock-inspector [data-negative=true], .sku-stock-link [data-negative=true] { color: var(--semi-color-danger); }
+
+.stock-inspector dl > div:first-child dd:not([data-negative=true]) { color: var(--semi-color-primary); }
+@media (max-width: 540px) {
+  .stock-inspector dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
