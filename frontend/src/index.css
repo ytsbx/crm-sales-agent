@@ -717,6 +717,17 @@ a {
 }
 
 /* 导出权限说明独占工具栏末行，避免长说明撑高按钮列或重复挤占横向空间。 */
+.customer-channel-tools {
+  gap: 10px;
+  padding: 12px;
+  background: var(--semi-color-fill-0);
+  border-radius: 10px;
+}
+.customer-channel-tools > .semi-input-wrapper { min-width: 0; }
+@media (max-width: 760px) {
+  .customer-channel-tools > .semi-input-wrapper { flex: 1 0 100%; }
+  .customer-channel-tools > .semi-select { flex: 1 1 120px; min-width: 0; }
+}
 .customer-list-toolbar > .blocked-hint-compact {
   order: 1;
   flex-basis: 100%;

@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
-import { PoolRecyclePanel } from '../recycle/PoolRecyclePage'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -106,8 +105,6 @@ export default function CustomerListPage() {
   )
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  // 第二个页签「回收复核」（2026-11-19 主人：公海回收不用单独做一个板块）。
-  // 复核本来就是公海池的下一步：同一张卡里先看池子，再看谁该被回收、直接批 / 驳。
 
   const [modalVisible, setModalVisible] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
@@ -119,9 +116,6 @@ export default function CustomerListPage() {
   // 工具栏和确认弹窗各自解释权限或缺少的输入。
   const [claimOpen, setClaimOpen] = useState(false)
   const canExport = can('customer:export')
-  // 与回收复核接口使用同一权限，管理员由 can 统一放行。
-  const canPoolReview = can('customer:pool_review')
-  const view = canPoolReview && searchParams.get('tab') === 'review' ? 'review' : 'list'
   const exportBlockedReasons = [
     ...(!exportPurpose ? ['请选择导出用途'] : []),
     // 用途选「其他」时后端要求写清具体用途（schema 里有最小长度校验），
@@ -167,15 +161,26 @@ export default function CustomerListPage() {
     stable: '#7a4fd3',        // 稳定复购：紫（周期最长的阶段）
   }
 
+  const isDistributor = searchParams.get('tab') === 'distribution'
   const filters = {
+    is_distributor: isDistributor,
     keyword: keyword || undefined, level, activity,
     mine: scope === 'mine' ? true : undefined,
     pool_status: scope === 'pool' ? 'public' : undefined,
   }
+  useEffect(() => {
+    setSelectedIds([])
+    setSelectedNames({})
+    setBatchTagOpen(false)
+    setBatchTransferOpen(false)
+    setBatchOwner(null)
+    setExportModalOpen(false)
+    setClaimOpen(false)
+    setPage(1)
+  }, [isDistributor, keyword, level, scope, activity, stage, currentUser?.id])
   const stageDistQuery = useQuery({
     queryKey: ['customer-stage-distribution', filters, currentUser?.id],
     queryFn: () => listStageDistribution(filters),
-    enabled: view === 'list',
   })
   const selectStage = (next?: string) => {
     setStage(next === stage ? undefined : next)
@@ -228,16 +233,15 @@ export default function CustomerListPage() {
   // 逐行重复「企业微信」来源没有信息量，行内不再显示，其他来源仍保留。
   // 单独取 total：page_size=1 不会把几千条客户拉回前端；数量跟随当前数据范围。
   const unknownContactQuery = useQuery({
-    queryKey: ['customers', 'unknown-contact', { scope, userId: currentUser?.id }],
+    queryKey: ['customers', 'unknown-contact', { scope, isDistributor, userId: currentUser?.id }],
     queryFn: () =>
       listCustomers({
-        activity: 'unknown_contact',
+        activity: 'unknown_contact', is_distributor: isDistributor,
         page: 1,
         page_size: 1,
         mine: scope === 'mine' ? true : undefined,
         pool_status: scope === 'pool' ? 'public' : undefined,
       }),
-    enabled: view === 'list',
   })
   const unknownContactCount = unknownContactQuery.data?.total ?? 0
 
@@ -520,32 +524,25 @@ export default function CustomerListPage() {
 
   return (
     <div className="page-container">
-      {claimOpen && <ShipmentClaimQueue initial={{kind:'customer'}} onClose={() => setClaimOpen(false)} />}
-      <PageHeader title="客户中心" subtitle="客户、联系人与归属都在这里统一管理" />
+      {claimOpen && <ShipmentClaimQueue initial={{kind:'customer', channel: isDistributor ? 'supply' : 'offline'}} onClose={() => setClaimOpen(false)} />}
+      <PageHeader title="客户中心" subtitle={isDistributor ? '按聚水潭分销商编号归档，同名未关联订单请核对后认领' : '管理客户档案、联系人与跟进记录'} />
 
       <SectionCard>
-        {canPoolReview && (
-          <Tabs
-            type="line"
-            activeKey={view}
-            onChange={(key) => setSearchParams((previous) => {
+        <Tabs type="line" activeKey={isDistributor ? 'distribution' : 'ordinary'}
+          tabList={[{ tab: '普通客户', itemKey: 'ordinary' }, { tab: '分销客户', itemKey: 'distribution' }]}
+          onChange={key => {
+            setPage(1)
+            setSelectedIds([])
+            setSelectedNames({})
+            setSearchParams(previous => {
               const next = new URLSearchParams(previous)
-              if (key === 'review') next.set('tab', 'review')
+              if (key === 'distribution') next.set('tab', key)
               else next.delete('tab')
               return next
-            })}
-            tabList={[
-              { tab: '客户列表', itemKey: 'list' },
-              { tab: '回收复核', itemKey: 'review' },
-            ]}
-          />
-        )}
-        {view === 'review' ? (
-          <div style={{ marginTop: 16 }}>
-            <PoolRecyclePanel />
-          </div>
-        ) : (
-        <div className="customer-list-body" style={canPoolReview ? { marginTop: 16 } : undefined}>
+            })
+          }}
+        />
+        <div className="customer-list-body" style={{ marginTop: 16 }}>
         {unknownContactCount > 0 && (
           <div
             style={{
@@ -564,7 +561,7 @@ export default function CustomerListPage() {
           >
             <span>
               有 <strong style={{ color: 'var(--crm-text)' }}>{unknownContactCount}</strong>{' '}
-              位历史导入客户没有联系时间（待补核），不参与自动回收；补录真实跟进后自动恢复
+              位历史导入客户没有联系时间，请补录真实跟进时间
             </span>
             <button
               type="button"
@@ -579,13 +576,13 @@ export default function CustomerListPage() {
             </button>
           </div>
         )}
-        <div className="toolbar customer-list-toolbar">
+        <div className="toolbar customer-list-toolbar customer-channel-tools">
           <Input
             placeholder="搜索客户名称 / 简称 / 店铺名 / 联系人 / 联系方式"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={handleSearch}
-            style={{ width: 260 }}
+            style={{ width: 'min(100%, 320px)' }}
             showClear
           />
           <Select
@@ -612,7 +609,7 @@ export default function CustomerListPage() {
           <Button type="primary" theme="outline" onClick={handleSearch}>查询</Button>
           <div style={{ flex: 1 }} />
           {can('order:view') && (can('customer:update') || can('customer:assign')) &&
-            <Button onClick={() => setClaimOpen(true)}>关联历史订单</Button>}
+            <Button onClick={() => setClaimOpen(true)}>{isDistributor ? '认领分销订单' : '关联历史订单'}</Button>}
           {/* 导出独立授权；提示统一由 GuardedButton 渲染，整行显示在按钮下方。 */}
           <GuardedButton
             type="tertiary"
@@ -623,12 +620,12 @@ export default function CustomerListPage() {
           >
             导出
           </GuardedButton>
-          <Button type="primary"
+          {!isDistributor && <Button type="primary"
             theme="solid"
             onClick={() => setModalVisible(true)}
           >
             新建客户
-          </Button>
+          </Button>}
         </div>
 
         {activity === 'unknown_contact' && (
@@ -724,7 +721,7 @@ export default function CustomerListPage() {
           // 「操作」被切一半（2026-11-16 全站表格扫描抓到）。
           // 改成跟容器走：列多时按比例压缩，宁可略微挤一点也不横滚。
           scroll={{ x: '100%' }}
-          empty={emptyText(query, '没有符合条件的客户', '请调整筛选条件或新建客户')}
+          empty={emptyText(query, '没有符合条件的客户', '请调整筛选条件')}
           rowSelection={can('customer:update') || can('customer:assign') ? {
             selectedRowKeys: selectedIds,
             onChange: (keys) => {
@@ -750,7 +747,6 @@ export default function CustomerListPage() {
           }}
         />
         </div>
-        )}
       </SectionCard>
 
       <Modal

@@ -1,7 +1,7 @@
 """系统设置与业务规则接口。"""
 
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -169,11 +169,9 @@ async def upsert_setting(
       权限类必须真实存在；
     - **审计记下修改前后值**（追加口径 1 要求"保存修改人、修改时间及修改前后值"）：
       此前只记 after，"这个参数被谁从多少改到了多少"查不出来；
-    - **改天数会连带重算还没结案的候选**（主人 2026-10-06 定的口径）：
-      改「预告期 / 暂缓期」时，把所有 `pending` / `deferred` 的候选按新天数
-      重算到期时间（已结案的不动）。原设计是"只影响新候选"，本次按要求
-      改成一起重算，免得库里同时跑着两套天数。重算了几条一并记进审计。
     """
+    if payload.key.startswith("pool_recycle_"):
+        reject_retired_recycle()
     merge_fields = payload.key in ("hard_floor", "export", "dedup_scoring", "notification_retry")
     # B23-05：所有 key 都对配置行加锁，串行化"读-改-写"，防并发丢更新（含 approval_levels）。
     stmt = select(SystemSetting).where(SystemSetting.key == payload.key).with_for_update()
@@ -245,6 +243,10 @@ async def upsert_setting(
     return ok(serialize_setting(row), message)
 
 
+def reject_retired_recycle() -> None:
+    raise HTTPException(status_code=410, detail="客户回收功能已关闭")
+
+
 @router.get("/public-pool/rules")
 async def list_pool_rules(
     _: CurrentUser = Depends(require_permission("customer:view", "settings:manage")),
@@ -266,7 +268,7 @@ async def _reject_pool_rule_conflict(session: AsyncSession, *, level: str, rule_
                        f"该客户等级已有启用的 {conflict.days} 天回收规则（编号 {conflict.id}），请修改现有规则或先停用它。", 409)
 
 
-@router.post("/public-pool/rules")
+@router.post("/public-pool/rules", dependencies=[Depends(reject_retired_recycle)])
 async def create_pool_rule(
     payload: PublicPoolRuleInput,
     request: Request,
@@ -292,7 +294,7 @@ async def create_pool_rule(
     return ok(serialize_pool_rule(row), "规则已创建")
 
 
-@router.patch("/public-pool/rules/{rule_id}")
+@router.patch("/public-pool/rules/{rule_id}", dependencies=[Depends(reject_retired_recycle)])
 async def update_pool_rule(
     rule_id: int,
     payload: PublicPoolRuleUpdate,
@@ -325,7 +327,7 @@ async def update_pool_rule(
     return ok(serialize_pool_rule(row), "已保存")
 
 
-@router.post("/public-pool/run-recycle")
+@router.post("/public-pool/run-recycle", dependencies=[Depends(reject_retired_recycle)])
 async def run_recycle(
     user: CurrentUser = Depends(require_permission("settings:manage")),
     session: AsyncSession = Depends(get_db),
@@ -388,7 +390,7 @@ class BatchCandidateDecision(CandidateDecision):
     candidate_ids: list[int] = Field(min_length=1, max_length=200)
 
 
-@router.post("/public-pool/recycle-candidates/{candidate_id}/decide")
+@router.post("/public-pool/recycle-candidates/{candidate_id}/decide", dependencies=[Depends(reject_retired_recycle)])
 async def decide_recycle_candidate(
     candidate_id: int,
     payload: CandidateDecision,
@@ -422,7 +424,7 @@ async def decide_recycle_candidate(
     return ok(result, f"已{result['status_label']}")
 
 
-@router.post("/public-pool/recycle-candidates/batch-decide")
+@router.post("/public-pool/recycle-candidates/batch-decide", dependencies=[Depends(reject_retired_recycle)])
 async def batch_decide_recycle_candidates(
     payload: BatchCandidateDecision,
     request: Request,
@@ -480,7 +482,7 @@ class CandidateRestore(BaseModel):
     note: str | None = Field(default=None, max_length=255)
 
 
-@router.post("/public-pool/recycle-candidates/{candidate_id}/restore")
+@router.post("/public-pool/recycle-candidates/{candidate_id}/restore", dependencies=[Depends(reject_retired_recycle)])
 async def restore_recycle_candidate(
     candidate_id: int,
     payload: CandidateRestore,
@@ -1107,15 +1109,15 @@ async def save_unrated_rules(
     user: CurrentUser = Depends(require_permission("settings:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """未配置就不开启；管理员显式保存后才建立未分级专用规则。"""
+    """只保存未分级跟进提醒。"""
+    if payload.recycle_enabled or payload.recycle_days is not None:
+        reject_retired_recycle()
     await svc.lock_task_scan(session)
     pool = (await session.execute(select(PublicPoolRule).where(PublicPoolRule.level == "UNRATED")
                 .order_by(PublicPoolRule.enabled.desc(), PublicPoolRule.id).limit(1)
                 .with_for_update().execution_options(populate_existing=True))).scalars().first()
     task = (await session.execute(select(TaskRule).where(TaskRule.code == "customer_unrated_silent")
                 .with_for_update().execution_options(populate_existing=True))).scalars().first()
-    if payload.recycle_enabled:
-        await _reject_pool_rule_conflict(session, level="UNRATED", rule_id=pool.id if pool else None)
     reminder_action = {"title": "未分级客户久未联系，请跟进并了解客户后评级", "type": "followup"}
     if payload.reminder_enabled:
         await svc.reject_duplicate_task_rule(session, TaskRule(
@@ -1123,19 +1125,6 @@ async def save_unrated_rules(
             trigger_config={"levels": ["UNRATED"]},
             action_config=reminder_action,
         ))
-    if pool is not None or payload.recycle_days is not None:
-        before = serialize_pool_rule(pool) if pool else None
-        if pool is None:
-            pool = PublicPoolRule(level="UNRATED", days=payload.recycle_days,
-                                  enabled=False, remark="未分级客户独立回收规则")
-            session.add(pool)
-        if payload.recycle_days is not None:
-            pool.days = payload.recycle_days
-        pool.enabled = payload.recycle_enabled
-        await session.flush()
-        await write_audit(session, operator_id=user.id, action="update" if before else "create",
-                          business_type="public_pool_rule", business_id=pool.id, before=before,
-                          after=serialize_pool_rule(pool), ip=client_ip(request))
     if task is not None or payload.reminder_days is not None:
         before = serialize_task_rule(task) if task else None
         if task is None:

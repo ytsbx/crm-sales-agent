@@ -1,8 +1,5 @@
 """进程内定时任务调度器（APScheduler AsyncIOScheduler）。
 
-背景：公海回收（run_public_pool_recycle）与自动任务规则（run_auto_tasks）
-的执行引擎早就有，但只有设置页的手动按钮能触发——没人点就永远不跑，
-配了的规则形同虚设。这里把"手点按钮"换成"每天到点自动点"。
 
 设计取舍：
 - 用 AsyncIOScheduler 把任务挂到应用自己的事件循环上，任务里直接用
@@ -28,28 +25,6 @@ from app.modules.settings import service as settings_service
 logger = logging.getLogger("crm.scheduler")
 
 scheduler = AsyncIOScheduler(timezone="Asia/Shanghai")
-
-
-async def run_public_pool_recycle_job() -> None:
-    """每天定时：按公海回收规则生成**回收预告**（不直接回收，返工单 6.3）。
-
-    老实现是扫到就直接清空负责人，不可逆。现在只提名，
-    等主管在「回收待复核」里批了才真的回收 —— 而且批准时还会再检查一遍
-    这期间有没有新的履约事项。
-
-    ⚠️ 防重入在 `run_public_pool_recycle` 内靠 `lock_recycle_scan`（B23-P1）：
-    同一进程/多实例两个回收扫描同时跑会互相抢连接、也可能重复提名
-    （虽然有唯一索引兜底），手动与定时共用同一把锁。
-    """
-    async with SessionLocal() as session:
-        result = await settings_service.run_public_pool_recycle(
-            session, operator_id=None, source="SCHEDULER"
-        )
-    logger.info(
-        "定时公海回收扫描完成：提名 %s 个待复核（履约中豁免 %s 个）",
-        result.get("nominated_count"),
-        result.get("protected_count"),
-    )
 
 
 async def run_auto_tasks_job() -> None:
@@ -332,17 +307,6 @@ def start_scheduler() -> None:
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)
         return
 
-    scheduler.add_job(
-        run_public_pool_recycle_job,
-        "cron",
-        hour=settings.scheduler_recycle_hour,
-        minute=0,
-        id="public_pool_recycle",
-        name="公海回收（每日）",
-        max_instances=1,
-        coalesce=True,
-        misfire_grace_time=3600,
-    )
     from app.modules.analytics.planning_jobs import run_weekly_plans
     scheduler.add_job(run_weekly_plans, "cron", day_of_week="mon", hour=7, minute=20,
                       id="sales_week_plan_drafts", name="销售周计划草稿（待主管确认）",
@@ -394,10 +358,9 @@ def start_scheduler() -> None:
     _register_oa_template_watch_job()
     scheduler.start()
     logger.info(
-        "定时任务调度已启动：公海回收每天 %02d:00、自动任务规则每天 %02d:10、"
+        "定时任务调度已启动：自动任务规则每天 %02d:10、"
         "跟单逾期提醒每天 %02d:20、通知失败重投每 %s 分钟、"
         "通知日报每天 %02d:%02d（Asia/Shanghai）",
-        settings.scheduler_recycle_hour,
         settings.scheduler_task_rules_hour,
         settings.scheduler_task_rules_hour,
         settings.scheduler_retry_minutes,

@@ -71,6 +71,7 @@ async def list_customers(
     owner_id: int | None = None,
     mine: bool = False,
     pool_status: str | None = None,
+    is_distributor: bool | None = None,
     activity: str | None = None,
     stage: CustomerStage | None = None,
     page: int = Query(1, ge=1),
@@ -84,7 +85,7 @@ async def list_customers(
     active_cutoff = now - timedelta(days=active_days)
     stale_cutoff = now - timedelta(days=stale_days)
     stmt = await svc.filtered_customers(
-        session, user, keyword=keyword, level=level, status=status, source=source,
+        session, user, is_distributor=is_distributor, keyword=keyword, level=level, status=status, source=source,
         owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
         stale_before=stale_cutoff, stage=stage,
     )
@@ -148,13 +149,14 @@ async def customers_stage_distribution(
     owner_id: int | None = None,
     mine: bool = False,
     pool_status: str | None = None,
+    is_distributor: bool | None = None,
     activity: str | None = None,
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
 ):
     """六阶段分布：当前数据范围内各阶段客户数（了解/报价/打样/首单/返单/稳定复购）。"""
     stmt = await svc.filtered_customers(
-        session, user, keyword=keyword, level=level, status=status, source=source,
+        session, user, is_distributor=is_distributor, keyword=keyword, level=level, status=status, source=source,
         owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
     )
     ids = list(await session.scalars(stmt.with_only_columns(Customer.id).order_by(None)))
@@ -290,7 +292,7 @@ async def get_customer(
 
     contact_full = await can_view_full_contact(session, user, customer_id=customer.id)
     historical_orders = await stages.historical_order_counts_map(session, [customer.id])
-    return ok(
+    return ok(dict(
         svc.serialize_customer(
             customer,
             contact_count=counts.get(customer.id, 0),
@@ -299,8 +301,9 @@ async def get_customer(
             followers=follower_map.get(customer.id, []),
             display_name=remark_names.get(customer.id),
             contact_full=contact_full,
-        )
-    )
+        ),
+        channels=await svc.channel_flags(session, customer.id),
+    ))
 
 
 @router.patch("/customers/{customer_id}")
