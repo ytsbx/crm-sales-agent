@@ -39,3 +39,30 @@
   .quote-new-line.is-custom > div:first-child { grid-column: 1 / -1; }
   .quote-new-line.is-custom > .quote-new-remove { grid-area: 2 / 2; justify-self: end; }
 }
+
+/* 商品选择独占一行，长名称和编码在下方的价格卡中完整展示。 */
+.quote-new-line.is-stock { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.quote-new-line.is-stock > div:first-child { grid-column: 1 / -1; }
+.quote-new-line.is-stock > .quote-new-remove { grid-area: 2 / 3; }
+.quote-new-line.is-stock > .qie-product-preview { grid-row: 3; min-width: 0; }
+.quote-new-line.is-stock .semi-select-selection,
+.quote-new-line.is-stock .semi-select-content-wrapper,
+.quote-new-line.is-stock .semi-select-selection-text,
+.quote-new-line.is-stock .qie-reference-prices {
+  min-width: 0 !important;
+  max-width: 100%;
+}
+.quote-new-line.is-stock .semi-select-content-wrapper {
+  flex: 1 1 0% !important;
+  overflow: hidden;
+}
+.quote-new-line.is-stock .semi-select-arrow { flex: none; }
+.quote-new-line.is-stock .crm-product-choice { display: flex; overflow: hidden; }
+.quote-new-line.is-stock .crm-choice-copy { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote-selected-product {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  color: var(--semi-color-text-0);
+}
