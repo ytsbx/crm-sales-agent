@@ -377,7 +377,9 @@ async def run(start, end, limit):
                 queue.append((channel, list(map(int, targets))))
             for channel, targets, captured, rows in completed:
                 valid, retry = partition(channel, targets, rows, reasons)
-                queue.extend(retry)
+                # 仅优先处理严格缩小的子批，漏单组先查。网络错误仍排队尾。
+                enqueue = queue.extendleft if rows else queue.extend
+                enqueue(retry)
                 if valid:
                     saved[channel] += await archive(factory, save_evidence, channel, targets,
                                                     valid, captured, reasons)

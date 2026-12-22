@@ -143,7 +143,9 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
                     except ValueError:
                         parts=split(batch, rows)
                         if parts:
-                            queue.extend((sample,p,0) for p in parts)
+                            # 子批严格缩小，先复查漏单，避免在时限前排不到。
+                            enqueue = queue.extendleft if rows else queue.extend
+                            enqueue((sample,p,0) for p in parts)
                         elif retry<1:
                             queue.append((sample,retry_window(batch,samples if sample else supply),retry+1))
                         else:

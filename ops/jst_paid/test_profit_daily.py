@@ -139,3 +139,29 @@ async def test_load_pause_releases_browser_and_retries_same_batch(tmp_path, monk
     with pytest.raises(RuntimeError, match='内存上限'):
         await daily.process(None, targets, {})
     assert spawn.await_count == 2
+
+
+@pytest.mark.anyio
+async def test_missing_order_rechecked_before_next_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(daily, 'RETRY_DIR', tmp_path)
+    monkeypatch.setattr(daily, 'check_capacity', lambda **kw: None)
+    monkeypatch.setattr(daily.asyncio, 'create_subprocess_exec', AsyncMock())
+    monkeypatch.setattr(daily.asyncio, 'sleep', AsyncMock())
+    monkeypatch.setattr(daily.pb, 'close', AsyncMock())
+    seen = []
+
+    async def read(browser, batch):
+        ids = [row['oid'] for row in batch['orders']]
+        seen.append(ids)
+        return [{'oid': oid} for oid in (ids[:-1] if len(seen) == 1 else ids)]
+
+    async def store(factory, items, sample, batch, rows, captured):
+        if len(rows) != len(batch['orders']):
+            raise ValueError('incomplete')
+        return {row['oid'] for row in rows}
+
+    monkeypatch.setattr(daily.pb, 'read', read)
+    monkeypatch.setattr(daily, 'store', store)
+    targets = {str(i): (1, 'a', f'YT{i}', date(2026, 11, 1)) for i in range(1, 27)}
+    assert await daily.process(None, targets, {}) == set()
+    assert seen == [list(targets)[:25], ['25'], list(targets)[:24], ['26']]
