@@ -68,7 +68,10 @@ async def upload(request: Request, file: UploadFile, sku_ids: list[int] = Form(.
         raise AppError(ErrorCode.PARAM_ERROR, f"单个视频不能超过 {limit} MB", 422)
     head = await file.read(32)
     await file.seek(0)
-    if (kind not in TYPES or not 1 <= len(ids) <= 100 or ext not in VIDEO
+    kind = kind.strip()
+    if not kind or len(kind) > 40 or kind in {"全部", "全部视频类型"} or not kind.isprintable():
+        raise AppError(ErrorCode.PARAM_ERROR, "请填写有效的视频类型，最多 40 个字", 422)
+    if (not 1 <= len(ids) <= 100 or ext not in VIDEO
             or (head[:4] != bytes.fromhex("1a45dfa3") if ext == ".webm" else head[4:8] != b"ftyp")):
         raise AppError(ErrorCode.PARAM_ERROR, "请核对规格、视频类型和文件格式", 422)
     poster = await run_in_threadpool(jpeg, await cover.read(1024 * 1024)) if cover else None
@@ -91,7 +94,7 @@ async def upload(request: Request, file: UploadFile, sku_ids: list[int] = Form(.
                             checksum=checksum, uploaded_by=user.id)
         db.add(record)
         await db.flush()
-        record.file_name = f"{label}_{clean(name)}_{kind}_{record.id}{ext}"
+        record.file_name = f"{label}_{clean(name)}_{clean(kind) or '视频'}_{record.id}{ext}"
         if poster:
             await run_in_threadpool(storage.save_video_cover, key, poster)
         for sku_id in ids:
@@ -120,10 +123,17 @@ def shared_videos():
                    (Binding.sku_id == 0) | (Sku.id.is_not(None) & Sku.deleted_at.is_(None))))
 
 
+def native_kind():
+    # Generic file attachment remarks are not video tags.
+    return case((BusinessFile.category == "product_video",
+                 func.coalesce(func.nullif(BusinessFile.remark, ""), "其他")),
+                (BusinessFile.remark.in_(TYPES), BusinessFile.remark), else_="其他")
+
+
 def shared_kind():
     return case((Category.name == '安装视频', '安装教程'),
                 (Category.name == '产品视频', '产品展示'),
-                (Category.name.in_(TYPES), Category.name), else_='其他')
+                else_=Category.name)
 
 
 @router.get("")
@@ -133,14 +143,16 @@ async def listing(keyword: str = "", category: str = "", kind: str = "", product
     ensure_permission(user, "product:view")
     native = links().with_only_columns(FileRecord.id.label("key"), FileRecord.created_at.label("stamp"))
     shared = shared_videos().with_only_columns((-Edition.id).label("key"), Edition.created_at.label("stamp"))
+    type_names = links().with_only_columns(native_kind()).union(
+        shared_videos().with_only_columns(shared_kind()))
+    kinds = [*TYPES, *sorted(set((await db.execute(type_names)).scalars()) - set(TYPES))]
     conditions = []
     if product_id:
         conditions.append(Product.id == product_id)
     if category:
         conditions.append(Product.product_category_code == category)
     if kind:
-        native = native.where(BusinessFile.remark == kind if kind != "其他" else
-                              (BusinessFile.remark.is_(None) | BusinessFile.remark.not_in(TYPES[:-1])))
+        native = native.where(native_kind() == kind)
         shared = shared.where(shared_kind() == kind)
     if keyword.strip():
         term = "%" + keyword.strip() + "%"
@@ -153,14 +165,14 @@ async def listing(keyword: str = "", category: str = "", kind: str = "", product
                                  .offset((page - 1)*12).limit(12))).scalars())
     rows = await db.execute(links().where(FileRecord.id.in_(ids))
         .outerjoin(User, User.id == FileRecord.uploaded_by)
-        .with_only_columns(FileRecord, BusinessFile, Sku, User.name)
+        .with_only_columns(FileRecord, BusinessFile, Sku, User.name, Product.name, native_kind())
         .order_by(FileRecord.id.desc(), BusinessFile.id))
     items = {}
-    for f, link, sku, uploader in rows:
+    for f, link, sku, uploader, product_name, label in rows:
         item = items.setdefault(f.id, dict(id=f.id, name=f.file_name, size=f.size,
-            kind=link.remark if link.remark in TYPES else "其他", uploader=uploader,
+            kind=label, uploader=uploader,
             created_at=f.created_at, skus=[], cover=link.category == "product_video"))
-        item["skus"].append(dict(id=sku.id, code=sku.crm_code, name=sku.name, product_id=sku.product_id))
+        item["skus"].append(dict(id=sku.id, code=sku.crm_code, name=sku.name, product_name=product_name, product_id=sku.product_id))
     shared_rows = await db.execute(shared_videos().where((-Edition.id).in_(ids))
         .outerjoin(User, User.id == Edition.uploaded_by)
         .with_only_columns(Edition, Material.title, Product, Sku, User.name, shared_kind())
@@ -170,8 +182,8 @@ async def listing(keyword: str = "", category: str = "", kind: str = "", product
             material=e.material_id, version=e.version, size=e.size, kind=label, uploader=uploader,
             created_at=e.created_at, skus=[], cover=False))
         item["skus"].append(dict(id=sku.id if sku else -product.id, product_id=product.id,
-            code=sku.crm_code if sku else product.name + "（整个款式）", name=sku.name if sku else product.name))
-    return ok(dict(items=[items[i] for i in ids if i in items], total=total, limit=min(200, settings.max_upload_mb)))
+            product_name=product.name, code=sku.crm_code if sku else product.name + "（整个款式）", name=sku.name if sku else product.name))
+    return ok(dict(kinds=kinds, items=[items[i] for i in ids if i in items], total=total, limit=min(200, settings.max_upload_mb)))
 
 
 @router.get("/{file_id}/cover")

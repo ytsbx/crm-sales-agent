@@ -54,6 +54,7 @@ async def test_assets(catalog, tmp_path, monkeypatch):
         assert db.query(FileRecord).count() == 1 and db.query(BusinessFile).count() == 2
         result = (await client.get(url,params={'product_id':p.id,'category':'tub','keyword':'A2','kind':'产品展示'})).json()['data']
         assert result['limit'] == 200 and result['total'] == 1 and len(result['items'][0]['skus']) == 2
+        assert {s['product_name'] for s in result['items'][0]['skus']} == {'浴桶'}
         assert (await client.get(url+'?category=none')).json()['data']['total'] == 0
         assert (await client.get(f'{url}/{fid}/cover')).content.startswith(b'\xff\xd8')
         assert (await client.post(url+'/download',json=[fid,99])).status_code == 404
@@ -76,6 +77,7 @@ async def test_assets(catalog, tmp_path, monkeypatch):
         match = (await client.get(url, params=dict(keyword='A1', product_id=p.id, kind='安装教程'))).json()['data']
         assert match['total'] == 1
         video = match['items'][0]
+        assert video['skus'][0]['product_name'] == '浴桶'
         assert video['id'] < 0 and video['skus'][0]['code'] == 'A1'
         assert (await client.get(f"/library/shared/{video['material']}/versions/1")).content == raw
         archive = await client.post(url+'/download',json=[fid,video['id']])
@@ -88,6 +90,14 @@ async def test_assets(catalog, tmp_path, monkeypatch):
         db.commit()
         assert (await client.get(url)).json()['data']['total'] == 1
         assert (await client.post(url+'/download',json=[video['id']])).status_code == 404
+        monkeypatch.setattr(storage, 'save_upload', save)
+        for invalid in ('  ', '全部视频类型', '长'*41):
+            assert (await client.post(url,files=files,data=dict(data, kind=invalid))).status_code == 422
+        assert (await client.post(url,files=files,data=dict(data, kind=' 开箱演示 '))).status_code == 200
+        custom = (await client.get(url, params={'kind':'开箱演示'})).json()['data']
+        assert custom['total'] == 1 and custom['kinds'].count('开箱演示') == 1
+        assert custom['items'][0]['kind'] == '开箱演示'
+        assert (await client.get(url, params={'kind':'其他'})).json()['data']['total'] == 0
         perms.remove('product:view')
         assert (await client.get(url)).status_code == 403
         assert (await client.post(url+'/download',json=[fid])).status_code == 403
