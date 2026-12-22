@@ -329,7 +329,7 @@ async def test_jst_missing_photo(catalog, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, 'file_root', str(tmp_path))
     monkeypatch.setattr(settings, 'jst_product_sync_enabled', True)
     db, session = catalog
-    p = Product(name='成品', jst_style_code='A')
+    p = Product(name='成品', jst_style_code='A', source_image_url='https://example.org/style.jpg')
     db.add(p)
     db.flush()
     sku = Sku(product_id=p.id, sku_code='012', jst_id='42', name='成品')
@@ -373,7 +373,11 @@ def test_photo_bridge():
     assert transfer(c,'01','A','12',url) == 'occupied'
     c._signed_request.assert_not_called()
     c.query_sku.side_effect = [dict(datas=[item]), dict(datas=[dict(item, pic=url)])]
-    c.query_mall_items.return_value = dict(datas=[dict(i_id='A', name='X', skus=[item])])
+    master = dict(i_id='A', name='系列', pic='公共图')
+    c.query_mall_items.side_effect = [
+        dict(datas=[dict(master, skus=[item])]),
+        dict(datas=[dict(master, skus=[dict(item, pic=url)])]),
+    ]
     c._signed_request.return_value = dict(datas=[dict(is_success=True,sku_id='01')])
     assert transfer(c,'01','A','12',url) == 'confirmed'
     c._signed_request.assert_called_once_with('POST','jushuitan.itemsku.upload',
@@ -513,3 +517,25 @@ async def test_product_card_history_scope_and_redaction(catalog):
         assert (await client.get(path, params={'sku_id': foreign.id})).status_code == 404
         app.dependency_overrides[get_current_user] = lambda: make_user(1)
         assert (await client.get(path)).status_code == 403
+
+
+def test_local_display_upload_closed_without_affecting_other_attachments():
+    from app.core.errors import AppError
+    from app.modules.file.router import _attachment_category
+    with pytest.raises(AppError, match='聚水潭'):
+        _attachment_category('sku', 'sku_display')
+    assert _attachment_category('sku', 'packaging_photo') == 'packaging_photo'
+
+
+@pytest.mark.parametrize('extra,expected', [({'pic': 'old'}, 'occupied'), ({'name': '其他'}, 'blocked'),
+                                            ({'i_id': 'B'}, 'blocked'), ({'sku_id': '02'}, 'blocked')])
+def test_photo_rechecks_exact_child(extra, expected):
+    from app.modules.product.jst_photo import transfer
+    from unittest.mock import Mock
+    client = Mock()
+    item = dict(sku_id='01', i_id='A', autoid=12, name='X')
+    client.query_sku.return_value = dict(datas=[item])
+    client.query_mall_items.return_value = dict(datas=[dict(i_id='A', skus=[dict(item, **extra)])])
+    url = 'https://crm.mandla.cn/api/v1/sku-photos/' + 'a'*64 + '.jpg'
+    assert transfer(client, '01', 'A', '12', url) == expected
+    client._signed_request.assert_not_called()

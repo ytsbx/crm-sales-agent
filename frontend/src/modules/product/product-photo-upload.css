@@ -1,0 +1,15 @@
+.product-photo-upload { display: grid; gap: 16px; margin: 12px 0 4px; }
+.product-photo-picker {
+  width: 100%; min-height: 188px; padding: 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: var(--semi-color-primary-light-default);
+  border: 1px dashed var(--semi-color-primary-light-active); border-radius: 12px;
+  color: var(--semi-color-primary); font: inherit; cursor: pointer;
+}
+.product-photo-picker:hover { border-color: var(--semi-color-primary); }
+.product-photo-picker img { max-width: 100%; height: 26vh; object-fit: contain; border-radius: 8px; }
+.product-photo-picker strong { color: var(--semi-color-text-0); }
+.product-photo-picker span, .product-photo-submit span { color: var(--semi-color-text-2); font-size: 13px; }
+.product-photo-submit { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.product-photo-submit button { flex-shrink: 0; }
+.product-photo-upload [role=alert] { color: var(--semi-color-danger); }

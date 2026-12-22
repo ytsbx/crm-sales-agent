@@ -34,6 +34,8 @@ router = APIRouter(tags=["File"])
 
 
 def _attachment_category(business_type: str | None, category: str | None) -> str | None:
+    if business_type == "sku" and category == "sku_display":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请从产品中心上传商品图并同步到聚水潭", 409)
     # 兼容已发布的回签弹窗。上传完成时文件还没有正式登记。
     if business_type == "contract" and category == "signed":
         return CONTRACT_PENDING_SIGNATURE

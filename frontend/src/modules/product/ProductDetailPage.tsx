@@ -1,3 +1,4 @@
+import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhotoUpload'
 import ProductSourceTip from './ProductSourceTip'
 import { skuCodeLabel } from './skuCodeLabel'
 import SkuPackingEditor from './SkuPackingEditor'
@@ -41,6 +42,7 @@ export default function ProductDetailPage() {
   const requestedTab = searchParams.get('tab')
   const { can } = usePermissions()
 
+  const canUploadPhoto = usePhotoAccess()
   const [imageSku, setImageSku] = useState<Sku | null>(null)
   const [packingSku, setPackingSku] = useState<Sku | null>(null)
   const [remarkSku, setRemarkSku] = useState<Sku | null>(null)
@@ -176,7 +178,7 @@ export default function ProductDetailPage() {
       width: 72,
       render: (_: unknown, record: SkuWithWarehouses) => {
         const local = skuImages[record.id]?.filter(r => r.category === 'sku_display')
-        if (local?.length) return <SkuImageCell images={local} onClick={() => setImageSku(record)} />
+        if (!record.source_image_url && local?.length) return <SkuImageCell images={local} onClick={() => setImageSku(record)} />
         const image = record.source_image_url
         return image ? (
           <button type="button" className="crm-text-action sku-image-preview" onClick={() => setImageSku(record)} aria-label="查看产品图片">
@@ -185,6 +187,7 @@ export default function ProductDetailPage() {
           </button>
         ) : (
           <SkuImageCell
+            canWrite={canUploadPhoto && acceptsPhoto(record, product.jst_style_code)}
             images={skuImages[record.id]?.filter(r => r.category === 'real_photo') ?? []}
             onClick={() => setImageSku(record)}
           />
@@ -393,19 +396,19 @@ export default function ProductDetailPage() {
       {/* SKU 图片弹窗：产品挂主图/系列图，SKU 挂各型号实拍图（2026-10-10 主人拍板 B）。
           SKU 行可能很多，所以这一级用弹窗而不是常驻区块。 */}
       <Modal
-        title={imageSku ? `图片：${skuCodeLabel(imageSku)}` : '图片'}
+        title={imageSku ? `${skuCodeLabel(imageSku)} · ${imageSku.name || "商品图片"}` : '图片'}
         visible={imageSku !== null}
         onCancel={() => setImageSku(null)}
         footer={null}
-        width={900}
-        bodyStyle={{ padding: 16 }}
+        width="min(620px, 94vw)"
+        bodyStyle={{ padding: 16, maxHeight: '70vh', overflow: 'auto' }}
       >
         {imageSku && (
           <>
-            {can('file:view') && <>
-              <h3>CRM 展示图</h3>
-              <ImageGallery businessType="sku" businessId={imageSku.id} category="sku_display" />
-            </>}
+            {canUploadPhoto && acceptsPhoto(imageSku, product.jst_style_code) &&
+              <ProductPhotoUpload key={imageSku.id} sku={imageSku} close={() => setImageSku(null)} />}
+            {skuImages[imageSku.id]?.some(r => r.category === 'sku_display') &&
+              <ImageGallery businessType="sku" businessId={imageSku.id} category="sku_display" readOnly />}
             <h3>产品实拍图</h3>
             <ImageGallery
               businessType="sku"

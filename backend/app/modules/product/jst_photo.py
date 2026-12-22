@@ -21,11 +21,25 @@ def transfer(client, code, style, identity, url):
     item = read()
     if item.get('pic_big') or item.get('pic'):
         return 'occupied'
-    master, = client.query_mall_items(page_no=1, page_size=50, i_ids=[style])['datas']
-    if (master['i_id'] != style or master['name'] != item['name']
-            or master.get('pic') or not any(s['sku_id'] == code and not s.get('pic')
-                and not s.get('pic_big') for s in master['skus'])):
+    # 款式名和公共图属于整个系列，只核对款式下的目标规格。
+    def read_style():
+        result = client.query_mall_items(page_no=1, page_size=50, i_ids=[style])
+        if result.get('has_next') or len(result['datas']) != 1:
+            return None, None
+        master = result['datas'][0]
+        children = [s for s in master['skus'] if s.get('sku_id') == code]
+        if master['i_id'] != style or len(children) != 1:
+            return None, None
+        child = children[0]
+        if child.get('i_id') != style or child.get('name') != item['name']:
+            return None, None
+        return master, child
+
+    master, child = read_style()
+    if not child:
         return 'blocked'
+    if child.get('pic') or child.get('pic_big'):
+        return 'occupied'
     payload = dict(sku_id=code, i_id=style, name=item['name'], sku_pic=url)
     response = client._signed_request('POST', 'jushuitan.itemsku.upload',
                                       {'items': [payload]}, log_to_db=False)
@@ -36,7 +50,11 @@ def transfer(client, code, style, identity, url):
         time.sleep(delay)
         current = read()
         if (current.get('pic_big') or current.get('pic')) == url:
-            return 'confirmed'
+            latest, updated = read_style()
+            if (updated and current['name'] == item['name']
+                    and (updated.get('pic_big') or updated.get('pic')) == url
+                    and all(master.get(k) == latest.get(k) for k in ('pic', 'pic_big', 'name'))):
+                return 'confirmed'
     return 'unknown'
 
 

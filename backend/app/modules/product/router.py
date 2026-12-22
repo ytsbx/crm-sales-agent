@@ -1606,9 +1606,8 @@ async def add_jst_photo(sku_id: int, file: UploadFile, request: Request, code: s
     if not locked:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
     sku, product = locked
-    if (sku.deleted_at or product.deleted_at or sku.sku_code != code or not sku.jst_id
-            or sku.jst_bundle_code or not product.jst_style_code or sku.source_image_url
-            or product.source_image_url):
+    if (sku.deleted_at or product.deleted_at or sku.sku_code != code or not sku.crm_code or not sku.jst_id
+            or sku.jst_bundle_code or not product.jst_style_code or sku.source_image_url):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "仅支持补充聚水潭无图的普通 SKU，请刷新核对", 409)
     key = secrets.token_hex(32)
     path = _photo_path(key)
@@ -1626,7 +1625,7 @@ async def add_jst_photo(sku_id: int, file: UploadFile, request: Request, code: s
                       after={"sku_code": code, "result": status, "url": url}, ip=client_ip(request))
     await session.commit()
     if status != "confirmed":
-        msg = {"blocked": "款式资料不匹配或已有主图，请在聚水潭核对",
+        msg = {"blocked": "商品编码、名称或款式不匹配，请在聚水潭核对",
                "occupied": "聚水潭已有图片，未覆盖，请等待同步"}
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, msg.get(status, "未确认回传结果，请先在聚水潭核对，勿重复提交"), 409)
     return ok({"url": url}, "聚水潭已确认图片")

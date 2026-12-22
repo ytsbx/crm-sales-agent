@@ -1,12 +1,12 @@
 import { skuCodeLabel } from './skuCodeLabel'
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { IconEdit } from '@douyinfe/semi-icons'
 import { Button, Modal, Popover, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { SkuOverview } from '../../shared/types'
-import ImageGallery from '../../shared/components/ImageGallery'
+import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhotoUpload'
 import { isSafeExternalUrl } from '../../shared/safe-url'
 import { useImageUrl } from './InsightImages'
 
@@ -18,61 +18,31 @@ function useRefreshSku() {
 
 export function SkuPhoto({row}: {row: SkuOverview}) {
   const {can} = usePermissions()
-  const input = useRef<HTMLInputElement>(null)
-  const refresh = useRefreshSku()
-  const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState(false)
-  const canEdit = can('product:manage') && can('file:manage') && can('file:view')
-  const local = can('file:view') && row.display_photo_id
+  const canEdit = usePhotoAccess()
+  const local = !row.source_image_url && can('file:view') && row.display_photo_id
   const src = local ? 'file:' + local : row.source_image_url || ''
   const {url, failed} = useImageUrl(src)
   const [broken, setBroken] = useState(false)
   const show = url && !broken
-  const canUpload = !row.source_image_url && !row.product_image_url && !!row.jst_id
-    && !!row.jst_style_code && row.sku_type === 'single' && canEdit
-  async function upload(file?: File) {
-    if (!file || busy) return
-    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10*1024*1024) {
-      Toast.error('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片')
-      return
-    }
-    if (!window.confirm('将图片作为公开商品图回传到聚水潭 SKU ' + row.sku_code + '？请确认图片不含内部资料')) return
-    setBusy(true)
-    try {
-      const form = new FormData()
-      form.append('file', file)
-      await api.post('/skus/' + row.id + '/jst-photo', form, { params: { code: row.sku_code }, timeout: 50000 })
-      await refresh()
-      Toast.success('聚水潭已确认 SKU 图片')
-    } catch (e) {
-      Toast.error(e instanceof Error ? e.message : '上传失败')
-    } finally { setBusy(false) }
-  }
-  const loading = busy || ((local || isSafeExternalUrl(src)) && !url && !failed)
+  const canUpload = canEdit && row.sku_type === 'single' && acceptsPhoto(row, row.jst_style_code)
+  const loading = (local || isSafeExternalUrl(src)) && !url && !failed
   const origin = local ? 'CRM 实拍图' : '聚水潭商品图'
-  const label = show ? origin + ' · 查看图片' : canEdit ? '暂无图片 · 点击补图' : '暂无图片'
+  const label = show ? origin + ' · 查看图片' : canUpload ? '暂无图片 · 点击补图' : '暂无图片'
   return <div className="sku-photo" onClick={e => e.stopPropagation()}>
-    <button type="button" title={label} aria-label={label + skuCodeLabel(row)} disabled={!!loading || (!show && !canEdit)}
+    <button type="button" title={label} aria-label={label + skuCodeLabel(row)} disabled={!!loading || (!show && !canUpload)}
       onClick={() => setPreview(true)}>
       {show ? <img src={url} alt={row.name || skuCodeLabel(row)} loading="lazy" referrerPolicy="no-referrer"
         onError={() => setBroken(true)} /> : loading ? '…' : <span className="sku-empty-photo">暂无图片</span>}
     </button>
     {show && local && <small>实拍图</small>}
-    <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={e => {
-      void upload(e.target.files?.[0])
-      e.target.value = ''
-    }}/>
-    {preview && <Modal visible title={skuCodeLabel(row) + ' · ' + (row.name || '商品图片')} footer={null} width={720}
-      style={{maxWidth:'95vw'}} onCancel={() => setPreview(false)}>
+    {preview && <Modal visible title={skuCodeLabel(row) + ' · ' + (row.name || '商品图片')} footer={null} width={560}
+      style={{maxWidth:'94vw'}} bodyStyle={{maxHeight:'70vh',overflow:'auto'}} onCancel={() => setPreview(false)}>
       {show && <>
         <p>{origin}</p>
         <img src={url} alt={skuCodeLabel(row)} referrerPolicy="no-referrer" style={{width:'100%',maxHeight:'45vh',objectFit:'contain'}}/>
       </>}
-      {canEdit && <>
-        <p>CRM 展示图 · 最新上传的图片优先展示，仅用于本商品，不回传聚水潭</p>
-        <ImageGallery businessType="sku" businessId={row.id} category="sku_display" />
-        {canUpload && <Button theme="outline" loading={busy} onClick={() => input.current?.click()}>另选图片回传聚水潭</Button>}
-      </>}
+      {canUpload && <ProductPhotoUpload sku={row} close={() => setPreview(false)} />}
     </Modal>}
   </div>
 }

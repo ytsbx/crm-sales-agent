@@ -157,7 +157,7 @@ export default function ProductSalesCard({
   }, [departments.data, product.department_id])
 
   const {url: localPhoto} = useImageUrl(displayPhotoId ? 'file:' + displayPhotoId : '')
-  const photo = sku ? (displayPhotoId ? localPhoto : sku.source_image_url) : product.source_image_url
+  const photo = sku ? (sku.source_image_url || localPhoto) : product.source_image_url
   // 口径（2026-12-12 按《产品身份卡 · 销售版》对齐）：
   // 出厂价 = cost_price（成本，仍受权限保护）；基本售价 = sale_price。
   // factory_price 是接口遗留字段名，值仍是 sale_price，不能当成本读取。
@@ -295,14 +295,15 @@ export default function ProductSalesCard({
               {(canEditFields || canLink) && <Button theme="borderless" size="small" icon={<IconEdit />} onClick={openEditor}>编辑资料</Button>}
             </div>
           </header>
-          {photo && sku ? (
+          {sku ? (
             <button
               type="button"
-              className="product-sales-photo"
+              className={photo ? 'product-sales-photo' : 'product-sales-photo is-empty'}
               onClick={() => onImages(sku)}
               aria-label="查看产品图片"
             >
-              <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
+              {photo ? <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
+                : <><IconImage size="extra-large" /><span>暂无图片</span></>}
             </button>
           ) : (
             <div className={photo ? 'product-sales-photo' : 'product-sales-photo is-empty'}>
