@@ -2974,7 +2974,11 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
         amount_total = sum((line_amount(item.quantity, item.quoted_price) for item in v_items), ZERO)
         included_tax = (version.invoice_tax_amount or ZERO) if version.price_includes_tax else ZERO
         net_amount = amount_total - included_tax
-        profit_total = net_amount - cost_total
+        profit_total = net_amount - cost_total if version.price_includes_tax else sum(
+            (item.profit_snapshot * item.quantity
+             + line_amount(item.quantity, item.quoted_price) - item.quoted_price * item.quantity
+             for item in v_items), ZERO,
+        )
         margin = (profit_total / net_amount) if net_amount else ZERO
         skus = {item.sku_id for item in v_items}
         rows.append(
