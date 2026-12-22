@@ -158,3 +158,13 @@ async def test_customer_stats_exclude_legacy_order_repeat_count(db_session):
     result = await customer_stats(SyncSessionAsAsync(db_session), make_user())
     assert result["total"] == 2
     assert "repeat_customer_count" not in result
+
+
+@pytest.mark.anyio
+async def test_profit_uses_cent_rounded_quote_rows(stats_db):
+    version(stats_db, 1, profits=('0.505', '0.505'))
+    for item in stats_db.query(QuoteItem).all():
+        item.quoted_price = Decimal('1.005')
+    stats_db.flush()
+    result = (await read_stats(stats_db))[0]
+    assert Decimal(str(result['quote_estimated_profit'])) == Decimal('1.02')

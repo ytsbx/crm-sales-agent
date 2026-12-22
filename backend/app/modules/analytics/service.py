@@ -11,13 +11,14 @@
 """
 
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 
 from sqlalchemy import Select, and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
+from app.core.money import line_amount
 from app.core.draft_visibility import draft_reader, draft_scope, private_draft
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
@@ -1253,7 +1254,7 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
     - `order_won_quantity`     **实际成交数量**：来自 `sales_order_items`（订单事实，
                                不是商机需求行）—— 这才是真卖出去的量
     - `quote_estimated_profit` **报价预估毛利**：每张报价单、每个产品仅取最新正式版本，
-                               该版本全部明细的 `profit_snapshot × quantity` 累计。
+                               按报价行金额到分修正未含税商品的毛利。
                                ⚠️ 名字里必须带"报价/预估"：它不是实际利润
                                （未成交、未回款、成本未回流），叫「利润」会被当成真赚到的钱。
                                无 `price:manage` 的操作人不返回（issue #5：知道报价和利润
@@ -1289,9 +1290,9 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
                     QuoteItem.sku_name_snapshot,
                     QuoteItem.spec_snapshot,
                     # 预估毛利只在正式版本上累计（草稿的报价还没对外，不该算进"报价毛利"）
-                    func.coalesce(QuoteItem.profit_snapshot * QuoteItem.quantity, 0).label(
-                        "profit"
-                    ),
+                    QuoteItem.profit_snapshot,
+                    QuoteItem.quoted_price,
+                    QuoteVersion.price_includes_tax,
                 )
                 .join(QuoteVersion, QuoteVersion.id == QuoteItem.quote_version_id)
                 .join(Quote, Quote.id == QuoteVersion.quote_id)
@@ -1317,7 +1318,7 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
 
     name_fallback: dict[object, tuple] = {}
     for row in quote_rows:
-        sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec, profit = row
+        sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec, profit, price, included = row
         bid = _product_bucket(sku_id, q_name, q_spec)
         if sku_id is None and (q_name or q_spec):
             name_fallback.setdefault(bid, (q_name, q_spec))
@@ -1327,7 +1328,7 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
             )
 
     for row in quote_rows:
-        sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec, profit = row
+        sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec, profit, price, included = row
         bid = _product_bucket(sku_id, q_name, q_spec)
         acc = quoted.setdefault(
             bid,
@@ -1345,7 +1346,10 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
             acc["formal_times"] += 1
             acc["formal_quotes"].add(quote_id)
             if (version_no or 0) == latest_formal[(bid, quote_id)]:
-                acc["profit"] += profit if profit is not None else Decimal(0)
+                if profit is not None:
+                    acc["profit"] += profit * quantity
+                    if not included:
+                        acc["profit"] += line_amount(quantity, price) - price * quantity
         else:
             acc["draft_times"] += 1
         acc["quantity"] += quantity if quantity is not None else Decimal(0)
@@ -1433,7 +1437,7 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
                 "order_won_quantity": order_won.get(bid, Decimal(0)),
                 # 报价预估毛利 —— 不是实际利润。无权限者为 None
                 "quote_estimated_profit": (
-                    round(acc["profit"], 2) if can_see_cost else None
+                    acc["profit"].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if can_see_cost else None
                 ),
             }
         )

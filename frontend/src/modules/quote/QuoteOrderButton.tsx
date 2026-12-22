@@ -23,6 +23,7 @@ type Preview = {
   cancelled_order_id?: string | null
   items: { name?: string; sku_id: string; qty: number; price: string; amount: string }[]
   tax_in_price?: boolean
+  tax_allocated?: boolean
   pay_amount: string
   freight: string
   fingerprint: string
@@ -361,6 +362,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
             </section>
             <aside className="qo-review">
               <h3>订单明细{data.tax_in_price && '（单价含税）'}</h3>
+              {data.tax_allocated && <small>含税单价已四舍五入，行金额按报价分摊税额，整单应付不变。</small>}
               <div className="qo-items">
                 {data.items.map((row, i) => <div className="qo-line" key={i}>
                   <div><strong>{row.name || row.sku_id}</strong>{row.name && row.name !== row.sku_id && <small>{row.sku_id}</small>}{data.specs?.[i] && <small>{data.specs[i]}</small>}<small>{formatUnitPrice(row.price, 'CNY')} × {row.qty}</small></div>

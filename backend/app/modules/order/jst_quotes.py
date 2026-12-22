@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import func, or_, select
 
+from app.core.money import line_amount
 from app.core.timebase import to_business
 from app.core.data_scope import scoped_owner_ids
 from app.core.errors import AppError, ErrorCode
@@ -58,6 +59,9 @@ def _number(value):
 
 def _discount_check(payload, version, priced, goods):
     """仅对可对平的商品净额作判断。平台补贴不视为商家让价。"""
+    # priced 已校验原始行，合并同编码同价行后再舍入会丢掉分位。
+    gross = sum((line_amount(Decimal(str(i['quantity'])), Decimal(str(i['price'])))
+                 for i in payload['items']), Decimal(0)) if priced else None
     approved = max(Decimal(0), -(version.discount_amount or 0))
     total = _number(payload.get('free_amount'))
     shop = _number(payload.get('shop_free_amount'))
@@ -67,7 +71,6 @@ def _discount_check(payload, version, priced, goods):
     # 没有金额证据时，不把运费、税费或历史缺失字段猜成优惠。
     if total is None and shop is None:
         if goods and priced and freight is not None and payable is not None and not version.other_charge_amount:
-            gross = sum(price * qty for (_, price), qty in priced.items())
             return None, gross + freight - payable - platform - approved > Decimal('0.01')
         return None, False
     if shop is not None and shop > 0:
@@ -78,7 +81,6 @@ def _discount_check(payload, version, priced, goods):
         merchant = Decimal(0)
     if merchant <= approved:
         if priced and goods and payable is not None and freight is not None and not version.other_charge_amount:
-            gross = sum(price * qty for (_, price), qty in priced.items())
             if gross + freight - payable - platform - approved > Decimal('0.01'):
                 return None, True
         return None, bool(total and total > approved + platform)
@@ -86,7 +88,6 @@ def _discount_check(payload, version, priced, goods):
                  or merchant + platform > total or version.other_charge_amount
                  or (payload.get('freight') is not None and freight is None))
     if not uncertain:
-        gross = sum(price * qty for (_, price), qty in priced.items())
         uncertain = abs(gross + (freight or 0) - total - payable) > Decimal('0.01')
     if uncertain:
         return None, True

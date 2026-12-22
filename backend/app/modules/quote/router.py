@@ -1309,12 +1309,13 @@ async def get_version(
          if svc.is_logistics_charge(charge) and charge.freight_payer == "company"
          and charge.company_freight is not None), Decimal(0)
     )
-    total_profit = sum(
-        (item.profit_snapshot * item.quantity for item in items), Decimal(0)
-    ) - company_freight
-    if version.price_includes_tax:
-        total_profit = (version.subtotal_amount - version.invoice_tax_amount - company_freight
-                        - sum(svc.item_unit_product_cost(i, includes_freight=svc.version_logistics_in_base_cost(version)) * i.quantity for i in items))
+    includes_freight = svc.version_logistics_in_base_cost(version)
+    product_cost = sum(
+        (svc.item_unit_product_cost(i, includes_freight=includes_freight) * i.quantity for i in items),
+        Decimal(0),
+    )
+    included_tax = (version.invoice_tax_amount or Decimal(0)) if version.price_includes_tax else Decimal(0)
+    total_profit = version.subtotal_amount - included_tax - company_freight - product_cost
     quote = await session.get(Quote, version.quote_id)
     ctx = await _quote_context(session, [quote]) if quote else None
     cost_problems = svc.item_cost_problems(items)

@@ -450,7 +450,7 @@ async def test_quote_quick_monthly_staff_replay(local, monkeypatch, quick, month
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("price, tax, expected", [("1.00", "0.40", "6.40"), ("0.05", "0.02", None)])
+@pytest.mark.parametrize("price, tax, expected", [("1.00", "0.40", "6.40"), ("0.05", "0.02", "2.22")])
 async def test_two_lines_tax_rounding_before_upload(local, price, tax, expected):
     from app.modules.quote.jst_order_submit import prepare
     db, session, _ = local
@@ -464,14 +464,10 @@ async def test_two_lines_tax_rounding_before_upload(local, price, tax, expected)
     db.add(QuoteItem(quote_version_id=20, sku_code_snapshot='SECOND', sku_id=db.get(QuoteItem, 20).sku_id,
                      quantity=1, quoted_price=Decimal(price)))
     db.commit()
-    if expected is None:
-        with pytest.raises(AppError, match='含税单价'):
-            await prepare(session, ACTOR, 20, 20)
-    else:
-        _, data = await prepare(session, ACTOR, 20, 20)
-        assert data['pay_amount'] == Decimal(expected)
-        assert data['freight'] == 2
-        assert sum(i['amount'] for i in data['items']) == Decimal(expected) - 2
+    _, data = await prepare(session, ACTOR, 20, 20)
+    assert data['pay_amount'] == Decimal(expected)
+    assert data['freight'] == 2
+    assert sum(i['amount'] for i in data['items']) == Decimal(expected) - 2
 
 
 @pytest.mark.anyio
