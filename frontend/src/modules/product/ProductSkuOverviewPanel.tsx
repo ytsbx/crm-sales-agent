@@ -346,24 +346,6 @@ export default function ProductSkuOverviewPanel() {
       width: 70,
       render: (_: unknown, row: SkuOverview) => <SkuStatusDot sku={row} />,
     },
-    {
-      title: '操作',
-      width: 134,
-      render: (_: unknown, row: SkuOverview) => (
-        <span style={{display:'inline-flex', alignItems:'center', gap:12}}>
-        <button
-          type="button"
-          className="crm-text-action"
-          onClick={(event) => {
-            event.stopPropagation()
-            openSku(row)
-          }}
-        >
-          {row.sku_type === 'bundle' ? '查看套装' : '查看'}
-        </button>
-        </span>
-      ),
-    },
   ].map(column => {
     const align = column.className === 'sku-money-cell' ? 'right' as const
       : ['name','sku_code','jst_style_code','product_category_code'].includes(column.dataIndex ?? '') ? 'left' as const : 'center' as const
@@ -504,7 +486,7 @@ export default function ProductSkuOverviewPanel() {
         loading={query.isLoading}
         rowKey="id"
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: manage ? 2037 : 1943, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 1903 : 1809, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,

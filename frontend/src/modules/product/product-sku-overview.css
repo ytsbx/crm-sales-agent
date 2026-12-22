@@ -226,5 +226,5 @@
   text-align: left;
   padding: 5px 0;
 }
-.sku-code-action .sku-code { overflow-wrap: anywhere; color: var(--semi-color-primary); }
+.sku-code-action .sku-code { overflow-wrap: anywhere; color: var(--crm-text); }
 .sku-code-action:is(:hover, :focus-visible) .sku-code { text-decoration: underline; }
