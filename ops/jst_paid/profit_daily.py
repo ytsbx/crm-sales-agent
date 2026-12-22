@@ -25,7 +25,7 @@ async def sample_targets(factory, ids=None):
                   AND o.payload->'verification_lines'->0->>'type'='no_deliver'
                   AND o.payload->>'status'='Sent'
                   AND NOT EXISTS (SELECT 1 FROM external_records e
-                      WHERE e.system_type='jushuitan' AND e.object_type='supply_profit_review'
+                      WHERE e.system_type='jushuitan' AND e.object_type='shipment_profit_review'
                         AND e.external_id=o.order_id::text AND e.shop_id=o.payload->>'shop_id'
                         AND e.last_seen_at>=o.synced_at AND e.payload->>'freightOnly'='true'
                         AND NOT EXISTS (SELECT 1 FROM jst_shipments s WHERE s.o_id=o.order_id

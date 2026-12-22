@@ -120,12 +120,8 @@ async def replacement_targets(session, items, links, skipped):
                     or not re.fullmatch('[A-Za-z0-9_-]{2,100}', tracking)):
                 skipped[key] = '补发关系、零金额或出库凭证不可唯一核实'
                 break
-            # 零实付没有 paid_at。建单日只用于收窄查询，不作为付款证据。
-            try:
-                day = datetime.fromisoformat(p.get('paid_at') or p.get('ordered_at')).date()
-            except (TypeError, ValueError):
-                skipped[key] = '缺补发单查询日期'
-                break
+            from app.core.timebase import to_business
+            day = to_business(ship.io_date).date()
             cases.add(case)
             children[child] = (ship, channel, tracking, day)
         else:
@@ -268,11 +264,8 @@ async def scope(session, ids, *, skipped, originals=None):
             skipped[key] = '缺有效运单'
         if key in skipped:
             continue
-        try:
-            day = datetime.fromisoformat((live or {}).get('paid_at') or p.get('paid_at')).date()
-        except (TypeError, ValueError):
-            skipped[key] = '缺有效支付日期'
-            continue
+        from app.core.timebase import to_business
+        day = to_business(ship.io_date).date()
         channel = channel_name(supply, customized, verified)
         ship._sample_freight = sample_freight(ship, p) if channel == '线下' else None
         result[key] = (ship, channel, tracking, day)
@@ -374,7 +367,7 @@ async def reports(session, targets, fetch, *, require_cost=False, parent_days=No
         if not entry:
             continue
         value = entry.payload or {}
-        if (not isinstance(value, dict) or value.get('outbound') != str(ship.io_id) or value.get('paidDate') != str(day)
+        if (not isinstance(value, dict) or value.get('outbound') != str(ship.io_id) or value.get('shipmentDay') != str(day)
                 or value.get('oid') != key):
             continue
         try:
@@ -811,14 +804,10 @@ async def cost_probe(session, ids, outbound_reader, order_reader, fetch, erp_fet
                 or any(p.get(k) for k in ('is_split', 'is_merge', 'original_order_id', 'merged_split', 'split_receipt'))):
             skipped[key] = '原单、分销商或补发关系无法核实'
             continue
-        stamp = p.get('paid_at')
-        if not stamp and replacement:
-            stamp = p.get('ordered_at') or (to_business(ordered).date().isoformat() if ordered else None)
-        try:
-            day = datetime.fromisoformat(stamp).date()
-        except (TypeError, ValueError):
-            skipped[key] = '缺报表查询日期'
+        if not ship.io_date:
+            skipped[key] = '缺出库日期'
             continue
+        day = to_business(ship.io_date).date()
         targets[key] = (ship, '供销', str(ship.raw['l_id']), day)
 
     try:

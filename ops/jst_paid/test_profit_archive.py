@@ -37,7 +37,7 @@ class ArchiveTest(IsolatedAsyncioTestCase):
             self.assertIn('external_records.last_seen_at <', str(sql))
             self.assertEqual(sql.params['object_type'], KIND)
             self.assertEqual(sql.params['payload']['outbound'], '11')
-            self.assertEqual(sql.params['payload']['paidDate'], '2026-11-01')
+            self.assertEqual(sql.params['payload']['shipmentDay'], '2026-11-01')
         from sqlalchemy.dialects.postgresql import dialect
         check = str(self.session.scalars.call_args.args[0].compile(dialect=dialect()))
         for guard in ('FOR SHARE OF', 'jst_orders.synced_at <=', 'jst_shipments.updated_at <='):

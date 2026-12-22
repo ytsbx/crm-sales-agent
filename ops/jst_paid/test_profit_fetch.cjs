@@ -86,10 +86,10 @@ test('query waits for the requested report before accepting an empty table', asy
     goto:async()=>{}, waitForTimeout:async()=>{}, keyboard:{press:async()=>{}},
     getByPlaceholder:ph=>({first:()=>field(ph==='开始日期' ? data.start : data.end)}),
     getByText:()=>({first:()=>field('')}),
-    locator:id=>id==='#lIds'?tracks:field(''),
+    locator:id=>id==='#lIds'?tracks:{...field(''),id,filter:({has})=>({first:()=>({innerText:async()=>has.id==='#dateFld'?'发货时间':'内部单号'})})},
     waitForResponse:match=>new Promise(resolve=>{
       submit = status=>{
-        const response = {url:()=>URL_LIST,request:()=>({method:()=>'POST'}),
+        const response = {url:()=>URL_LIST,request:()=>({method:()=>'POST',postDataJSON:()=>({data:{condition:{dateFld:page.mode||'send_date'}}})}),
           status:()=>status,json:async()=>({code:0,page:{count:0},data:{dataList:[]}})}
         assert.ok(match(response))
         responded=true
@@ -102,6 +102,9 @@ test('query waits for the requested report before accepting an empty table', asy
   page.status=200
   assert.deepEqual(await query(page,data),[])
   assert.ok(responded)
+  page.mode='pay_date'
+  await assert.rejects(query(page,data),/filter/)
+  page.mode='send_date'
   page.status=429
   await assert.rejects(query(page,data),/session paused/)
 })

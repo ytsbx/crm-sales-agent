@@ -1,7 +1,7 @@
 """Recheck supply orders in Shengsuan. Only writes independent source evidence."""
 import asyncio
 from collections import defaultdict, deque
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 import fcntl
 import json
@@ -12,7 +12,7 @@ import sys
 import time
 
 CORE = ('netSales', 'salesCost', 'refund', 'gross')
-KIND = 'supply_profit_review'
+KIND = 'shipment_profit_review'
 FIELDS = set("""netSales salesCost gross adjustment expenses operatingProfit freightIncome
 shippedCost shippedQty refund refundCost returnedQty returnedCost postRefund preRefund
 packaging estimatedFreight billExpense manualExpense manualCost otherCost goodsCost classifiedCost""".split())
@@ -58,7 +58,7 @@ async def targets(session, ids=None):
     rows = await session.execute(text(f"""
         SELECT s.o_id, s.io_id, s.shop_id, s.q_l_id, o.payload->>'paid_at',
                s.raw->>'currency', o.payload->>'currency', o.payload->>'unsupported_currency',
-               (o.ordered_at AT TIME ZONE 'Asia/Shanghai')::date
+               (s.io_date AT TIME ZONE 'Asia/Shanghai')::date
         FROM jst_shipments s JOIN jst_orders o ON o.order_id=s.o_id
         LEFT JOIN external_records e ON e.system_type='jushuitan' AND e.object_type=:kind
           AND e.shop_id=s.shop_id AND e.dedupe_key=s.o_id::text
@@ -67,8 +67,8 @@ async def targets(session, ids=None):
           WHERE system_type='jushuitan' AND object_type='order_after_sale'
           GROUP BY order_key
         ) a ON a.order_key=s.o_id::text
-        WHERE s.status='Confirmed' AND s.order_type LIKE '%供销Plus%'
-          AND (NULLIF(trim(o.payload->>'paid_at'), '') IS NOT NULL OR (
+        WHERE s.status='Confirmed' AND s.io_date IS NOT NULL AND s.order_type LIKE '%供销Plus%'
+          AND (s.order_type NOT LIKE '%补发订单%' OR NULLIF(trim(o.payload->>'paid_at'), '') IS NOT NULL OR (
                s.order_type LIKE '%补发订单%' AND o.q_service_parent_id IS NOT NULL
                AND o.payload->>'service_case_id' IS NOT NULL AND o.payload->>'status'='Sent'
                AND o.payload->>'amount' ~ '^0([.]0+)?$' AND o.payload->>'paid_amount' ~ '^0([.]0+)?$'
@@ -91,7 +91,9 @@ async def targets(session, ids=None):
                 raise ValueError('仅支持人民币')
             continue
         try:
-            day = datetime.fromisoformat(paid).date() if paid else ordered_day
+            day = ordered_day
+            if not isinstance(day, date):
+                raise ValueError('缺发货查询日期')
         except ValueError:
             if ids:
                 raise
@@ -175,7 +177,7 @@ async def save(session, expected, rows, captured, *, rejected=None, written=None
     for oid, checked in valid.items():
         io, shop, _, day, *source = expected[oid]
         payload = dict(checked, outbound=str(io))
-        payload["orderedDate" if source else "paidDate"] = str(day)
+        payload['shipmentDay'] = str(day)
         rec = dict(system_type='jushuitan',object_type=KIND,shop_id=shop,
                    external_id=oid,dedupe_key=oid,currency='CNY',payload=payload)
         digest = record_digest(rec)

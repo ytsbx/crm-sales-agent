@@ -119,7 +119,7 @@ class ReconcileTest(IsolatedAsyncioTestCase):
         def fetch(batch):
             entry, = batch['orders']
             self.assertEqual(batch['start'], '2020-01-01')
-            self.assertEqual(batch['end'], '2020-01-02' if entry['oid'] == '124' else '2020-01-01')
+            self.assertEqual(batch['end'], '2020-01-03' if entry['oid'] == '124' else '2020-01-01')
             return [row for row in rows if row['oid'] == entry['oid']]
 
         with patch('profit_compare.scope', return_value=self.items), \
@@ -263,9 +263,9 @@ class ReconcileTest(IsolatedAsyncioTestCase):
         self.session.execute.return_value = SimpleNamespace(all=lambda: rows)
         with patch('app.modules.shipment.service.daily_fee_ids', return_value=set()):
             result = await scope(self.session, [1, 2, 3, 4, 5], skipped=self.skipped)
-        self.assertEqual([v[1] for v in result.values()], ['供销', '定制', '线下'])
+        self.assertEqual([v[1] for v in result.values()], ['供销', '定制', '线下', '线下'])
         self.assertIn('拆合', self.skipped['4'])
-        self.assertIn('支付日期', self.skipped['5'])
+        self.assertEqual(result['5'][3], self.child.io_date.date())
         query = self.session.execute.call_args.args[0].compile(dialect=dialect())
         self.assertIn('月结（业务用）', query.params.values())
 
@@ -308,7 +308,7 @@ class ReconcileTest(IsolatedAsyncioTestCase):
                                (dict(type='普通订单,供销Plus,红冲订单'), '红冲')]:
             self.session.scalars.return_value = [SimpleNamespace(
                 external_id='123', shop_id='a', last_seen_at='snapshot',
-                payload=dict(self.sale, outbound='10', paidDate='2020-01-01', **change))]
+                payload=dict(self.sale, outbound='10', shipmentDay='2020-01-01', **change))]
             checked, _, invalid = await reports(self.session, self.items, None)
             self.assertFalse(checked)
             self.assertIn(reason, invalid['123'])
@@ -317,9 +317,9 @@ class ReconcileTest(IsolatedAsyncioTestCase):
         from profit_compare import reconcile
         def record(row, io, day):
             return SimpleNamespace(external_id=row['oid'], shop_id='a', last_seen_at='snapshot',
-                                   payload=dict(row, outbound=str(io), paidDate=day))
+                                   payload=dict(row, outbound=str(io), shipmentDay=day))
         sale = record(self.sale, 10, '2020-01-01')
-        child = record(self.extra, 11, '2020-01-02')
+        child = record(self.extra, 11, '2020-01-03')
         async def costs(session, ships, *, service_links):
             service_links[1] = self.links
             return {1: D('37.60')}, {}, {}
@@ -387,7 +387,7 @@ class ReconcileTest(IsolatedAsyncioTestCase):
         self.session.scalars.side_effect = None
         self.session.scalars.return_value = [SimpleNamespace(
             shop_id='a', external_id='123', last_seen_at='snapshot',
-            payload=dict(self.sale, outbound='10', paidDate='2020-01-01'))]
+            payload=dict(self.sale, outbound='10', shipmentDay='2020-01-01'))]
         reader = AsyncMock(return_value=dict(has_next=False, items=[dict(order_id='123', amount='21.40')]))
         with patch('profit_compare.scope', return_value=self.items), \
              patch('app.modules.shipment.service._board_amounts',
@@ -408,7 +408,7 @@ class ReconcileTest(IsolatedAsyncioTestCase):
                         paid_at='2020-01-01')
         with patch('app.modules.shipment.service.daily_fee_ids', return_value=set()):
             result = await scope(self.session, [123], skipped={}, originals={'123': original})
-            self.assertEqual(result['123'][3], date(2020, 1, 1))
+            self.assertEqual(result['123'][3], date(2020, 1, 3))
             self.assertEqual(await scope(self.session, [123], skipped={}), {})
             original['distributor_id'] = 'wrong'
             self.assertEqual(await scope(self.session, [123], skipped={}, originals={'123': original}), {})
@@ -518,7 +518,7 @@ class CostProbeTest(IsolatedAsyncioTestCase):
     async def test_free_replacement_checks_quantity_and_source_day(self):
         self.row['items'][0]['cost_price'] = None
         def fetch(batch):
-            self.assertEqual(batch['start'], '2020-01-02')
+            self.assertEqual(batch['start'], '2020-01-03')
             return [self.proof]
         result = await self.probe(fetch)
         self.assertEqual(result['sources'], {'聚胜算': 1})
@@ -574,7 +574,7 @@ class CostProbeTest(IsolatedAsyncioTestCase):
 
     async def test_existing_proof_or_missing_cost(self):
         self.row['items'][0]['cost_price'] = None
-        payload = dict(self.proof, outbound='11', paidDate='2020-01-02')
+        payload = dict(self.proof, outbound='11', shipmentDay='2020-01-03')
         self.session.scalars.return_value = [SimpleNamespace(
             shop_id='a', external_id='123', last_seen_at='snapshot', payload=payload)]
         self.assertEqual((await self.probe())['matched'][0]['captured'], 'snapshot')

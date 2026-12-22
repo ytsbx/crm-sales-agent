@@ -15,7 +15,7 @@ def test_zero_missing_warehouse(changes, expected):
     ship = SimpleNamespace(o_id=1, io_id=101, labels="供应商补发,山东仓漏发", raw={"items":[{"qty":1}]})
     report = dict.fromkeys("refund returnedCost returnedQty netSales manualCost otherCost classifiedCost refundCost salesCost shippedCost goodsCost gross shippedQty".split(), "0")
     report.update(source="聚胜算订单利润", reversal=False, outbound="101", oid="1", ref="T",
-                  orderedDate="2026-11-05", type="补发订单,供销Plus")
+                  shipmentDay="2026-11-05", type="补发订单,供销Plus")
     report.update(changes)
     assert verified_cost(ship, report, Decimal(0)) == expected
     ship.labels = "错发"

@@ -9,7 +9,7 @@ const next = {start:'2026-12-01', end:'2026-12-21', orders:[
   {oid:'22',tracking:'BB22'}, {oid:'33',tracking:'CC33', offline:true}
 ]}
 const request = () => ({page:{currentPage:1,pageSize:25}, data:{condition:{
-  type:'soId',dateFld:'pay_date',isCrossBorder:false,ruleId:7,
+  type:'oId',dateFld:'send_date',isCrossBorder:false,ruleId:7,
   beginDate:first.start,endDate:first.end,lIds:'AA11',
   combineDate:['2026-10-31T16:00:00.000Z','2026-11-19T16:00:00.000Z']
 }}})
@@ -95,7 +95,7 @@ test('matching first page permits request on a fresh page in same context with n
 test('calibration fails closed for stale filters, mismatches or duplicate responses', async () => {
   for (const capture of [
     ({payload})=>payload.data.condition.lIds='STALE',
-    ({payload})=>payload.data.condition.dateFld='ship_date',
+    ({payload})=>payload.data.condition.dateFld='pay_date',
     ({payload})=>payload.data.condition.combineDate.reverse(),
     ({payload})=>payload.data.condition.isCrossBorder=true,
     ({payload})=>payload.page.pageSize=50,

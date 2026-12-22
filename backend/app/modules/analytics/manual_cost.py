@@ -7,10 +7,21 @@ from app.modules.integration.model import ExternalRecord as E
 from app.modules.order.jst_order_store import JstOrder as O
 
 
+def cost_evidence_filter():
+    # 过渡期仅沿用已核实的独立成本凭证。发货凭证一旦存在，即使冲突也不再回读旧值。
+    newer = E.__table__.alias('shipment_evidence')
+    found = select(newer.c.id).where(
+        newer.c.system_type == E.system_type, newer.c.shop_id == E.shop_id,
+        newer.c.external_id == E.external_id, newer.c.object_type == 'shipment_profit_review'
+    ).correlate(E).exists()
+    return ((E.object_type == 'shipment_profit_review')
+            | ((E.object_type == 'supply_profit_review') & ~found))
+
+
 def checked_cost(p, ship, cost, net):
     if (not isinstance(p, dict) or cost is None or cost <= 0 or net is None
             or p.get('oid') != str(ship.o_id) or p.get('outbound') != str(ship.io_id)
-            or ship.status != 'Confirmed' or not p.get('paidDate')
+            or ship.status != 'Confirmed' or not (p.get("shipmentDay") or p.get("paidDate"))
             or set(str(p.get('type')).split(',')) != set(str(ship.order_type).split(','))
             or set(str(ship.order_type).split(',')) not in ({'普通订单'}, {'普通订单', '供销Plus'})):
         return None
@@ -45,7 +56,7 @@ async def adjust_costs(session, ships, costs, net, refunds, personal):
     for pos in range(0, len(keys), 1000):
         part = keys[pos:pos+1000]
         stmt = select(E.external_id, E.shop_id, E.payload, E.last_seen_at).where(
-            E.system_type == 'jushuitan', E.object_type == 'supply_profit_review',
+            E.system_type == 'jushuitan', cost_evidence_filter(),
             E.currency == 'CNY', E.external_id.in_(part))
         for key, shop, payload, captured in await session.execute(stmt):
             s = selected[key]

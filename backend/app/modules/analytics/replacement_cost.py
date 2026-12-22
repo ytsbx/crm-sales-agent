@@ -1,6 +1,7 @@
 """用聚胜算独立出库凭证复核连续免费补发的冲突成本。"""
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import select, String
+from .manual_cost import cost_evidence_filter
 from app.modules.integration.model import ExternalRecord as E
 from app.modules.order.jst_order_store import JstOrder as O
 from app.modules.shipment.outbound_cost import number
@@ -9,7 +10,7 @@ from app.modules.shipment.outbound_cost import number
 def verified_cost(ship, report, raw_cost):
     if (not report or report.get("source") != "聚胜算订单利润" or report.get("reversal") is not False
             or report.get("outbound") != str(ship.io_id) or report.get("oid") != str(ship.o_id)
-            or not report.get("ref") or not report.get("orderedDate")
+            or not report.get("ref") or not (report.get("shipmentDay") or report.get("orderedDate"))
             or set(str(report.get("type")).split(",")) != {"补发订单", "供销Plus"}
             or any(number(report.get(k)) != 0 for k in (
                 "refund", "returnedCost", "returnedQty", "netSales", "manualCost",
@@ -45,7 +46,7 @@ async def resolve_conflicts(session, groups, raw_costs, costs):
         after.c.last_seen_at > E.last_seen_at).correlate(E).exists()
     stmt = select(E.external_id, E.shop_id, E.payload, E.last_seen_at, O.synced_at).join_from(
         E, O, O.order_id.cast(String) == E.external_id).where(
-        E.system_type == "jushuitan", E.object_type == "supply_profit_review",
+        E.system_type == "jushuitan", cost_evidence_filter(),
         O.order_id.in_([s.o_id for s in lookup.values()]), E.currency == "CNY", E.external_id.in_(list(lookup)), ~changed)
     for key, shop, payload, captured, synced in await session.execute(stmt):
         ship = lookup[key]

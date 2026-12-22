@@ -66,6 +66,7 @@ async def financials(session, ships, load, *, load_costs=None, **options):
     if candidates:
         matched = await verified(session, candidates, returns=differences)
         for sid, row in matched.items():
+            net[sid] = row['net']
             costs[sid] = row['cost']
         reports.update(matched)
     return net, first, refunds, costs, fees, personal, adjustments, reports
@@ -182,6 +183,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         details.append(dict(name=str(s.io_id), count=1, **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
         if diff := differences.get(s.id):
+            if report:
+                sales -= report.get("adjustment", Decimal(0))
             diff["reversed_cost"] = None
             if diff["eligible"] and not later and sales == refund == diff["refund"]:
                 owner_cost = Decimal(0)
@@ -190,7 +193,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                        else sales - refund - owner_cost - owner_fee)
         owner_missing += int(owner_gross is None)
         product_gross = product if report and not diff else (None if None in (sales, owner_cost) else sales - refund - owner_cost)
-        owner_amounts = dict(amounts, cost=owner_cost, freight=owner_fee, gross=owner_gross,
+        owner_amounts = dict(amounts, sales=sales, cost=owner_cost, freight=owner_fee, gross=owner_gross,
                              product_gross=product_gross)
         for table, key, label in (
             (customers, s.customer_id, names.get(s.customer_id)),

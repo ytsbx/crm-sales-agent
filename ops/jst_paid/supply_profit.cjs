@@ -88,6 +88,17 @@ async function queryPage(page, batch, phase) {
   const {start,end,orders} = batch
   await page.goto('https://ss.erp321.com/profit-report/order-profit',{waitUntil:'domcontentloaded',timeout:20000})
   phase('日期')
+  const dateMode = page.locator('.ant-select').filter({has:page.locator('#dateFld')}).first()
+  if ((await dateMode.innerText()).trim() !== '发货时间') {
+    await dateMode.locator('.ant-select-selector').click()
+    await page.locator('.ant-select-item-option[title="发货时间"]:visible').click()
+  }
+  const assertMode = async () => {
+    if ((await dateMode.innerText()).trim() !== '发货时间' ||
+        (await page.locator('.ant-select').filter({has:page.locator('#type')}).first().innerText()).trim() !== '内部单号')
+      throw Error('filter')
+  }
+  await assertMode()
   const dates = [['开始日期',start],['结束日期',end]]
   for (const [ph,v] of dates) {
     const field = page.getByPlaceholder(ph).first()
@@ -108,11 +119,13 @@ async function queryPage(page, batch, phase) {
     if (await page.getByPlaceholder(ph).first().inputValue() !== v) throw Error('dates')
   }
   if (await input.inputValue() !== tracks || await page.locator('#idType').inputValue()) throw Error('filter')
+  await assertMode()
   phase('提交及响应')
   const [response] = await Promise.all([
     page.waitForResponse(r => r.url() === URL_LIST && r.request().method() === 'POST',{timeout:30000}),
     page.getByRole('button',{name:/^查\s*询$/}).first().click()
   ])
+  if (response.request().postDataJSON()?.data?.condition?.dateFld !== 'send_date') throw Error('filter')
   const status = response.status()
   if ([401,403,429].includes(status) || (status >= 300 && status < 400)) throw Error('session paused')
   if (status !== 200) throw Error('report unavailable')

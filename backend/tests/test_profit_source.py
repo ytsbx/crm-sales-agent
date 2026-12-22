@@ -26,11 +26,11 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     order = dict(amount='100', paid_at='2026-12-08 10:00:00', shop_id='1001', channel='线下批发', currency='CNY')
     db.add(JstOrder(order_id=1, ordered_at=NOW, synced_at=stamp, payload=order))
     data = dict(ref='abc', oid='1', outbound='1', source='聚胜算订单利润', type='普通订单',
-                paidDate='2026-12-08', reversal=False, shippedQty='2', refund='10',
+                shipmentDay=str(timebase.to_business(ship.io_date).date()), reversal=False, shippedQty='2', refund='10',
                 preRefund='0', postRefund='10', netSales='90', salesCost='61.0001',
                 gross='28.9999', shippedCost='61.0001', returnedQty='0', returnedCost='0',
                 estimatedFreight='2.3333', expenses='3', operatingProfit='25.9999')
-    e = ExternalRecord(system_type='jushuitan', object_type='supply_profit_review', shop_id='1001',
+    e = ExternalRecord(system_type='jushuitan', object_type='shipment_profit_review', shop_id='1001',
                        dedupe_key='1', external_id='1', currency='CNY', raw_digest='test',
                        payload=data, first_seen_at=stamp, last_seen_at=stamp)
     db.add(e)
@@ -42,7 +42,7 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     assert fees[ship.id] is None
     load.assert_not_awaited()
     costs.assert_not_awaited()
-    for change in [dict(reversal=True), dict(outbound='2'), dict(shippedQty='1'), dict(gross='0'),
+    for change in [dict(shipmentDay=None, paidDate="2026-12-08"), dict(reversal=True), dict(outbound='2'), dict(shippedQty='1'), dict(gross='0'),
                    dict(freightOnly=True), dict(salesCost=None), dict(returnedQty='1')]:
         assert checked(ship, order, dict(data, **change)) is None
     assert checked(ship, dict(order, currency='USD'), data) is None
@@ -82,6 +82,10 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     assert not await verified(session, [ship])
     match = await verified(session, [ship], returns={ship.id: diff})
     assert match[ship.id]['product_gross'] == Decimal('-2.60')
+    adjusted = dict(whole, adjustment='9', netSales='9', gross='10', salesCost='-1',
+                    refundCost='62.0001', returnedCost='62.0001')
+    assert checked(ship, order, adjusted, returned=diff)['product_gross'] == 10
+    assert checked(ship, order, dict(adjusted, refund='95.95'), returned=diff) is None
     for change in (dict(returnedQty='1'), dict(returnedCost='58'), dict(adjustment='9'),
                    dict(gross='0'), dict(manualCost='1'), dict(refund='99')):
         assert checked(ship, order, dict(whole, **change), returned=diff) is None

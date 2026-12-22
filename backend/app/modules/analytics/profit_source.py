@@ -6,6 +6,7 @@ import re
 from sqlalchemy import or_, select, func
 
 
+from app.core.timebase import to_business
 from app.modules.integration.model import ExternalRecord as E
 from app.modules.order.jst_order_store import JstOrder as O, offline_flag, supply_flag
 from app.modules.shipment.model import JstShipment as S
@@ -17,8 +18,8 @@ def checked(ship, order, p, *, returned=None):
         return None
     kinds = set(str(ship.order_type).split(','))
     if (p.get('source') != '聚胜算订单利润' or p.get('reversal') is not False
-            or p.get('freightOnly') or not p.get('paidDate') or not p.get('ref')
-            or p.get('paidDate') != str(order.get('paid_at'))[:10]
+            or p.get('freightOnly') or not ship.io_date or not p.get('ref')
+            or p.get('shipmentDay') != str(to_business(ship.io_date).date())
             or p.get('oid') != str(ship.o_id) or p.get('outbound') != str(ship.io_id)
             or kinds not in ({'普通订单'}, {'普通订单', '供销Plus'})
             or kinds != set(str(p.get('type')).split(','))
@@ -47,7 +48,7 @@ def checked(ship, order, p, *, returned=None):
             proof = ship.raw.get('_web_cost') or {}
             if (any(zero_cost_sale(i) for i in ship.raw['items'])
                     or (proof and number(proof.get('cost')) != (amount('shippedCost') if returned is not None else cost))
-                    or number(order.get('amount')) != net + refund):
+                    or number(order.get('amount')) != (refund if returned is not None else net + refund)):
                 return None
             if returned is not None:
                 # 仅限已核实的一对一异码全退，原单发出成本与退回成本分别核验。
@@ -55,13 +56,13 @@ def checked(ship, order, p, *, returned=None):
                 if (not returned.get('eligible') or returned.get('original_cost') != amount('shippedCost')
                         or not qty.is_finite() or qty <= 0 or qty != amount('shippedQty')
                         or qty != returned.get('received_qty') or qty != amount('returnedQty') or refund <= 0 or refund != returned.get('refund')
-                        or refund != amount('postRefund') or amount('preRefund') or net
-                        or amount('adjustment') or back <= 0 or back != amount('refundCost')
+                        or refund != amount('postRefund') or amount('preRefund') or net < 0
+                        or net != amount('adjustment') or back <= 0 or back != amount('refundCost')
                         or amount('shippedCost') <= 0 or amount('shippedCost') - back != cost
-                        or gross != -cost or any(p.get(k) is not None and amount(k)
+                        or gross != net - cost or any(p.get(k) is not None and amount(k)
                                                 for k in ('manualCost','otherCost','classifiedCost'))):
                     return None
-                return dict(net=net, refund=refund, cost=cost, product_gross=gross)
+                return dict(net=net, refund=refund, cost=cost, product_gross=gross, adjustment=net)
             if (qty <= 0 or qty != amount('shippedQty') or min(net, refund, cost) < 0
                     or net - cost != gross or (net and not cost)
                     or cost != amount('shippedCost') or (p.get('manualCost') is not None and amount('manualCost'))
@@ -96,7 +97,7 @@ async def verified(session, ships, *, returns=None):
     candidates = {s.id: s for s in ships if s.o_id and s.status == 'Confirmed' and s.raw and closed_day(s)}
     ids = list(candidates)
     evidence = select(E.external_id, E.shop_id, E.payload, E.last_seen_at).where(
-        E.system_type == 'jushuitan', E.object_type == 'supply_profit_review',
+        E.system_type == 'jushuitan', E.object_type == 'shipment_profit_review',
         E.currency == 'CNY', E.dedupe_key == E.external_id,
         E.last_seen_at >= datetime.now(UTC) - timedelta(days=7))
     stmt = (select(S.id, O.payload, S.updated_at, O.synced_at).select_from(S)
