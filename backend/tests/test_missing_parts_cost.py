@@ -35,3 +35,27 @@ class MissingPartsTest(IsolatedAsyncioTestCase):
             source = await cost.web_totals(None, ships)
         self.assertEqual(actual, {2: Decimal("2.75"), 3: 0, 4: 0, 6: 0})
         self.assertEqual(source, {**actual, 1: 0, 5: 0})
+
+    async def test_verified_free_parts_no_new_cost(self):
+        ships = [shipment(i, items=[dict(sku_id='BFPJ', qty=1, cost_price=None)]) for i in range(1, 12)]
+        for s in ships:
+            s.status, s.order_type = 'Confirmed', s.raw['order_type']
+            s.pay_amount = s.buyer_paid_amount = None
+        ships[1].raw.pop('_web_cost')
+        ships[2].raw['labels'] += ',质量问题'
+        ships[3].raw['items'][0]['cost_price'] = 2
+        ships[4].raw['items'][0]['sale_amount'] = 1
+        ships[5].buyer_paid_amount = 1
+        ships[6].raw['_web_cost']['cost'] = '2.75'
+        ships[7].status = 'Cancelled'
+        dues = {s.o_id: (s.io_id, Decimal(0)) for s in ships}
+        dues.pop(21)
+        paid = {s.o_id: (0, 0) for s in ships}
+        paid.pop(19)
+        paid[20] = (1, 0)
+        with patch.object(cost, 'single_batch_dues', return_value=dues), \
+             patch('app.modules.order.jst_paid.exported_supply_totals', return_value=paid):
+            self.assertEqual(await cost.free_missing_parts(None, ships), {1, 2})
+            totals = await cost.actual_web_totals(None, ships[:2])
+            self.assertEqual(totals, {1: 0, 2: 0})
+            self.assertNotIn('_web_cost', ships[1].raw)

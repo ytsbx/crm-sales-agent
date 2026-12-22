@@ -824,7 +824,7 @@ async def cost_gaps(session, start, end, outbound_reader=None, order_reader=None
     from app.modules.order.jst_order_store import JstOrder as O, supply_flag
     from app.modules.shipment.model import JstShipment as S
     from app.modules.shipment.outbound_cost import (
-        fee_codes, needs_cost, number, pending_parts_zero, quality_parts_only, web_totals)
+        fee_codes, needs_cost, number, pending_parts_zero, quality_parts_only, web_totals, free_missing_parts)
 
     if end >= today_business() or start > end:
         raise ValueError('仅可核对已结束的出库日')
@@ -845,6 +845,7 @@ async def cost_gaps(session, start, end, outbound_reader=None, order_reader=None
         last = ships[-1].id
         scanned += len(ships)
         verified = await web_totals(session, ships)
+        free = await free_missing_parts(session, ships)
         for ship in ships:
             key = str(ship.o_id)
             counts[key] += 1
@@ -859,6 +860,9 @@ async def cost_gaps(session, start, end, outbound_reader=None, order_reader=None
                 continue
             if quality_parts_only(raw) and all(number(i.get('cost_price')) == 0 for i in raw['items']):
                 excluded['质量补件零成本'] += 1
+                continue
+            if ship.id in free:
+                excluded['免费漏发配件无新增商品成本'] += 1
                 continue
             if pending_parts_zero(raw, verified.get(ship.id)):
                 # 已有网页凭证，不再重复抓取。实际成本仍缺失。

@@ -233,13 +233,49 @@ def pending_parts_zero(raw, cost):
             and any(number(i.get("cost_price")) is None for i in raw["items"]))
 
 
+async def free_missing_parts(session, ships):
+    """漏发补寄只免新增商品成本，原始行、运费及回款不动。"""
+    from app.modules.order.jst_paid import exported_supply_totals
+
+    def eligible(ship):
+        raw = ship.raw or {}
+        if getattr(ship, "status", None) != "Confirmed" or not missing_parts_only(raw):
+            return False
+        proof = raw.get("_web_cost")
+        if proof is not None and (not isinstance(proof, dict) or number(proof.get("cost")) != 0
+                                  or number(proof.get("due")) != 0):
+            return False
+        return (ship.order_type == raw.get("order_type")
+                and set(ship.order_type.split(",")) == {"补发订单", "供销Plus"}
+                and "质量问题" not in str(raw.get("labels"))
+                and all(v is None or number(v) == 0 for v in
+                        (ship.pay_amount, ship.buyer_paid_amount, raw.get("pay_amount"), raw.get("buyer_paid_amount")))
+                and all(number(i.get("qty")) and (i.get("cost_price") is None or number(i["cost_price"]) == 0)
+                        and (i.get("sale_amount") is None or number(i["sale_amount"]) == 0)
+                        for i in raw["items"]))
+
+    candidates = [s for s in ships if s.o_id and eligible(s)]
+    result = set()
+    for pos in range(0, len(candidates), 500):
+        chunk = candidates[pos:pos+500]
+        keys = {s.o_id for s in chunk}
+        payments = await exported_supply_totals(session, keys)
+        splits = set()
+        dues = await single_batch_dues(session, keys, splits=splits)
+        result.update(s.id for s in chunk if s.o_id not in splits and payments.get(s.o_id) == (0, 0)
+                      and dues.get(s.o_id) == (s.io_id, 0))
+    return result
+
+
 async def actual_web_totals(session, ships):
-    """漏发配件的网页零值保留为已查凭证，缺出库行成本时不据此结算。"""
+    """仅凭完整免费漏发证据认定无新增成本，其他缺行零值继续待核。"""
     ships = list(ships)
     totals = await web_totals(session, ships)
     for ship in ships:
         if pending_parts_zero(ship.raw, totals.get(ship.id)):
             del totals[ship.id]
+    for key in await free_missing_parts(session, ships):
+        totals.setdefault(key, Decimal(0))
     return totals
 
 
