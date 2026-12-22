@@ -48,6 +48,7 @@ from app.modules.quote.schema import (
     QuoteChargeUpdate,
     QuoteClone,
     QuoteCreate,
+    CustomQuoteLine,
     QuoteArchive,
     QuoteBatchDelete,
     SandboxOrderConfirm,
@@ -380,15 +381,22 @@ async def create_quote(
         quote = created["_quote"]
         version = created["_version"]
         lines = payload.stock_lines or ([payload.stock_line] if payload.stock_line else [])
+        inquiry_ids = {line.inquiry_id for line in lines if isinstance(line, CustomQuoteLine)}
+        if inquiry_ids and payload.distribution_pricing:
+            raise AppError(ErrorCode.PARAM_ERROR, "分销报价请使用有商品编码的现货", 422)
+        await _lock_quote_inquiries(session, user, quote.id, inquiry_ids)
         for line in lines:
+            custom = isinstance(line, CustomQuoteLine)
+            sku_id = None if custom else line.sku_id
             item = await svc.build_item_snapshot(
-                session, version=version, sku_id=line.sku_id, quantity=line.quantity,
+                session, version=version, sku_id=sku_id, quantity=line.quantity,
+                inquiry_id=line.inquiry_id if custom else None, unit_cost=line.unit_cost if custom else None,
                 customer_id=quote.customer_id, quoted_price=line.quoted_price, logistics_cost=None,
                 opportunity_item_id=None, spec_snapshot=None, remark=None,
                 role_codes=user.roles, unconfirmed_out=unconfirmed_master,
             )
             session.add(item)
-            hint = await svc.moq_warning(session, line.sku_id, line.quantity)
+            hint = await svc.moq_warning(session, sku_id, line.quantity)
             if hint:
                 created["warnings"].append(hint)
         if lines:
@@ -1472,16 +1480,7 @@ async def set_items(
     existing_refs = frozenset(item.opportunity_item_id for item in existing if item.opportunity_item_id is not None)
     for source_id in sorted({item.opportunity_item_id for item in items if item.opportunity_item_id is not None}):
         await _ensure_opportunity_item_same_customer(session, source_id, quote=quote, existing_refs=existing_refs)
-    inquiry_ids = {item.inquiry_id for item in items if item.inquiry_id is not None}
-    if inquiry_ids:
-        from app.modules.inquiry.model import CustomInquiry
-
-        ordered_ids = (await session.execute(select(CustomInquiry.id).where(CustomInquiry.id.in_(inquiry_ids))
-                       .order_by(func.coalesce(CustomInquiry.root_id, CustomInquiry.id), CustomInquiry.id))).scalars().all()
-        if len(ordered_ids) != len(inquiry_ids):
-            raise AppError(ErrorCode.NOT_FOUND, "部分定制询价不存在", 404)
-        for inquiry_id in ordered_ids:
-            await _ensure_inquiry_visible(session, user, inquiry_id, quote_id=quote.id)
+    await _lock_quote_inquiries(session, user, quote.id, {item.inquiry_id for item in items if item.inquiry_id is not None})
     for item in existing:
         await session.delete(item)
     await session.flush()
@@ -2687,3 +2686,15 @@ async def select_fulfillment(quote_id: int, version_id: int, item_id: int,
                              session: AsyncSession = Depends(get_db)):
     await jst_order_submit.bind_fulfillment(session, user, quote_id, version_id, item_id, payload)
     return ok({"sku_code": payload.sku_code})
+
+
+async def _lock_quote_inquiries(session, user, quote_id, inquiry_ids):
+    if inquiry_ids:
+        from app.modules.inquiry.model import CustomInquiry
+
+        ordered_ids = (await session.execute(select(CustomInquiry.id).where(CustomInquiry.id.in_(inquiry_ids))
+                       .order_by(func.coalesce(CustomInquiry.root_id, CustomInquiry.id), CustomInquiry.id))).scalars().all()
+        if len(ordered_ids) != len(inquiry_ids):
+            raise AppError(ErrorCode.NOT_FOUND, "部分定制询价不存在", 404)
+        for inquiry_id in ordered_ids:
+            await _ensure_inquiry_visible(session, user, inquiry_id, quote_id=quote_id)

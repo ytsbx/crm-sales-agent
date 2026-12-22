@@ -17,7 +17,16 @@ def _require_valid_until(value: object) -> object:
 QuoteValidityEdit = Annotated[date | None, BeforeValidator(_require_valid_until)]
 
 
+class CustomQuoteLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inquiry_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=16, decimal_places=3)
+    unit_cost: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    quoted_price: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
+
+
 class StockQuoteLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     sku_id: int = Field(gt=0)
     quantity: Decimal = Field(gt=0, max_digits=16, decimal_places=3)
 
@@ -36,7 +45,7 @@ class QuoteArchive(BaseModel):
 
 
 class QuoteCreate(BaseModel):
-    stock_lines: list[StockQuoteLine] | None = Field(default=None, min_length=1, max_length=100)
+    stock_lines: list[StockQuoteLine | CustomQuoteLine] | None = Field(default=None, min_length=1, max_length=100)
     stock_line: StockQuoteLine | None = None
     opportunity_id: None = None
     customer_id: int | None = None

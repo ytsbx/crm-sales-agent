@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { uploadInBackground } from '../../shared/components/UploadProgress'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -113,7 +114,10 @@ function UploadVideo({limit,close,done,productId,kinds}:{kinds:{value:string;lab
       <b>关联商品（可多选）</b>
       <Select multiple filter remote loading={query.isFetching} onSearch={search}
         value={chosen.map(s=>s.id)} placeholder="搜索商品编码或名称" emptyContent={query.isError?'加载失败':'未找到可用商品，请换个关键词'}
-        optionList={Array.from(options.values(),s=>({value:s.id,label:s.crm_code+' · '+s.name}))}
+        optionList={Array.from(options.values(),s=>({
+          value:s.id,
+          label:<ProductChoice src={s.source_image_url}>{s.crm_code+' · '+s.name}</ProductChoice>,
+        }))}
         onChange={v=>choose((v as number[]).map(i=>options.get(i)!))}/>
       <b>视频类型</b>
       <div className="pa-type">

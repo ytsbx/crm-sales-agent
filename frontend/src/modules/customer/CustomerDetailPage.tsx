@@ -1700,7 +1700,7 @@ export default function CustomerDetailPage() {
             <>
             {can('quote:manage') && (
               <div className="toolbar">
-                <Button type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建现货报价</Button>
+                <Button type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建报价</Button>
                 <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>
               </div>
             )}

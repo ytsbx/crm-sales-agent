@@ -1,4 +1,5 @@
-import { Checkbox } from '@douyinfe/semi-ui'
+import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
+import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
@@ -40,7 +41,7 @@ const STATUS_OPTIONS = [
 ]
 
 const reasons = ['客户觉得价格高', '客户长期未回复', '客户暂无下单需求', '客户选择其他供应商', '其他']
-const blankLine = () => ({ sku: undefined as number | undefined, qty: '1', price: undefined as string | undefined })
+const blankLine = () => ({ custom:false, alternatePrice:undefined as string|undefined, inquiry:undefined as number|undefined, cost:'', sku: undefined as number | undefined, qty: '1', price: undefined as string | undefined })
 
 const QUOTE_TABS = [
   { itemKey: 'active', tab: '报价中' },
@@ -159,7 +160,9 @@ export default function QuoteListPage() {
       createQuote({
         customer_id: customerId,
         owner_id: quoteOwnerId,
-        stock_lines: lines.map(line => ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
+        stock_lines: lines.map(line => line.custom
+          ? {inquiry_id:line.inquiry!, quantity:line.qty.trim(), quoted_price:line.price!.trim(), unit_cost:line.cost.trim()}
+          : ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
         distribution_pricing: distributionPricing,
         valid_until: validUntil || undefined,
       }),
@@ -402,7 +405,7 @@ export default function QuoteListPage() {
                 setCreateVisible(true)
               }}
             >
-              新建现货报价
+              新建报价
             </Button>
           )}
           {can('quote:manage') && (
@@ -483,7 +486,11 @@ export default function QuoteListPage() {
             Toast.warning('请逐款填写含基础运费的分销单价')
             return
           }
-          if (lines.some(l => !l.sku || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
+          if (lines.some(l => l.custom && (!l.inquiry || !l.cost.trim() || !(Number(l.cost)>=0) || !(Number(l.price)>0)))) {
+            Toast.warning('请选择已审批的定制需求，填写出厂单价和报价单价')
+            return
+          }
+          if (lines.some(l => (!l.custom && !l.sku) || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
             Toast.warning('请选择商品，数量和已填写的单价须大于零')
             return
           }
@@ -495,14 +502,33 @@ export default function QuoteListPage() {
       >
         <div className="form-cards">
           <section className="form-card">
-            <div className="form-card-title">报价信息</div>
+            <div className="form-card-title">报价类型</div>
+            <div className="quote-mode" role="radiogroup" aria-label="报价类型">
+              {[false,true].map(isDistribution=><label key={String(isDistribution)}>
+                <input type="radio" name="pricing-mode" checked={distributionPricing===isDistribution}
+                  onChange={()=>{
+                    if (isDistribution && lines.some(line=>line.custom)) {
+                      Toast.warning('分销报价需按商品编码核价，请先移除定制明细或改选现货')
+                      return
+                    }
+                    setLines(prev=>prev.map(l=>({...l,price:l.alternatePrice,alternatePrice:l.price})))
+                    setDistributionPricing(isDistribution)
+                  }}/>
+                <span><strong>{isDistribution?'分销报价':'普通报价'}</strong>
+                  <small>{isDistribution?'含基础运费，仅核价，不可从 CRM 下单':'现货和定制可混合，客户接受后可下单'}</small>
+                </span>
+              </label>)}
+            </div>
             <div className="form-card-grid is-single">
               <div className="full">
                 <div className="form-field-label">客户</div>
                 {canViewCustomers ? <Select
           placeholder="按客户名称搜索"
           value={quoteCustomer?.value}
-          onChange={(value) => setSelectedCustomer(customerOptions.find((option) => option.value === value) ?? null)}
+          onChange={(value) => {
+            if (value !== quoteCustomer?.value) setLines(prev=>prev.map(l=>l.custom?{...blankLine(), custom:true}:l))
+            setSelectedCustomer(customerOptions.find((option) => option.value === value) ?? null)
+          }}
           optionList={customerOptions}
           filter
           remote
@@ -538,28 +564,46 @@ export default function QuoteListPage() {
                 <div className="form-field-label">有效期至（选填）</div>
                 <Input type="date" aria-label="报价有效期至" value={validUntil} onChange={setValidUntil} />
               </label>
-              <div className="full">
-                <Checkbox checked={distributionPricing} onChange={e => setDistributionPricing(!!e.target.checked)}>
-                  用于分销核价
-                </Checkbox>
-                <p className="workflow-guide">客户接受后仅核对聚水潭分销单价，不能用这份报价在 CRM 下单</p>
-              </div>
+
             </div>
           </section>
           <section className="form-card">
             <div className="form-card-title">商品明细</div>
-            <p className="workflow-guide">{distributionPricing ? '每款填一件代发的含运单价。偏远地区另收的运费不填在这里。' : '单价留空时按客户约定价或基本售价取价，无可用价格时请手填。'}</p>
+            <p className="workflow-guide">{distributionPricing ? '每款填一件代发的含运单价。偏远地区另收的运费不填在这里。' : '现货单价留空时按客户约定价或基本售价取价，无可用价格时请手填。'}</p>
             {lines.map((line, i) => {
               const patch = (values: Partial<typeof line>) => setLines(prev => prev.map((item, n) => n === i ? {...item,...values} : item))
-              return <div key={i} className="quote-new-line">
+              return <div key={i} className="quote-new-item">
+                {!distributionPricing && <div className="quote-row-mode">
+                  <span>明细 {i+1}</span>
+                  {['现货','定制'].map((name,n)=><button type="button" key={name} aria-pressed={line.custom===!!n}
+                    onClick={()=>{if(line.custom!==!!n) patch({...blankLine(),qty:line.qty,custom:!!n})}}>{name}</button>)}
+                </div>}
+                <div className="quote-new-line">
+                {line.custom ? <>
+                  <div>定制需求
+                    <RecordSearchSelect<CustomInquiryRow> key={quoteCustomer?.value}
+                      scope={'quote-inquiry-'+quoteCustomer?.value} enabled={!!quoteCustomer} disabled={!quoteCustomer}
+                      placeholder={quoteCustomer?'搜索已审批的需求标题或编号':'请先选择客户'}
+                      value={line.inquiry} list={input=>listCustomInquiries({...input,customer_id:quoteCustomer!.value})}
+                      labelOf={item=>(item.inquiry_no || item.id)+' · '+item.title}
+                      accept={row=>row.oa_price_approved===true && !row.linked_quotes?.length && !row.is_superseded && row.status!=='archived'}
+                      onChange={item=>patch({inquiry:item?.id,cost:item?.extra?.factory_price??'',price:undefined})}
+                      style={{width:'100%'}}/>
+                  </div>
+                  <label>数量<Input value={line.qty} onChange={qty=>patch({qty})}/></label>
+                  <label>报价单价（元）<Input value={line.price??''} onChange={price=>patch({price})}/></label>
+                  <label>出厂单价（元）<Input value={line.cost} onChange={cost=>patch({cost})}/></label>
+                </> : <>
                 <div style={{minWidth:0}}>商品
                   <Select style={{width:'100%'}} aria-label={'商品'+(i+1)} placeholder="搜索商品名称或编码" filter={optionMatcher}
-                    optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined})}/>
+                    optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined, alternatePrice:undefined})}/>
                 </div>
                 <label style={{minWidth:0}}>数量<Input value={line.qty} onChange={qty => patch({qty})}/></label>
                 <QuoteItemPrices distributionPricing={distributionPricing} sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
                   quantity={line.qty} value={line.price} onChange={price => patch({price})}/>
+                </>}
                 <Button className="quote-new-remove" type="danger" theme="borderless" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>移除</Button>
+                </div>
               </div>
             })}
             {skus.isError && <Button onClick={() => void skus.refetch()}>商品加载失败，重试</Button>}

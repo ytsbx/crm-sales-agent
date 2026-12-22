@@ -352,7 +352,8 @@ export function archiveQuotes(ids: number[], restore: boolean, reason?: string) 
 }
 
 export function createQuote(payload: {
-  stock_lines?: { sku_id: number; quantity: string; quoted_price?: string }[]
+  stock_lines?: Array<{ sku_id: number; quantity: string; quoted_price?: string } |
+    { inquiry_id: number; quantity: string; quoted_price: string; unit_cost: string }>
   stock_line?: { sku_id: number; quantity: string }
   opportunity_id?: number
   customer_id?: number

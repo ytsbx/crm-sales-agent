@@ -279,3 +279,28 @@ async def test_batch_delete_preserves_protected_quotes_and_is_atomic(source_case
     assert result["data"]["deleted_count"] == 2
     assert all(db.get(Quote, qid).deleted_at is not None for qid in (20, 23))
     assert all(db.get(Quote, qid).deleted_at is None for qid in (21, 22))
+
+
+@pytest.mark.anyio
+async def test_new_quote_mixed_lines(source_case):
+    from app.modules.dingtalk.model import OaInstance
+    db, session = source_case
+    db.execute(text("CREATE UNIQUE INDEX test_number_sequence ON number_sequences (rule_code, period_key)"))
+    row = (await inquiry_router.create_inquiry(
+        CustomInquiryCreate(title="定制外箱", customer_id=1), REQUEST, ACTOR, session))["data"]
+    lines = [dict(sku_id=1, quantity=3, quoted_price="12"),
+             dict(inquiry_id=row["id"], quantity=2, unit_cost="5", quoted_price="10")]
+    for distribution, message in [(True, "分销报价"), (False, "OA 询价")]:
+        with pytest.raises(AppError, match=message):
+            await quote.create_quote(QuoteCreate(customer_id=1, stock_lines=lines,
+                                     distribution_pricing=distribution), REQUEST, ACTOR, session)
+        await session.rollback()
+    db.add(OaInstance(oa_type="inquiry", provider="self_oa", status="approved",
+                      inquiry_id=row["id"], inquiry_version=1, instance_id="test-approved",
+                      idempotency_key="mixed", created_at=datetime.now(UTC)))
+    db.commit()
+    result = (await quote.create_quote(QuoteCreate(customer_id=1, stock_lines=lines),
+                                       REQUEST, ACTOR, session))["data"]
+    items = await quotes.version_items(session, result["version_id"])
+    assert [(i.sku_id, i.inquiry_id, i.quoted_price) for i in items] == [
+        (1, None, Decimal("12")), (None, row["id"], Decimal("10"))]
