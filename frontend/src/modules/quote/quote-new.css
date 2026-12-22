@@ -14,3 +14,14 @@
   .quote-new-line > .quote-new-remove { grid-area: 2 / 3; }
   .quote-new-line > .qie-product-preview { grid-row: 3; }
 }
+.quote-mode{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:12px 0 18px}
+.quote-mode label{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--semi-color-border);border-radius:8px;cursor:pointer;padding:12px}
+.quote-mode label:has(:checked){border-color:var(--semi-color-primary);background:var(--semi-color-primary-light-default)}
+.quote-mode input{margin:3px 0;accent-color:var(--semi-color-primary)}
+.quote-mode small{display:block;font-size:12px;color:var(--semi-color-text-1);margin-top:4px}
+.quote-new-item+.quote-new-item{border-top:1px solid var(--semi-color-border);padding-top:12px}
+.quote-row-mode{display:flex;align-items:center;gap:4px;margin:8px 0;font-size:13px}
+.quote-row-mode span{margin-right:10px}
+.quote-row-mode button{padding:4px 14px;border:0;border-radius:5px;cursor:pointer;background:var(--semi-color-fill-0);color:var(--semi-color-text-1)}
+.quote-row-mode button[aria-pressed=true]{background:var(--semi-color-primary-light-default);color:var(--semi-color-primary);font-weight:600}
+.quote-new-line>div:first-child{min-width:0}
