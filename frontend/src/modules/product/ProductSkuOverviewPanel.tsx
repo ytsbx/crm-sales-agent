@@ -213,7 +213,7 @@ export default function ProductSkuOverviewPanel() {
     {
       title: '商品编码',
       dataIndex: 'sku_code',
-      width: 169,
+      width: 136,
       render: (value: string, row: SkuOverview) => {
         if (row.crm_code === null || !value) return <span className="sku-muted">未维护</span>
         const label = <span className="sku-code">{value}</span>
@@ -221,7 +221,7 @@ export default function ProductSkuOverviewPanel() {
           <button type="button" className="sku-quick-value sku-code-action"
             aria-label={`删除编码 ${value}`} title="只删除编码，保留商品资料"
             onClick={event => { event.stopPropagation(); confirmCodes([row]) }}>
-            {label}<span>删除编码</span>
+            {label}
           </button>
         ) : label
       },
