@@ -211,7 +211,7 @@ async def _service_rows(session, owners):
         frontier = children
 
 
-async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=(), differences=None, service_links=None):
+async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=(), differences=None, service_links=None, external_receipts=None):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
     if not ids:
@@ -278,6 +278,11 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
         for key, cases in returns.items():
             if len(services.get(key, ())) == 1:
                 cases = physical_returns(cases, batches[key], exchanges[key])
+            if external_receipts is not None and any(
+                    case.get("goods_status") == "SELLER_RECEIVED" and
+                    any(number(line.get("received")) for line in case.get("return_lines") or [])
+                    for _, case in cases):
+                external_receipts[key] = {b.id for b in batches[key]}
             if not returned_cost(batches[key], cases, costs, originals=originals):
                 if differences is not None and len(batches[key]) == 1:
                     from .return_difference import difference

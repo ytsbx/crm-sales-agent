@@ -105,7 +105,7 @@ function ReportSection({ title, note, children, extra, id, query }: {
   )
 }
 
-const marginViews = { contribution: '客户贡献', by_customer: '客户毛利', by_owner: '业务员', by_shipment: '单据', return_differences: '退货商品不一致' } as const
+const marginViews = { contribution: '客户贡献', by_customer: '客户毛利', by_owner: '业务员', by_shipment: '单据', external_orders: '外部系统订单', return_differences: '退货商品不一致' } as const
 type MarginView = keyof typeof marginViews
 
 function ReturnDifferences({ rows }: { rows: ReturnDifference[] }) {
@@ -175,6 +175,8 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
     queryFn: () => getCustomerMargin(start, today),
   })
   const report = query.data
+  const external = report?.external_orders ?? []
+  const pending = external.filter(row => row.review).length
   const contribution = report?.contribution
   const rate = (value: string | null) => value == null ? '—' : (Number(value) * 100).toFixed(2) + '%'
   const assessment = view === 'by_owner' && report?.owner_missing_margin_count != null
@@ -183,6 +185,7 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
   return (
     <ReportSection title="客户贡献与毛利" note={view === 'contribution'
       ? '按出库建单日统计，含待出库，销售净额已扣确认退款。占比以可见范围全部销售净额为基数，含未关联订单。期内复购为本期净额为正的不同订单除首单外的次数，退款率为退款额除以退款前销售额'
+      : view === 'external_orders' ? '按出库建单日筛选带外部系统订单标签的已出库记录，拆单按原单归集。退货入库后仍有收入、商品成本为零时，请核对外部发货记录。关联补发成本入账后自动更新。'
       : view === 'return_differences' ? '按出库建单日列出单批出库中退回编码与发货编码不同的商品。整单已全额退款、仓库已收齐且能唯一对应时，业务员按原发货成本冲回，运费照常扣除。公司毛利待入库成本核实'
       : assessment ? '全额退货且编码差异已核对的订单按原发货成本冲回。质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
       extra={<div className="contribution-controls">
@@ -220,7 +223,23 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
         </div>
       </> : <p>暂无客户贡献数据</p>)}
       {report && view === 'return_differences' && <ReturnDifferences rows={report.return_differences ?? []} />}
-      {report && view !== 'contribution' && view !== 'return_differences' && <>
+      {pending > 0 && view !== 'external_orders' && <Button theme="borderless" type="warning" onClick={() => setView('external_orders')}>
+        {pending} 单外部订单退货后仍有收入，首次发货成本待核实 ›
+      </Button>}
+      {report && view === 'external_orders' && <>
+        <p>共 {external.length} 单 · {pending} 单需核对外部发货成本</p>
+        <Table<(typeof external)[number]> rowKey="root" size="small" dataSource={external}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }} empty="本期没有外部系统订单" columns={[
+            { title: '原单号', dataIndex: 'root' },
+            { title: '出库对应订单', render: (_, row) => row.orders.join('、') },
+            { title: '销售净额', render: (_, row) => amount(row.net) },
+            { title: '商品净成本', render: (_, row) => amount(row.cost) },
+            { title: '核查提示', render: (_, row) => row.review
+              ? <span className="margin-pending">有收入，退货后成本归零，请核对首次发货</span>
+              : row.cost == null || row.net == null ? '数据待核实' : '—' },
+          ]} />
+      </>}
+      {report && view !== 'external_orders' && view !== 'contribution' && view !== 'return_differences' && <>
         <dl className="margin-summary">
           <div><dt>出库单</dt><dd>{report.shipment_count.toLocaleString('zh-CN')} 张</dd></div>
           <div><dt>新客户</dt><dd>{report.new_customer_count} 家</dd></div>

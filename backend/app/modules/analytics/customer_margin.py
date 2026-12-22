@@ -34,10 +34,14 @@ async def billed_fees(session, ships):
     return fees
 
 
-async def financials(session, ships, load, *, load_costs=None, **options):
+async def financials(session, ships, load, *, load_costs=None, external=None, **options):
     from .profit_source import verified
     from .manual_cost import adjust_costs
 
+    from .external_orders import tagged, external_rows
+    receipts = {}
+    if any(tagged(s) for s in ships):
+        options["external_receipts"] = receipts
     reports = await verified(session, ships)
     pending = [s for s in ships if s.id not in reports]
     if pending:
@@ -72,10 +76,14 @@ async def financials(session, ships, load, *, load_costs=None, **options):
             reports[sid] = row
             net[sid] = row['net']
             costs[sid] = row['cost']
+    if "external_receipts" in options:
+        rows = await external_rows(session, ships, net, costs, reports, receipts)
+        if external is not None:
+            external.extend(rows)
     return net, first, refunds, costs, fees, personal, adjustments, reports
 
 
-async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None, service_links=None):
+async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None, service_links=None, external_receipts=None):
     codes = await fee_codes(session) if ships else set()
     costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
              else outbound_total(s) for s in ships}
@@ -86,7 +94,7 @@ async def shipment_costs(session, ships, *, service_estimates=None, billed_main=
         billed_main.update(key for key, fee in fees.items() if fee is not None)
     personal = await apply_after_sales(session, ships, costs, fees, service_estimates=service_estimates,
                                        fee_skus=codes, differences=differences,
-                                       service_links=service_links)
+                                       service_links=service_links, external_receipts=external_receipts)
     # Keep today's sales visible, but withhold both customer and owner margins.
     for ship in ships:
         if not closed_day(ship):
@@ -149,8 +157,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     service_estimates = {} if order_view else None
     billed_main = set() if order_view else None
     differences = {}
+    external = []
     net, first, refunds, costs, fees, personal, _, reports = await financials(
-        session, ships, snapshot_amounts, service_estimates=service_estimates, billed_main=billed_main,
+        session, ships, snapshot_amounts, external=external, service_estimates=service_estimates, billed_main=billed_main,
         differences=differences if customer_id is None else None,
     )
     customers, sellers, details = {}, {}, []
@@ -227,6 +236,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         return sorted(result, key=lambda r: (r["gross"] is not None, r["gross"] or 0), reverse=True)
 
     return {
+        "external_orders": external,
         "return_differences": await render_differences(session, [x for x in differences.values() if x.get("mismatch", True)], user, owners),
         "contribution": customer_contribution(customers, names, ships, net, first),
         "period": period,
