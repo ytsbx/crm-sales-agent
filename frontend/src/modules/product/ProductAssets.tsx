@@ -12,6 +12,7 @@ import './product-assets.css'
 
 const kinds = ['产品展示','安装教程','使用说明','营销素材','其他'].map(value => ({ value, label: value }))
 type Asset = {
+  material?:number; version?:number; filename?:string
   id:number; name:string; size:number; kind:string; cover:boolean; created_at:string; uploader:string|null
   skus:{id:number;code:string|null;name:string;product_id:number}[]
 }
@@ -19,6 +20,11 @@ type Result = {items:Asset[];total:number;limit:number}
 const base = '/product-assets'
 const mb = (bytes:number) => (bytes/1048576).toFixed(1) + ' MB'
 const errorText = (e:unknown) => e instanceof Error ? e.message : '操作失败，请重试'
+
+function videoUrl(item:Asset, download=false) {
+  return item.material ? '/library/shared/'+item.material+'/versions/'+item.version+(download?'?download=true':'')
+    : '/files/'+item.id+(download?'/download':'/preview')
+}
 
 function useMedia(path:string) {
   const [src,setSrc] = useState('')
@@ -44,7 +50,7 @@ function Cover({item}:{item:Asset}) {
 }
 
 function Player({item}:{item:Asset}) {
-  const src = useMedia('/files/'+item.id+'/preview')
+  const src = useMedia(videoUrl(item))
   const [failed,fail] = useState(false)
   if (!src) return <p>正在加载视频（{mb(item.size)}）…</p>
   if (src === 'failed' || failed) return <p>无法在线播放，请下载后查看。</p>
@@ -135,7 +141,7 @@ export default function ProductAssets({productId,categories}:{productId?:number;
   async function download(item?:Asset) {
     wait(true)
     try {
-      if (item) await api.download('/files/'+item.id+'/download',item.name,600000)
+      if (item) await api.download(videoUrl(item,true),item.filename||item.name,600000)
       else if (selected.length>50 || selected.reduce((n,s)=>n+s.size,0)>500*1048576) Toast.warning('请分批下载，每次最多 50 个视频、合计 500 MB')
       else await api.downloadPost(base+'/download',selected.map(s=>s.id),'产品视频.zip',600000)
     } catch(e) { Toast.error(errorText(e)) } finally { wait(false) }

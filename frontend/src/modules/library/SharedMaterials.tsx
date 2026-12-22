@@ -40,6 +40,7 @@ function useAction() {
     set(true)
     try {
       await action()
+      void qc.invalidateQueries({ queryKey: ['product-assets'] })
       await qc.invalidateQueries({ queryKey: ['shared-library'] })
       done?.()
     } catch (e) { fail(e) } finally { set(false) }
@@ -119,7 +120,7 @@ function Upload({ data, row, target, close, initial }: { data: Catalog; initial?
       if (row) { form.set('mid', String(row.id)); form.set('base', String(row.editions[0].version)) }
       if (target) { form.set('product', String(target.product)); form.set('sku', String(target.sku ?? 0)) }
       const label = target ? (target.sku ? target.skuLabel : target.styleLabel) : title.trim()
-      uploadInBackground(file,root + '/upload',form,['shared-library'],label || title.trim())
+      uploadInBackground(file,root + '/upload',form,['shared-library','product-assets'],label || title.trim())
       close()
     }}>
     <div className="lib-form">

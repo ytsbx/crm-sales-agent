@@ -6,6 +6,8 @@ from app.core.deps import get_current_user
 from app.core.errors import register_exception_handlers
 from app.modules.file import storage
 from app.modules.file.model import BusinessFile, FileRecord
+from app.modules.library.shared_model import Binding, Material, Edition, Category
+from app.modules.library.shared import router as library_router
 from app.modules.product.model import Product, Sku
 from app.modules.user.model import User
 from app.modules.bizdoc.model import BizDoc
@@ -17,7 +19,7 @@ from test_product_sku_overview import _client
 @pytest.mark.anyio
 async def test_assets(catalog, tmp_path, monkeypatch):
     db, session = catalog
-    for m in (BusinessFile, FileRecord, User, BizDoc):
+    for m in (BusinessFile, FileRecord, User, BizDoc, Category, Material, Edition, Binding):
         m.__table__.create(db.get_bind(), checkfirst=True)
     p = Product(name="浴桶", product_category_code="tub")
     db.add(p)
@@ -59,6 +61,33 @@ async def test_assets(catalog, tmp_path, monkeypatch):
         with zipfile.ZipFile(io.BytesIO(r.content)) as z:
             assert z.namelist() == [f'A1等2款_蓝色-浴桶_产品展示_{fid}.mp4']
             assert z.read(z.namelist()[0]) == raw
+        app.include_router(library_router)
+        db.add(Category(id=1, name="安装视频"))
+        db.commit()
+        async def library_save(file, shared):
+            assert shared
+            return await save(file)
+        monkeypatch.setattr(storage, 'save_upload', library_save)
+        form = dict(title="安装示范", category=1, product=p.id, sku=1)
+        resp = await client.post('/library/shared/upload', data=form, files={'file':files['file']})
+        assert resp.status_code == 200, resp.text
+        all_rows = (await client.get(url)).json()['data']
+        assert all_rows['total'] == 2
+        match = (await client.get(url, params=dict(keyword='A1', product_id=p.id, kind='安装教程'))).json()['data']
+        assert match['total'] == 1
+        video = match['items'][0]
+        assert video['id'] < 0 and video['skus'][0]['code'] == 'A1'
+        assert (await client.get(f"/library/shared/{video['material']}/versions/1")).content == raw
+        archive = await client.post(url+'/download',json=[fid,video['id']])
+        with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+            assert len(z.namelist()) == 2
+        db.query(Binding).update({Binding.sku_id:0})
+        db.commit()
+        assert (await client.get(url+'?kind=安装教程')).json()['data']['items'][0]['skus'][0]['code'] == '浴桶（整个款式）'
+        db.query(Binding).delete()
+        db.commit()
+        assert (await client.get(url)).json()['data']['total'] == 1
+        assert (await client.post(url+'/download',json=[video['id']])).status_code == 404
         perms.remove('product:view')
         assert (await client.get(url)).status_code == 403
         assert (await client.post(url+'/download',json=[fid])).status_code == 403

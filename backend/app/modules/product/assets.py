@@ -9,7 +9,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case, union_all
+from app.modules.library.shared_model import Binding, Category, Edition, Material
 from starlette.concurrency import run_in_threadpool
 
 from app.core.audit import write_audit
@@ -107,26 +108,49 @@ async def upload(request: Request, file: UploadFile, sku_ids: list[int] = Form(.
         raise
 
 
+def shared_videos():
+    # Negative IDs identify library editions without duplicating files or bindings.
+    return (select(Edition).join(Material, Material.id == Edition.material_id)
+            .join(Category, Category.id == Material.category_id)
+            .join(Binding, Binding.material_id == Material.id)
+            .join(Product, Product.id == Binding.product_id)
+            .outerjoin(Sku, (Sku.id == Binding.sku_id) & (Sku.product_id == Product.id))
+            .where(Material.deleted_at.is_(None), Edition.version == Material.version,
+                   Product.deleted_at.is_(None), Edition.mime_type.in_(VIDEO.values()),
+                   (Binding.sku_id == 0) | (Sku.id.is_not(None) & Sku.deleted_at.is_(None))))
+
+
+def shared_kind():
+    return case((Category.name == '安装视频', '安装教程'),
+                (Category.name == '产品视频', '产品展示'),
+                (Category.name.in_(TYPES), Category.name), else_='其他')
+
+
 @router.get("")
 async def listing(keyword: str = "", category: str = "", kind: str = "", product_id: int | None = None,
                   page: int = Query(1, ge=1), user: CurrentUser = Depends(require_permission("file:view")),
                   db=Depends(get_db)):
     ensure_permission(user, "product:view")
-    stmt = links()
+    native = links().with_only_columns(FileRecord.id.label("key"), FileRecord.created_at.label("stamp"))
+    shared = shared_videos().with_only_columns((-Edition.id).label("key"), Edition.created_at.label("stamp"))
+    conditions = []
     if product_id:
-        stmt = stmt.where(Product.id == product_id)
+        conditions.append(Product.id == product_id)
     if category:
-        stmt = stmt.where(Product.product_category_code == category)
+        conditions.append(Product.product_category_code == category)
     if kind:
-        stmt = stmt.where(BusinessFile.remark == kind if kind != "其他" else
-                          (BusinessFile.remark.is_(None) | BusinessFile.remark.not_in(TYPES[:-1])))
+        native = native.where(BusinessFile.remark == kind if kind != "其他" else
+                              (BusinessFile.remark.is_(None) | BusinessFile.remark.not_in(TYPES[:-1])))
+        shared = shared.where(shared_kind() == kind)
     if keyword.strip():
         term = "%" + keyword.strip() + "%"
-        stmt = stmt.where(Sku.name.ilike(term) | Sku.sku_code.ilike(term) |
-                          Product.name.ilike(term) | FileRecord.file_name.ilike(term))
-    stmt = stmt.distinct()
-    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-    ids = stmt.order_by(FileRecord.id.desc()).offset((page - 1)*12).limit(12)
+        matches = Sku.name.ilike(term) | Sku.sku_code.ilike(term) | Product.name.ilike(term)
+        native = native.where(matches | FileRecord.file_name.ilike(term))
+        shared = shared.where(matches | Edition.file_name.ilike(term) | Material.title.ilike(term))
+    videos = union_all(native.where(*conditions).distinct(), shared.where(*conditions).distinct()).subquery()
+    total = (await db.execute(select(func.count()).select_from(videos))).scalar_one()
+    ids = list((await db.execute(select(videos.c.key).order_by(videos.c.stamp.desc(), videos.c.key.desc())
+                                 .offset((page - 1)*12).limit(12))).scalars())
     rows = await db.execute(links().where(FileRecord.id.in_(ids))
         .outerjoin(User, User.id == FileRecord.uploaded_by)
         .with_only_columns(FileRecord, BusinessFile, Sku, User.name)
@@ -137,7 +161,17 @@ async def listing(keyword: str = "", category: str = "", kind: str = "", product
             kind=link.remark if link.remark in TYPES else "其他", uploader=uploader,
             created_at=f.created_at, skus=[], cover=link.category == "product_video"))
         item["skus"].append(dict(id=sku.id, code=sku.crm_code, name=sku.name, product_id=sku.product_id))
-    return ok(dict(items=list(items.values()), total=total, limit=min(200, settings.max_upload_mb)))
+    shared_rows = await db.execute(shared_videos().where((-Edition.id).in_(ids))
+        .outerjoin(User, User.id == Edition.uploaded_by)
+        .with_only_columns(Edition, Material.title, Product, Sku, User.name, shared_kind())
+        .order_by(Binding.id))
+    for e, title, product, sku, uploader, label in shared_rows:
+        item = items.setdefault(-e.id, dict(id=-e.id, name=title, filename=e.file_name,
+            material=e.material_id, version=e.version, size=e.size, kind=label, uploader=uploader,
+            created_at=e.created_at, skus=[], cover=False))
+        item["skus"].append(dict(id=sku.id if sku else -product.id, product_id=product.id,
+            code=sku.crm_code if sku else product.name + "（整个款式）", name=sku.name if sku else product.name))
+    return ok(dict(items=[items[i] for i in ids if i in items], total=total, limit=min(200, settings.max_upload_mb)))
 
 
 @router.get("/{file_id}/cover")
@@ -173,9 +207,10 @@ async def download(ids: list[int], user: CurrentUser = Depends(require_permissio
         raise AppError(ErrorCode.PARAM_ERROR, "一次请选择 1 至 50 个视频", 422)
     files = (await db.execute(select(FileRecord).where(FileRecord.id.in_(links().where(
         FileRecord.id.in_(ids)))))).scalars().all()
-    if len(files) != len(set(ids)):
+    editions = (await db.execute(shared_videos().where((-Edition.id).in_(ids)).distinct())).scalars().all()
+    if len(files) + len(editions) != len(set(ids)):
         raise AppError(ErrorCode.NOT_FOUND, "部分视频不可用，请刷新", 404)
-    if sum(f.size for f in files) > 500 * 1024**2:
+    if sum(f.size for f in [*files, *editions]) > 500 * 1024**2:
         raise AppError(ErrorCode.PARAM_ERROR, "超过 500 MB，请分批下载", 422)
     paths = []
     for f in files:
@@ -186,6 +221,12 @@ async def download(ids: list[int], user: CurrentUser = Depends(require_permissio
         ext = next(k for k,v in VIDEO.items() if v == f.mime_type)
         name = re.sub(rf"_{f.id}$", "", Path(f.file_name).stem)
         paths.append((path, re.sub(r'[\\/:*?"<>|\x00-\x1f]', '-', name).strip(' .') + f"_{f.id}{ext}"))
+    for e in editions:
+        path = storage.absolute_path(e.object_key)
+        if not path.is_file():
+            raise AppError(ErrorCode.NOT_FOUND, "视频文件不存在", 404)
+        ext = next(k for k, v in VIDEO.items() if v == e.mime_type)
+        paths.append((path, f"资料_{clean(Path(e.file_name).stem)}_{e.id}{ext}"))
     temp = await run_in_threadpool(archive, paths)
     def chunks():
         with temp:
