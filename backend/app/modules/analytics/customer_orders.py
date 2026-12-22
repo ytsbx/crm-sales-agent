@@ -190,11 +190,16 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                               quote=str(quote) if quote is not None and price is not None else None))
         sales, cost = total(rows, 'net_sales'), total(rows, 'cost')
         product_gross = None
-        if (hidden or charges.get(root, (None, None))[1] is not None) and sales is not None and cost is not None:
+        report = rows[0].get('profit_report') if len(rows) == 1 else None
+        if report:
+            product_gross = report['product_gross']
+        elif (hidden or charges.get(root, (None, None))[1] is not None) and sales is not None and cost is not None:
             uncertain = Decimal(sales) > 0 and any(by_io[r['io_id']] in unverified for r in rows)
             if not uncertain:
                 product_gross = str(Decimal(sales) - Decimal(cost))
         extra, estimated = charges.get(root, (None, None))
+        if report and report.get('estimatedFreight') is not None:
+            estimated = report['estimatedFreight']
         if len(rows) != 1 or by_id[by_io[rows[0]['io_id']]].o_id != root:
             extra = estimated = None
         elif (root in zero_candidates and estimated is None and rows[0]['freight'] is None

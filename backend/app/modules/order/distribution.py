@@ -5,7 +5,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from app.core.timebase import to_business
-from app.modules.analytics.customer_margin import shipment_costs
+from app.modules.analytics.customer_margin import financials, shipment_costs
 from .sku_margin import has_zero_cost_sale
 from app.modules.shipment.outbound_cost import fee_codes, actual_web_totals
 from app.modules.analytics.performance_snapshot import grouped_amounts
@@ -101,17 +101,18 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
         ships = [s for rows in batches.values() for s in rows]
         if not ships:
             continue
-        if refresh_roots is not None:
-            from app.modules.shipment.service import _board_amounts
-            net, first, refunds = await _board_amounts(session, ships)
-        else:
-            net, first, refunds = await grouped_amounts(session, batches.values())
-        costs, fees, personal = await shipment_costs(session, ships)
-        from app.modules.analytics.manual_cost import adjust_costs
-        adjustments = await adjust_costs(session, ships, costs, net, refunds, personal)
+        async def load(db, pending):
+            if refresh_roots is not None:
+                from app.modules.shipment.service import _board_amounts
+                return await _board_amounts(db, pending)
+            ids = {s.id for s in pending}
+            return await grouped_amounts(db, [rows for rows in batches.values() if rows[0].id in ids])
+
+        net, first, refunds, costs, fees, personal, adjustments, reports = await financials(
+            session, ships, load, load_costs=shipment_costs)
         unverified = set()
         codes = await fee_codes(session)
-        zero_sales = [s for s in ships if has_zero_cost_sale(s, codes)]
+        zero_sales = [s for s in ships if s.id not in reports and has_zero_cost_sale(s, codes)]
         if zero_sales:
             verified = await actual_web_totals(session, zero_sales)
             unverified = {s.id for s in zero_sales if s.id not in verified}
@@ -135,7 +136,9 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             sales = None if not amounts or None in amounts else sum(amounts)
             goods = [costs.get(s.id) for s in rows]
             freight = [fees.get(s.id) for s in rows]
-            product_gross = None if sales is None or None in goods else sales - sum(goods)
+            report = reports.get(rows[0].id) if len(rows) == 1 else None
+            product_gross = report['product_gross'] if report else (
+                None if sales is None or None in goods else sales - sum(goods))
             # Do not turn a fully refunded order or a free gift into missing sales.
             if (sales is not None and sales > 0
                     and any(ship.id in unverified for ship in rows)):

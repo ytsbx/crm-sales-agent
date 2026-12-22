@@ -1,0 +1,123 @@
+"""Reuse the daily 聚胜算 evidence for individual, unchanged sales."""
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation, localcontext
+import re
+
+from sqlalchemy import or_, select, func
+
+
+from app.modules.integration.model import ExternalRecord as E
+from app.modules.order.jst_order_store import JstOrder as O, offline_flag, supply_flag
+from app.modules.shipment.model import JstShipment as S
+from app.modules.shipment.outbound_cost import closed_day, number, zero_cost_sale
+
+
+def checked(ship, order, p):
+    if not isinstance(p, dict) or not isinstance(order, dict):
+        return None
+    kinds = set(str(ship.order_type).split(','))
+    if (p.get('source') != '聚胜算订单利润' or p.get('reversal') is not False
+            or p.get('freightOnly') or not p.get('paidDate') or not p.get('ref')
+            or p.get('paidDate') != str(order.get('paid_at'))[:10]
+            or p.get('oid') != str(ship.o_id) or p.get('outbound') != str(ship.io_id)
+            or kinds not in ({'普通订单'}, {'普通订单', '供销Plus'})
+            or kinds != set(str(p.get('type')).split(','))
+            or order.get('shop_id') != ship.shop_id or order.get('is_split')
+            or order.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')
+            or order.get('unsupported_currency') or order.get('service_case_id')
+            or any(str(r.get('currency') or 'CNY').upper() not in ('CNY','RMB','人民币')
+                   for r in (ship.raw, order))):
+        return None
+
+    def amount(key):
+        raw = p.get(key)
+        if not re.fullmatch(r'-?[0-9]{1,16}(?:\.[0-9]{1,10})?', str(raw)):
+            raise ValueError
+        return Decimal(str(raw))
+
+    try:
+        with localcontext() as ctx:
+            ctx.prec = 40
+            quantities = [Decimal(str(i['qty'])) for i in ship.raw['items']]
+            if any(not q.is_finite() or q <= 0 for q in quantities):
+                return None
+            qty = sum(quantities)
+            net, refund, cost, gross = map(amount, ('netSales', 'refund', 'salesCost', 'gross'))
+            # A positive-priced line with zero ERP cost can leave only packaging in the report.
+            proof = ship.raw.get('_web_cost') or {}
+            if (any(zero_cost_sale(i) for i in ship.raw['items'])
+                    or (proof and number(proof.get('cost')) != cost)
+                    or number(order.get('amount')) != net + refund):
+                return None
+            if (qty <= 0 or qty != amount('shippedQty') or min(net, refund, cost) < 0
+                    or net - cost != gross or (net and not cost)
+                    or cost != amount('shippedCost') or (p.get('manualCost') is not None and amount('manualCost'))
+                    or any(amount(k) for k in ('returnedQty', 'returnedCost'))
+                    or (refund and amount('preRefund') + amount('postRefund') != refund)):
+                return None
+            result = dict(net=net, refund=refund, cost=cost, product_gross=gross)
+            for key in ('estimatedFreight', 'expenses', 'operatingProfit'):
+                if p.get(key) is not None:
+                    result[key] = amount(key)
+            if 'operatingProfit' in result and gross - amount('expenses') != result['operatingProfit']:
+                return None
+            return result
+    except (KeyError, TypeError, InvalidOperation, ValueError):
+        return None
+
+
+async def verified(session, ships):
+    candidates = {s.id: s for s in ships if s.o_id and s.status == 'Confirmed' and s.raw and closed_day(s)}
+    ids = list(candidates)
+    evidence = select(E.external_id, E.shop_id, E.payload, E.last_seen_at).where(
+        E.system_type == 'jushuitan', E.object_type == 'supply_profit_review',
+        E.currency == 'CNY', E.dedupe_key == E.external_id,
+        E.last_seen_at >= datetime.now(UTC) - timedelta(days=7))
+    stmt = (select(S.id, O.payload, S.updated_at, O.synced_at).select_from(S)
+            .join(O, O.order_id == S.o_id)
+            .where(or_(offline_flag() == 1, supply_flag() == 1),
+                   O.q_original_order_id.is_(None), O.q_service_parent_id.is_(None)))
+    # Fetch service cases once per batch. A case may refer to a different SKU.
+    cases = select(E.order_key, E.payload, E.last_seen_at).where(
+        E.system_type == 'jushuitan', E.object_type == 'order_after_sale')
+    results = {}
+    for pos in range(0, len(ids), 1000):
+        part = ids[pos:pos+1000]
+        keys = [str(candidates[i].o_id) for i in part]
+        saved = {(oid, shop): (payload, seen) for oid, shop, payload, seen in
+                 await session.execute(evidence.where(E.external_id.in_(keys)))}
+        part = [i for i in part if (str(candidates[i].o_id), candidates[i].shop_id) in saved]
+        if not part:
+            continue
+        oids = [candidates[i].o_id for i in part]
+        blocked = set(await session.scalars(select(S.o_id).where(S.o_id.in_(oids))
+                                           .group_by(S.o_id).having(func.count() > 1)))
+        blocked.update(await session.scalars(select(O.q_original_order_id).where(O.q_original_order_id.in_(oids))))
+        parents = set(await session.scalars(select(O.q_service_parent_id).where(O.q_service_parent_id.in_(keys))))
+        part = [i for i in part if candidates[i].o_id not in blocked and str(candidates[i].o_id) not in parents]
+        refunds = {}
+        for oid, case, seen in await session.execute(cases.where(E.order_key.in_(keys))):
+            if (oid in refunds or not isinstance(case, dict) or case.get('type') != '仅退款'
+                    or case.get('status') != 'Confirmed' or case.get('return_lines')):
+                refunds[oid] = None
+            else:
+                refunds[oid] = (number(case.get('refund_amount')), seen)
+        for sid, order, updated, synced in await session.execute(stmt.where(S.id.in_(part))):
+            ship = candidates[sid]
+            payload, captured = saved[str(ship.o_id), ship.shop_id]
+            if not updated or not synced or captured < max(updated, synced):
+                continue
+            row = checked(ship, order, payload)
+            if not row:
+                continue
+            k = str(ship.o_id)
+            if k in refunds:
+                case = refunds[k]
+                if not case or not row['refund'] or case[0] != row['refund'] or case[1] > captured:
+                    continue
+            results[sid] = row
+    return results
+
+
+def source_fields(row):
+    return dict(source='聚胜算订单利润', **{k: str(v) for k, v in row.items()})

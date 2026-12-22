@@ -22,11 +22,7 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None, service_links=None):
-    codes = await fee_codes(session) if ships else set()
-    costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
-             else outbound_total(s) for s in ships}
-    costs.update(await actual_web_totals(session, ships))
+async def billed_fees(session, ships):
     bills = {}
     for offset in range(0, len(ships), 3000):
         batch = ships[offset:offset+3000]
@@ -35,6 +31,40 @@ async def shipment_costs(session, ships, *, service_estimates=None, billed_main=
 
     fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
             for s in ships}
+    return fees
+
+
+async def financials(session, ships, load, *, load_costs=None, **options):
+    from .profit_source import verified
+    from .manual_cost import adjust_costs
+
+    reports = await verified(session, ships)
+    pending = [s for s in ships if s.id not in reports]
+    if pending:
+        net, first, refunds = await load(session, pending)
+        costs, fees, personal = await (load_costs or shipment_costs)(session, pending, **options)
+        adjustments = await adjust_costs(session, pending, costs, net, refunds, personal)
+    else:
+        net, first, refunds = {}, {}, {}
+        costs, fees, personal, adjustments = {}, {}, {}, {}
+    direct = [s for s in ships if s.id in reports]
+    fees.update(await billed_fees(session, direct))
+    for ship in direct:
+        sid = ship.id
+        row = reports[sid]
+        first[ship.o_id] = sid
+        net[sid], refunds[sid], costs[sid] = row['net'], row['refund'], row['cost']
+        if fees[sid] is not None and options.get('billed_main') is not None:
+            options['billed_main'].add(sid)
+    return net, first, refunds, costs, fees, personal, adjustments, reports
+
+
+async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None, service_links=None):
+    codes = await fee_codes(session) if ships else set()
+    costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
+             else outbound_total(s) for s in ships}
+    costs.update(await actual_web_totals(session, ships))
+    fees = await billed_fees(session, ships)
     # 缺补发账单会让合计为空，合并前保留主单已匹配账单的标记。
     if billed_main is not None:
         billed_main.update(key for key, fee in fees.items() if fee is not None)
@@ -81,7 +111,6 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     ships = [s for s in ships if s.id not in excluded]
     if order_view and not ships:
         return await customer_orders(session, [], [], customer_id, owners, user)
-    net, first, refunds = await snapshot_amounts(session, ships)
     customer_ids = {s.customer_id for s in ships if s.customer_id}
     owner_ids = {s.sales_owner_id for s in ships if s.sales_owner_id}
     names = {}
@@ -104,12 +133,10 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     service_estimates = {} if order_view else None
     billed_main = set() if order_view else None
     differences = {}
-    costs, fees, personal = await shipment_costs(
-        session, ships, service_estimates=service_estimates, billed_main=billed_main,
+    net, first, refunds, costs, fees, personal, _, reports = await financials(
+        session, ships, snapshot_amounts, service_estimates=service_estimates, billed_main=billed_main,
         differences=differences if customer_id is None else None,
     )
-    from .manual_cost import adjust_costs
-    await adjust_costs(session, ships, costs, net, refunds, personal)
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
@@ -122,7 +149,10 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         sales = net[s.id] + refund if s.id in net else (Decimal(0) if later else None)
         cost = costs.get(s.id)
         freight = fees[s.id]
-        gross = None if None in (sales, cost, freight) else sales - refund - cost - freight
+        report = reports.get(s.id)
+        product = report['product_gross'] if report else (
+            None if None in (sales, cost) else sales - refund - cost)
+        gross = None if None in (product, freight) else product - freight
         missing += int(gross is None)
         amounts = dict(sales=sales, cost=cost, freight=freight, refund=refund, gross=gross)
         if customer_id is not None:
@@ -130,6 +160,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             details.append(dict(io_id=str(s.io_id), order_id=str(s.o_id) if s.o_id else None,
                                 created=(s.raw or {}).get("created"),
                                 **{k: format(v, "f") if v is not None else None for k, v in amounts.items()}))
+            if report:
+                from .profit_source import source_fields
+                details[-1]["profit_report"] = source_fields(report)
             if order_view and s.id in service_estimates:
                 details[-1]["service_estimate"] = service_estimates[s.id]
                 details[-1]["main_billed"] = s.id in billed_main
@@ -141,10 +174,10 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             if diff["eligible"] and not later and sales == refund == diff["refund"]:
                 owner_cost = Decimal(0)
                 diff["reversed_cost"] = diff["original_cost"]
-        owner_gross = (None if None in (sales, owner_cost, owner_fee)
+        owner_gross = gross if report else (None if None in (sales, owner_cost, owner_fee)
                        else sales - refund - owner_cost - owner_fee)
         owner_missing += int(owner_gross is None)
-        product_gross = None if None in (sales, owner_cost) else sales - refund - owner_cost
+        product_gross = product if report else (None if None in (sales, owner_cost) else sales - refund - owner_cost)
         owner_amounts = dict(amounts, cost=owner_cost, freight=owner_fee, gross=owner_gross,
                              product_gross=product_gross)
         for table, key, label in (

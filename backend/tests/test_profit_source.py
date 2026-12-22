@@ -1,0 +1,87 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.modules.analytics.customer_margin import financials
+from app.modules.analytics.profit_source import checked, verified
+from app.modules.integration.model import ExternalRecord
+from app.modules.order.jst_order_store import JstOrder
+from app.modules.shipment.model import JstFreightBill
+from app.modules.shipment.service import upsert_shipment
+from test_outbound_margin import outbound
+from test_shipment_board import board, NOW
+
+
+@pytest.mark.anyio
+async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypatch):
+    from app.core import timebase
+    monkeypatch.setattr(timebase, 'today_business', lambda: NOW.date()+timedelta(days=30))
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    ship, _ = await upsert_shipment(session, outbound(1, 30), now=NOW)
+    stamp = datetime.now(UTC)
+    ship.updated_at = stamp
+    order = dict(amount='100', paid_at='2026-12-08 10:00:00', shop_id='1001', channel='线下批发', currency='CNY')
+    db.add(JstOrder(order_id=1, ordered_at=NOW, synced_at=stamp, payload=order))
+    data = dict(ref='abc', oid='1', outbound='1', source='聚胜算订单利润', type='普通订单',
+                paidDate='2026-12-08', reversal=False, shippedQty='2', refund='10',
+                preRefund='0', postRefund='10', netSales='90', salesCost='61.0001',
+                gross='28.9999', shippedCost='61.0001', returnedQty='0', returnedCost='0',
+                estimatedFreight='2.3333', expenses='3', operatingProfit='25.9999')
+    e = ExternalRecord(system_type='jushuitan', object_type='supply_profit_review', shop_id='1001',
+                       dedupe_key='1', external_id='1', currency='CNY', raw_digest='test',
+                       payload=data, first_seen_at=stamp, last_seen_at=stamp)
+    db.add(e)
+    db.commit()
+    load, costs = AsyncMock(), AsyncMock()
+    net, _, refunds, goods, fees, _, _, results = await financials(session, [ship], load, load_costs=costs)
+    assert net[ship.id] == 90 and refunds[ship.id] == 10 and goods[ship.id] == Decimal('61.0001')
+    assert results[ship.id]['operatingProfit'] == Decimal('25.9999')
+    assert fees[ship.id] is None
+    load.assert_not_awaited()
+    costs.assert_not_awaited()
+    for change in [dict(reversal=True), dict(outbound='2'), dict(shippedQty='1'), dict(gross='0'),
+                   dict(freightOnly=True), dict(salesCost=None), dict(returnedQty='1')]:
+        assert checked(ship, order, dict(data, **change)) is None
+    assert checked(ship, dict(order, currency='USD'), data) is None
+    assert checked(ship, dict(order, amount='101'), data) is None
+    assert checked(ship, dict(order, is_split=True), data) is None
+    assert checked(ship, dict(order, status='Cancelled'), data) is None
+    raw = ship.raw
+    ship.raw = dict(raw, _web_cost={'cost': '79'})
+    assert checked(ship, order, data) is None
+    ship.raw = dict(raw, items=[dict(raw['items'][0], cost_price='0', sale_amount='100')])
+    assert checked(ship, order, data) is None
+    ship.raw = raw
+    case = ExternalRecord(system_type='jushuitan', object_type='order_after_sale', shop_id='*',
+                          dedupe_key='case', order_key='1', raw_digest='case',
+                          payload=dict(type='仅退款', status='Confirmed', refund_amount='10'),
+                          first_seen_at=stamp, last_seen_at=stamp)
+    db.add(case)
+    db.commit()
+    assert (await verified(session, [ship]))[ship.id]['net'] == 90
+    case.payload = dict(case.payload, refund_amount='9')
+    db.commit()
+    assert not await verified(session, [ship])
+    case.payload = dict(case.payload, refund_amount='10', type='普通退货')
+    db.commit()
+    assert not await verified(session, [ship])
+    db.delete(case)
+    db.commit()
+    second, _ = await upsert_shipment(session, outbound(2, 30), now=NOW)
+    db.commit()
+    load.return_value = ({second.id: Decimal('100')}, {}, {})
+    costs.return_value = ({second.id: Decimal('60')}, {second.id: None}, {})
+    mixed = await financials(session, [ship, second], load, load_costs=costs)
+    load.assert_awaited_once_with(session, [second])
+    costs.assert_awaited_once_with(session, [second])
+    assert mixed[0] == {ship.id: Decimal('90'), second.id: Decimal('100')}
+    e.last_seen_at = stamp - timedelta(days=8)
+    db.commit()
+    assert not await verified(session, [ship])
+    e.last_seen_at = stamp
+    db.add(JstOrder(order_id=2, ordered_at=NOW, synced_at=stamp, payload=dict(service_parent_id='1')))
+    db.commit()
+    assert not await verified(session, [ship])
