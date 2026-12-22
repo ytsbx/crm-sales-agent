@@ -54,6 +54,14 @@ async def test_recover_queue(tmp_path,monkeypatch):
     assert save.await_count==3
 
 
+def test_split_preserves_requested_tracking_and_never_uses_partial_amounts():
+    batch = dict(start='2026-12-01', end='2026-12-02',
+                 orders=[dict(oid=str(i), tracking=f'YT{i}') for i in range(1, 5)])
+    parts = daily.split(batch, [dict(oid='3', tracking='wrong', netSales='1')])
+    assert parts == [dict(batch, orders=batch['orders'][2:3]),
+                     dict(batch, orders=batch['orders'][:2]+batch['orders'][3:])]
+
+
 def test_single_retry_uses_own_date():
     b=dict(orders=[dict(oid='1')],start='2026-12-01',end='2026-12-20')
     t={'1':(1,'shop','YT',date(2026,12,19))}

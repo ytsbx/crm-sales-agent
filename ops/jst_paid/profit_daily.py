@@ -37,12 +37,9 @@ async def sample_targets(factory, ids=None):
         return {k:t for k,t in targets.items() if t[1]=='线下' and getattr(t[0],'_sample_freight',None)}
 
 
-def split(batch):
-    orders = batch['orders']
-    if len(orders)<2:
-        return []
-    mid = len(orders)//2
-    return [dict(batch,orders=part) for part in (orders[:mid],orders[mid:])]
+def split(batch, rows=None):
+    orders = {item['oid']:item for item in batch['orders']}
+    return [dict(batch, orders=[orders[k] for k in keys]) for keys in pb.retry_groups(orders, rows)]
 
 
 async def store(factory, items, sample, batch, rows, captured):
@@ -144,7 +141,7 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
                     try:
                         written=await store(factory,samples if sample else supply,sample,batch,rows,captured)
                     except ValueError:
-                        parts=split(batch)
+                        parts=split(batch, rows)
                         if parts:
                             queue.extend((sample,p,0) for p in parts)
                         elif retry<1:

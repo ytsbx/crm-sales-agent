@@ -11,7 +11,10 @@ class BackfillTest(TestCase):
         targets = {str(x): object() for x in range(1, 5)}
         rows = [{'oid': '2'}, {'oid': '4'}]
         self.assertEqual(job.partition('线下', targets, rows),
-                         ([], [('线下', [1, 2]), ('线下', [3, 4])]))
+                         ([], [('线下', [2, 4]), ('线下', [1, 3])]))
+        for bad in ([], [{'oid':'9'}], [rows[0], rows[0]], [None]):
+            self.assertEqual(job.partition('线下', targets, bad),
+                             ([], [('线下', [1, 2]), ('线下', [3, 4])]))
         self.assertEqual(job.partition('供销', {'1': object()}, []), ([], []))
 
     def test_only_validated_rows_can_be_saved(self):

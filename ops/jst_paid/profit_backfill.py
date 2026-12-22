@@ -175,16 +175,28 @@ async def close(browser):
             await asyncio.wait_for(browser.wait(), 5)
 
 
+def retry_groups(keys, rows):
+    """Use returned IDs only as a hint for two new queries, never as evidence."""
+    keys = list(keys)
+    if len(keys) < 2:
+        return []
+    if isinstance(rows, list) and 0 < len(rows) < len(keys):
+        returned = {r['oid'] for r in rows if isinstance(r, dict) and isinstance(r.get('oid'), str)}
+        if len(returned) == len(rows) and returned < set(keys):
+            return [[k for k in keys if k in returned], [k for k in keys if k not in returned]]
+    mid = len(keys) // 2
+    return [keys[:mid], keys[mid:]]
+
+
 def partition(channel, targets, rows, reasons=None):
     if reasons is None:
         reasons = Counter()
     # Reject an entire incomplete response, including apparent matches.
     if not complete_batch(rows, targets):
-        ids = list(map(int, targets))
-        mid = len(ids) // 2
-        if not mid:
-            failed(reasons, ids, '网页未唯一匹配')
-        return [], [(channel, ids[:mid]), (channel, ids[mid:])] if mid else []
+        groups = retry_groups(targets, rows)
+        if not groups:
+            failed(reasons, list(map(int, targets)), '网页未唯一匹配')
+        return [], [(channel, list(map(int, group))) for group in groups]
     valid = []
     for row in rows:
         try:
