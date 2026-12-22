@@ -52,8 +52,19 @@ function validate({start,end,orders}) {
 function matched(orders, rows) {
   const wanted = new Map(orders.map(o => [o.oid, o.offline === true]))
   return rows.filter(r => wanted.has(r.oid) && r.type &&
-    r.type.split(',').includes('供销Plus') === !wanted.get(r.oid) &&
+    r.type.split(/[,，]/).some(t=>t.trim()==='供销Plus') === !wanted.get(r.oid) &&
     /^[A-Za-z0-9_.-]{1,100}$/.test(r.ref) && rows.filter(a => a.oid === r.oid).length === 1)
+}
+
+// 每批使用新页面，只等待订单表所在区域。其他卡片的加载动画不能阻塞已经返回的报表。
+function reportState() {
+  const table = document.querySelectorAll('table')[1]
+  if (!table || table.closest('.ant-spin-nested-loading')?.querySelector('.ant-spin-spinning')) return false
+  if (table.rows[0]?.cells.length > 10) return 'ready'
+  // 空表仍须等待整个页面加载完成，防止把初始占位符当作查无记录。
+  if (!document.querySelector('.ant-spin-spinning') && table.querySelector('.ant-empty') &&
+      /暂无数据|暂无记录/.test(table.innerText)) return 'empty'
+  return false
 }
 
 async function query(page, batch) {
@@ -80,17 +91,15 @@ async function query(page, batch) {
   }
   if (await input.inputValue() !== tracks || await page.locator('#idType').inputValue()) throw Error('filter')
   await page.getByRole('button',{name:/^查\s*询$/}).first().click()
-  await page.waitForFunction(() => {
-    const table = document.querySelectorAll('table')[1]
-    return table?.rows[0]?.cells.length > 10 && !document.querySelector('.ant-spin-spinning')
-  },null,{timeout:35000})
+  const state = await page.waitForFunction(reportState,null,{timeout:35000})
+  if (await state.jsonValue() === 'empty') return []
   const rows = await page.evaluate(readEvidence)
   if (rows.length > orders.length || await page.locator('.ant-pagination-next:not(.ant-pagination-disabled)').count())
-    throw Error('incomplete')
+    return [] // 多页或同一运单多行，交回上层拆查，不截取第一页
   return matched(orders,rows)
 }
 
-module.exports = {readEvidence, validate, matched, query}
+module.exports = {reportState, readEvidence, validate, matched, query}
 if (require.main === module) (async()=>{
   const batch = JSON.parse(require('node:fs').readFileSync(0,'utf8'))
   validate(batch)

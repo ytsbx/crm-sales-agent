@@ -663,14 +663,14 @@ async def get_jst_order_detail(
 
     from .sku_margin import line_index, sku_margin
     from app.modules.shipment.outbound_cost import closed_day
-    from app.modules.shipment.outbound_cost import web_totals
+    from app.modules.shipment.outbound_cost import actual_web_totals
     from app.modules.shipment.outbound_cost import fee_codes
     codes = await fee_codes(session) if batches else set()
     lines = {}
     verified_costs = {}
     if not snapshot_restricted and not payload.get("unsupported_currency"):
         lines = {batch.id: line_index(batch) for batch in batches if closed_day(batch)}
-        verified_costs = await web_totals(session, [
+        verified_costs = await actual_web_totals(session, [
             batch for batch in batches if len((batch.raw or {}).get("items") or []) == 1
             and not batch.raw["items"][0].get("combine_sku_id")
         ])
