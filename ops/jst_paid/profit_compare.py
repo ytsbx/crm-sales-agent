@@ -268,6 +268,8 @@ async def scope(session, ids, *, skipped, originals=None):
         day = to_business(ship.io_date).date()
         channel = channel_name(supply, customized, verified)
         ship._sample_freight = sample_freight(ship, p) if channel == '线下' else None
+        ship._zero_sample = channel == '线下' and zero_sample(ship, p) and (
+            not live or zero_sample(ship, live))
         result[key] = (ship, channel, tracking, day)
     return result
 
@@ -284,6 +286,26 @@ def lookup_batches(missing, parent_days):
         if abs((child_day - parent_day).days) <= 30:
             batch.update(start=str(min(parent_day, child_day)), end=str(max(parent_day, child_day)))
         yield batch
+
+
+SAMPLE_KIND = 'zero_sample_profit_review'
+
+
+def zero_sample(ship, p):
+    from app.modules.shipment.outbound_cost import number
+    raw = ship.raw or {}
+    lines = p.get('verification_lines') or []
+    if (getattr(ship,'order_type',None) != '普通订单' or raw.get('items') != [] or len(lines) != 1
+            or p.get('status') != 'Sent' or p.get('payment_conflict') or p.get('unsupported_currency')
+            or not isinstance(lines[0], dict)):
+        return False
+    line = lines[0]
+    return (line.get('sku') == 'GSYP' and line.get('type') == 'no_deliver'
+            and (number(line.get('qty')) or 0) > 0
+            and all(number(x) == 0 for x in (line.get('price'), line.get('amount'),
+                p.get('amount'), p.get('paid_amount'), raw.get('pay_amount')))
+            and all(x is None or number(x) == 0 for x in
+                (p.get('freight'), raw.get('freight'), raw.get('buyer_paid_amount'))))
 
 
 def sample_freight(ship, p):
@@ -313,6 +335,12 @@ def live_report(raw, target, require_cost):
         raise ValueError('红冲单需与原记录合并核实')
     quantities = [number(i.get('qty')) for i in (ship.raw or {}).get('items') or []]
     if not quantities:
+        if (not require_cost and channel == '线下' and getattr(ship, '_zero_sample', False)
+                and row['type'] == '普通订单' and all(number(row[k]) == 0 for k in (
+                    'netSales','gross','salesCost','shippedQty','shippedCost','returnedQty',
+                    'returnedCost','refund','refundCost','preRefund','postRefund','adjustment',
+                    'freightIncome','manualCost','goodsCost','otherCost','classifiedCost'))):
+            return dict(row, zeroSample=True)
         fee = getattr(ship, '_sample_freight', None)
         if (fee and channel == '线下' and row['type'] == '普通订单'
                 and number(row['netSales']) == number(row['gross']) == number(row['freightIncome']) == fee
@@ -355,11 +383,12 @@ async def reports(session, targets, fetch, *, require_cost=False, parent_days=No
         from app.modules.shipment.model import JstShipment
         records = await session.scalars(select(E).join(JstOrder, cast(JstOrder.order_id, String) == E.external_id)
             .join(JstShipment, JstShipment.o_id == JstOrder.order_id)
-            .where(E.system_type == 'jushuitan', E.object_type == KIND, E.currency == 'CNY',
+            .where(E.system_type == 'jushuitan', E.object_type.in_([KIND, SAMPLE_KIND]), E.currency == 'CNY',
                    JstShipment.status == 'Confirmed', E.last_seen_at >= JstShipment.updated_at,
                    E.external_id.in_(list(targets)), E.last_seen_at >= datetime.now(UTC) - timedelta(days=7),
                    E.last_seen_at >= JstOrder.synced_at, ~changed))
-        saved = {(e.external_id, e.shop_id): e for e in records}
+        saved = {(e.external_id, e.shop_id): e for e in records
+                 if getattr(e,'object_type',KIND) == (SAMPLE_KIND if getattr(targets[e.external_id][0], '_zero_sample', False) else KIND)}
 
     checked_rows, sources, invalid = {}, {}, {}
     for key, (ship, channel, _, day) in targets.items():

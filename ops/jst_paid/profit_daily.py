@@ -25,16 +25,19 @@ async def sample_targets(factory, ids=None):
                   AND o.payload->'verification_lines'->0->>'type'='no_deliver'
                   AND o.payload->>'status'='Sent'
                   AND NOT EXISTS (SELECT 1 FROM external_records e
-                      WHERE e.system_type='jushuitan' AND e.object_type='shipment_profit_review'
+                      WHERE e.system_type='jushuitan' AND e.object_type IN ('shipment_profit_review','zero_sample_profit_review')
                         AND e.external_id=o.order_id::text AND e.shop_id=o.payload->>'shop_id'
-                        AND e.last_seen_at>=o.synced_at AND e.payload->>'freightOnly'='true'
+                        AND e.last_seen_at>=o.synced_at AND (e.payload->>'freightOnly'='true'
+                          OR (e.object_type='zero_sample_profit_review' AND e.payload->>'zeroSample'='true'))
+                        AND NOT EXISTS (SELECT 1 FROM external_records a WHERE a.system_type='jushuitan'
+                          AND a.object_type='order_after_sale' AND a.order_key=e.external_id AND a.last_seen_at>e.last_seen_at)
                         AND NOT EXISTS (SELECT 1 FROM jst_shipments s WHERE s.o_id=o.order_id
                             AND s.updated_at>e.last_seen_at))
                 ORDER BY o.ordered_at DESC LIMIT 100""")))
         if not ids:
             return {}
         targets = await pc.scope(session, ids, skipped={})
-        return {k:t for k,t in targets.items() if t[1]=='线下' and getattr(t[0],'_sample_freight',None)}
+        return {k:t for k,t in targets.items() if t[1]=='线下' and (getattr(t[0],'_sample_freight',None) or getattr(t[0],'_zero_sample',False))}
 
 
 def split(batch, rows=None):
@@ -49,7 +52,8 @@ async def store(factory, items, sample, batch, rows, captured):
     if sample:
         subset = {k:items[k] for k in keys}
         for row in rows:
-            if not pc.live_report(row,subset[row['oid']],False).get('freightOnly'):
+            verified = pc.live_report(row,subset[row['oid']],False)
+            if not (verified.get('freightOnly') or verified.get('zeroSample')):
                 raise ValueError('寄样单校验失败')
         async with factory.begin() as session:
             return set(await save_evidence(session,'线下',subset,rows,captured))

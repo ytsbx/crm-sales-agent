@@ -83,7 +83,7 @@ async def save_evidence(session, channel, targets, rows, captured):
     for key in sorted(verified):
         ship, _, _, day = current[key]
         payload = dict(verified[key], outbound=str(ship.io_id), shipmentDay=str(day))
-        record = dict(system_type='jushuitan', object_type=KIND, shop_id=ship.shop_id,
+        record = dict(system_type='jushuitan', object_type=pc.SAMPLE_KIND if payload.get('zeroSample') else KIND, shop_id=ship.shop_id,
                       external_id=key, dedupe_key=key, currency='CNY', payload=payload)
         digest = record_digest(record)
         stmt = insert(E).values(**record, raw_digest=digest, first_seen_at=captured,
