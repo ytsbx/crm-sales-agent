@@ -195,7 +195,7 @@ async def list_quotes(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Quote).where(Quote.deleted_at.is_(None))
+    stmt = select(Quote).where(Quote.deleted_at.is_(None), ~svc.archive_removed())
     if keyword:
         # 单号或客户名都能搜（规则沙盒按客户挑单就是走这里）
         stmt = stmt.where(
@@ -269,9 +269,9 @@ async def list_quotes(
     jst_orders = await jst_order_submit.order_progress(
         session, {quote.id: quote.current_version_id for quote in rows if quote.current_version_id is not None},
     )
-    eligible_drafts = await _deletable_draft_ids(session, user, rows)
+    eligible = await (_deletable_archive_ids if scope == "history" else _deletable_draft_ids)(session, user, rows)
     for item, quote in zip(items, rows):
-        item["deletable"] = quote.id in eligible_drafts
+        item["deletable"] = quote.id in eligible
         item["submitted_jst_order_id"], item["order_progress"] = jst_orders.get(quote.id, (None, None))
         if not item["distribution_pricing"] and _can_preview_sandbox_order(quote, user):
             item["sandbox_order_enabled"] = True
@@ -619,6 +619,65 @@ async def _deletable_draft_ids(session, user, rows):
         )).exists(),
         ~select(JstOrder.order_id).where(JstOrder.quote_version_id.in_(versions)).exists(),
     ))).all())
+
+
+async def _deletable_archive_ids(session, user, rows):
+    from app.core.audit import AuditLog
+    from app.modules.order.jst_order_store import JstOrder
+    from .jst_order_submit import CANCELLED, CANCEL_STATUSES, RESERVED, REVIEW, VERIFIED
+
+    ids = {row.id for row in rows if row.in_archive}
+    if not ids or "admin" not in user.roles or not user.has("quote:manage"):
+        return set()
+    versions = select(QuoteVersion.id).where(QuoteVersion.quote_id == Quote.id).correlate(Quote)
+    # 所有版本均需核对。状态缺失、提交待回查均按未取消处理。
+    eligible = set((await session.scalars(select(Quote.id).where(
+        Quote.id.in_(ids), ~svc.archive_removed(),
+        ~select(SalesOrder.id).where(
+            or_(SalesOrder.quote_id == Quote.id, SalesOrder.quote_version_id.in_(versions)),
+            func.coalesce(SalesOrder.status, "") != "cancelled",
+        ).exists(),
+        ~select(JstOrder.order_id).where(
+            JstOrder.quote_version_id.in_(versions),
+            func.coalesce(JstOrder.q_status, "").not_in(CANCEL_STATUSES),
+        ).exists(),
+    ))).all())
+    # 聚水潭订单同步前也可能已有提交回执。每次重下都有独立提交编号。
+    events = await session.execute(select(AuditLog.business_id, AuditLog.action, AuditLog.after_data).where(
+        AuditLog.business_type == "quote", AuditLog.business_id.in_(eligible),
+        AuditLog.action.in_((RESERVED, REVIEW, VERIFIED, CANCELLED)),
+    ).order_by(AuditLog.id.desc()))
+    seen = set()
+    for qid, action, data in events:
+        ref = (data or {}).get("so_id")
+        if not ref or ((qid, ref) not in seen and (action != CANCELLED or not data.get("order_id"))):
+            eligible.discard(qid)
+        seen.add((qid, ref))
+    return eligible
+
+
+@router.post("/quotes/archive-delete")
+async def delete_archived_quotes(
+    payload: QuoteBatchDelete, request: Request,
+    user: CurrentUser = Depends(require_permission("quote:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    if "admin" not in user.roles:
+        raise AppError(ErrorCode.FORBIDDEN, "仅管理员可删除归档报价", 403)
+    rows = [await svc.get_visible_quote(session, user, qid, for_update=True)
+            for qid in sorted(set(payload.ids))]
+    eligible = await _deletable_archive_ids(session, user, rows)
+    for row in rows:
+        if row.id not in eligible:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED,
+                           f"{row.quote_no} 未归档或仍有未取消、待核实的订单，未执行删除", 409)
+    for row in rows:
+        row.archived = True
+        await write_audit(session, operator_id=user.id, action="archive_delete", business_type="quote",
+                          business_id=row.id, before=svc.serialize_quote(row),
+                          after={"quote_no": row.quote_no, "removed": True}, ip=client_ip(request))
+    await session.commit()
+    return ok({"deleted_count": len(rows)})
 
 
 @router.post("/quotes/batch-delete")

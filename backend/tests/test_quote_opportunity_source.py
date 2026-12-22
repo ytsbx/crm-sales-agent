@@ -304,3 +304,47 @@ async def test_new_quote_mixed_lines(source_case):
     items = await quotes.version_items(session, result["version_id"])
     assert [(i.sku_id, i.inquiry_id, i.quoted_price) for i in items] == [
         (1, None, Decimal("12")), (None, row["id"], Decimal("10"))]
+
+
+@pytest.mark.anyio
+async def test_archive_deletion_preserves_orders_and_checks_all_attempts(source_case):
+    from app.core.audit import AuditLog, write_audit
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.quote.jst_order_submit import RESERVED, VERIFIED, CANCELLED
+    from app.modules.quote.schema import QuoteArchive, QuoteBatchDelete
+
+    db, session = source_case
+    admin = make_user(1, roles=("admin",), permissions=("quote:manage",), data_scope="all")
+    sales = make_user(2, roles=("sales",), permissions=("quote:manage",), data_scope="all")
+    row = db.get(Quote, 20)
+    row.status, row.archived = "accepted", True
+    db.add(Quote(id=21, quote_no="QA-21", customer_id=1, owner_id=1, archived=True))
+    order = JstOrder(order_id=7, ordered_at=datetime.now(UTC), synced_at=datetime.now(UTC),
+                     payload={"status": "Confirmed"}, quote_version_id=20)
+    db.add(order)
+    db.commit()
+    batch = QuoteBatchDelete(ids=[21, 20])
+    async def listing():
+        return (await quote.list_quotes(scope="history", page=1, page_size=20, user=admin, session=session))["data"]["items"]
+
+    with pytest.raises(AppError, match="管理员"):
+        await quote.delete_archived_quotes(batch, REQUEST, sales, session)
+    with pytest.raises(AppError, match="QA-20"):
+        await quote.delete_archived_quotes(batch, REQUEST, admin, session)
+    assert {r["id"]: r["deletable"] for r in await listing()} == {20: False, 21: True}
+    order.payload = {"status": "Cancelled"}
+    for ref, event in [("a", RESERVED), ("a", VERIFIED), ("a", CANCELLED), ("b", RESERVED), ("b", CANCELLED)]:
+        await write_audit(session, operator_id=1, business_type="quote", business_id=20,
+                          action=event, after={"so_id": ref, "order_id": "7" if ref == "a" else "8", "version_id": 20})
+        db.commit()
+        if ref == "b" and event == RESERVED:
+            with pytest.raises(AppError, match="QA-20"):
+                await quote.delete_archived_quotes(batch, REQUEST, admin, session)
+    assert all(r["deletable"] for r in await listing())
+    await quote.delete_archived_quotes(batch, REQUEST, admin, session)
+    assert not await listing()
+    assert db.query(AuditLog).filter_by(action="archive_delete", operator_id=1).count() == 2
+    assert (await quotes.get_visible_quote(session, admin, 20)).status == "accepted"
+    assert db.get(JstOrder, 7).quote_version_id == 20
+    with pytest.raises(AppError, match="已删除"):
+        await quote.archive_quotes(QuoteArchive(ids=[20], restore=True), REQUEST, admin, session)

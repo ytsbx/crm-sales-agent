@@ -22,7 +22,7 @@ import { useAuthStore } from '../../shared/store/auth'
 import { listSkusForPricing } from '../../shared/api/pricing'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { quoteSkuLabel } from '../../shared/sku-label'
-import { archiveQuotes, batchDeleteQuotes, deleteQuote, createQuote, listQuotes, type Quote } from '../../shared/api/quote'
+import { archiveQuotes, batchDeleteQuotes, deleteArchivedQuotes, deleteQuote, createQuote, listQuotes, type Quote } from '../../shared/api/quote'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
 import { optionMatcher, optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
@@ -168,7 +168,7 @@ export default function QuoteListPage() {
       }),
     onSuccess: (data) => {
       // 缺少已维护售价的需求行不会自动写入报价；服务端会在 warnings 中提示人工定价。
-      Toast.success('报价草稿已建立')
+      Toast.success('报价已创建')
       for (const warning of data.warnings ?? []) {
         Toast.warning({ content: warning, duration: 6 })
       }
@@ -193,7 +193,7 @@ export default function QuoteListPage() {
   const select = (ids: number[]) => setSelection({key: selectionKey, ids})
   const selected = selection?.key === selectionKey
     ? selection.ids.filter(id => query.data?.items.some(row => row.id === id)) : []
-  const selectedDraftIds = (query.data?.items ?? [])
+  const deletableIds = (query.data?.items ?? [])
     .filter(row => selected.includes(row.id) && row.deletable)
     .map(row => row.id)
   const archiveReason = reason === '其他' ? other.trim() : reason
@@ -202,7 +202,8 @@ export default function QuoteListPage() {
     mutationFn: async () => {
       if (!action) return
       if (action.kind === '删除') {
-        if (action.ids.length === 1) await deleteQuote(action.ids[0])
+        if (listScope === 'history') await deleteArchivedQuotes(action.ids)
+        else if (action.ids.length === 1) await deleteQuote(action.ids[0])
         else await batchDeleteQuotes(action.ids)
       } else await archiveQuotes(action.ids, action.kind === '恢复', action.kind === '归档' ? archiveReason : undefined)
     },
@@ -317,8 +318,10 @@ export default function QuoteListPage() {
     ...(listScope === 'history' ? [{title: '归档原因', width: 180, render: (_: unknown, row: Quote) => cell(row.archive_reason)}] : []),
     ...(can('quote:manage') ? [{title: '操作', width: 136, fixed: 'right' as const, render: (_: unknown, row: Quote) => (
       <>
-        {listScope === 'active' && row.deletable &&
-          <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
+        {(listScope === 'active' ? row.deletable : isAdmin) &&
+          <Button size="small" theme="borderless" type="danger" disabled={!row.deletable}
+            title={row.deletable ? undefined : '有未取消或待核实的订单，暂不能删除'}
+            onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
         {listScope === 'active' && !row.distribution_pricing && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id && row.order_progress !== '已关联订单' &&
           <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
@@ -381,16 +384,16 @@ export default function QuoteListPage() {
           {selected.length > 0 && <Button theme="light" onClick={() => setAction({kind:archiveAction, ids:selected, label:selected.length + ' 份报价'})}>
             批量{archiveAction}（{selected.length}）
           </Button>}
-          {listScope === 'active' && selected.length > 0 && can('quote:manage') && (
-            <Button type="danger" theme="outline" disabled={!selectedDraftIds.length}
-              title={selectedDraftIds.length ? undefined : '所选报价中没有可删除的草稿'}
+          {(listScope === 'active' || isAdmin) && selected.length > 0 && can('quote:manage') && (
+            <Button type="danger" theme="outline" disabled={!deletableIds.length}
+              title={deletableIds.length ? undefined : listScope === 'history' ? '有未取消或待核实的订单' : '所选报价中没有可删除的草稿'}
               onClick={() => setAction({
                 kind: '删除',
-                ids: selectedDraftIds,
-                label: `${selectedDraftIds.length} 份报价草稿`,
-                skipped: selected.length - selectedDraftIds.length,
+                ids: deletableIds,
+                label: listScope === 'history' ? `${deletableIds.length} 份已归档报价` : `${deletableIds.length} 份报价草稿`,
+                skipped: selected.length - deletableIds.length,
               })}>
-              批量删除（{selectedDraftIds.length}）
+              批量删除（{deletableIds.length}）
             </Button>
           )}
           <div style={{ flex: 1 }} />
@@ -413,9 +416,8 @@ export default function QuoteListPage() {
           )}
         </div>
 
-        <div style={{minWidth:0, overflowX:'auto'}}>
-        <div style={{minWidth: columns.reduce((sum, col) => sum + col.width, can('quote:manage') ? 48 : 0)}}>
         <Table<Quote>
+          scroll={{x: columns.reduce((sum, col) => sum + col.width, can('quote:manage') ? 48 : 0)}}
           tableLayout="fixed"
           className="quotes-table"
           rowSelection={can('quote:manage') ? {selectedRowKeys: selected, onChange: keys => select((keys ?? []).map(Number))} : undefined}
@@ -437,8 +439,6 @@ export default function QuoteListPage() {
             },
           }}
         />
-        </div>
-        </div>
       </SectionCard>
 
       {action && <Modal visible title={action.kind + ' · ' + action.label} width={440}
@@ -451,7 +451,12 @@ export default function QuoteListPage() {
           {reason === '其他' && <Input placeholder="填写其他原因" maxLength={300} value={other} onChange={setOther}/>}
         </div> : action.kind === '删除' ? (
           <div>
-            <div>确认删除 {action.ids.length} 份报价草稿？历史记录将保留</div>
+             {listScope === 'history' ? <>
+              <div>确认删除以下已归档报价？删除后无法恢复，历史订单和报价记录保留供追溯。</div>
+              <div style={{marginTop: 12, maxHeight: 150, overflow: 'auto'}}>
+                {query.data?.items.filter(row => action.ids.includes(row.id)).map(row => <div key={row.id}>{row.quote_no} · {row.customer_name}</div>)}
+              </div>
+            </> : <div>确认删除 {action.ids.length} 份报价草稿？历史记录将保留</div>}
             {Boolean(action.skipped) && <div>其余 {action.skipped} 份报价将保留</div>}
           </div>
         ) : '恢复到「报价中」，原报价状态保持不变。'}
@@ -498,7 +503,7 @@ export default function QuoteListPage() {
         }}
         confirmLoading={createMutation.isPending}
         okButtonProps={{ disabled: !canViewCustomers || !quoteCustomer }}
-        okText="保存报价草稿"
+        okText="创建报价"
       >
         <div className="form-cards">
           <section className="form-card">

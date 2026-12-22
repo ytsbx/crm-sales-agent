@@ -585,6 +585,15 @@ async def get_quote_or_404(session: AsyncSession, quote_id: int) -> Quote:
     return quote
 
 
+def archive_removed():
+    # 保留原报价及版本供订单追溯，删除事件只移除列表入口并禁止再次操作。
+    from app.core.audit import AuditLog
+    return select(AuditLog.id).where(
+        AuditLog.business_type == "quote", AuditLog.business_id == Quote.id,
+        AuditLog.action == "archive_delete",
+    ).correlate(Quote).exists()
+
+
 async def get_visible_quote(
     session: AsyncSession, user, quote_id: int, *, for_update: bool = False
 ) -> Quote:
@@ -603,6 +612,10 @@ async def get_visible_quote(
             ).with_for_update())
         quote = (await session.execute(select(Quote).where(Quote.id == quote_id)
                  .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+        if quote is not None and quote.in_archive and await session.scalar(
+            select(Quote.id).where(Quote.id == quote_id, archive_removed())
+        ):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该归档报价已删除，仅可追溯", 409)
         if quote is None or quote.deleted_at is not None:
             raise AppError(ErrorCode.NOT_FOUND, "报价单不存在", 404)
     else:
