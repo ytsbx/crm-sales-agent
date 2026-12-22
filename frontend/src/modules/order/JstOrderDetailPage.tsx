@@ -92,6 +92,7 @@ function change(value: string | null, price = false) {
 }
 
 interface Detail {
+  review_reasons?: { order_id: string; title: string; detail: string; case_id: string }[]
   freight_result?: { state: string; expense?: string; estimated?: string; estimate_source?: string; estimated_profit?: string; income?: string; difference?: string; profit?: string } | null
   repeat?: { matches: PurchaseComparison[] } | null
   order_id: string
@@ -207,6 +208,8 @@ export default function JstOrderDetailPage() {
           ? '以下显示当前权限范围内已确认的出库批次'
           : '原订单尚未同步，以下显示已确认出库及已取得的付款信息'} />
       )}
+      {order.review_reasons?.map((r, i) => <Banner key={i} fullMode={false} type="warning"
+        description={<><strong>{r.title}</strong> · 订单 {r.order_id}{r.case_id && ' · 售后单 ' + r.case_id}　{r.detail}</>} />)}
       <SectionCard title="订单信息" accent="var(--crm-color-primary)"
         extra={order.source_quote_id && (
           <Link className="jst-order-source-link" to={`/quotes/${order.source_quote_id}`}>查看原报价</Link>

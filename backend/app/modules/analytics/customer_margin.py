@@ -235,7 +235,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                            "margin_rate": float(rate) if rate is not None else None})
         return sorted(result, key=lambda r: (r["gross"] is not None, r["gross"] or 0), reverse=True)
 
+    from app.modules.order.review_reasons import review_reasons
     return {
+        "review_reasons": await review_reasons(session, ships, owners) if hasattr(user, "has") and user.has("order:view") else [],
         "external_orders": external,
         "return_differences": await render_differences(session, [x for x in differences.values() if x.get("mismatch", True)], user, owners),
         "contribution": customer_contribution(customers, names, ships, net, first),
