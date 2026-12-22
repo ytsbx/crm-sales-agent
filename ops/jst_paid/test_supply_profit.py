@@ -47,15 +47,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_filter(self):
         s=AsyncMock()
-        s.execute.return_value=[(123,1,'a','YT123','2026-11-01 01:00:00',None,'CNY','false')]
+        s.execute.return_value=[(123,1,'a','YT123','2026-11-01 01:00:00',None,'CNY','false',date(2026,11,1))]
         self.assertEqual(list(await sp.targets(s,[123])),['123'])
         self.assertIn('{2,100}',str(s.execute.call_args.args[0]))
-        await sp.targets(s)
+        s.execute.return_value=[(123,1,'a','YT123',None,None,'CNY','false',date(2026,11,1))]
+        items = await sp.targets(s)
+        self.assertEqual(items["123"][-1], "ordered")
+        self.assertEqual(next(sp.batches(items))["start"], "2026-10-02")
         sql = str(s.execute.call_args.args[0])
         for updated in ('o.synced_at', 's.updated_at', 'a.changed'):
             self.assertIn(updated+' > e.last_seen_at', sql)
         self.assertIn("interval '7 days'", sql)
-        s.execute.return_value=[(123,1,'a','YT123','2026-11-01 01:00:00','USD','CNY','false')]
+        s.execute.return_value=[(123,1,'a','YT123','2026-11-01 01:00:00','USD','CNY','false',date(2026,11,1))]
         with self.assertRaises(ValueError):
             await sp.targets(s,[123])
 

@@ -1,7 +1,7 @@
 """Recheck supply orders in Shengsuan. Only writes independent source evidence."""
 import asyncio
 from collections import defaultdict, deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import fcntl
 import json
@@ -55,7 +55,8 @@ async def targets(session, ids=None):
              OR s.updated_at > e.last_seen_at)"""
     rows = await session.execute(text(f"""
         SELECT s.o_id, s.io_id, s.shop_id, s.q_l_id, o.payload->>'paid_at',
-               s.raw->>'currency', o.payload->>'currency', o.payload->>'unsupported_currency'
+               s.raw->>'currency', o.payload->>'currency', o.payload->>'unsupported_currency',
+               (o.ordered_at AT TIME ZONE 'Asia/Shanghai')::date
         FROM jst_shipments s JOIN jst_orders o ON o.order_id=s.o_id
         LEFT JOIN external_records e ON e.system_type='jushuitan' AND e.object_type=:kind
           AND e.shop_id=s.shop_id AND e.dedupe_key=s.o_id::text
@@ -65,7 +66,14 @@ async def targets(session, ids=None):
           GROUP BY order_key
         ) a ON a.order_key=s.o_id::text
         WHERE s.status='Confirmed' AND s.order_type LIKE '%供销Plus%'
-          AND NULLIF(trim(o.payload->>'paid_at'), '') IS NOT NULL
+          AND (NULLIF(trim(o.payload->>'paid_at'), '') IS NOT NULL OR (
+               s.order_type LIKE '%补发订单%' AND o.q_service_parent_id IS NOT NULL
+               AND o.payload->>'service_case_id' IS NOT NULL AND o.payload->>'status'='Sent'
+               AND o.payload->>'amount' ~ '^0([.]0+)?$' AND o.payload->>'paid_amount' ~ '^0([.]0+)?$'
+               AND o.ordered_at IS NOT NULL
+               AND (EXISTS (SELECT 1 FROM jst_orders child WHERE child.q_service_parent_id=s.o_id::text)
+                    OR EXISTS (SELECT 1 FROM jst_orders parent WHERE parent.order_id=CASE WHEN o.q_service_parent_id ~ '^[0-9]{{1,18}}$' THEN o.q_service_parent_id::bigint END
+                               AND parent.q_service_parent_id IS NOT NULL))))
           AND s.shop_id=o.payload->>'shop_id' AND s.drp_co_id_from=o.payload->>'distributor_id' AND s.q_l_id ~ '^[A-Za-z0-9_-]{{2,100}}$'
           AND NOT EXISTS (SELECT 1 FROM jst_shipments b WHERE b.status='Confirmed'
             AND b.io_id<>s.io_id AND (b.o_id=s.o_id OR b.q_l_id=s.q_l_id))
@@ -74,27 +82,29 @@ async def targets(session, ids=None):
                  s.io_date DESC,s.io_id DESC LIMIT 2000
     """), {'ids':ids,'kind':KIND})
     result = {}
-    for oid, io, shop, tracking, paid, currency, order_currency, unsupported in rows:
+    for oid, io, shop, tracking, paid, currency, order_currency, unsupported, ordered_day in rows:
         if unsupported not in (None,'false') or any((c or '').strip().upper() not in
                 ('','CNY','RMB','人民币') for c in (currency,order_currency)):
             if ids:
                 raise ValueError('仅支持人民币')
             continue
-        if not paid:
-            continue
         try:
-            day = datetime.fromisoformat(paid).date()
+            day = datetime.fromisoformat(paid).date() if paid else ordered_day
         except ValueError:
             if ids:
                 raise
             continue
-        result[str(oid)] = (io,shop,tracking,day)
+        result[str(oid)] = (io,shop,tracking,day) if paid else (io,shop,tracking,day,"ordered")
     return result
 
 
 def batches(items):
     months = defaultdict(list)
-    for oid, (_,_,track,day) in items.items():
+    for oid, (_,_,track,day,*source) in items.items():
+        if source:
+            # 免费补发常与原单共用线上单号，单独查询，避免金额混在一起。
+            yield dict(start=str(day - timedelta(days=30)), end=str(day), orders=[dict(oid=oid,tracking=track)])
+            continue
         months[day.strftime('%Y-%m')].append((oid,track,day))
     for offset in range(0,max(map(len,months.values()),default=0),25):
         for group in months.values():
@@ -140,8 +150,9 @@ async def save(session, expected, rows, captured, *, rejected=None):
         raise ValueError('订单利润凭证未通过校验')
     saved = 0
     for oid, checked in valid.items():
-        io, shop, _, day = expected[oid]
-        payload = dict(checked, outbound=str(io), paidDate=str(day))
+        io, shop, _, day, *source = expected[oid]
+        payload = dict(checked, outbound=str(io))
+        payload["orderedDate" if source else "paidDate"] = str(day)
         rec = dict(system_type='jushuitan',object_type=KIND,shop_id=shop,
                    external_id=oid,dedupe_key=oid,currency='CNY',payload=payload)
         digest = record_digest(rec)

@@ -241,8 +241,14 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
         linked = {}
         exchanges = defaultdict(list)
         chained = set()
+        free_ids = set()
         async for root, nested, case_exempt, row in _service_rows(session, owners):
             payload, ship, bill, ordered_at = row
+            if (_free_service(payload, ship) and ship.drp_co_id_from
+                    and ship.shop_id == payload.get("shop_id")
+                    and ship.drp_co_id_from == str(payload.get("distributor_id"))
+                    and ship.pay_amount in (None, 0) and ship.buyer_paid_amount in (None, 0)):
+                free_ids.add(ship.id)
             if nested:
                 chained.add(root)
             if (payload.get("service_case_id") and service_kind(payload.get("order_type"))
@@ -287,6 +293,18 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
 
         extra_ships = [s for group in services.values() for s, _, _ in group]
         service_costs = await actual_web_totals(session, extra_ships)
+        if chained:
+            from .replacement_cost import resolve_conflicts
+            raw_costs = {s.id: outbound_total(s) for s in extra_ships}
+            conflicts = []
+            for root in chained:
+                group = [s for s, _, _ in services[root]]
+                if (all(s.id in free_ids for s in group)
+                        and len({(s.shop_id, s.drp_co_id_from) for s in group}) == 1
+                        and len({s.o_id for s in group}) == len(group)
+                        and any(s.id in service_costs and service_costs[s.id] != raw_costs[s.id] for s in group)):
+                    conflicts.append(group)
+            await resolve_conflicts(session, conflicts, raw_costs, service_costs)
         if service_estimates is not None:
             from app.modules.order.freight_evidence import lookup
             estimates = await lookup(session, extra_ships)
