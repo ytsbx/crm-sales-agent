@@ -6,8 +6,8 @@ After=crm-sales.service
 Type=oneshot
 WorkingDirectory=/opt/crm-sales-agent/app/backend
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/crm-sales-agent/app/backend/.venv/bin/python /opt/crm-jst-browser-login/profit/supply_profit.py
-TimeoutStartSec=15min
+ExecStart=/opt/crm-sales-agent/app/backend/.venv/bin/python /opt/crm-jst-browser-login/profit/profit_daily.py
+TimeoutStartSec=85min
 MemoryHigh=2G
 MemoryMax=3G
 MemorySwapMax=0

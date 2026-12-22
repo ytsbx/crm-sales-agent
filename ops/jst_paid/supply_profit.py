@@ -48,7 +48,9 @@ async def targets(session, ids=None):
     from sqlalchemy import text
     # Exactly one confirmed parcel for an order, with a non-shared tracking number.
     restriction = "s.o_id=ANY(CAST(:ids AS bigint[]))" if ids else """
-        s.io_date >= now() - interval '60 days'
+        (s.io_date >= now() - interval '60 days' OR
+             (e.id IS NOT NULL AND (a.changed > e.last_seen_at OR o.synced_at > e.last_seen_at
+                                      OR s.updated_at > e.last_seen_at)))
         AND s.io_date < date_trunc('day', now(), 'Asia/Shanghai')
         AND (e.id IS NULL OR e.last_seen_at < now()-interval '7 days'
              OR a.changed > e.last_seen_at OR o.synced_at > e.last_seen_at
@@ -79,7 +81,7 @@ async def targets(session, ids=None):
             AND b.io_id<>s.io_id AND (b.o_id=s.o_id OR b.q_l_id=s.q_l_id))
           AND {restriction}
         ORDER BY (a.changed IS NOT NULL AND (e.id IS NULL OR a.changed>e.last_seen_at)) DESC,
-                 s.io_date DESC,s.io_id DESC LIMIT 2000
+                 e.last_seen_at ASC NULLS FIRST, s.io_date DESC,s.io_id DESC LIMIT 2000
     """), {'ids':ids,'kind':KIND})
     result = {}
     for oid, io, shop, tracking, paid, currency, order_currency, unsupported, ordered_day in rows:
@@ -158,7 +160,7 @@ async def queue_replacement_roots(session, ids):
     """), {"ids": ids})
 
 
-async def save(session, expected, rows, captured, *, rejected=None):
+async def save(session, expected, rows, captured, *, rejected=None, written=None):
     from app.modules.integration.model import ExternalRecord
     from app.modules.erp.collection import record_digest
     from sqlalchemy.dialects.postgresql import insert
@@ -185,6 +187,8 @@ async def save(session, expected, rows, captured, *, rejected=None):
             where=ExternalRecord.last_seen_at<captured).returning(ExternalRecord.id)
         if await session.scalar(stmt) is not None:
             saved += 1
+            if written is not None:
+                written.add(oid)
             if source:
                 replacements.append(int(oid))
     await queue_replacement_roots(session, replacements)

@@ -274,6 +274,7 @@ async def scope(session, ids, *, skipped, originals=None):
             skipped[key] = '缺有效支付日期'
             continue
         channel = channel_name(supply, customized, verified)
+        ship._sample_freight = sample_freight(ship, p) if channel == '线下' else None
         result[key] = (ship, channel, tracking, day)
     return result
 
@@ -292,6 +293,25 @@ def lookup_batches(missing, parent_days):
         yield batch
 
 
+def sample_freight(ship, p):
+    from app.modules.shipment.outbound_cost import number
+    raw = ship.raw or {}
+    if (getattr(ship,'order_type',None) != '普通订单' or raw.get('items') != []
+            or p.get('status') != 'Sent' or p.get('payment_conflict') or p.get('unsupported_currency')):
+        return None
+    lines = p.get('verification_lines') or []
+    if len(lines) != 1:
+        return None
+    line = lines[0]
+    if (line.get('sku') != 'GSYP' or line.get('type') != 'no_deliver'
+            or number(line.get('qty')) != 1 or number(line.get('price')) != 0
+            or number(line.get('amount')) != 0):
+        return None
+    fee = number(p.get('freight'))
+    if fee and fee == number(p.get('amount')) == number(p.get('paid_amount')) == number(raw.get('freight')) == number(raw.get('pay_amount')):
+        return fee
+
+
 def live_report(raw, target, require_cost):
     from app.modules.shipment.outbound_cost import number
     ship, channel, _, _ = target
@@ -300,6 +320,11 @@ def live_report(raw, target, require_cost):
         raise ValueError('红冲单需与原记录合并核实')
     quantities = [number(i.get('qty')) for i in (ship.raw or {}).get('items') or []]
     if not quantities:
+        fee = getattr(ship, '_sample_freight', None)
+        if (fee and channel == '线下' and row['type'] == '普通订单'
+                and number(row['netSales']) == number(row['gross']) == number(row['freightIncome']) == fee
+                and all(number(row[k]) == 0 for k in ('shippedQty','shippedCost','salesCost','returnedQty','returnedCost','refund','adjustment','manualCost'))):
+            return dict(row, freightOnly=True)
         raise ValueError('缺出库商品明细')
     if not all(quantities) or number(row['shippedQty']) is None:
         raise ValueError('缺有效实发数量')

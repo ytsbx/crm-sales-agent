@@ -1,0 +1,189 @@
+"""每日受限补查。保留未完成单号，独立核实样品运费和免费补发。"""
+import asyncio
+from collections import deque
+from datetime import datetime, UTC, date, timedelta
+import fcntl
+from pathlib import Path
+import time
+
+import profit_backfill as pb
+import profit_compare as pc
+import supply_profit as sp
+from profit_archive import save_evidence
+from profit_links import recover
+from run import RETRY_DIR, OWNER, load_crm_environment, RetryQueue
+from resource_guard import check_capacity
+
+
+async def sample_targets(factory, ids=None):
+    from sqlalchemy import text
+    async with factory() as session:
+        if ids is None:
+            ids = list(await session.scalars(text("""
+                SELECT o.order_id FROM jst_orders o
+                WHERE o.payload->'verification_lines'->0->>'sku'='GSYP'
+                  AND o.payload->'verification_lines'->0->>'type'='no_deliver'
+                  AND o.payload->>'status'='Sent'
+                  AND NOT EXISTS (SELECT 1 FROM external_records e
+                      WHERE e.system_type='jushuitan' AND e.object_type='supply_profit_review'
+                        AND e.external_id=o.order_id::text AND e.shop_id=o.payload->>'shop_id'
+                        AND e.last_seen_at>=o.synced_at AND e.payload->>'freightOnly'='true'
+                        AND NOT EXISTS (SELECT 1 FROM jst_shipments s WHERE s.o_id=o.order_id
+                            AND s.updated_at>e.last_seen_at))
+                ORDER BY o.ordered_at DESC LIMIT 100""")))
+        if not ids:
+            return {}
+        targets = await pc.scope(session, ids, skipped={})
+        return {k:t for k,t in targets.items() if t[1]=='线下' and getattr(t[0],'_sample_freight',None)}
+
+
+def split(batch):
+    orders = batch['orders']
+    if len(orders)<2:
+        return []
+    mid = len(orders)//2
+    return [dict(batch,orders=part) for part in (orders[:mid],orders[mid:])]
+
+
+async def store(factory, items, sample, batch, rows, captured):
+    keys = [o['oid'] for o in batch['orders']]
+    if not sp.complete_batch(rows, keys):
+        raise ValueError('返回单号不完整')
+    if sample:
+        subset = {k:items[k] for k in keys}
+        for row in rows:
+            if not pc.live_report(row,subset[row['oid']],False).get('freightOnly'):
+                raise ValueError('寄样单校验失败')
+        async with factory.begin() as session:
+            return set(await save_evidence(session,'线下',subset,rows,captured))
+    async with factory.begin() as session:
+        expected = {k:items[k] for k in keys}
+        written=set()
+        await sp.save(session,expected,rows,captured,written=written)
+        return written
+
+
+def retry_window(batch, targets):
+    # 付款日与当天出库日可能跨日，仍须唯一运单和内部单号。
+    start,end=date.fromisoformat(batch['start']),date.fromisoformat(batch['end'])
+    if len(batch["orders"])==1:
+        key=batch["orders"][0]["oid"]
+        if len(targets[key])==4:
+            start=end=targets[key][3]
+    if start==end:
+        return dict(batch,start=str(start-timedelta(days=1)),end=str(end+timedelta(days=2)))
+    return batch
+
+
+async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
+    queue = deque()
+    for batch in pc.lookup_batches(samples, {}):
+        for row in batch['orders']:
+            row['offline'] = True
+        queue.append((True,batch,0))
+    queue.extend((False,b,0) for b in sp.batches(supply))
+    stats = pb.AuditCounts(RETRY_DIR)
+    limit = time.monotonic()+seconds
+    saved = total = 0
+    remaining = set(samples) | set(supply)
+    if len(remaining)!=len(samples)+len(supply):
+        raise ValueError('渠道冲突')
+    print('候选',len(remaining),'供销',len(supply),'样品',len(samples),flush=True)
+    errors = 0
+    while queue and time.monotonic()+150 < limit and errors<3:
+        if (RETRY_DIR/'login-required').exists():
+            raise pb.SessionPaused('等待登录')
+        with (RETRY_DIR/'writer.lock').open('a') as lock:
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                await asyncio.sleep(5)
+                continue
+            check_capacity(browser=True)
+            browser = await asyncio.create_subprocess_exec(
+                '/usr/sbin/runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
+                '/usr/bin/node',str(Path(__file__).with_name('profit_fetch.cjs')),
+                stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,limit=262144)
+            try:
+                for _ in range(4):
+                    if not queue or time.monotonic()+150>=limit:
+                        break
+                    sample,batch,retry=queue.popleft()
+                    keys=[o['oid'] for o in batch['orders']]
+                    if checkpoint and not sample:
+                        checkpoint.rotate("confirmed", list(map(int,keys)))
+                    total+=1
+                    captured=datetime.now(UTC)
+                    try:
+                        rows=await pb.read(browser,batch)
+                    except pb.SessionPaused:
+                        raise
+                    except (RuntimeError, OSError, asyncio.TimeoutError, ValueError):
+                        errors+=1
+                        if retry<2:
+                            queue.append((sample,retry_window(batch,samples if sample else supply),retry+1))
+                        else:
+                            stats.record(keys,'聚胜算查询失败')
+                        break
+                    errors=0
+                    try:
+                        written=await store(factory,samples if sample else supply,sample,batch,rows,captured)
+                    except ValueError:
+                        parts=split(batch)
+                        if parts:
+                            queue.extend((sample,p,0) for p in parts)
+                        elif retry<1:
+                            queue.append((sample,retry_window(batch,samples if sample else supply),retry+1))
+                        else:
+                            stats.record(keys,'单独复查仍不匹配')
+                        continue
+                    saved+=len(written)
+                    remaining.difference_update(written)
+                    missed=[o for o in batch['orders'] if o['oid'] not in written]
+                    if missed and retry<1:
+                        queue.append((sample,dict(batch,orders=missed),retry+1))
+                    elif missed:
+                        stats.record([o['oid'] for o in missed],'凭证已变化')
+            finally:
+                await pb.close(browser)
+        print('已读批次',total,'保存',saved,'待核批次',len(queue),flush=True)
+        if queue:
+            await asyncio.sleep(15 if errors else 2)
+    if checkpoint:
+        checkpoint.keep("confirmed", set(map(int,remaining)))
+    if remaining:
+        stats.record(sorted(remaining),'下轮重新核验')
+    print('已保存',saved,'未完整核验',len(remaining),flush=True)
+    return remaining
+
+
+async def daily():
+    from app.main import app
+    from app.core.database import SessionLocal as factory, engine
+    try:
+        check_capacity()
+        link_error=False
+        try:
+            await recover(factory)
+        except (ValueError, TimeoutError, OSError, RuntimeError) as exc:
+            print('免费补发查询暂未完成',type(exc).__name__,flush=True)
+            link_error=True
+        samples=await sample_targets(factory)
+        async with factory() as session:
+            supply=await sp.targets(session)
+        checkpoint=RetryQueue(RETRY_DIR/'profit-daily')
+        try:
+            order=checkpoint.schedule("confirmed",list(map(int,supply)))
+            supply={str(k):supply[str(k)] for k in order}
+            pending=await process(factory,supply,samples,checkpoint=checkpoint)
+        finally:
+            checkpoint.close()
+        return not pending and not link_error
+    finally:
+        await engine.dispose()
+
+
+if __name__=='__main__':
+    load_crm_environment()
+    if not asyncio.run(daily()):
+        raise SystemExit(2)
