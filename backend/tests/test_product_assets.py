@@ -6,7 +6,7 @@ from app.core.deps import get_current_user
 from app.core.errors import register_exception_handlers
 from app.modules.file import storage
 from app.modules.file.model import BusinessFile, FileRecord
-from app.modules.library.shared_model import Binding, Material, Edition, Category
+from app.modules.library.shared_model import Binding, Material, Edition, Category, Share
 from app.modules.library.shared import router as library_router
 from app.modules.product.model import Product, Sku
 from app.modules.user.model import User
@@ -19,7 +19,7 @@ from test_product_sku_overview import _client
 @pytest.mark.anyio
 async def test_assets(catalog, tmp_path, monkeypatch):
     db, session = catalog
-    for m in (BusinessFile, FileRecord, User, BizDoc, Category, Material, Edition, Binding):
+    for m in (BusinessFile, FileRecord, User, BizDoc, Category, Material, Edition, Binding, Share):
         m.__table__.create(db.get_bind(), checkfirst=True)
     p = Product(name="浴桶", product_category_code="tub")
     db.add(p)
@@ -86,8 +86,26 @@ async def test_assets(catalog, tmp_path, monkeypatch):
         db.query(Binding).update({Binding.sku_id:0})
         db.commit()
         assert (await client.get(url+'?kind=安装教程')).json()['data']['items'][0]['skus'][0]['code'] == '浴桶（整个款式）'
-        db.query(Binding).delete()
-        db.commit()
+        from app.modules.file import service
+        endpoint = url+'/remove'
+        batch = dict(confirm=True, items=[dict(id=video['id'], targets=[[p.id,0]]),
+                                         dict(id=fid, targets=[[p.id,1]])])
+        assert (await client.post(endpoint,json=batch)).status_code == 403
+        app.dependency_overrides[get_current_user] = lambda: make_user(1,roles=['admin'])
+        assert (await client.post(endpoint,json=dict(batch,confirm=False))).status_code == 422
+        assert (await client.post('/library/shared/1/share')).status_code == 200
+        assert (await client.post(endpoint,json=batch)).status_code == 409
+        assert db.query(Binding).count() == 1 and not db.query(Share).one().revoked
+        batch['items'][1]['targets'].append([p.id,2])
+        async def usage(*args):
+            return service.FileUsage(protected='测试保护')
+        monkeypatch.setattr(service,'inspect_file_usage',usage)
+        assert (await client.post(endpoint,json=batch)).status_code == 422
+        assert db.query(Material).one().deleted_at is None
+        assert (await client.post(endpoint,json=dict(confirm=True, items=batch['items'][:1]))).status_code == 200
+        assert db.query(Share).one().revoked and db.query(Material).one().deleted_at
+        assert not db.query(Binding).count()
+        app.dependency_overrides[get_current_user] = lambda: make_user(1, roles=(), permissions=perms)
         assert (await client.get(url)).json()['data']['total'] == 1
         assert (await client.post(url+'/download',json=[video['id']])).status_code == 404
         monkeypatch.setattr(storage, 'save_upload', save)
@@ -98,6 +116,16 @@ async def test_assets(catalog, tmp_path, monkeypatch):
         assert custom['total'] == 1 and custom['kinds'].count('开箱演示') == 1
         assert custom['items'][0]['kind'] == '开箱演示'
         assert (await client.get(url, params={'kind':'其他'})).json()['data']['total'] == 0
+        app.dependency_overrides[get_current_user] = lambda: make_user(1,roles=['admin'])
+        async def free(*args):
+            return service.FileUsage()
+        monkeypatch.setattr(service,'inspect_file_usage',free)
+        removed = []
+        monkeypatch.setattr(storage,'delete_object',removed.append)
+        batch['items'][0] = dict(id=custom['items'][0]['id'], targets=batch['items'][1]['targets'])
+        assert (await client.post(endpoint,json=batch)).status_code == 200
+        assert len(removed)==2 and db.query(FileRecord).count()==0 and db.query(BusinessFile).count()==0
+        app.dependency_overrides[get_current_user] = lambda: make_user(1, roles=(), permissions=perms)
         perms.remove('product:view')
         assert (await client.get(url)).status_code == 403
         assert (await client.post(url+'/download',json=[fid])).status_code == 403

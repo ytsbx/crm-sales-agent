@@ -1,5 +1,8 @@
 """产品视频。沿用文件中心授权及存储，同一文件可关联多个规格。"""
 import asyncio
+import logging
+from datetime import datetime, UTC
+from pydantic import BaseModel, StrictBool
 import io
 import re
 import tempfile
@@ -9,8 +12,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image
-from sqlalchemy import select, func, case, union_all
-from app.modules.library.shared_model import Binding, Category, Edition, Material
+from sqlalchemy import select, func, case, union_all, delete, update
+from app.modules.library.shared_model import Binding, Category, Edition, Material, Share
 from starlette.concurrency import run_in_threadpool
 
 from app.core.audit import write_audit
@@ -245,3 +248,90 @@ async def download(ids: list[int], user: CurrentUser = Depends(require_permissio
             while chunk := temp.read(1024 * 1024):
                 yield chunk
     return StreamingResponse(chunks(), media_type="application/zip", headers={"Cache-Control":"no-store"})
+
+class RemoveVideo(BaseModel):
+    id: int
+    targets: list[tuple[int, int]]
+
+
+def check_targets(data: RemoveVideo, current):
+    if not data.targets:
+        raise AppError(ErrorCode.PARAM_ERROR, "请确认删除这条视频", 422)
+    if sorted(data.targets) != sorted(current):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商品关联已变化，请刷新后重新确认", 409)
+
+
+class RemoveVideos(BaseModel):
+    confirm: StrictBool
+    items: list[RemoveVideo]
+
+
+async def stage_removal(data, request, user, db):
+    asset_id = data.id
+    missing = AppError(ErrorCode.NOT_FOUND, "视频已更新或移除，请刷新后重试", 404)
+    if asset_id < 0:
+        material = await db.scalar(select(Material).join(Edition, Edition.material_id == Material.id)
+            .where(Edition.id == -asset_id, Material.deleted_at.is_(None),
+                   Edition.version == Material.version, Edition.mime_type.in_(VIDEO.values()))
+            .with_for_update(of=Material))
+        if material is None:
+            raise missing
+        bindings = (await db.scalars(select(Binding).where(Binding.material_id == material.id))).all()
+        check_targets(data, [(b.product_id, b.sku_id) for b in bindings])
+        await db.execute(delete(Binding).where(Binding.material_id == material.id))
+
+        material.deleted_at = datetime.now(UTC)
+        await db.execute(update(Share).where(Share.material_id == material.id).values(revoked=True))
+        await write_audit(db, operator_id=user.id, action="delete", business_type="library_shared",
+                          business_id=material.id, before={"edition": -asset_id, "targets": data.targets},
+                          ip=client_ip(request))
+        return None
+
+    record = await db.scalar(select(FileRecord).where(FileRecord.id == asset_id,
+                             FileRecord.mime_type.in_(VIDEO.values())).with_for_update())
+    if not record:
+        raise missing
+    refs = (await db.scalars(select(BusinessFile).where(BusinessFile.file_id == asset_id))).all()
+    if not refs:
+        raise missing
+    if any(ref.business_type != "sku" for ref in refs):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "其他业务仍在引用这条视频，不能删除", 422)
+    product_ids = dict((await db.execute(select(Sku.id, Sku.product_id)
+                       .where(Sku.id.in_([r.business_id for r in refs])))).all())
+    check_targets(data, [(product_ids.get(r.business_id, 0), r.business_id) for r in refs])
+    usage = await service.inspect_file_usage(db, asset_id)
+    if usage.protected or usage.other_holders:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "视频受保护或仍有业务引用，不能删除", 422)
+    key = record.object_key
+    await write_audit(db, operator_id=user.id, action="delete", business_type="file",
+                      business_id=asset_id, before={"file_name": record.file_name, "targets": data.targets},
+                      ip=client_ip(request))
+    await db.execute(delete(BusinessFile).where(BusinessFile.file_id == asset_id))
+    await db.execute(delete(FileRecord).where(FileRecord.id == asset_id))
+    return key
+
+
+@router.post("/remove")
+async def remove_videos(data: RemoveVideos, request: Request,
+                        user: CurrentUser = Depends(require_permission("file:view")), db=Depends(get_db)):
+    ensure_permission(user, "product:view")
+    if "admin" not in user.roles:
+        raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅管理员可删除视频", 403)
+    if not data.confirm or not data.items or len(set(i.id for i in data.items)) != len(data.items):
+        raise AppError(ErrorCode.PARAM_ERROR, "请检查勾选的视频并确认删除", 422)
+    keys = []
+    try:
+        for item in sorted(data.items, key=lambda i: i.id):
+            key = await stage_removal(item, request, user, db)
+            if key:
+                keys.append((item.id, key))
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    for asset_id, key in keys:
+        try:
+            await run_in_threadpool(storage.delete_object, key)
+        except Exception:
+            logging.getLogger(__name__).warning("视频 %s 存储清理失败", asset_id, exc_info=True)
+    return ok(dict(count=len(data.items)))

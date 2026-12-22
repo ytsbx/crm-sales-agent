@@ -1,6 +1,6 @@
 import { uploadInBackground } from '../../shared/components/UploadProgress'
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Input, Modal, Pagination, Select, Toast } from '@douyinfe/semi-ui'
 import { IconApps, IconGridSquare, IconList, IconDownload, IconSearch, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import { Link } from 'react-router-dom'
@@ -146,7 +146,9 @@ function videoTitle(item:Asset) {
 }
 
 export default function ProductAssets({productId,categories}:{productId?:number;categories?:{value:string;label:string}[]}) {
-  const {can} = usePermissions()
+  const {can,isAdmin} = usePermissions()
+  const cache = useQueryClient()
+  const [removing,setRemoving] = useState<Asset[]>()
   const [keyword,search] = useState('')
   const [term,setTerm] = useState('')
   const [category,filter] = useState('')
@@ -161,12 +163,32 @@ export default function ProductAssets({productId,categories}:{productId?:number;
   const [playing,play] = useState<Asset>()
   const [busy,wait] = useState(false)
   const reset = () => {go(1);select([])}
-  useEffect(()=>{const t=setTimeout(()=>{setTerm(keyword.trim());go(1);select([])},300);return ()=>clearTimeout(t)},[keyword])
+  useEffect(()=>{
+    if (keyword.trim() === term) return
+    const timer = setTimeout(()=>{setTerm(keyword.trim());go(1);select([])},300)
+    return ()=>clearTimeout(timer)
+  },[keyword,term])
   const params = {keyword:term,kind,category,page,product_id:productId}
   const q = useQuery({queryKey:['product-assets',params],queryFn:()=>api.get<Result>(base,params)})
   const kinds = [...new Set([...defaults,...(q.data?.kinds ?? []),...(kind?[kind]:[])])].map(value=>({value,label:value}))
   const rows = q.data?.items ?? []
   const has = (item:Asset) => selected.some(s=>s.id===item.id)
+  async function removeVideo() {
+    if (!removing || busy) return
+    wait(true)
+    try {
+      await api.post(base+'/remove',{
+        confirm:true,items:removing.map(item=>({id:item.id,targets:item.skus.map(s=>[s.product_id,Math.max(0,s.id)])}))
+      })
+      const removed = new Set(removing.map(item=>item.id))
+      select(previous=>previous.filter(s=>!removed.has(s.id)))
+      if (rows.every(item=>removed.has(item.id))) go(1)
+      setRemoving(undefined)
+      Toast.success('已删除 '+removed.size+' 条视频')
+      for (const key of ['product-assets','shared-library','recycle','business-files','sku-images'])
+        void cache.invalidateQueries({queryKey:[key]})
+    } catch(e) { Toast.error(errorText(e)) } finally { wait(false) }
+  }
   async function download(item?:Asset) {
     wait(true)
     try {
@@ -181,6 +203,8 @@ export default function ProductAssets({productId,categories}:{productId?:number;
       {categories && <Select placeholder="全部产品分类" showClear optionList={categories} value={category||undefined} onChange={v=>{filter(String(v||''));reset()}}/>}
       <Select filter placeholder="全部视频类型" showClear optionList={kinds} value={kind||undefined} onChange={v=>{setKind(String(v||''));reset()}}/>
       <span style={{flex:1}}/>
+      {isAdmin && <Button type="danger" theme="outline" disabled={!selected.length||busy}
+        onClick={()=>setRemoving(selected)}>批量删除{selected.length?'（'+selected.length+'）':''}</Button>}
       <Button theme="outline" icon={<IconDownload/>} disabled={!selected.length||busy} onClick={()=>void download()}>批量下载{selected.length?'（'+selected.length+'）':''}</Button>
       {can('product:manage') && can('file:manage') && <Button theme="outline" icon={<IconUpload/>} onClick={()=>show(true)}>上传视频</Button>}
     </div>
@@ -195,19 +219,36 @@ export default function ProductAssets({productId,categories}:{productId?:number;
               onClick={()=>{setLayout(key);localStorage.setItem(layoutKey,key)}}><Icon/>{label}</button>)}
           </div>
         </div>
-        <div className="pa-grid" data-layout={layout}>{rows.map(item=><article key={item.id}>
+        <div className="pa-grid" data-layout={layout}>{rows.map(item=><article key={item.id} data-selected={has(item)}>
+          <div className="pa-check"><Checkbox aria-label={'选择'+videoTitle(item)} checked={has(item)} onChange={e=>select(e.target.checked?[...selected,item]:selected.filter(s=>s.id!==item.id))}/></div>
           <button className="pa-cover" aria-label={'播放'+videoTitle(item)} onClick={()=>play(item)}><Cover item={item}/></button>
           <div className="pa-copy">
-            <div className="pa-title"><Checkbox checked={has(item)} onChange={e=>select(e.target.checked?[...selected,item]:selected.filter(s=>s.id!==item.id))}/>
+            <div className="pa-title">
               <button title={videoTitle(item)} onClick={()=>play(item)}>{videoTitle(item)}</button></div>
             <div className="pa-tags">{item.skus.map(s=><Link key={s.id} title={s.name} to={'/products/'+s.product_id+'?tab=assets'}><b>{s.id<0?'整个款式':s.code||'未维护'}</b>
               {s.id>0 && s.name && s.name!==s.product_name && <span>{s.name}</span>}</Link>)}</div>
             <div className="pa-info"><span>{item.uploader||'未记录'} · {new Date(item.created_at).toLocaleString('zh-CN',{hour12:false})} · {mb(item.size)}</span>
-              <Button theme="borderless" aria-label="下载视频" icon={<IconDownload/>} disabled={busy} onClick={()=>void download(item)}/></div>
+              <Button theme="borderless" aria-label="下载视频" icon={<IconDownload/>} disabled={busy} onClick={()=>void download(item)}/>
+              {isAdmin && <Button type="danger" theme="borderless" disabled={busy} onClick={()=>setRemoving([item])}>删除</Button>}
+            </div>
           </div>
         </article>)}</div>
         <Pagination currentPage={page} pageSize={12} total={q.data?.total??0} onPageChange={go}/>
       </>}
+    {removing && <Modal visible title={'确认删除 '+removing.length+' 条视频？'} width="min(460px,92vw)"
+      okText="确认删除" cancelText="取消" okButtonProps={{type:'danger', loading:busy}}
+      maskClosable={false} onCancel={()=>{if (!busy) setRemoving(undefined)}} onOk={removeVideo}>
+      <div className="pa-remove">
+        <div className="pa-remove-items">{removing.map(item=><div key={item.id}>
+          <strong>{videoTitle(item)} · {item.material?'移入回收站':'永久删除'}</strong>
+          <div>{item.kind} · {item.uploader || '未记录'} · {new Date(item.created_at).toLocaleString('zh-CN',{hour12:false})}</div>
+          <ul>{item.skus.map(s=><li key={s.id}>{s.code || '未维护'} {s.id>0 && s.name}</li>)}</ul>
+        </div>)}</div>
+        <p>将解除以上视频的全部商品关联。</p>
+        {removing.some(i=>i.material) && <p>资料库视频及历史版本移入回收站，已发出的分享链接永久失效。</p>}
+        {removing.some(i=>!i.material) && <p>直接上传的视频原件将永久删除，无法撤销。</p>}
+      </div>
+    </Modal>}
     {playing && <Modal visible width="min(860px,92vw)" title={videoTitle(playing)} onCancel={()=>play(undefined)}
       footer={<Button loading={busy} onClick={()=>void download(playing)}>下载视频</Button>}><Player key={playing.id} item={playing}/></Modal>}
     {upload && <UploadVideo kinds={kinds} limit={q.data?.limit??200} productId={productId} close={()=>show(false)} done={()=>{
