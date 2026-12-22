@@ -6,6 +6,7 @@ import { formatUnitPrice } from '../../shared/components/money'
 import { requiredQuantityText } from '../../shared/number-input'
 import { useAuthStore } from '../../shared/store/auth'
 
+import { quoteSkuLabel } from '../../shared/sku-label'
 import { previewLine } from './quoteLinePreview'
 
 export function LinePreview({quantity, price, cost}: {quantity: string; price: string; cost?: string}) {
@@ -76,6 +77,7 @@ export default function QuoteItemPrices({ preview, distributionPricing, includes
           : <span>暂无图片</span>}
       </div>
       <div className={`qie-reference-prices${specialPrice != null ? ' has-special' : ''}`}>
+        {preview && <strong className="quote-selected-product">{quoteSkuLabel(sku)}</strong>}
         <div className="qie-reference-price">
           <span>基本售价</span>
           <strong>{businessText(business.data?.factory_price, business.data?.factory_price_currency)}</strong>

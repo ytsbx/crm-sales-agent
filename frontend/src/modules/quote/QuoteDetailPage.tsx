@@ -1,5 +1,4 @@
 import { CodeButton } from '../product/ProductCode'
-import { Checkbox } from '@douyinfe/semi-ui'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
@@ -229,18 +228,6 @@ export default function QuoteDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
   const [deliveryTermsDraft, setDeliveryTermsDraft] = useState<{ versionId: number; text: string } | null>(null)
-  const saveDistributionPricing = useMutation({
-    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) =>
-      updateQuoteVersion(id, { distribution_pricing: enabled }),
-    onSuccess: async (_, { id, enabled }) => {
-      Toast.success(enabled ? '已勾选分销核价，请填写含基础运费的单价' : '已恢复普通报价')
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['quote-version', id] }),
-        queryClient.invalidateQueries({ queryKey: ['quote-versions', quoteId] }),
-      ])
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
   const saveDeliveryTerms = useMutation({
     mutationFn: ({ versionId, text }: { versionId: number; text: string }) =>
       updateQuoteVersion(versionId, { delivery_terms: text }),
@@ -1530,26 +1517,10 @@ export default function QuoteDetailPage() {
                   </button>
                 )}
               </span>
-              {canManage && editable ? (
-                <Checkbox checked={!!version.distribution_pricing} disabled={saveDistributionPricing.isPending}
-                  onChange={e => {
-                    const enabled = !!e.target.checked
-                    if (draft || saveFreight.isPending) return Toast.warning('请先保存或取消正在编辑的运费')
-                    if (enabled && freights.some(f => f.freight_payer_code === 'customer' || Number(f.amount) !== 0)) {
-                      document.getElementById('quote-freight-row')?.scrollIntoView({ block: 'center' })
-                      return Toast.warning('请先删除单列的客户运费，再勾选分销核价')
-                    }
-                    Modal.confirm({
-                      title: enabled ? '改用含运单价？' : '恢复普通报价？',
-                      content: enabled
-                        ? '勾选后不能从 CRM 下单。现有金额不变，交付条款将改为单价含基础运费。请逐款核对价格，偏远地区加收的运费不参与核价'
-                        : '现有金额不变，交付条款将恢复为普通报价。请重新核对商品单价和运费。',
-                      onOk: () => saveDistributionPricing.mutate({ id: version.id, enabled }),
-                    })
-                  }}>
-                  用于分销核价
-                </Checkbox>
-              ) : version.distribution_pricing && <span className="quote-meta-field">用于分销核价</span>}
+              <span className="quote-meta-field">
+                <span className="quote-meta-label">报价类型</span>
+                <Tag size="small" color={distribution ? 'blue' : 'grey'}>{distribution ? '分销报价' : '普通报价'}</Tag>
+              </span>
               {version.delivery_terms && <span className="quote-meta-field quote-meta-delivery">
                 <span className="quote-meta-label">交付条款</span>
                 <span>{version.delivery_terms}</span>
@@ -2089,7 +2060,8 @@ export default function QuoteDetailPage() {
                 </Popconfirm>}
                 {payer === 'company' && !canFillFreight && singleFreight?.company_freight != null &&
                   <small className="quote-freight-note-inline">预计运费 {cny(singleFreight.company_freight)}</small>}
-                {payer === 'company' && !draft && singleFreight?.company_freight == null &&
+                {distribution && <small className="quote-freight-note-inline">预计运费仅用于计算利润，不增加客户应付金额{!draft && singleFreight?.company_freight == null ? '。未填写时，利润暂未扣除运费' : ''}</small>}
+                {!distribution && payer === 'company' && !draft && singleFreight?.company_freight == null &&
                   <small className="quote-freight-note-inline">公司预计运费未填写，利润暂未扣运费</small>}
                 {draft && <div className="quote-freight-note-inline">
                   <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}

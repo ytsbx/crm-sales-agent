@@ -583,7 +583,7 @@ export default function QuoteListPage() {
                   {['现货','定制'].map((name,n)=><button type="button" key={name} aria-pressed={line.custom===!!n}
                     onClick={()=>{if(line.custom!==!!n) patch({...blankLine(),qty:line.qty,custom:!!n})}}>{name}</button>)}
                 </div>}
-                <div className={line.custom ? "quote-new-line is-custom" : "quote-new-line"}>
+                <div className={line.custom ? "quote-new-line is-custom" : "quote-new-line is-stock"}>
                 {line.custom ? <>
                   <div>定制需求
                     <RecordSearchSelect<CustomInquiryRow> key={quoteCustomer?.value}
