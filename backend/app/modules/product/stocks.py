@@ -4,7 +4,7 @@ from datetime import datetime,UTC
 from decimal import Decimal,InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.erp.collection import get_or_create_cursor,_claim_cursor,_lock_owned_cursor
@@ -12,6 +12,24 @@ from app.modules.product.model import Sku,SkuWarehouseStock,Product
 from app.modules.integration.model import ExternalSyncWatermark
 
 WAREHOUSES={'13673110':'山东汇馨仓库','13708115':'金华天初仓库'}
+
+
+def filter_warehouse_stock(stmt, state):
+    """按任一指定仓匹配，缺行和空值都不当作零库存。"""
+    if not state:
+        return stmt
+    stock = select(SkuWarehouseStock.id).where(
+        SkuWarehouseStock.sku_id == Sku.id,
+        SkuWarehouseStock.warehouse_code.in_(WAREHOUSES),
+    ).correlate(Sku)
+    if state == "missing":
+        return stmt.where(or_(*(
+            ~stock.where(SkuWarehouseStock.warehouse_code == code, SkuWarehouseStock.qty.is_not(None)).exists()
+            for code in WAREHOUSES
+        )))
+    qty = SkuWarehouseStock.qty
+    condition = {"positive": qty > 0, "zero": qty == 0, "negative": qty < 0}[state]
+    return stmt.where(stock.where(condition).exists())
 
 
 async def warehouse_payloads(session, sku_ids: list[int]) -> dict[int, dict[str, dict]]:
@@ -39,6 +57,9 @@ async def warehouse_payloads(session, sku_ids: list[int]) -> dict[int, dict[str,
             warehouses[code] = {
                 'name': name,
                 'qty': str(row.qty) if row and row.qty is not None else None,
+                # 仓库待发单列，不从实物库存中重复扣减，也不计入虚拟或在途库存。
+                'remaining_qty': str(row.qty - row.order_lock)
+                if row and row.qty is not None and row.order_lock is not None else None,
                 'order_lock': str(row.order_lock) if row and row.order_lock is not None else None,
                 'pick_lock': str(row.pick_lock) if row and row.pick_lock is not None else None,
                 'source_modified_at': row.source_modified_at if row else None,

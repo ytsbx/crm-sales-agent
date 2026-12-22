@@ -148,6 +148,7 @@ export function enableSku(skuId: number) {
 }
 
 export interface SkuOverviewQuery {
+  stock_state?: 'positive' | 'zero' | 'negative' | 'missing'
   issue?: string
   keyword?: string
   status?: string

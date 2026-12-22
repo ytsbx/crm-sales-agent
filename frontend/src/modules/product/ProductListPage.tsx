@@ -353,9 +353,6 @@ export default function ProductListPage() {
             </div>
 
             <div className="product-toolbar-actions">
-              <Button theme="borderless" type="tertiary" onClick={() => navigate('/product-inventory')}>
-                产品库存
-              </Button>
               {can('product:manage') && (
                 <Button
                   theme="borderless"

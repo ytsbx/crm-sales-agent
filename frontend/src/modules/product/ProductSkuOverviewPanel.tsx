@@ -1,3 +1,4 @@
+import { formatBeijingDateTime } from '../../shared/beijing-time'
 import { skuCodeLabel } from './skuCodeLabel'
 import { QuickCell, SkuPhoto } from './SkuQuickEdit'
 import { useEffect, useRef, useState } from 'react'
@@ -76,12 +77,8 @@ const boxText = (length: number | string | null | undefined,
   return values.map((value) => (value === null ? '?' : numberText(value, 2))).join(' × ')
 }
 
-const stockSummary = (warehouses?: Record<string, SkuWarehouseStock>) => {
-  const rows = Object.values(warehouses ?? {}).filter((row) => row.qty !== null && row.qty !== undefined)
-  if (!rows.length) return { total: null, rows: [] as SkuWarehouseStock[] }
-  const total = rows.reduce((sum, row) => sum + Number(row.qty), 0)
-  return { total, rows }
-}
+const remainingLabel = (stock: SkuWarehouseStock) =>
+  stock.qty == null ? '无记录' : stock.remaining_qty == null ? '待核实' : numberText(stock.remaining_qty)
 
 export default function ProductSkuOverviewPanel() {
   const navigate = useNavigate()
@@ -121,6 +118,8 @@ export default function ProductSkuOverviewPanel() {
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<string[]>([])
+  const [stockState, setStockState] = useState<SkuOverviewQuery['stock_state']>()
+  const [stockSku, setStockSku] = useState<SkuOverview>()
   const [issue,setIssue] = useState<string[]>([])
   const [styleFilter, setStyleFilter] = useState<string[]>([])
   const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
@@ -147,7 +146,7 @@ export default function ProductSkuOverviewPanel() {
   }, [keywordInput, keyword])
 
   const filters: SkuOverviewQuery = {
-    keyword, issue: issue.join(',') || undefined,
+    keyword, stock_state: stockState, issue: issue.join(',') || undefined,
     product_category: categoryFilter.join(',') || undefined,
     style_category: styleFilter.join(',') || undefined,
     sku_type: skuType === 'all' ? undefined : skuType,
@@ -155,12 +154,15 @@ export default function ProductSkuOverviewPanel() {
   }
   useEffect(() => {
     setSelected([])
-  }, [userId, keyword, issue, categoryFilter, styleFilter, skuType, statusFilter, sort])
+  }, [userId, keyword, stockState, issue, categoryFilter, styleFilter, skuType, statusFilter, sort])
   const query = useQuery({
+    refetchInterval: stockSku ? 60000 : false,
     queryKey: ['sku-overview', filters, page, pageSize],
     queryFn: () => listSkuOverview({...filters, page, page_size: pageSize}),
   })
 
+  const currentStock = query.data?.items.find(row => row.id === stockSku?.id)
+  const detail = currentStock ?? stockSku
   const productCategoryQuery = useQuery({
     queryKey: ['dictionaries', 'product_category'],
     queryFn: () => listDictionaries('product_category', false),
@@ -245,24 +247,30 @@ export default function ProductSkuOverviewPanel() {
         : formatUnitPrice(value, 'CNY'),
     },
     {
-      title: '库存',
+      title: '剩余现货',
       dataIndex: 'warehouses',
       width: 200,
       render: (_: unknown, row: SkuOverview) => {
-        const stock = stockSummary(row.warehouses)
-        if (stock.total === null) return <span className="sku-muted">无记录</span>
+        const rows = Object.values(row.warehouses ?? {})
+        const partial = rows.some(w => w.remaining_qty == null)
+        const failed = rows.some(w => w.sync_status === 'failed')
+        const total = row.known_remaining_qty
         return (
-          <span className="sku-stock">
-            <strong>{numberText(stock.total, 3)}</strong>
+          <button type="button" className="sku-stock sku-stock-link" title="剩余现货＝实际库存－订单占用，点击查看分仓详情"
+            aria-label={`查看 ${skuCodeLabel(row)} 的库存详情`} onClick={() => setStockSku(row)}>
+            <strong data-negative={Number(total) < 0 || failed}>
+              {failed && '同步失败 · '}
+              {total == null ? (rows.some(w => w.qty != null) ? '待核实' : '无记录') : (partial ? '已知 ' : '') + numberText(total)}
+            </strong>
             <span className="sku-stock-warehouses">
-              {stock.rows.map((warehouse, index) => (
+              {rows.map((warehouse, index) => (
                 <span className="sku-stock-line" key={`${warehouse.name}-${index}`}>
                   <span className="sku-stock-name" title={warehouse.name}>{warehouse.name}</span>
-                  <span className="sku-stock-qty">{numberText(warehouse.qty, 3)}</span>
+                  <span className="sku-stock-qty" data-negative={Number(warehouse.remaining_qty) < 0}>{remainingLabel(warehouse)}</span>
                 </span>
               ))}
             </span>
-          </span>
+          </button>
         )
       },
     },
@@ -435,6 +443,14 @@ export default function ProductSkuOverviewPanel() {
           }}
           style={{ width: 130 }}
         />
+        <Select placeholder="实际库存" aria-label="实际库存" showClear value={stockState} style={{width: 156}}
+          optionList={[
+            {value:'positive', label:'任一仓实际库存为正'},
+            {value:'zero', label:'任一仓实际库存为零'},
+            {value:'negative', label:'任一仓实际库存为负'},
+            {value:'missing', label:'任一仓无记录或未同步'},
+          ]}
+          onChange={value => {setStockState((value || undefined) as SkuOverviewQuery['stock_state']); setPage(1)}} />
         <Select placeholder="全部资料检查" multiple maxTagCount={1} value={issue} showClear style={{width:145}}
           optionList={Object.entries(issueNames).map(([value,label]) => ({value,label}))}
           onChange={v => {setIssue(Array.isArray(v) ? v.map(String) : []); setPage(1)}} />
@@ -456,6 +472,31 @@ export default function ProductSkuOverviewPanel() {
           setEditing([])
           if (saved) { setSelected([]); setPage(1) }
         }} />}
+      {detail && <Modal title="分仓库存" visible footer={null} width="min(620px, 94vw)" onCancel={() => setStockSku(undefined)}>
+        <div className="stock-inspector">
+          <div><strong>{displayName(detail.name)}</strong> · {skuCodeLabel(detail)}</div>
+          {(!currentStock || query.isError) && <div role="alert">列表已变化或刷新失败，下方为打开时的库存记录。</div>}
+          {Object.values(detail.warehouses ?? {}).map(stock => {
+            const failed = stock.sync_status === 'failed'
+            return <section key={stock.name}>
+              <header><strong>{stock.name}</strong>
+                <span data-negative={failed}>{failed ? '同步失败，以下为上次记录' : stock.synced_at ? '已同步' : '待同步'}</span>
+              </header>
+              <dl>
+                <div><dt>剩余现货</dt><dd data-negative={Number(stock.remaining_qty) < 0}>{remainingLabel(stock)}</dd></div>
+                <div><dt>实际库存</dt><dd data-negative={Number(stock.qty) < 0}>{stock.qty == null ? '无记录' : numberText(stock.qty)}</dd></div>
+                <div><dt>订单占用</dt><dd>{numberText(stock.order_lock)}</dd></div>
+                <div><dt>仓库待发</dt><dd>{numberText(stock.pick_lock)}</dd></div>
+              </dl>
+              <footer>
+                <span>仓库更新　{stock.source_modified_at ? formatBeijingDateTime(stock.source_modified_at) : '未提供'}</span>
+                <span>最近同步　{stock.synced_at ? formatBeijingDateTime(stock.synced_at) : '尚未同步'}</span>
+              </footer>
+            </section>
+          })}
+          <div className="sku-muted">剩余现货＝实际库存－订单占用。仓库待发不重复扣减。缺少订单占用时显示「待核实」，无记录不代表零库存。</div>
+        </div>
+      </Modal>}
       {pending.length > 0 && <Modal visible title={`删除 ${pending.length} 个商品编码？`}
         okText="确认删除编码" cancelText="取消" okType="danger"
         confirmLoading={busy} onOk={saveCodes} onCancel={() => { if (!busy) setPending([]) }}>

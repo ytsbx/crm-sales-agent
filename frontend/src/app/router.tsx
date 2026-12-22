@@ -40,7 +40,6 @@ const LibraryPage = lazyPage(() => import('../modules/library/LibraryPage'))
 const CasesPage = lazyPage(() => import('../modules/cases/CasesPage'))
 const ProductInsightsPage = lazyPage(() => import('../modules/product/ProductInsightsPage'))
 const WeComPage = lazyPage(() => import('../modules/wecom/WeComPage'))
-const ProductInventoryPage = lazyPage(() => import('../modules/product/ProductInventoryPage'))
 const ProductListPage = lazyPage(() => import('../modules/product/ProductListPage'))
 const ProductDetailPage = lazyPage(() => import('../modules/product/ProductDetailPage'))
 const ProductBundleDetailPage = lazyPage(() => import('../modules/product/ProductBundleDetailPage'))
@@ -132,7 +131,7 @@ export const router = createBrowserRouter([
         path: 'products',
         element: <ProductListPage />,
       },
-      { path: 'product-inventory', element: <ProductInventoryPage /> },
+      { path: 'product-inventory', element: <Navigate to="/products" replace /> },
       // 套装详情独立成页，路径放在 products/:id 前面，避免被产品详情吞掉。
       { path: 'products/bundles/:id', element: <ProductBundleDetailPage /> },
       { path: 'products/:id', element: <ProductDetailPage /> },
