@@ -270,7 +270,7 @@ def start_scheduler() -> None:
         from app.modules.product.jst_catalog_review import review
         from app.modules.product.jst_reconcile import reconcile_catalog
         scheduler.add_job(review, 'cron', hour=2, minute=40, id='jst_catalog_review',
-                          name='聚水潭商品每周及字段变更只读核对', max_instances=1,
+                          kwargs={'apply': True}, name='聚水潭商品每周核对和价格同步', max_instances=1,
                           coalesce=True, misfire_grace_time=1800)
         scheduler.add_job(reconcile_catalog, 'cron', hour=3, minute=35, id='jst_catalog_reconcile',
                           name='聚水潭普通商品编码核对', max_instances=1, coalesce=True)

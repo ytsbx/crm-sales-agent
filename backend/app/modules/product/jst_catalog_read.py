@@ -21,7 +21,8 @@ def parse_page(result, expected_page, *, kind="sku"):
     if page != expected_page or type(next_page) is not bool or (next_page and not data['datas']):
         raise ValueError('Invalid catalog pagination')
     fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','market_price','weight')
-    records = [{key:row.get(key) for key in fields} for row in data['datas']]
+    records = [{key:row.get(key) for key in fields if key in row or not key.endswith('_price')}
+               for row in data['datas']]
     for raw, record in zip(data['datas'], records):
         if 'remark' in raw:
             record['remark'] = raw['remark']

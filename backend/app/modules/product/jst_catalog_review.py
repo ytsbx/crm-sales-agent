@@ -1,4 +1,4 @@
-"""Read-only weekly comparison of linked JST items. No watermark or price writes."""
+"""Compare linked JST items weekly and refresh only current catalog cost and sale prices."""
 import asyncio
 from collections import Counter
 from datetime import datetime
@@ -15,10 +15,12 @@ import tempfile
 from sqlalchemy import select, text
 
 from app.core.database import SessionLocal
+from app.core.audit import write_audit
+from app.modules.pricing.model import ProductCost
 from app.modules.pricing.service import effective_costs_for_skus
 from . import jst_catalog_read as gateway
 from .jst_reconcile import validate_identities, lookup
-from .jst_sync import LOCAL, normalize_record
+from .jst_sync import LOCAL, normalize_record, _sync_jst_price
 from .model import Product, Sku
 
 log = logging.getLogger(__name__)
@@ -29,7 +31,7 @@ PRICES = {'cost_price': 'factory_cost', 'sale_price': 'sale_price', 'market_pric
 def signature():
     # If the allowlist or parser changes, do not wait until next Monday.
     code = ''.join(inspect.getsource(fn) for fn in
-                   (gateway.parse_page, gateway.checked_catalog, normalize_record, compare))
+                   (gateway.parse_page, gateway.checked_catalog, normalize_record, compare, update_prices))
     return hashlib.sha256(code.encode()).hexdigest()
 
 
@@ -43,7 +45,7 @@ def compare(sku, price, raw, kind):
     for key, column in PRICES.items():
         value = raw.get(key)
         old = getattr(price, column, None)
-        state = 'absent' if key not in raw else 'empty'
+        state = 'absent' if key not in raw else 'empty' if value is None else 'invalid'
         if value is not None and str(value).strip():
             try:
                 value = Decimal(str(value))
@@ -57,6 +59,7 @@ def compare(sku, price, raw, kind):
     item = normalize_record(raw, kind=kind)
     if not item:
         return {'error': 'invalid_record'}
+    result['enabled'] = item['enabled']
     result['differences'] = [key for key, field in (
         ('name','name'), ('enabled','jst_enabled'), ('image','source_image_url'),
         ('weight','weight'), ('specification','specification'), ('color','color'),
@@ -122,13 +125,72 @@ async def scan(sessions=SessionLocal, reader=lookup):
                     for key in PRICES:
                         count[key+'_'+data[key]['state']] += 1
                     count.update('diff_'+k for k in data['differences'])
-                details.append(dict(kind=kind, code=code, category=category, status=sku.status, **data))
+                details.append(dict(kind=kind, code=code, category=category, status=sku.status,
+                                    sku_id=sku.id, uid=uid, **data))
             log.info('聚水潭商品只读核对 %s %d/%d', kind, start+len(batch), len(selected))
         totals[kind] = dict(count)
     return dict(totals=totals, details=details)
 
 
-async def review(*, directory=DIRECTORY, now=None, scanner=scan):
+def price_changes(row):
+    if row.get('error') or row['status'] != 'active' or row['enabled'] != 1:
+        return {}
+    return {key: row[key]['jst'] for key in ('cost_price', 'sale_price')
+            if row[key]['state'] in ('missing', 'different')
+            or (row[key]['state'] == 'empty' and row[key]['crm'] is not None)}
+
+
+async def update_prices(report, sessions=SessionLocal):
+    # Never replay the on-disk JSON. Only accept results from this completed scan.
+    pending = [(row, change) for row in report['details'] if (change := price_changes(row))]
+    counts = Counter()
+    for offset in range(0, len(pending), 50):
+        batch = pending[offset:offset+50]
+        ids = [row['sku_id'] for row, _ in batch]
+        async with sessions() as session:
+            skus = {s.id:s for s in (await session.scalars(select(Sku).join(Product)
+                    .where(Sku.id.in_(ids), Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+                           Sku.status == 'active', Sku.jst_enabled == 1)
+                    .order_by(Sku.id).with_for_update(of=Sku))).all()}
+            today = datetime.now(LOCAL).date()
+            prices = (await session.scalars(select(ProductCost).where(
+                ProductCost.sku_id.in_(ids), ProductCost.stopped_at.is_(None),
+                (ProductCost.effective_to.is_(None)) | (ProductCost.effective_to >= today)
+            ).order_by(ProductCost.id).with_for_update())).all()
+            current = {p.sku_id:p for p in prices}
+            duplicate = {key for key, n in Counter(p.sku_id for p in prices).items() if n > 1}
+            applied = {}
+            for row, changes in batch:
+                key = row['sku_id']
+                sku, price = skus.get(key), current.get(key)
+                if (not sku or sku.sku_code != row['code'] or
+                        (sku.jst_bundle_code or sku.jst_id) != row['uid'] or
+                        bool(sku.jst_bundle_code) != (row['kind'] == 'bundle') or
+                        (sku.jst_id and sku.jst_bundle_code) or key in duplicate or
+                        (price and (price.currency != 'CNY' or price.effective_from > today
+                                    or price.effective_to is not None)) or
+                        any(getattr(price, PRICES[k], None) != row[k]['crm'] for k in changes)):
+                    row['outcome'] = 'conflict'
+                    counts['conflict'] += 1
+                    continue
+                await _sync_jst_price(session, key, changes)
+                await write_audit(session, operator_id=None, action='jst_catalog_prices',
+                                  business_type='sku', business_id=key, source='INTEGRATION',
+                                  before={k:row[k]['crm'] for k in changes}, after=changes)
+                applied[key] = changes
+                row['outcome'] = 'updated'
+                counts['updated'] += 1
+                counts.update(changes.keys())
+            await session.flush()
+            fresh = await effective_costs_for_skus(session, list(applied))
+            if any(getattr(fresh.get(key), PRICES[k], None) != value
+                   for key, changes in applied.items() for k, value in changes.items()):
+                raise ValueError('商品价格回读不一致，本批已回滚')
+            await session.commit()
+    return dict(counts)
+
+
+async def review(*, directory=DIRECTORY, now=None, scanner=scan, apply=False):
     now = now or datetime.now(LOCAL)
     week = now.strftime('%G-W%V')
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -144,14 +206,17 @@ async def review(*, directory=DIRECTORY, now=None, scanner=scan):
                 previous = json.loads(target.read_text())
             except json.JSONDecodeError:
                 previous = {}
-            if previous.get('week') == week and previous.get('version') == version:
+            if previous.get('week') == week and previous.get('version') == version and (not apply or 'updates' in previous):
                 return
         report = await scanner()
+        if apply:
+            report['updates'] = await update_prices(report)
+            report['totals']['updates'] = report['updates']
         report.update(week=week, version=version, started=now.isoformat())
         with tempfile.NamedTemporaryFile(dir=directory, mode='w', delete=False) as tmp:
             json.dump(report, tmp, default=str, ensure_ascii=False)
         os.replace(tmp.name, target)
-        log.info('聚水潭商品只读核对完成 %s', report['totals'])
+        log.info('聚水潭商品核对完成 %s', report['totals'])
         return report['totals']
 
 

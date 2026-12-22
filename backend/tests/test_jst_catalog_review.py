@@ -35,7 +35,7 @@ async def test_catalog_review_reads_whole_price_never_writes(bundles):
     async def read(codes, kind):
         if kind == 'bundle':
             return wrap(bundle(cost_price='80.01', sale_price=None, private='x'), kind=kind)
-        return wrap(record(cost_price='12.5', sale_price='0'), record(2, autoid_wrong=5, currency='USD'))
+        return wrap(record(cost_price='12.5', sale_price='0'), record(2, currency='USD'))
 
     report = await review.scan(sessions, read)
     by_code = {r['code']:r for r in report['details']}
@@ -69,3 +69,52 @@ async def test_weekly_field_change_and_failure(tmp_path,monkeypatch):
     scanner.side_effect=None
     await review.review(directory=tmp_path,now=now+timedelta(days=7),scanner=scanner)
     assert scanner.await_count==4
+
+
+@pytest.mark.anyio
+async def test_sync_replay_protects_stale_prices_and_disabled(bundles):
+    db, session = bundles
+    await apply_records(session, [record(cost_price='12',sale_price='8',market_price='15'),
+                                  record(2),record(3),record(4),record(5),record(6)])
+    await apply_records(session, [bundle()], kind='bundle')
+    await session.commit()
+
+    @asynccontextmanager
+    async def sessions():
+        yield session
+
+    async def read(codes, kind):
+        if kind == 'bundle':
+            return wrap(bundle(cost_price='77.6',sale_price='100042.5000'),kind='bundle')
+        return wrap(record(cost_price=0),record(2,enabled=0,cost_price=123),record(3,cost_price='-10'),
+                    record(4,cost_price='1.23456'),record(5,currency='USD',sale_price=123),
+                    record(6,cost_price=5))
+
+    report=await review.scan(sessions,read)
+    row6=db.scalar(select(Sku).where(Sku.sku_code=='SKU-6'))
+    row6.jst_id='999'
+    db.commit()
+    counts=await review.update_prices(report,sessions)
+    assert counts==dict(updated=2,conflict=1,cost_price=2,sale_price=1)
+    prices={sku.sku_code:p for sku,p in db.execute(select(Sku,ProductCost).join(ProductCost,ProductCost.sku_id==Sku.id))}
+    assert set(prices)=={'PACK-1','SKU-1'}
+    assert prices['SKU-1'].factory_cost==0 and prices['SKU-1'].sale_price==8 and prices['SKU-1'].market_price==15
+    assert prices['PACK-1'].sale_price==Decimal('100042.5') and prices['PACK-1'].factory_cost==Decimal('77.6')
+    assert not await review.update_prices(await review.scan(sessions,read),sessions)
+
+
+@pytest.mark.anyio
+async def test_stale_report_does_not_overwrite_new_price(catalog):
+    db,session=catalog
+    await apply_records(session,[record(cost_price=12)])
+    await session.commit()
+
+    @asynccontextmanager
+    async def sessions():
+        yield session
+
+    report=await review.scan(sessions,AsyncMock(return_value=wrap(record(cost_price=18))))
+    await apply_records(session,[record(cost_price=22)])
+    await session.commit()
+    assert await review.update_prices(report,sessions)==dict(conflict=1)
+    assert db.scalar(select(ProductCost.factory_cost))==22

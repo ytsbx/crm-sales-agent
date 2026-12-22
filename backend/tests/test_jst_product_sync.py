@@ -152,7 +152,7 @@ def test_gateway_envelopes_and_sensitive_fields_are_filtered(wrapped):
     data={'page_index':2,'has_next':False,'datas':[record(cost_price='999.99',sale_price='12',weight='3.8')]}
     result=parse_page({'data':data} if wrapped else data,2)
     assert result['page']==2 and result['has_next'] is False
-    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','market_price','weight'}
+    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','weight'}
     assert result['records'][0]['weight']=='3.8'
 
 
