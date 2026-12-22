@@ -86,8 +86,12 @@ def checked_catalog(result, kind="sku"):
     if (result.get('issuccess') is not True or result.get('code') != 0 or page['has_next']
             or body.get('data_count') != len(rows) or body.get('page_count') != int(bool(rows))):
         raise ValueError('Incomplete SKU lookup')
+    # Keep the daily identity check compatible. The review only uses top-level
+    # catalog fields, never component prices. Preserve omitted vs explicit null.
     return [dict(sku_id=r['sku_id'], enabled=r['enabled'],
-                 autoid=r['sku_id'] if kind == 'bundle' else r['autoid']) for r in rows]
+                 autoid=r['sku_id'] if kind == 'bundle' else r['autoid'],
+                 catalog={key: raw[key] for key in (*r, 'currency', 'currency_code') if key in raw})
+            for r, raw in zip(rows, body['datas'])]
 
 
 def main():

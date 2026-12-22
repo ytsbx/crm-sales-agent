@@ -17,7 +17,10 @@ async def lookup(codes, kind):
 
 
 async def checked(reader, codes):
-    rows = await reader(codes)
+    return validate_identities(await reader(codes), codes)
+
+
+def validate_identities(rows, codes):
     result = {}
     if not isinstance(rows, list):
         raise ValueError('商品核对返回异常')
