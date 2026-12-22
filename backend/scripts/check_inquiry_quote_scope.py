@@ -1,39 +1,6 @@
-#!/usr/bin/env python3
-"""定制需求与报价的**客户一致性**（2026-10-12 主人提问核实）。
-
-主人问的原话：
-    「定制需求下拉不按客户过滤的口子（能把 A 客户的需求挂进 B 客户的报价）。有这个问题吗」
-
-核实结论：**有**。分三层，逐层断开都算这个问题：
-
-1. **后端没有"需求与报价必须同一客户"的判据** ——
-   `quote/service._build_custom_item_snapshot` 只判"需求存在且未删"；
-   `quote/router._ensure_inquiry_visible` 只判"需求在我数据范围内"。
-   所以同一个人手里的两个客户可以互相挂（A 的需求 → B 的报价），
-   而且需求标题/编号会落进**快照**、跟着对客文件流出去。
-2. **前端下拉根本不按客户过滤** —— `QuoteDetailPage` 拉的是
-   `listCustomInquiries({ page, page_size })`，把全部需求铺出来；
-   而列表接口**本来就支持 `customer_id`**（`inquiry/router.py` 有那个参数），
-   是前端没传、后端也没拦。
-3. **子表的客户与商机之间也没有一致性判据**（商机属于别的客户也能挂）。
-
-这个脚本按"接口能接受什么"逐条打出来：先**复现**（当前行为），
-修完之后同一套探针必须变成拒绝。跑法见 docstring 末尾。
-
-跑法（一次性库 + 隔离后端）：
-    DB=crm_check_inquiry_scope
-    psql -h 127.0.0.1 -U postgres -d postgres -c "CREATE DATABASE $DB OWNER crm;"
-    cd backend
-    export DATABASE_URL=postgresql+asyncpg://crm:crm123456@127.0.0.1:5432/$DB
-    PYTHONPATH=. .venv/bin/python -m alembic upgrade head
-    PYTHONPATH=. .venv/bin/python -m scripts.seed
-    PYTHONPATH=. DATABASE_URL=$DATABASE_URL WECOM_PUSH_OFF=1 DINGTALK_PUSH_OFF=1 \\
-      SCHEDULER_ENABLED=false .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8062 &
-    API_BASE=http://127.0.0.1:8062/api/v1 PYTHONPATH=. DATABASE_URL=$DATABASE_URL \\
-      .venv/bin/python -u scripts/check_inquiry_quote_scope.py
-"""
-
-from __future__ import annotations
+"""直接按客户建报价，验证询价核准和单条、批量、编辑时的客户隔离。"""
+from datetime import UTC, datetime
+from uuid import uuid4
 
 import json
 import os
@@ -45,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _test_support import require_api_base, require_isolated_db  # noqa: E402
 
-RUN = os.environ.get('CHK_RUN', 'IQS')
+RUN = 'IQS' + uuid4().hex[:12]
 
 FAILURES: list[str] = []
 
@@ -85,13 +52,7 @@ def login(username: str, password: str) -> str:
 
 
 async def cleanup(verbose: bool = False) -> None:
-    """清掉本套件造的夹具（客户 / 商机 / 报价 / 需求）。
-
-    为什么要自己清（不是"顺手"）：`ops/check_suites.txt` 的**最后一条**是
-    `check_fixture_residue`，它断言"前面所有套件跑完没留下可见夹具"。
-    不清就会把守门套件弄红，而红的原因还是我自己造成的。
-    删的顺序按外键从子到父；`LIKE` 用的前缀与建的时候同一份（`RUN`）。
-    """
+    """仅清理本次随机前缀的测试记录。"""
     from sqlalchemy import text
 
     from app.core.database import SessionLocal
@@ -111,7 +72,7 @@ async def cleanup(verbose: bool = False) -> None:
                 ), q)
             await session.execute(text('delete from quote_versions where quote_id = :q'), q)
             await session.execute(text('delete from quotes where id = :q'), q)
-        # 需求挂在客户上；商机由报价引用
+        # 先删除询价回执，再清理需求和客户。
         inquiry_ids = (await session.execute(text(
             'select i.id from custom_inquiries i join customers c on c.id = i.customer_id '
             'where c.name like :p'
@@ -121,16 +82,10 @@ async def cleanup(verbose: bool = False) -> None:
             await session.execute(text(
                 "delete from audit_logs where business_type='custom_inquiry' and business_id = :i"
             ), i)
+            await session.execute(text(
+                "delete from oa_instances where inquiry_id=:i and instance_id like 'iqs-%'"
+            ), i)
             await session.execute(text('delete from custom_inquiries where id = :i'), i)
-        opp_ids = (await session.execute(text(
-            'select o.id from opportunities o join customers c on c.id = o.customer_id '
-            'where c.name like :p'
-        ), {'p': pattern})).scalars().all()
-        for opp_id in opp_ids:
-            o = {'o': int(opp_id)}
-            await session.execute(text('delete from opportunity_stage_history where opportunity_id = :o'), o)
-            await session.execute(text('delete from opportunity_items where opportunity_id = :o'), o)
-            await session.execute(text('delete from opportunities where id = :o'), o)
         customer_ids = (await session.execute(text(
             'select id from customers where name like :p'
         ), {'p': pattern})).scalars().all()
@@ -141,11 +96,11 @@ async def cleanup(verbose: bool = False) -> None:
             await session.execute(text('delete from customers where id = :c'), c)
         await session.commit()
         if verbose:
-            print(f'  清掉：客户 {len(customer_ids)}、商机 {len(opp_ids)}、'
+            print(f'  清掉：客户 {len(customer_ids)}、'
                   f'报价 {len(quote_ids)}、需求 {len(inquiry_ids)}')
 
 
-def main() -> None:
+async def main() -> None:
     require_isolated_db()
     admin = login('admin', 'admin123')
 
@@ -175,14 +130,8 @@ def main() -> None:
 
     print()
     print('=== 准备：给 B 客户建一张报价（草稿即可） ===')
-    # 报价必须挂商机（40001「报价必须关联商机」），所以先给 B 造一个商机
-    status, res = call('POST', '/opportunities', token=admin, body={
-        'title': f'{RUN}B的商机', 'customer_id': customer_b,
-    })
-    check('建 B 的商机', res.get('code'), 0)
-    opp_b = res['data']['id']
     status, res = call('POST', '/quotes', token=admin, body={
-        'customer_id': customer_b, 'opportunity_id': opp_b, 'currency': 'CNY',
+        'customer_id': customer_b, 'currency': 'CNY',
     })
     check('建 B 的报价', res.get('code'), 0)
     if res.get('code') != 0:
@@ -215,6 +164,18 @@ def main() -> None:
 
     print()
     print('=== 2. 同客户的正常路径不能被误伤 ===')
+    # 同客户也必须等到 OA 核价通过。仅在隔离库模拟这条外部回执。
+    from app.core.database import SessionLocal
+    from app.modules.dingtalk.model import OaInstance
+    status, res = call('POST', f'/quote-versions/{version_b}/items', token=admin, body={
+        'inquiry_id': inquiry_b, 'quantity': 1, 'quoted_price': 100, 'unit_cost': 60,
+    })
+    assert status == 422 and '审批' in res['message'], res
+    async with SessionLocal() as session:
+        key = 'iqs-' + uuid4().hex
+        session.add(OaInstance(provider='self_oa', inquiry_id=inquiry_b, inquiry_version=1,
+                               idempotency_key=key, instance_id=key, status='approved', created_at=datetime.now(UTC)))
+        await session.commit()
     status, res = call('POST', f'/quote-versions/{version_b}/items', token=admin, body={
         'inquiry_id': inquiry_b,
         'item_name': f'{RUN}B自己的需求',
@@ -243,6 +204,7 @@ def main() -> None:
     check('批次里跨客户挂需求也被拒', res.get('code'), 40001)
 
     print()
+    assert [row['id'] for row in call('GET', f'/quote-versions/{version_b}/items', token=admin)[1]['data']] == [own_item_id]
     print('=== 5. 需求列表接口本身支持按客户过滤（前端要传上） ===')
     status, res = call('GET', f'/custom-inquiries?customer_id={customer_a}&page=1&page_size=50', token=admin)
     check('按 customer_id 过滤能取到 A 的需求', res.get('code'), 0)
@@ -265,7 +227,7 @@ def main() -> None:
                    row is not None and row.get('inquiry_id') == inquiry_b,
                    f"inquiry_id={row.get('inquiry_id') if row else None}")
     else:
-        check_true('（跳过）第 2 步没建出明细，无法验证', True, '见上一节的失败')
+        raise AssertionError('未创建同客户报价明细，不能验证编辑权限')
 
 
 async def _driver() -> None:
@@ -275,11 +237,12 @@ async def _driver() -> None:
     把连接池绑在**创建它的事件循环**上，第二个 `asyncio.run` 会换一个循环，
     于是报 `attached to a different loop`（实测踩过）。
     """
-    print()
-    print('=== 0. 先清上一次跑到一半留下的夹具（脚本中途失败也能自愈）===')
-    await cleanup(verbose=True)
+    if not __debug__:
+        raise SystemExit("验收必须开启断言")
+    require_isolated_db()
+    require_api_base()
     try:
-        main()
+        await main()
     finally:
         print()
         print('=== 收尾：清掉本套件造的夹具 ===')

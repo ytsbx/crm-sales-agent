@@ -200,7 +200,7 @@ async def test_packaging_filtered_export_and_import(catalog):
     sheet['N2'] = 5
     out = BytesIO()
     book.save(out)
-    assert parse_sheet(out.getvalue(), True)['00101'][1]['carton_length'] is None
+    assert 'carton_length' not in parse_sheet(out.getvalue())['00101'][1]
     app = FastAPI(default_response_class=DecimalJSONResponse)
     app.include_router(router)
     app.dependency_overrides[get_db] = lambda: session
@@ -221,21 +221,31 @@ async def test_packaging_filtered_export_and_import(catalog):
         book = load_workbook(BytesIO(fresh.content))
         book.active['B2'] = '不能覆盖名称'
         book.active['C2'] = '不能覆盖规格'
+        for col in 'EFG':  # 基本售价、成本价和库存均不允许通过包装表更新
+            book.active[col + '2'] = 9876
         book.active['K2'] = 14.5
+        book.active['L2'] = '   '
         book.active['N2'] = None
         out = BytesIO()
         book.save(out)
         files = {'file':('sku.xlsx',out.getvalue())}
         partial = (await client.post(url, files=files)).json()['data']
         assert partial['details'] == [['00101', '外箱长(cm)', 12.5, 14.5]]
-        full = (await client.post(url+'?replace=true', files=files)).json()['data']
-        assert full['overwritten'] == full['cleared'] == 1
-        assert full['details'][-1] == ['00101', '装箱数', 5, None]
-        assert sku.carton_qty == 5
+        assert partial['overwritten'] == 1 and partial['filled'] == 0
+        # 已打开的旧页面即使发送全量替换参数，也不能清空已有数据。
+        legacy = (await client.post(url+'?replace=true', files=files)).json()['data']
+        assert legacy == partial and legacy['cleared'] == 0
+        assert sku.carton_qty == 5 and sku.carton_length == 125
         result = await client.post(url+'?replace=true&apply=true', files=files)
-        assert result.status_code == 200 and sku.carton_qty is None and sku.carton_length == 145
+        assert result.status_code == 200 and sku.carton_length == 145
+        assert sku.carton_qty == 5 and sku.carton_width == 105
 
         assert sku.name == '=123' and sku.specification == '原规格'
+        async with _client(session) as reader:
+            updated = await reader.get('/skus/overview', params={'export_xlsx':True})
+        exported = load_workbook(BytesIO(updated.content)).active
+        for col in 'EFG':
+            assert exported[col + '2'].value == sheet[col + '2'].value
 
 
 @pytest.mark.anyio
@@ -443,3 +453,53 @@ async def test_active_product_tab_excludes_discontinued_and_deleted_codes(catalo
         assert {r['id']: r['sku_count'] for r in rows} == {p.id:1, empty.id:0}
         assert (await client.get(url+'&keyword=OLD')).json()['data']['total'] == 0
         assert (await client.get('/products?keyword=OLD')).json()['data']['total'] == 1
+
+
+@pytest.mark.anyio
+async def test_product_card_history_scope_and_redaction(catalog):
+    from app.core.audit import write_audit
+    from app.core.errors import register_exception_handlers
+    from app.modules.user.model import Department, User
+
+    db, session = catalog
+    for model in (Department, User):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(User(id=3, username='editor', name='小王', password_hash='unused'))
+    a, b = Product(name='甲'), Product(name='乙')
+    db.add_all([a, b])
+    db.flush()
+    first, other, foreign = [Sku(name=code, sku_code=code, product_id=parent.id)
+                             for code, parent in [('A', a), ('B', a), ('C', b)]]
+    db.add_all([first, other, foreign])
+    db.flush()
+    for i in range(10):
+        await write_audit(session, operator_id=3, business_id=a.id, business_type='product',
+                          action='update', before={'remark': str(i)}, after={'remark': str(i+1)})
+    for sku in (first, other, foreign):
+        await write_audit(session, operator_id=3, business_id=sku.id, business_type='sku',
+                          action='update', ip='192.0.2.1', before={'carton_length': 125, 'unit_cost': 5},
+                          after={'carton_length': 145, 'unit_cost': 7, 'control_price': 12})
+    await write_audit(session, operator_id=3, business_id=first.id, business_type='sku',
+                      action='clear_sku_code', before={'sku_code': 'A'}, after={'sku_code': None})
+    await session.commit()
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    register_exception_handlers(app)
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(1, permissions={'product:view'})
+    path = f'/products/{a.id}/history'
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.get(path, params={'sku_id': first.id})
+        assert response.status_code == 200, response.text
+        assert all(k not in response.text for k in ('unit_cost', 'control_price', '192.0.2.1', 'before_data'))
+        data = response.json()['data']
+        assert data['has_more'] and len(data['items']) == 10
+        deleted, packing = data['items'][:2]
+        assert deleted['operator'] == '小王' and deleted['changes'][0]['new'] == '未维护'
+        assert packing['changes'] == [{'label': '外箱长（cm）', 'old': '12.5', 'new': '14.5'}]
+        last = (await client.get(path, params={'sku_id': first.id, 'page': 2})).json()['data']
+        assert not last['has_more'] and len(last['items']) == 2
+        assert not (await client.get(path)).json()['data']['has_more']
+        assert (await client.get(path, params={'sku_id': foreign.id})).status_code == 404
+        app.dependency_overrides[get_current_user] = lambda: make_user(1)
+        assert (await client.get(path)).status_code == 403

@@ -1,12 +1,8 @@
 .sku-sheet { display:grid; gap:18px; max-height:65vh; overflow:auto; color:var(--semi-color-text-0); }
-.sku-sheet p,.sku-sheet small,.sku-sheet label span { margin:0; color:var(--semi-color-text-1); line-height:1.65; font-size:13px; }
+.sku-sheet p,.sku-sheet small { margin:0; color:var(--semi-color-text-1); line-height:1.65; font-size:13px; }
 .sku-sheet-file { display:flex; align-items:center; justify-content:center; gap:14px; padding:18px; background:var(--semi-color-primary-light-default); border:1px dashed var(--semi-color-primary-light-active); border-radius:8px; color:var(--semi-color-primary); font:inherit; cursor:pointer; }
 .sku-sheet-file:hover { border-color:currentColor; }
 .sku-sheet-file span { display:grid; gap:4px; text-align:left; overflow-wrap:anywhere; }
-.sku-sheet fieldset { border:0; padding:0; margin:0; min-width:0; }
-.sku-sheet legend { padding:0; font-weight:600; margin-bottom:6px; }
-.sku-sheet label { display:flex; align-items:center; gap:10px; padding:10px 0; cursor:pointer; flex-wrap:wrap; }
-.sku-sheet label + label { border-top:1px solid var(--semi-color-border); }
 .sku-sheet input { accent-color:var(--semi-color-primary); margin:0; width:16px; height:16px; }
 .sku-sheet b { color:var(--semi-color-danger); font-weight:500; }
 .sku-sheet section { display:grid; gap:6px; }

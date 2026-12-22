@@ -53,6 +53,12 @@ async def load_source(session, user, *, quote_version_id=None, inquiry_id=None):
     if not customer_id:
         raise AppError(ErrorCode.PARAM_ERROR, '来源尚未关联客户，请先补客户再打样', 422)
     customer = await customer_service.get_visible_customer(session, user, customer_id)
+    from app.modules.product.service import cleared_code_ids
+    cleared = await cleared_code_ids(session, (item['sku_id'] for item in items))
+    if cleared:
+        items = [item for item in items if item['sku_id'] not in cleared]
+        if not items:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "原报价商品编码已删除，请重新选择商品", 409)
     opportunity_id = None
     if contact_id is not None:
         await quote_service.require_quote_customer_contact(session, customer_id, contact_id)

@@ -12,6 +12,7 @@ import re
 from fastapi import Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 from . import sku_sheet
+from .history import card_history
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -198,6 +199,20 @@ async def get_product(
     product = await svc.get_product_or_404(session, product_id)
     details = await svc.product_display_details(session, [product])
     return ok({**svc.serialize_product(product), **details[product.id]})
+
+
+@router.get("/products/{product_id}/history")
+async def product_history(
+    product_id: int, sku_id: int | None = None, page: int = Query(1, ge=1),
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    await svc.get_product_or_404(session, product_id)
+    if sku_id is not None:
+        sku = await svc.get_sku_or_404(session, sku_id)
+        if sku.product_id != product_id:
+            raise AppError(ErrorCode.NOT_FOUND, "该产品下没有此规格", 404)
+    return ok(await card_history(session, product_id, sku_id, page, 10))
 
 
 def _check_edit_baseline(record, changes: dict, expected: dict[str, str | None] | None) -> None:
@@ -595,7 +610,7 @@ async def _check_sku_editable(session, sku, values):
 
 
 @router.post("/skus/packaging/import")
-async def import_packaging(file: UploadFile, request: Request, replace: bool = False,
+async def import_packaging(file: UploadFile, request: Request,
                            apply: bool = False,
                            user: CurrentUser = Depends(require_permission("product:view")),
                            session: AsyncSession = Depends(get_db)):
@@ -603,7 +618,7 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
     if len(raw) > 8000000:
         raise AppError(ErrorCode.PARAM_ERROR, "文件不能超过 8 MB", 422)
     try:
-        records = await run_in_threadpool(sku_sheet.parse_sheet, raw, replace)
+        records = await run_in_threadpool(sku_sheet.parse_sheet, raw)
     except Exception as exc:
         message = str(exc) if type(exc) is ValueError else "请上传有效的 Excel 导出表"
         raise AppError(ErrorCode.PARAM_ERROR, message, 422) from exc
@@ -617,7 +632,6 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
     if len(rows) != len(records):
         raise AppError(ErrorCode.PARAM_ERROR, "存在无效或已删除的商品编码，请重新导出", 422)
     pending = []
-    cleared = 0
     filled = overwritten = 0
     details = []
     labels = dict(zip(sku_sheet.FIELDS, sku_sheet.HEADER[7:14]))
@@ -631,9 +645,7 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
             pending.append((sku, changes))
             for key, value in sorted(changes.items(), key=lambda pair: sku_sheet.FIELDS.index(pair[0])):
                 old = getattr(sku, key)
-                if value is None:
-                    cleared += 1
-                elif old is None:
+                if old is None:
                     filled += 1
                 else:
                     overwritten += 1
@@ -641,7 +653,7 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
                     scale = 1 if key == "carton_qty" else 10
                     details.append([sku.sku_code, labels[key],
                                     float(old / scale) if old is not None else None,
-                                    float(value / scale) if value is not None else None])
+                                    float(value / scale)])
     if apply:
         for sku, changes in pending:
             before = svc.serialize_sku(sku)
@@ -651,7 +663,7 @@ async def import_packaging(file: UploadFile, request: Request, replace: bool = F
             await write_audit(session, operator_id=user.id, action="update", business_type="sku",
                               business_id=sku.id, before=before, after=svc.serialize_sku(sku), ip=client_ip(request))
         await session.commit()
-    return ok({"rows": len(rows), "changed": len(pending), "cleared": cleared,
+    return ok({"rows": len(rows), "changed": len(pending), "cleared": 0,
                "filled": filled, "overwritten": overwritten, "details": details})
 
 

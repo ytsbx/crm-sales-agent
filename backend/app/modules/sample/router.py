@@ -1779,6 +1779,8 @@ async def _add_item(
         sku = await session.get(Sku, sku_id)
         if sku is None or sku.deleted_at is not None:
             raise AppError(ErrorCode.NOT_FOUND, f"SKU {sku_id} 不存在", 404)
+        if not sku.crm_code:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商品编码未维护，请重新选择商品", 409)
         item = SampleItem(
             sample_request_id=sample_id,
             sku_id=sku_id,

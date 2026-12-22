@@ -118,8 +118,9 @@ check_opportunity_stage_item_guards
 check_sample_sources
 check_order_drafts
 check_delivery_planning
-# 2026-11-26：系统模板生成合同/生成稿已删除，check_contract_documents、
-# check_contract_archive_and_fx、check_contract_pdf_cleanup 退出接口回归清单（脚本保留备查）。
+# 合同验收使用原件上传、回签和下载校验，旧 PDF 生成脚本继续停用。
+check_contract_documents
+check_contract_archive_and_fx
 check_contract_monthly_reminders
 check_attachment_sample_guards
 # 新品洞察（第五批）：评审冻结、转换、内部开发需求的权限连续性。

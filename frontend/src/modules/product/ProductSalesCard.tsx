@@ -1,3 +1,4 @@
+import ProductHistory from './ProductHistory'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useImageUrl } from './InsightImages'
 import { IconEdit, IconImage } from '@douyinfe/semi-icons'
@@ -288,7 +289,11 @@ export default function ProductSalesCard({
         <aside className="product-sales-summary" aria-label="商品概况">
           <header className="product-sales-summary-head">
             <strong>商品概况</strong>
-            {(canEditFields || canLink) && <Button theme="borderless" size="small" icon={<IconEdit />} onClick={openEditor}>编辑资料</Button>}
+            <div className="product-sales-head-actions">
+              <ProductHistory key={sku?.id ?? product.id} productId={product.id} skuId={sku?.id}
+                title={sku ? skuCodeLabel(sku) + ' · ' + sku.name : product.name} />
+              {(canEditFields || canLink) && <Button theme="borderless" size="small" icon={<IconEdit />} onClick={openEditor}>编辑资料</Button>}
+            </div>
           </header>
           {photo && sku ? (
             <button

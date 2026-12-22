@@ -630,3 +630,27 @@ async def test_clear_code_preserves_sku_and_sync_and_cannot_restore(catalog):
         db.expire_all()
         assert rows[1].sku_code == "CORRECTED"
         assert all(row.crm_code is None and row.deleted_at is None for row in rows)
+
+
+@pytest.mark.anyio
+async def test_cleared_code_not_selectable_for_new_business(catalog):
+    from app.core.errors import AppError
+    from app.modules.pricing.router import products_for_pricing
+    from app.modules.product.service import require_available_sku
+    from app.modules.sample.router import _add_item
+
+    db, session = catalog
+    await sync.apply_records(session, [record(1), record(2)])
+    await session.commit()
+    old, live = db.scalars(select(Sku).order_by(Sku.id)).all()
+    old.manual_fields = {"crm_code": None}
+    db.commit()
+    actor = make_user(101, permissions={"product:view"})
+    choices = (await products_for_pricing(actor, session))["data"]
+    assert [item["id"] for item in choices] == [live.id]
+    assert (await require_available_sku(session, live.id)).sku_code == "SKU-2"
+    with pytest.raises(AppError, match="编码未维护"):
+        await require_available_sku(session, old.id)
+    with pytest.raises(AppError, match="编码未维护"):
+        await _add_item(session, actor, 1, old.id, 1, None)
+    assert old.sku_code == "SKU-1" and old.deleted_at is None

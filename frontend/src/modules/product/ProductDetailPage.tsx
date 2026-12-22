@@ -1,3 +1,4 @@
+import ProductSourceTip from './ProductSourceTip'
 import { skuCodeLabel } from './skuCodeLabel'
 import SkuPackingEditor from './SkuPackingEditor'
 import EmptyState, { emptyTextNode } from '../../shared/components/EmptyState'
@@ -343,7 +344,7 @@ export default function ProductDetailPage() {
         title="规格 SKU"
       >
         <div style={{ color: 'var(--crm-text-2)', fontSize: 13, marginBottom: 12 }}>
-          CRM 维护内箱箱规、外箱箱规和装箱数。已同步商品的基础资料、单件净重、库存和备注来自聚水潭
+          CRM 维护内箱箱规、外箱箱规和装箱数。聚水潭同步字段只读 <ProductSourceTip />
         </div>
         {packingSku && <SkuPackingEditor sku={packingSku} close={() => setPackingSku(null)} />}
         <Table<SkuWithWarehouses>

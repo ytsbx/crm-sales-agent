@@ -17,7 +17,7 @@ export default function PageHeader({
 }: {
   /** 纯文字标题，或「标题 + 状态标签」这样的组合（工作台要用）。 */
   title: ReactNode
-  subtitle?: string
+  subtitle?: ReactNode
   extra?: ReactNode
   /** 需要窄屏特殊排布的页面挂自己的响应式钩子（工作台的 wb-greeting）。 */
   className?: string

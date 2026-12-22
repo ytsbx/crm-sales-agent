@@ -10,7 +10,7 @@ from app.modules.pricing.router import products_for_pricing
 @pytest.mark.anyio
 async def test_quote_options_keep_sku_identity_and_prefer_its_image():
     def sku(id, image):
-        return SimpleNamespace(id=id, sku_code=f'SKU-{id}', name=f'规格{id}',
+        return SimpleNamespace(id=id, sku_code=f'SKU-{id}', crm_code=f'SKU-{id}', name=f'规格{id}',
                                specification='独立规格', source_image_url=image,
                                moq=1, unit='件', weight=None, jst_id=id if id == 1 else None,
                                jst_bundle_code='KIT' if id == 2 else None)

@@ -225,3 +225,18 @@ async def test_custom_style_prices_are_independent(case):
         assert item.cost_snapshot == Decimal(cost)
         assert item.quoted_price == Decimal(price)
         assert item.profit_rate_snapshot == Decimal(margin)
+
+
+@pytest.mark.anyio
+async def test_deleted_code_stays_in_quote_but_cannot_supply_new_business(case):
+    from app.modules.product.model import Sku
+    from app.modules.quote.router import clone_quote
+    raw, session, quote, version = case
+    await build(raw, session, version, cost='complete')
+    raw.get(Sku, 1).manual_fields = {"crm_code": None}
+    raw.flush()
+    with pytest.raises(AppError, match="编码已删除"):
+        await sources.load_source(session, USER, quote_version_id=version.id)
+    with pytest.raises(AppError, match="已删除的商品编码"):
+        await clone_quote(quote.id, QuoteClone(), REQUEST, USER, session)
+    assert (await quotes.version_items(session, version.id))[0].sku_code_snapshot == "COST"

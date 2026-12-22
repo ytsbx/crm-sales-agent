@@ -1974,7 +1974,7 @@ async def products_for_pricing(
                 "weight": sku.weight if sku.weight is not None else None,
                 "source_price_readonly": bool(sku.jst_id or sku.jst_bundle_code),
             }
-            for sku, product_name, style_image, product_image_url in rows
+            for sku, product_name, style_image, product_image_url in rows if sku.crm_code
         ]
     )
 

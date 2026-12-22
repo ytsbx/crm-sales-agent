@@ -1,3 +1,4 @@
+import ProductSourceTip from './ProductSourceTip'
 import { api } from '../../shared/api/client'
 import { ApplicationRecords } from './ProductCode'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -306,7 +307,7 @@ export default function ProductListPage() {
     <div className="page-container">
       <PageHeader
         title="产品中心"
-        subtitle="产品资料来自聚水潭"
+        subtitle={<>产品资料来自聚水潭 <ProductSourceTip /></>}
         extra={<>{can('quote:manage') && <ApplicationRecords/>}{activeTab === 'products' ? (
           <div className="product-header-extra">
             <span className="product-total">

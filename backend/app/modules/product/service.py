@@ -505,6 +505,15 @@ async def delete_product(session: AsyncSession, product: Product) -> list[Sku]:
 SKU_AVAILABLE_STATUSES = ("active",)
 
 
+async def cleared_code_ids(session: AsyncSession, sku_ids) -> set[int]:
+    """从旧单带入新业务时，只过滤已清除编码，不改变原单快照。"""
+    ids = {i for i in sku_ids if i is not None}
+    if not ids:
+        return set()
+    rows = (await session.execute(select(Sku).where(Sku.id.in_(ids)))).scalars()
+    return {sku.id for sku in rows if not sku.crm_code}
+
+
 def sku_blocked_reason(sku: Sku) -> str | None:
     """这个 SKU 现在能不能接**新业务**；能则返回 None，不能则返回给用户看的原因。
 
@@ -513,6 +522,8 @@ def sku_blocked_reason(sku: Sku) -> str | None:
     """
     if sku.deleted_at is not None:
         return f"SKU {sku.sku_code} 已删除，不能用于新业务"
+    if not sku.crm_code:
+        return "商品编码未维护，请重新选择商品"
     if sku.status == "jst_missing":
         return f"聚水潭已查不到商品 {sku.sku_code}，请重新选择商品"
     if sku.jst_enabled not in (None, 1):

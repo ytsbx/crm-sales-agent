@@ -178,7 +178,8 @@ async def test_quote_revision_draft_is_visible_to_its_creator(case):
 ])
 async def test_quote_allows_one_active_order_across_versions(case, monkeypatch, amount, payer, expected):
     raw, session, quote, version = case
-    for model in (OpportunityItem, SalesOrderItem, OrderStatusHistory):
+    from app.modules.order.jst_order_store import JstOrder
+    for model in (OpportunityItem, SalesOrderItem, OrderStatusHistory, JstOrder):
         model.__table__.create(raw.get_bind(), checkfirst=True)
     monkeypatch.setattr(order_service, "generate_order_no", AsyncMock(side_effect=["SO-FIRST", "SO-NEW"]))
     monkeypatch.setattr("app.modules.followup.service.record_and_notify", AsyncMock())

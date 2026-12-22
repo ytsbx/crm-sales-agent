@@ -459,13 +459,13 @@ export default function ProductSkuOverviewPanel() {
       {pending.length > 0 && <Modal visible title={`删除 ${pending.length} 个商品编码？`}
         okText="确认删除编码" cancelText="取消" okType="danger"
         confirmLoading={busy} onOk={saveCodes} onCancel={() => { if (!busy) setPending([]) }}>
-        <p style={{color: 'var(--semi-color-danger)', fontWeight: 600}}>删除后无法恢复，编码将显示为「未维护」。该规格不能再下单，已接受的报价也受影响。</p>
+        <p style={{color: 'var(--semi-color-danger)', fontWeight: 600}}>删除后无法恢复。产品中心显示「未维护」，新报价、寄样和下单都不能再使用该编码。</p>
         <div style={{maxHeight: 240, overflowY: 'auto', margin: '16px 0'}}>
           {pending.map(row => <div key={row.id} style={{padding:'8px 0', borderBottom:'1px solid var(--semi-color-border)'}}>
             <strong>{row.sku_code}</strong>　{row.name} {row.status === 'active' && (row.jst_enabled ?? 1) === 1 && '（在售）'}
           </div>)}
         </div>
-        <p>商品、图片、价格、库存及历史单据均保留。操作会留痕，聚水潭不受影响。</p>
+        <p>历史报价和订单仍显示原编码。商品资料、价格和库存保留，聚水潭不受影响。系统会记录本次操作。</p>
         {failure && <p role="alert" style={{color:'var(--semi-color-danger)'}}>{failure}</p>}
       </Modal>}
       <Table<SkuOverview>

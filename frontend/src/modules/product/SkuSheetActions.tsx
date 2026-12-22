@@ -1,3 +1,4 @@
+import ProductSourceTip from './ProductSourceTip'
 import { useRef, useState } from 'react'
 import { Button, Modal, Toast } from '@douyinfe/semi-ui'
 import { useQueryClient } from '@tanstack/react-query'
@@ -9,8 +10,8 @@ import { IconFile, IconUpload } from '@douyinfe/semi-icons'
 import './sku-sheet.css'
 
 type Preview = {
-  rows: number; changed: number; cleared: number; filled: number; overwritten: number
-  details: [string, string, number | null, number | null][]
+  rows: number; changed: number; filled: number; overwritten: number
+  details: [string, string, number | null, number][]
 }
 
 export default function SkuSheetActions({ filters }: { filters: SkuOverviewQuery }) {
@@ -19,7 +20,6 @@ export default function SkuSheetActions({ filters }: { filters: SkuOverviewQuery
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [file, setFile] = useState<File>()
-  const [replace, setReplace] = useState(false)
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
   const picker = useRef<HTMLInputElement>(null)
@@ -43,7 +43,7 @@ export default function SkuSheetActions({ filters }: { filters: SkuOverviewQuery
     setBusy(true)
     setError('')
     try {
-      const result = await api.upload<Preview>(`/skus/packaging/import?replace=${replace}&apply=${!!preview}`, form)
+      const result = await api.upload<Preview>(`/skus/packaging/import?apply=${!!preview}`, form)
       if (!preview) setPreview(result)
       else {
         Toast.success(`已更新 ${result.changed} 个 SKU`)
@@ -58,15 +58,15 @@ export default function SkuSheetActions({ filters }: { filters: SkuOverviewQuery
   return <>
     <Button disabled={busy} onClick={download}>导出筛选结果</Button>
     {can('product:view') && <Button disabled={busy} onClick={() => {
-      reset(); setFile(undefined); setReplace(false); setOpen(true)
+      reset(); setFile(undefined); setOpen(true)
     }}>导入包装资料</Button>}
     {open && <Modal visible title="导入包装资料" width="min(560px, 94vw)"
       onCancel={() => { if (!busy) setOpen(false) }}
       okText={preview ? preview.changed ? `确认更新 ${preview.changed} 个 SKU` : '无需更新' : '预览变更'}
       onOk={upload} confirmLoading={busy}
-      okButtonProps={{ disabled: !file || preview?.changed === 0, type: preview?.cleared ? 'danger' : 'primary' }}>
+      okButtonProps={{ disabled: !file || preview?.changed === 0, type: 'primary' }}>
       <div className="sku-sheet">
-        <p>请上传「导出筛选结果」的 Excel。仅更新表内 SKU 的内外箱长宽高（cm）和装箱数，聚水潭维护的字段只读。</p>
+        <p>请用「导出筛选结果」的 Excel，只填写内箱和外箱的长、宽、高（厘米）及装箱数。请保留商品编码和包装版本。<br />聚水潭维护的字段只读 <ProductSourceTip /></p>
         <input ref={picker} hidden type="file" accept=".xlsx" disabled={busy} onChange={e => {
           const next = e.target.files?.[0]
           if (!next) return
@@ -85,23 +85,15 @@ export default function SkuSheetActions({ filters }: { filters: SkuOverviewQuery
             <small>{file ? '点击更换文件' : '.xlsx · 最大 8 MB · 最多 10,000 行'}</small>
           </span>
         </button>
-        <fieldset disabled={busy}>
-          <legend>更新方式</legend>
-          {[false, true].map(mode => <label key={String(mode)}>
-            <input type="radio" name="sku-sheet-mode" checked={replace === mode}
-              onChange={() => { reset(); setReplace(mode) }} />
-            <strong>{mode ? '全量替换' : '部分更新'}</strong>
-            <span>有值就替换，{mode ? <b>空白清除原值</b> : '空白保留原值'}</span>
-          </label>)}
-        </fieldset>
+        <p><strong>有值更新，空白保留。</strong>如需清空，请在产品中心逐项修改。</p>
         {preview && <section aria-live="polite">
           <strong>{preview.rows} 行中有 {preview.changed} 个 SKU 变更</strong>
           {preview.changed > 0 && <>
-            <p>补填 {preview.filled} 项　覆盖 {preview.overwritten} 项　<b>清空 {preview.cleared} 项</b></p>
+            <p>补填 {preview.filled} 项　修改 {preview.overwritten} 项</p>
             <table>
               <thead><tr><th>商品编码</th><th>字段</th><th>原值</th><th>更新后</th></tr></thead>
               <tbody>{preview.details.slice(page*5, page*5+5).map(([code,label,old,next]) =>
-                <tr key={code+label}><td>{code}</td><td>{label}</td><td>{old ?? '—'}</td><td>{next ?? <b>清空</b>}</td></tr>
+                <tr key={code+label}><td>{code}</td><td>{label}</td><td>{old ?? '—'}</td><td>{next}</td></tr>
               )}</tbody>
             </table>
             {preview.details.length > 5 && <nav>

@@ -925,6 +925,10 @@ async def clone_quote(
     if any(item.inquiry_id is not None for item in source_items):
         raise AppError(ErrorCode.DUPLICATE_CONVERT, "来源报价已包含定制询价，请在原报价中新建版本", 409)
 
+    from app.modules.product.service import cleared_code_ids
+    if await cleared_code_ids(session, (item.sku_id for item in source_items)):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "原报价包含已删除的商品编码，请重新选择商品", 409)
+
     if target_owner_id is not None and (payload.owner_id is not None or target_customer_id != source.customer_id):
         if target_customer_id != source.customer_id:
             await customer_service.get_visible_customer(session, user, target_customer_id)

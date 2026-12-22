@@ -65,7 +65,7 @@ def export_sheet(rows):
     return output.getvalue()
 
 
-def parse_sheet(raw, replace):
+def parse_sheet(raw):
     with ZipFile(BytesIO(raw)) as archive:
         if sum(i.file_size for i in archive.infolist()) > 40_000_000:
             raise ValueError("文件过大")
@@ -87,9 +87,7 @@ def parse_sheet(raw, replace):
             try:
                 changes = {}
                 for field, v in zip(FIELDS, values[7:14]):
-                    if v is None:
-                        if replace:
-                            changes[field] = None
+                    if v is None or (isinstance(v, str) and not v.strip()):
                         continue
                     num = Decimal(str(v))
                     if not num.is_finite() or not 0 < num <= 99999999:
