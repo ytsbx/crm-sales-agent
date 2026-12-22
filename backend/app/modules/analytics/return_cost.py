@@ -167,6 +167,50 @@ def company_service(*sources):
     return False
 
 
+def _free_service(payload, ship):
+    return (payload.get("status") == "Sent" and not payload.get("unsupported_currency")
+            and not payload.get("payment_conflict") and not payload.get("invalid_payment_fields")
+            and service_kind(payload.get("order_type")) == service_kind(ship.order_type) == "补发订单"
+            and number(payload.get("amount")) == number(payload.get("paid_amount")) == 0
+            and re.fullmatch(r"[0-9]{1,19}", str(payload.get("service_case_id") or ""))
+            and int(payload["service_case_id"]) > 0)
+
+
+async def _service_rows(session, owners):
+    # 按聚水潭的直接父单逐层查找。只扩展免费补发，取消批次不进入链。
+    origin = JstOrder.q_service_parent_id
+    query = (select(JstOrder.payload, JstShipment, JstFreightBill, JstOrder.ordered_at)
+             .join_from(JstOrder, JstShipment, JstShipment.o_id == JstOrder.order_id)
+             .outerjoin(JstFreightBill, JstFreightBill.io_id == JstShipment.io_id)
+             .where(JstShipment.status == "Confirmed"))
+    frontier = {key: (root, frozenset()) for key, root in owners.items()}
+    seen = set(frontier)
+    while frontier:
+        children = {}
+        exempt = set()
+        if seen != set(owners):
+            for key, case in await session.execute(select(ExternalRecord.order_key, ExternalRecord.payload)
+                    .where(ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == KIND,
+                           ExternalRecord.shop_id == "*", ExternalRecord.order_key.in_(list(frontier)))):
+                if case and case.get("status") == "Confirmed" and company_service(case.get("labels")):
+                    exempt.add((key, str(case.get("case_id"))))
+        for row in await session.execute(query.where(origin.in_(list(frontier)))):
+            payload, ship, _, _ = row
+            root, cases = frontier[str(payload["service_parent_id"])]
+            oid = str(ship.o_id)
+            case = str(payload.get("service_case_id"))
+            if oid in seen or case in cases:
+                continue
+            free = _free_service(payload, ship)
+            if cases and not free:
+                continue
+            yield root, bool(cases), (str(payload["service_parent_id"]), case) in exempt, row
+            if free:
+                children[oid] = (root, cases | {case})
+        seen.update(children)
+        frontier = children
+
+
 async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=(), differences=None, service_links=None):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
@@ -193,19 +237,17 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
                     and case.get("type") in ("普通退货", "退货退款", "拒收退货", "换货")):
                 returns[owners[key]].append((int(key), case))
         # 关联只用聚水潭明确给出的原单号及售后单号，不按买家、金额或日期猜测
-        origin = JstOrder.q_service_parent_id
         services = defaultdict(list)
         linked = {}
         exchanges = defaultdict(list)
-        records = await session.execute(select(JstOrder.payload, JstShipment, JstFreightBill, JstOrder.ordered_at)
-            .join_from(JstOrder, JstShipment, JstShipment.o_id == JstOrder.order_id)
-            .outerjoin(JstFreightBill, JstFreightBill.io_id == JstShipment.io_id)
-            .where(origin.in_(list(owners)), JstShipment.status == "Confirmed"))
-        for payload, ship, bill, ordered_at in records:
+        chained = set()
+        async for root, nested, case_exempt, row in _service_rows(session, owners):
+            payload, ship, bill, ordered_at = row
+            if nested:
+                chained.add(root)
             if (payload.get("service_case_id") and service_kind(payload.get("order_type"))
                     and payload.get("status") not in ("Cancelled", "Merged", "Delete", "SentCancelled")):
-                root = owners[str(payload["service_parent_id"])]
-                exempt = (root, str(payload["service_case_id"])) in exempt_cases or company_service(
+                exempt = case_exempt or (not nested and (root, str(payload["service_case_id"])) in exempt_cases) or company_service(
                     payload.get("labels"), ship.labels)
                 services[root].append((ship, bill, exempt))
                 if service_links is not None:
@@ -266,6 +308,10 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
                 service_links[anchor.id] = [(ship, linked[ship.id]) for ship, _, _ in extras]
             for ship, bill, exempt in extras:
                 extra_cost = service_costs.get(ship.id, outbound_total(ship))
+                # 连续补发中，网页成本与实发成本冲突时不能叠加两笔。
+                raw_total = outbound_total(ship)
+                if key in chained and raw_total is not None and raw_total != extra_cost:
+                    extra_cost = None
                 if (not closed_day(ship) or (ship.id not in service_costs
                         and any(zero_cost_sale(i, fee_skus) for i in (ship.raw or {}).get("items") or []))):
                     extra_cost = None

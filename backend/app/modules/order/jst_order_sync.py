@@ -122,7 +122,10 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
             JstOrder.order_id == JstShipment.o_id, has_field(JstOrder, "paid_at"),
             or_(~service_order_filter(JstShipment.order_type) &
                 ~service_order_filter(JstOrder.q_order_type),
-                has_field(JstOrder, "service_parent_id")),
+                ((JstOrder.q_service_parent_id != "")
+                 & (JstOrder.payload["service_case_id"].as_string() != "")),
+                # 无原单的补发可能长期查不到，避免挤占每轮 20 张的额度。
+                JstOrder.synced_at > datetime.now(UTC) - timedelta(days=1)),
             has_field(JstOrder, "paid_amount"),
             labels_current(JstOrder),
             or_(source_parent.is_(None), parent_cached),

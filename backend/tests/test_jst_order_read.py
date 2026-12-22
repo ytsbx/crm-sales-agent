@@ -690,3 +690,41 @@ def _quote_receipts(session, *ids):
         session.add(AuditLog(business_type="quote", business_id=oid,
                              action="jst_order_submission_verified", after_data={"order_id": str(oid)}))
     session.flush()
+
+
+@pytest.mark.anyio
+async def test_retry_null_service_link_once(monkeypatch):
+    engine = make_engine()
+    for model in (JstOrder, JstShipment):
+        model.__table__.create(engine, checkfirst=True)
+    monkeypatch.setattr(jst_order_sync, "_missing_order_cursor", 0)
+    stamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with Session(engine) as raw:
+        db = SyncSessionAsAsync(raw)
+        for oid in (110,):
+            raw.add(JstShipment(io_id=oid, o_id=oid, shop_id="7", status="Confirmed", io_date=stamp,
+                                labels=None,
+                                order_type="补发订单"))
+            raw.add(JstOrder(order_id=oid, ordered_at=stamp, synced_at=stamp,
+                             payload=dict(paid_amount="12", paid_at=None, status="Sent",
+                                          order_type="补发订单", service_parent_id=None, service_case_id=None, channel="线下批发")))
+        raw.commit()
+
+        @asynccontextmanager
+        async def scope():
+            yield db
+            raw.commit()
+
+        calls = []
+        async def read(params):
+            calls.append(params["o_id"])
+            return dict(items=[_business_order(110, status="Sent", order_type="补发订单", service_parent_id="108", service_case_id="123", paid_amount="0", amount="0")],
+                        has_next=False)
+        monkeypatch.setattr(jst_order_sync, "SessionLocal", type("Sessions", (), {
+            "begin": staticmethod(scope), "__call__": staticmethod(scope)})())
+        monkeypatch.setattr(jst_order_sync, "read_page", read)
+        assert await jst_order_sync._fetch_missing_orders({"7"}) == 1
+        assert raw.get(JstOrder, 110).payload["service_parent_id"] == "108"
+        assert await jst_order_sync._fetch_missing_orders({"7"}) == 0
+        assert calls == [110]
+    engine.dispose()

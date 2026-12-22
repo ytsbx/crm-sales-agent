@@ -732,3 +732,42 @@ async def test_margin_delay_and_cost_retry_use_beijing_dates(board, monkeypatch)
     rows = [outbound(2, None), dict(outbound(3, None), io_date="2026-12-09 00:00:00")]
     await retry_missing(rows, reader, set(), before=date(2026, 12, 9))
     assert calls == [2]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("change,expected", [
+    ({}, 60), ({"conflicting_web": True}, None), ({"paid_amount": "1"}, 40), ({"amount": "1"}, 40),
+    ({"paid_amount": None}, 40), ({"service_case_id": "2"}, 40),
+    ({"status": "Cancelled"}, 40), ({"unsupported_currency": True}, 40),
+    ({"payment_conflict": True}, 40), ({"service_parent_id": None}, 40),
+])
+async def test_chained_free_service(board, monkeypatch, change, expected):
+    from app.modules.analytics.customer_margin import shipment_costs
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    monkeypatch.setattr("app.core.timebase.today_business", lambda: DAY8.date() + timedelta(days=2))
+    for idx in (1, 2, 3):
+        data = outbound(idx, 10)
+        payload = dict(status="Sent", amount="100")
+        if idx > 1:
+            data["order_type"] = "补发订单,供销Plus"
+            payload.update(order_type=data["order_type"], service_parent_id=str(idx-1),
+                           service_case_id=str(idx), paid_amount="0", amount="0")
+        if idx == 3:
+            payload.update(change)
+        db.add(JstOrder(order_id=idx, ordered_at=DAY8, synced_at=DAY8, payload=payload))
+        await upsert_shipment(session, data, now=DAY8)
+    db.commit()
+    parent = db.query(JstShipment).filter_by(io_id=1).one()
+    if change.get("conflicting_web"):
+        child = db.query(JstShipment).filter_by(io_id=2).one()
+        async def conflict(session, ships):
+            return {child.id: Decimal("0.22")}
+        monkeypatch.setattr("app.modules.analytics.return_cost.actual_web_totals", conflict)
+    for _ in range(2):
+        links = {}
+        costs, _, _ = await shipment_costs(session, [parent], service_links=links)
+        assert costs[parent.id] == expected
+        assert len(links[parent.id]) == (2 if expected is None else expected // 20 - 1)
