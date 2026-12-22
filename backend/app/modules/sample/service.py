@@ -137,6 +137,15 @@ async def require_shipment_details(session, sample, lines):
     await require_sample_approved(session, sample)
 
 
+async def ensure_no_pending_shipment(session: AsyncSession, sample_id: int) -> None:
+    """调用方已锁定样品，按提交、审批时的相同顺序锁定寄样审批。"""
+    from app.modules.approval import sample_ship
+
+    approval = await sample_ship.latest(session, sample_id, for_update=True)
+    if approval is not None and approval.status == "pending":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "寄样审批尚未结束，请先由申请人或管理员在样品详情撤回寄样申请", 409)
+
+
 async def require_shipping_items(session: AsyncSession, sample_id: int) -> None:
     """Require a product and a positive quantity before processing shipment."""
     items = await items_of(session, sample_id)
@@ -662,10 +671,11 @@ async def list_payload(
         # 「这张单现在能不能删」（2026-10-15 加软删）：判据只在后端写一遍
         # （`model.SAMPLE_DELETABLE_STATUSES`），这里下发一个布尔，前端据此决定
         # 显示「删除」还是「恢复」—— 前端不要自己复刻一份状态清单。
-        data["can_delete"] = row.id not in locked_ids and can_delete_sample(row)
+        closable = row.id not in locked_ids and data["ship_approval_status"] != "pending"
+        data["can_delete"] = closable and can_delete_sample(row)
         # 能不能终止也由后端下发（判据在 model.SAMPLE_TERMINABLE_STATUSES），
         # 前端不要自己再拼一份"哪些状态能终止"。
-        data["can_terminate"] = row.id not in locked_ids and can_terminate_sample(row)
+        data["can_terminate"] = closable and can_terminate_sample(row)
         payload.append(data)
     return payload
 

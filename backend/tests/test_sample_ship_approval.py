@@ -391,3 +391,37 @@ async def test_attachment_only_shipping_keeps_oa_frozen(approval_db, monkeypatch
     assert approval_db.query(SampleItem).count() == 0
     with pytest.raises(AppError):
         ensure_editable(row)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("action", ["delete", "terminate"])
+async def test_pending_shipping_blocks_closing_sample(approval_db, action):
+    from app.modules.sample.schema import SampleTerminate
+
+    row = sample(status="pending" if action == "delete" else "approved")
+    approval_db.add(row)
+    approval_db.add(ApprovalDefinition(id=4, code="sample_shipment", name="寄样审批",
+                                       business_type="sample_shipment"))
+    approval = ApprovalInstance(definition_id=4, business_type="sample_shipment", business_id=row.id,
+                                applicant_id=1, status="pending", summary={}, created_at=datetime.now(UTC))
+    approval_db.add(approval)
+    approval_db.commit()
+    session = SyncSessionAsAsync(approval_db)
+    user = make_user(1, permissions=("sample:view", "sample:manage"), data_scope="all")
+    detail = await sample_router.svc.detail(session, row, user)
+    assert not detail["can_" + action]
+    with pytest.raises(AppError, match="寄样审批"):
+        if action == "delete":
+            await sample_router.delete_sample(row.id, request(), user, session)
+        else:
+            await sample_router.terminate_sample(row.id, SampleTerminate(reason="取消"), request(), user, session)
+    assert row.deleted_at is None and row.status != "terminated" and approval.status == "pending"
+    await approval_router.withdraw(approval.id, approval_router.ApprovalWithdraw(comment="取消寄样"), request(), user, session)
+    assert approval.status == "withdrawn"
+    assert (await sample_router.svc.detail(session, row, user))["can_" + action]
+    if action == "delete":
+        await sample_router.delete_sample(row.id, request(), user, session)
+        assert row.deleted_at is not None
+    else:
+        await sample_router.terminate_sample(row.id, SampleTerminate(reason="取消"), request(), user, session)
+        assert row.status == "terminated"

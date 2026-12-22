@@ -38,6 +38,7 @@ async def test_rejected_submitted_soft_delete_keeps_approval(monkeypatch):
     row = sample()
     original = row.source_context.copy()
     session = SimpleNamespace(commit=AsyncMock())
+    monkeypatch.setattr('app.modules.approval.sample_ship.latest', AsyncMock(return_value=None))
     audit = AsyncMock()
     monkeypatch.setattr(router.svc, 'get_visible_or_404', AsyncMock(return_value=row))
     monkeypatch.setattr(router.svc, 'detail', AsyncMock(return_value={'id': row.id}))

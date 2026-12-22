@@ -89,6 +89,10 @@ export default function ApprovalPage() {
   const refresh = () => {
     setPage(1)
     void queryClient.invalidateQueries({ queryKey: ['approvals'] })
+    void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+    void queryClient.invalidateQueries({ queryKey: ['dashboard-team'] })
+    void queryClient.invalidateQueries({ queryKey: ['samples'] })
+    void queryClient.invalidateQueries({ queryKey: ['sample-detail'] })
     void queryClient.invalidateQueries({ queryKey: ['quotes'] })
     void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
   }

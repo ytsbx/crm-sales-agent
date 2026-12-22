@@ -307,6 +307,7 @@ async def delete_sample(
             "仅未提交审批的草稿，或已拒绝、已撤回且未制作和寄送的申请可以删除",
             400,
         )
+    await svc.ensure_no_pending_shipment(session, sample.id)
     before = await svc.detail(session, sample, user)
     sample.deleted_at = datetime.now(UTC)
     await write_audit(
@@ -1177,6 +1178,7 @@ async def terminate_sample(
             "只有已批准、已寄样或已签收的打样可以终止",
             422,
         )
+    await svc.ensure_no_pending_shipment(session, sample.id)
     before_status = sample.status
     sample.status = "terminated"
     sample.source_context = {

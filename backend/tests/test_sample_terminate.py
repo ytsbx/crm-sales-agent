@@ -35,6 +35,7 @@ def sample(**changes) -> SampleRequest:
 
 def _setup(monkeypatch, row):
     session = SimpleNamespace(commit=AsyncMock(), flush=AsyncMock())
+    monkeypatch.setattr('app.modules.approval.sample_ship.latest', AsyncMock(return_value=None))
     audit = AsyncMock()
     monkeypatch.setattr(router.svc, 'get_visible_or_404', AsyncMock(return_value=row))
     monkeypatch.setattr(router.svc, 'detail', AsyncMock(return_value={'id': row.id}))

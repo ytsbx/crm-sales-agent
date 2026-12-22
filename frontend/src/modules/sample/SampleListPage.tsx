@@ -1,3 +1,4 @@
+import { useAuthStore } from '../../shared/store/auth'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { costingTrial, CostingTrialLink } from '../quote/CostingTrialLink'
@@ -41,6 +42,7 @@ import { listSkusForPricing } from '../../shared/api/pricing'
 import {
   addSampleItem,
   applySampleShipApproval,
+  withdrawSampleShipment,
   createSample,
   confirmSample,
   deleteSample,
@@ -383,7 +385,8 @@ function sampleNextStep(row: SampleRequestRow) {
 
 export default function SampleListPage() {
   const queryClient = useQueryClient()
-  const { can, isReviewer } = usePermissions()
+  const { can, isReviewer, isAdmin } = usePermissions()
+  const currentUserId = useAuthStore(state => state.user?.id)
   const canManage = can('sample:manage')
   const workActionsRef = useRef<HTMLDivElement>(null)
   const customerConfirmRef = useRef<HTMLDivElement>(null)
@@ -552,6 +555,18 @@ export default function SampleListPage() {
     return queryClient.invalidateQueries({ queryKey: ['samples'] })
   }
   const onError = (error: Error) => Toast.error(error.message)
+
+  const withdrawShipment = useMutation({
+    mutationFn: withdrawSampleShipment,
+    onSuccess: () => Toast.success('寄样申请已撤回'),
+    onError,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['approvals'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-team'] })
+      return refresh()
+    },
+  })
 
   // 软删 / 恢复（2026-10-15）。两个动作都会改动列表，成功后统一 refresh 一遍：
   // 删掉的那条要从列表里消失，「已删除」里恢复的那条要回到正常列表。
@@ -1793,6 +1808,16 @@ export default function SampleListPage() {
                   || (detail.is_custom !== false && detail.status === 'approved' && (detail.ship_approval || (detail.made_at && shipRequested)))
                 ) && (
                   <DetailCard title="寄样审批">
+                    {detail.ship_approval?.status === 'pending' && !detail.is_deleted &&
+                      (isAdmin || (currentUserId != null && detail.ship_approval.applicant_id === currentUserId)) && (
+                      <Popconfirm
+                        title="撤回寄样申请？"
+                        content="撤回后主管将不能再审批本次寄样。样品资料和打样审批记录会保留。"
+                        onConfirm={() => withdrawShipment.mutate(detail.ship_approval!.instance_id)}
+                      >
+                        <Button theme="outline" size="small" loading={withdrawShipment.isPending}>撤回寄样申请</Button>
+                      </Popconfirm>
+                    )}
                     {!detail.items.length && !separateLines ? (
                       <div className="sample-detail-empty" role="status">
                         <strong>待补样品明细</strong>

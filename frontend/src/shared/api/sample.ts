@@ -158,6 +158,7 @@ export interface SampleRequestRow {
   is_custom?: boolean
   /** 现有产品寄样审批快照（申请/批准/驳回），定制件为 null。 */
   ship_approval?: {
+    instance_id: number
     shipping_lines?: ShippingLine[]
     status: 'pending' | 'approved' | 'rejected' | string
     applicant_id?: number | null
@@ -386,4 +387,9 @@ export function createSampleFromSource(payload: (SampleSourceRef & {
   items: { source_item_id: number; quantity: number | string; specification?: string; remark?: string }[]
 }) | null, sourceId: string) {
   return createWithRetry<SampleRequestRow>('/samples/from-source', payload, sourceId)
+}
+
+
+export function withdrawSampleShipment(approvalId: number) {
+  return api.post(`/approvals/${approvalId}/withdraw`, {})
 }
