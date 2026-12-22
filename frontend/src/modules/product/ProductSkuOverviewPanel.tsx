@@ -20,7 +20,7 @@ import SkuSheetActions from './SkuSheetActions'
 import type { SkuOverviewQuery } from '../../shared/api/product'
 import './product-sku-overview.css'
 
-const issueNames: Record<string,string> = {image:'缺产品图', cost:'缺成本价', box:'缺箱规', stock:'库存不足'}
+const issueNames: Record<string,string> = {image:'缺产品图', sale_price:'缺基本售价', cost:'缺成本价', box:'缺箱规', stock:'库存不足'}
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const DEFAULT_PAGE_SIZE = 30

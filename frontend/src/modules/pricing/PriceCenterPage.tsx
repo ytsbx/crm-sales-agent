@@ -1,9 +1,9 @@
 import { ProductChoice } from '../../shared/components/ProductChoice'
-import { customerLevelLabel, customerRuleLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
+import { customerRuleLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
 import { skuLabel } from '../../shared/sku-label'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
@@ -26,14 +26,12 @@ import {
   NUMBER_FIELD_LABEL,
   invalidNumberMessage,
   parseOptionalDecimal,
-  requiredQuantityText,
 } from '../../shared/number-input'
 import { calendarDayOrToday } from '../../shared/calendar-day'
 import PriceTerm from './PriceTerm'
 import './price-rule-dialog.css'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
-import { getCustomer, listCustomers } from '../../shared/api/customer'
-import { createQuote } from '../../shared/api/quote'
+import { listCustomers } from '../../shared/api/customer'
 import {
   createCost,
   expireCost,
@@ -49,7 +47,6 @@ import {
   listPriceRules,
   listSkusForPricing,
   listPricingHistory,
-  lookupPrice,
   savePricePermission,
   updateCustomerPriceRule,
   updatePriceRule,
@@ -65,12 +62,10 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import FormLabel from '../../shared/components/FormLabel'
-import GuardedButton from '../../shared/components/GuardedButton'
 import { optionMatcher, optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
 import { listDictionaries } from '../../shared/api/settings'
 
 const TABS = [
-  { tab: '客户查价', itemKey: 'lookup' },
   // 业务端看基本售价；管理员看到的是「价格」维护页签。
   { tab: '业务价格', itemKey: 'business-prices' },
   { tab: '价格规则', itemKey: 'rules' },
@@ -562,9 +557,7 @@ const emptyCustomerPriceForm = {
 
 export default function PriceCenterPage() {
   const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
   const requestedCustomer = Number(searchParams.get('customer_id'))
-  const requestedSku = Number(searchParams.get('sku_id'))
   const linkedCustomerId = requestedCustomer > 0 && Number.isSafeInteger(requestedCustomer) ? requestedCustomer : undefined
   const queryClient = useQueryClient()
   const { can } = usePermissions()
@@ -579,14 +572,12 @@ export default function PriceCenterPage() {
     : TABS.filter((item) => item.itemKey !== 'permissions')
   const priceTabKey = canManage ? 'costs' : 'business-prices'
 
-  // 默认落在「客户查价」：这是价格中心最高频的入口，
-  // 之前默认停在「成本」，用户进来得先自己找页签。
   const initialTab = searchParams.get('tab')
   const initialKey = initialTab === 'costs' || initialTab === 'business-prices'
     ? priceTabKey
     : initialTab && tabs.some((item) => item.itemKey === initialTab)
       ? initialTab
-      : 'lookup'
+      : priceTabKey
   const [activeKey, setActiveKey] = useState(initialKey)
   // 核价试算：这台工具的所有依据（两个价格、最低保护价、客户特殊价、让价权限）都在本页，
   // 没有理由再开一整个页面 —— 抽屉里就地算（主人 2026-11-21「不用为核价单独做一个大模块呀」）。
@@ -619,29 +610,6 @@ export default function PriceCenterPage() {
   const [customerPriceEditing, setCustomerPriceEditing] = useState<CustomerPriceRow | null>(null)
   const [customerPriceForm, setCustomerPriceForm] = useState(emptyCustomerPriceForm)
 
-  // 客户查价（产品报价中心 · 第一批）：选客户+SKU+数量 → 适用价与来源
-  const [lookupCustomerId, setLookupCustomerId] = useState<number | undefined>(linkedCustomerId)
-  const [lookupCustomerKeyword, setLookupCustomerKeyword] = useState('')
-  const [lookupSkuId, setLookupSkuId] = useState<number | undefined>(() =>
-    requestedSku > 0 && Number.isSafeInteger(requestedSku) ? requestedSku : undefined)
-  const [lookupQty, setLookupQty] = useState('1')
-  let lookupQuantity: string | null = null
-  try { lookupQuantity = requiredQuantityText(lookupQty) } catch { /* 表单下方会提示 */ }
-  const lookupReady = Boolean(lookupCustomerId && lookupSkuId && lookupQuantity)
-  const lookupMutation = useMutation({ mutationFn: lookupPrice })
-  const lastLookup = lookupMutation.variables
-  const isCurrentLookup = lastLookup?.customer_id === lookupCustomerId && lastLookup?.sku_id === lookupSkuId
-    && lastLookup?.quantity === lookupQuantity
-  const lookupResult = isCurrentLookup ? lookupMutation.data : undefined
-  const stockQuote = useMutation({
-    mutationFn: createQuote,
-    onSuccess: (result) => {
-      for (const warning of [...(result.warnings ?? []), ...(result.master_warnings ?? [])]) Toast.warning(warning)
-      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
-      navigate(`/quotes/${result.quote_id}`)
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
   const [permissionTarget, setPermissionTarget] = useState<PricePermissionRow | null>(null)
   const [permissionForm, setPermissionForm] = useState({ minimum_margin: '0.15', can_approve: false })
   const [historySkuId, setHistorySkuId] = useState<number | undefined>()
@@ -652,24 +620,10 @@ export default function PriceCenterPage() {
   const selectedCostSku = skusQuery.data?.find(sku => sku.id === costSkuId)
   const canEditCost = canManage && selectedCostSku?.source_price_readonly === false
   const customersQuery = useQuery({
-    // 客户选择器必须服务端搜索；只取前 100 条会让合法客户在第 101 条后
-    // 永远无法从价格中心发起查价（Issue #19）。
-    queryKey: ['customers-for-select', lookupCustomerKeyword],
-    queryFn: () =>
-      listCustomers({
-        keyword: lookupCustomerKeyword.trim() || undefined,
-        page: 1,
-        page_size: 100,
-      }),
+    queryKey: ['customers-for-select', ''],
+    queryFn: () => listCustomers({ page: 1, page_size: 100 }),
+    enabled: customerPriceVisible,
   })
-  const lookupCustomer = useQuery({
-    queryKey: ['customer', lookupCustomerId],
-    queryFn: () => getCustomer(lookupCustomerId!),
-    enabled: Boolean(lookupCustomerId) && activeKey === 'lookup',
-  })
-  const lookupCustomers = customersQuery.data?.items ?? []
-  const lookupCustomerOptions = lookupCustomer.data && !lookupCustomers.some((item) => item.id === lookupCustomer.data?.id)
-    ? [...lookupCustomers, lookupCustomer.data] : lookupCustomers
   const costsQuery = useQuery({
     queryKey: ['costs', costSkuId],
     queryFn: () => listCosts(costSkuId!),
@@ -710,16 +664,6 @@ export default function PriceCenterPage() {
     queryFn: listPricePermissions,
     enabled: activeKey === 'permissions',
   })
-  /* 「客户查价」tab 在还没查价时，下方是一整片空白（结果区只在有 lookupResult 时
-     才渲染）。与其留白，不如把「最近发生过几次核价变更」拉出来 —— 用户第一次
-     进这个模块看到的就是真实的记录，而不是一句解释 + 半屏白（2026-11-16）。
-     单独开一个 query，不跟「核价历史」tab 分页状态互相干扰。 */
-  const recentHistoryQuery = useQuery({
-    queryKey: ['pricing-history', 'recent'],
-    queryFn: () => listPricingHistory({ page: 1, page_size: 5 }),
-    enabled: activeKey === 'lookup' && !lookupResult,
-  })
-
   const historyQuery = useQuery({
     queryKey: ['pricing-history', historyPage, historyPageSize, historySkuId],
     queryFn: () =>
@@ -951,10 +895,6 @@ export default function PriceCenterPage() {
     label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{skuLabel(sku)}</ProductChoice>,
   }))
 
-  const lookupIssue = !lookupCustomerId || !lookupSkuId
-    ? '选好客户和产品后才能查价'
-    : !lookupReady ? '数量须大于 0，最多三位小数' : ''
-
   return (
     <div className="page-container">
       <PageHeader
@@ -1009,232 +949,6 @@ export default function PriceCenterPage() {
         <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={tabs} />
 
         <div style={{ marginTop: 16 }}>
-          {activeKey === 'lookup' && (
-            <div className="price-lookup-content">
-              <div className="toolbar price-lookup-form">
-                <Select
-                  placeholder="选择客户"
-                  value={lookupCustomerId}
-                  onChange={(value) => setLookupCustomerId(value as number)}
-                  remote
-                  loading={customersQuery.isFetching}
-                  onSearch={setLookupCustomerKeyword}
-                  optionList={optionsWithCodeOnDuplicate(
-                    lookupCustomerOptions,
-                    (item) => `${item.name}${item.level ? `（${customerLevelLabel(item.level)}）` : ''}`,
-                    (item) => item.id,
-                  )}
-                  filter={optionMatcher}
-                  style={{ width: 280, maxWidth: '100%' }}
-                />
-                <Select
-                  placeholder="选择 SKU"
-                  value={lookupSkuId}
-                  onChange={(value) => setLookupSkuId(value as number)}
-                  optionList={skuOptions}
-                  filter={optionMatcher}
-                  style={{ width: 360, maxWidth: '100%' }}
-                />
-                <Input
-                  value={lookupQty}
-                  onChange={setLookupQty}
-                  // flex: none：工具栏是 flex 布局，两个大下拉一挤，数量框会被压成一小条
-                  style={{ width: 120, flex: 'none' }}
-                  placeholder="数量"
-                  aria-label="查价数量"
-                  inputMode="decimal"
-                  aria-invalid={lookupQuantity === null}
-                />
-                <GuardedButton type="primary"
-                  theme="outline"
-                  loading={lookupMutation.isPending}
-                  disabled={!lookupReady}
-                  blockedReasons={[lookupIssue]}
-                  onClick={() => {
-                    if (lookupCustomerId && lookupSkuId && lookupQuantity !== null) {
-                      lookupMutation.mutate({ customer_id: lookupCustomerId, sku_id: lookupSkuId, quantity: lookupQuantity })
-                    }
-                  }}
-                >
-                  查价
-                </GuardedButton>
-              </div>
-              {lastLookup && !isCurrentLookup && (
-                <p className="workflow-guide" role="status">查价条件已修改，请重新查价</p>
-              )}
-              {isCurrentLookup && lookupMutation.isError && (
-                <p className="workflow-guide" role="alert">查价失败{lookupMutation.error.message} 可再次点「查价」</p>
-              )}
-              {/* 查价前下方整片是空的（结果区只在有 lookupResult 时渲染）。
-                  放一个朴素的说明块：告诉用户这个工具算什么、算完会看到什么，
-                  而不是留 60% 白屏。不加图标、不做装饰 —— 只讲人话。 */}
-              {!lookupResult && (
-                <div
-                  style={{
-                    background: 'rgba(31,95,214,0.035)',
-                    border: '1px solid var(--crm-border)',
-                    borderRadius: 8,
-                    padding: '18px 20px',
-                    display: 'grid',
-                    gap: 14,
-                  }}
-                >
-                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--crm-text-2)' }}>
-                    查一次价，会看到这些
-                  </div>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))',
-                      gap: 18,
-                    }}
-                  >
-                    {[
-                      ['适用单价', '客户专属价或聚水潭基本售价里，系统自动取用的一档'],
-                      ['价格来源', '标明这价由哪条规则决定，方便向客户解释'],
-                      ['有效期', '价格生效区间，避免用了过期的价'],
-                    ].map(([title, desc]) => (
-                      <div key={title}>
-                        <div
-                          style={{
-                            fontSize: 13,
-                            fontWeight: 600,
-                            color: 'var(--crm-primary)',
-                            marginBottom: 4,
-                          }}
-                        >
-                          {title}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
-                          {desc}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 查价前下方这块空白用真数据填：最近 5 次核价变更。
-                  改了什么、谁改的、什么时候 —— 比一块静态说明更能说明
-                  「这个工具在管什么」（2026-11-16）。 */}
-              {!lookupResult && (recentHistoryQuery.data?.items?.length ?? 0) > 0 && (
-                <div
-                  style={{
-                    marginTop: 16,
-                    border: '1px solid var(--crm-border)',
-                    borderRadius: 8,
-                    padding: '14px 20px',
-                    display: 'grid',
-                    gap: 10,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'baseline',
-                      justifyContent: 'space-between',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: 'var(--crm-text-2)',
-                    }}
-                  >
-                    {/* 2026-11-21：这块拉的是价格与报价的操作流水 ——
-                        里面既有改价、也有提交审批、发送邮件、客户接受。
-                        叫「核价记录」名不副实，改成「价格操作」。 */}
-                    <span>最近价格操作</span>
-                    <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
-                      {/* 只渲染最近 5 条，标题却写着「共 121 条」—— 会让人以为下面能翻页看到全部。
-                          如实说明这里只放最近几条。 */}
-                      共 {recentHistoryQuery.data?.total ?? 0} 条 · 这里只放最近 {(recentHistoryQuery.data?.items ?? []).length} 条
-                    </span>
-                  </div>
-                  {(recentHistoryQuery.data?.items ?? []).map((row) => (
-                    <div
-                      key={row.id}
-                      style={{ display: 'flex', flexWrap: 'wrap', columnGap: 14, rowGap: 3, fontSize: 13, alignItems: 'baseline' }}
-                    >
-                      <span style={{ width: 148, flexShrink: 0, color: 'var(--crm-text-3)' }}>
-                        {formatBeijingTime(row.created_at)}
-                      </span>
-                      <span style={{ width: 72, flexShrink: 0, color: 'var(--crm-text-3)' }}>
-                        {row.operator_name ?? '-'}
-                      </span>
-                      <span style={{ flex: '1 1 320px', overflowWrap: 'anywhere', color: 'var(--crm-text-2)' }}>
-                        {row.target_label && <span style={{ marginRight: 12 }}>
-                          {row.target_link ? <Link to={row.target_link}>{row.target_label}</Link> : row.target_label}
-                        </span>}
-                        {historySummary(row)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {lookupResult && (
-                <div className="price-lookup-result">
-                  {lookupResult.status === 'ok' ? (
-                    <>
-                      <div>
-                        <span style={{ fontSize: 28, fontWeight: 700 }}>
-                          {formatUnitPrice(lookupResult.unit_price_exact ?? lookupResult.unit_price, lookupResult.currency)}
-                        </span>
-                        <span style={{ marginLeft: 6, color: 'var(--crm-text-3)' }}>
-                          ／{lookupResult.sku.unit ?? '件'} · 数量 {lookupResult.quantity}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', gap: '6px 12px', flexWrap: 'wrap', alignItems: 'center' }}>
-                        <div style={{ flexShrink: 0 }}><Tag color="blue">{lookupResult.source_label}</Tag></div>
-                        <span style={{ color: 'var(--crm-text-3)' }}>
-                          {lookupResult.customer.name}
-                          {lookupResult.customer.level ? `（${customerLevelLabel(lookupResult.customer.level)}）` : ''} ·{' '}
-                          {lookupResult.sku.sku_code} · 有效期{' '}
-                          {lookupResult.effective_from ?? '即日'} ~ {lookupResult.effective_to ?? '长期'}
-                        </span>
-                      </div>
-                      {lookupResult.source === 'general' && lookupResult.fallback_note && lookupResult.customer.level && (
-                        <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-                          当前数量没有适用的客户专属价，本次按基本售价报价
-                        </div>
-                      )}
-                      {lookupResult.can_see_cost && (
-                        <div style={{ color: 'var(--crm-text-3)' }}>
-                          货成本：
-                          {lookupResult.cost ?? '-'}
-                          {lookupResult.cost_note ? `（${lookupResult.cost_note}）` : ''}
-                        </div>
-                      )}
-                      {lookupResult.minimum_price != null && (
-                        <div style={{ color: 'var(--crm-text-3)' }}>
-                          最低保护价：{lookupResult.minimum_price}
-                        </div>
-                      )}
-                      <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                        可用这个单价准备报价。改价时，系统会检查你的报价权限
-                      </div>
-                    </>
-                  ) : (
-                    <div
-                      style={{
-                        background: 'var(--crm-warning-soft)',
-                        padding: '12px 16px',
-                        borderRadius: 6,
-                      }}
-                    >
-                      当前客户和数量暂无可用售价。请联系价格管理员维护基本售价或客户专属价
-                    </div>
-                  )}
-                </div>
-              )}
-              {lookupResult?.status === 'ok' && can('quote:manage') && lookupQuantity !== null && (
-                <Button type="primary" loading={stockQuote.isPending} disabled={stockQuote.isPending}
-                  onClick={() => stockQuote.mutate({
-                    customer_id: lookupResult.customer.id,
-                    stock_line: { sku_id: lookupResult.sku.id, quantity: lookupQuantity },
-                  })}>
-                  生成现货报价
-                </Button>
-              )}
-            </div>
-          )}
           {activeKey === 'business-prices' && (
             <>
               <div className="toolbar">
@@ -1575,7 +1289,7 @@ export default function PriceCenterPage() {
                     title: (
                       <span className="crm-help-label">
                         约定价
-                        <HelpTip forLabel="约定价" text="客户查价时优先使用约定单价" />
+                        <HelpTip forLabel="约定价" text="报价时优先使用有效的客户约定单价" />
                       </span>
                     ),
                     dataIndex: 'agreed_price',

@@ -716,25 +716,6 @@ a {
   margin-bottom: 14px;
 }
 
-.price-lookup-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-.price-lookup-form > .blocked-hint-compact {
-  flex-basis: 100%;
-}
-.price-lookup-form > .semi-select { min-width: 0; }
-.price-lookup-result {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--crm-border);
-  border-radius: var(--crm-radius-sm);
-  background: var(--crm-surface-low);
-}
-.price-lookup-opportunity-link { color: var(--crm-primary); }
-
 /* 导出权限说明独占工具栏末行，避免长说明撑高按钮列或重复挤占横向空间。 */
 .customer-list-toolbar > .blocked-hint-compact {
   order: 1;

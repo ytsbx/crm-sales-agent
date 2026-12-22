@@ -99,6 +99,15 @@ async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
 
         all_rows = (await client.get('/skus/overview')).json()['data']
         assert all_rows['total'] == 3
+        missing = (await client.get('/skus/overview', params={'issue': 'sale_price'})).json()['data']
+        assert missing['total'] == 1 and missing['items'][0]['sku_code'] == 'CHAIR-01'
+        assert 'sale_price' in missing['items'][0]['issues']
+        from io import BytesIO
+        from openpyxl import load_workbook
+        exported = await client.get('/skus/overview', params={'issue': 'sale_price', 'export_xlsx': True})
+        sheet = load_workbook(BytesIO(exported.content)).active
+        assert sheet.max_row == 2 and sheet['A2'].value == 'CHAIR-01'
+        assert '缺基本售价' in sheet['D2'].value and sheet['E2'].value is None
         assert [row['sku_code'] for row in all_rows['items']][0] == '3343ZYSG-65'
 
         bundles = (await client.get('/skus/overview', params={'sku_type': 'bundle'})).json()['data']
@@ -182,7 +191,9 @@ async def test_packaging_filtered_export_and_import(catalog):
     sheet = book.active
     assert sheet['A2'].value == '00101' and sheet['B2'].data_type == 's'
     assert sheet['K2'].value == 12.5
-    assert sheet['D2'].value == '缺产品图、缺成本价、缺箱规'
+    assert sheet['D2'].value == '缺产品图、缺基本售价、缺成本价、缺箱规'
+    assert 'sale_price' not in issues({'warehouses': {}, 'sale_price': 0})
+    assert 'sale_price' in issues({'warehouses': {}, 'factory_cost': 12})
     assert 'stock' in issues({'warehouses':{'a':{'qty':0}}})
     sheet['K2'] = None
     sheet['L2'] = 10.5

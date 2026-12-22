@@ -487,7 +487,7 @@ async def create_sku(
 
 @router.get("/skus/overview")
 async def list_sku_overview(
-    issue: str | None = Query(None, max_length=64, pattern="^(image|cost|box|stock)(,(image|cost|box|stock))*$"),
+    issue: str | None = Query(None, max_length=64, pattern="^(image|sale_price|cost|box|stock)(,(image|sale_price|cost|box|stock))*$"),
     export_xlsx: bool = False,
     keyword: str | None = None,
     status: str | None = "active",

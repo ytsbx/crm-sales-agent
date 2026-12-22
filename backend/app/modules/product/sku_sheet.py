@@ -13,7 +13,7 @@ FIELDS = ("bulk_length", "bulk_width", "bulk_height", "carton_length",
 HEADER = ("商品编码", "SKU 名称", "颜色及规格", "资料检查", "基本售价", "成本价", "库存",
           "内箱长(cm)", "内箱宽(cm)", "内箱高(cm)", "外箱长(cm)", "外箱宽(cm)", "外箱高(cm)",
           "装箱数", "包装版本")
-LABELS = {"image": "缺产品图", "cost": "缺成本价", "box": "缺箱规", "stock": "库存不足"}
+LABELS = {"image": "缺产品图", "sale_price": "缺基本售价", "cost": "缺成本价", "box": "缺箱规", "stock": "库存不足"}
 
 
 def stock(row):
@@ -25,6 +25,8 @@ def issues(row):
     result = []
     if not (row.get("source_image_url") or row.get("display_photo_id")):
         result.append("image")
+    if row.get("sale_price") is None:
+        result.append("sale_price")
     if row.get("factory_cost") is None:
         result.append("cost")
     if any(not row.get(k) for k in FIELDS[3:]):
