@@ -1,6 +1,6 @@
 """Recheck supply orders in Shengsuan. Only writes independent source evidence."""
 import asyncio
-from collections import Counter, defaultdict
+from collections import defaultdict, deque
 from datetime import UTC, datetime
 from decimal import Decimal
 import fcntl
@@ -11,22 +11,27 @@ import subprocess
 import sys
 import time
 
+CORE = ('netSales', 'salesCost', 'refund', 'gross')
 KIND = 'supply_profit_review'
 FIELDS = set("""netSales salesCost gross adjustment expenses operatingProfit freightIncome
 shippedCost shippedQty refund refundCost returnedQty returnedCost postRefund preRefund
 packaging estimatedFreight billExpense manualExpense""".split())
 
 
-def review(row, *, offline=False):
+def review(row, *, offline=False, cost_only=False):
     if set(row) != FIELDS | {'oid', 'ref', 'type'}:
         raise ValueError('unexpected fields')
-    if (not row['type'] or ('供销Plus' in row['type'].split(',')) == offline or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', row['ref'])
+    kinds = {t.strip() for t in (row['type'] or '').replace('，', ',').split(',')}
+    if (not row['type'] or ('供销Plus' in kinds) == offline or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', row['ref'])
             or not re.fullmatch('[1-9][0-9]*', row['oid'])):
         raise ValueError('invalid identity')
     for k in FIELDS:
         if row[k] is not None and not re.fullmatch(r'-?[0-9]{1,16}(?:\.[0-9]{1,10})?', row[k]):
             raise ValueError('invalid amount')
-    if any(row[k] is None for k in ('netSales','salesCost','gross','refund','expenses','operatingProfit')):
+    # 费用和经营利润不参与商品毛利核对。缺值留空，不能按零入账。
+    # 单独查实发成本时仅返回只读证据，不能当作完整利润凭证入库。
+    required = ('shippedQty', 'shippedCost') if cost_only else CORE
+    if any(row[k] is None for k in required):
         raise ValueError('incomplete report')
     checks = {}
     for name, a, b, c in (
@@ -46,7 +51,8 @@ async def targets(session, ids=None):
         s.io_date >= now() - interval '60 days'
         AND s.io_date < date_trunc('day', now(), 'Asia/Shanghai')
         AND (e.id IS NULL OR e.last_seen_at < now()-interval '7 days'
-             OR a.changed > e.last_seen_at)"""
+             OR a.changed > e.last_seen_at OR o.synced_at > e.last_seen_at
+             OR s.updated_at > e.last_seen_at)"""
     rows = await session.execute(text(f"""
         SELECT s.o_id, s.io_id, s.shop_id, s.q_l_id, o.payload->>'paid_at',
                s.raw->>'currency', o.payload->>'currency', o.payload->>'unsupported_currency'
@@ -59,6 +65,7 @@ async def targets(session, ids=None):
           GROUP BY order_key
         ) a ON a.order_key=s.o_id::text
         WHERE s.status='Confirmed' AND s.order_type LIKE '%供销Plus%'
+          AND NULLIF(trim(o.payload->>'paid_at'), '') IS NOT NULL
           AND s.shop_id=o.payload->>'shop_id' AND s.drp_co_id_from=o.payload->>'distributor_id' AND s.q_l_id ~ '^[A-Za-z0-9_-]{{2,100}}$'
           AND NOT EXISTS (SELECT 1 FROM jst_shipments b WHERE b.status='Confirmed'
             AND b.io_id<>s.io_id AND (b.o_id=s.o_id OR b.q_l_id=s.q_l_id))
@@ -75,7 +82,12 @@ async def targets(session, ids=None):
             continue
         if not paid:
             continue
-        day = datetime.fromisoformat(paid).date()
+        try:
+            day = datetime.fromisoformat(paid).date()
+        except ValueError:
+            if ids:
+                raise
+            continue
         result[str(oid)] = (io,shop,tracking,day)
     return result
 
@@ -94,19 +106,42 @@ def batches(items):
                        orders=[dict(oid=k,tracking=t) for k,t,_ in chunk])
 
 
-async def save(session, expected, rows, captured):
+def complete_batch(rows, expected):
+    # 聚胜算混查可能把多单金额合计到其中一个内部单号。缺行时整批均不可用。
+    return (isinstance(rows, list) and len(rows) == len(expected)
+            and all(isinstance(r, dict) and isinstance(r.get('oid'), str) for r in rows)
+            and {r['oid'] for r in rows} == set(expected))
+
+
+def validated_reports(rows, expected, current):
+    if not complete_batch(rows, expected):
+        return {}, []
+    valid, rejected = {}, []
+    for row in rows:
+        oid = row['oid']
+        if current.get(oid) != expected[oid]:
+            continue
+        try:
+            valid[oid] = review(row)
+        except (ValueError, TypeError):
+            rejected.append(oid)
+    return valid, rejected
+
+
+async def save(session, expected, rows, captured, *, rejected=None):
     from app.modules.integration.model import ExternalRecord
     from app.modules.erp.collection import record_digest
     from sqlalchemy.dialects.postgresql import insert
     current = await targets(session, list(map(int,expected)))
-    counts = Counter(r['oid'] for r in rows)
+    valid, invalid = validated_reports(rows, expected, current)
+    if rejected is not None:
+        rejected.extend(invalid)
+    elif invalid:
+        raise ValueError('订单利润凭证未通过校验')
     saved = 0
-    for row in rows:
-        oid = row['oid']
-        if oid not in expected or counts[oid]!=1 or current.get(oid)!=expected[oid]:
-            continue
+    for oid, checked in valid.items():
         io, shop, _, day = expected[oid]
-        payload = dict(review(row), outbound=str(io), paidDate=str(day))
+        payload = dict(checked, outbound=str(io), paidDate=str(day))
         rec = dict(system_type='jushuitan',object_type=KIND,shop_id=shop,
                    external_id=oid,dedupe_key=oid,currency='CNY',payload=payload)
         digest = record_digest(rec)
@@ -141,14 +176,15 @@ async def main(ids):
                 items = await targets(session,ids)
             if ids and set(map(str,ids)) != set(items):
                 raise ValueError('指定订单未全部通过范围核验')
-            for batch in batches(items):
+            pending = deque(batches(items))
+            while pending:
                 if time.monotonic()+80 >= deadline or failed>=3:
                     break
+                batch = pending.popleft()
                 if (RETRY_DIR/'login-required').exists():
                     raise RuntimeError('等待恢复网页登录')
                 check_capacity(browser=True)
                 expected = {o['oid']:items[o['oid']] for o in batch['orders']}
-                attempted += len(expected)
                 captured = datetime.now(UTC)
                 try:
                     result = subprocess.run(['/usr/sbin/runuser','-u',OWNER,'--','env',
@@ -156,13 +192,30 @@ async def main(ids):
                         str(Path(__file__).with_name('supply_profit.cjs'))],text=True,
                         input=json.dumps(batch),capture_output=True,timeout=75,check=True)
                     rows = json.loads(result.stdout)
+                    if not complete_batch(rows, expected):
+                        orders = batch['orders']
+                        if len(orders) == 1:
+                            raise ValueError('单独查询仍未唯一匹配')
+                        # 不复用混查的任何一行。子批次重新经过时间、登录和资源检查。
+                        mid = len(orders) // 2
+                        pending.appendleft(dict(batch, orders=orders[mid:]))
+                        pending.appendleft(dict(batch, orders=orders[:mid]))
+                        print('聚胜算返回单号不完整，拆分重查', len(orders), flush=True)
+                        continue
+                    rejected = []
                     async with SessionLocal.begin() as session:
-                        saved += await save(session, expected, rows, captured)
-                except (subprocess.CalledProcessError, ValueError) as exc:
+                        count = await save(session, expected, rows, captured, rejected=rejected)
+                    saved += count
+                    if count != len(expected):
+                        failed += 1
+                        print('聚胜算本批未保存', len(expected)-count, flush=True)
+                except (subprocess.SubprocessError, ValueError) as exc:
                     failed += 1
                     print('聚胜算本批未通过校验',type(exc).__name__,flush=True)
+                attempted += len(expected)
                 print('聚胜算累计查询',attempted,'保存',saved,'候选',len(items),flush=True)
-        if failed or (ids and saved!=len(ids)):
+        if failed or saved != len(items):
+            print('聚胜算未完成', len(items)-saved, '其中未查', len(items)-attempted, flush=True)
             raise RuntimeError('存在未完成的聚胜算核对批次')
     finally:
         await engine.dispose()

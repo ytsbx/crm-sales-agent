@@ -248,7 +248,7 @@ async def fetch_freight(factory, expected, start, end):
     return saved
 
 
-def proxy_matches(ship, api, kits):
+def api_matches(ship, api, kits):
     """Skip a repeat export only if every API line reconciles with shipped units."""
     from app.modules.order.jst_paid import paid_value
     from app.modules.analytics.distribution_prices import distribution_rates
@@ -256,6 +256,8 @@ def proxy_matches(ship, api, kits):
     if (not api or api.get('status') != 'Sent' or str(api.get('shop_id')) != ship.shop_id
             or api.get('currency') not in (None, 'RMB', 'CNY') or api.get('unsupported_currency')
             or api.get('original_order_id') or api.get('is_merge') or api.get('merged_split')):
+        return False
+    if str((ship.raw or {}).get('currency') or '').strip().upper() not in ('', 'CNY', 'RMB', '人民币'):
         return False
     actual, expected = Counter(), Counter()
     tagged = any(i.get("combine_sku_id") for i in (ship.raw or {}).get("items") or [])
@@ -280,9 +282,10 @@ def proxy_matches(ship, api, kits):
     return actual == expected and total == paid_value(api.get('amount'))
 
 
-async def verified_proxy_ids(session, ids):
+async def verified_api_ids(session, ids):
     from sqlalchemy import select
     from app.modules.product.model import Sku, SkuBundleComponent as Part
+    from app.modules.order.distribution_evidence import direct_supply_line
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.shipment.model import JstShipment as Ship
 
@@ -291,7 +294,7 @@ async def verified_proxy_ids(session, ids):
         rows = list(await session.execute(select(Ship, JstOrder.payload)
             .join(JstOrder, Ship.o_id == JstOrder.order_id)
             .where(Ship.status == 'Confirmed', Ship.o_id.in_(ids[pos:pos+400]),
-                   Ship.customer_id.is_not(None), JstOrder.quote_version_id.is_(None))))
+                   JstOrder.quote_version_id.is_(None))))
         codes = {i.get('sku') for _, p in rows for i in (p or {}).get('items') or []}
         kits = defaultdict(dict)
         for code, part, qty in await session.execute(select(Sku.sku_code, Part.component_code, Part.quantity)
@@ -299,7 +302,11 @@ async def verified_proxy_ids(session, ids):
                     Sku.jst_enabled == 1, Sku.jst_id.is_(None), Sku.jst_bundle_code == Sku.sku_code,
                     Sku.sku_code.in_(codes))):
             kits[code][part] = qty
-        verified.update(ship.o_id for ship, api in rows if proxy_matches(ship, api, kits))
+        for ship, api in rows:
+            if not api or api.get('service_parent_id') or api.get('split_receipt'):
+                continue
+            if api_matches(ship, api, kits) or direct_supply_line(ship, api):
+                verified.add(ship.o_id)
     return verified
 
 
@@ -315,7 +322,7 @@ async def refresh(factory, dry, deadline):
         rows = list(await session.execute(text("""
             SELECT s.o_id, max(s.io_date) >= now() - interval '72 hours' AS recent,
                    bool_or(o.q_is_split = 'true') AS split_child,
-                   bool_or('代客下单' = ANY(string_to_array(s.labels, ','))) AS proxy_order
+                   bool_or(o.order_id IS NOT NULL) AS has_snapshot
             FROM jst_shipments s
             LEFT JOIN jst_orders o ON o.order_id=s.o_id
             WHERE s.status='Confirmed' AND s.io_date IS NOT NULL AND s.o_id>0
@@ -339,10 +346,11 @@ async def refresh(factory, dry, deadline):
                                     AT TIME ZONE 'Asia/Shanghai')
             ORDER BY max(s.io_date) DESC, s.o_id DESC
         """)))
-        proxies = [row[0] for row in rows if row[3]]
-        verified = await verified_proxy_ids(session, proxies) if proxies else set()
+        # 供销原单同步已通过聚水潭接口取数。完整核验后从新任务及重试队列同时排除。
+        candidates = [row[0] for row in rows if row[3] and str(row[0]) not in state]
+        verified = await verified_api_ids(session, candidates) if candidates else set()
         rows = [row for row in rows if row[0] not in verified]
-        print('代客单已核实单价', len(verified), flush=True)
+        print('原单接口已核实单价', len(verified), flush=True)
     recent, backlog = [], []
     split_children = set()
     for oid, is_recent, is_split, _ in rows:

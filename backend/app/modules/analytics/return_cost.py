@@ -9,7 +9,7 @@ from app.modules.integration.model import ExternalRecord
 from app.modules.order.jst_after_sales import SYSTEM, KIND
 from app.modules.order.jst_order_store import JstOrder, original_order_id, grouped_outbound
 from app.modules.order.jst_order_read import service_kind
-from app.modules.shipment.outbound_cost import number, web_totals, closed_day, zero_cost_sale
+from app.modules.shipment.outbound_cost import number, actual_web_totals, closed_day, zero_cost_sale
 from app.modules.shipment.model import JstShipment, JstFreightBill
 from app.modules.order.jst_freight import matches
 
@@ -167,7 +167,7 @@ def company_service(*sources):
     return False
 
 
-async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=(), differences=None):
+async def apply_after_sales(session, ships, costs, freight, *, service_estimates=None, fee_skus=(), differences=None, service_links=None):
     ids = list({ship.o_id for ship in ships if ship.o_id})
     personal = {}
     if not ids:
@@ -195,18 +195,24 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
         # 关联只用聚水潭明确给出的原单号及售后单号，不按买家、金额或日期猜测
         origin = JstOrder.q_service_parent_id
         services = defaultdict(list)
+        linked = {}
         exchanges = defaultdict(list)
-        records = await session.execute(select(JstOrder.payload, JstShipment, JstFreightBill)
+        records = await session.execute(select(JstOrder.payload, JstShipment, JstFreightBill, JstOrder.ordered_at)
             .join_from(JstOrder, JstShipment, JstShipment.o_id == JstOrder.order_id)
             .outerjoin(JstFreightBill, JstFreightBill.io_id == JstShipment.io_id)
             .where(origin.in_(list(owners)), JstShipment.status == "Confirmed"))
-        for payload, ship, bill in records:
+        for payload, ship, bill, ordered_at in records:
             if (payload.get("service_case_id") and service_kind(payload.get("order_type"))
                     and payload.get("status") not in ("Cancelled", "Merged", "Delete", "SentCancelled")):
                 root = owners[str(payload["service_parent_id"])]
                 exempt = (root, str(payload["service_case_id"])) in exempt_cases or company_service(
                     payload.get("labels"), ship.labels)
                 services[root].append((ship, bill, exempt))
+                if service_links is not None:
+                    from app.core.timebase import to_business
+                    # 建单时间独立存列，未实付的补发通常没有支付日期。
+                    day = to_business(ordered_at).date().isoformat() if ordered_at else None
+                    linked[ship.id] = dict(payload, ordered_at=day)
                 if (service_kind(payload.get("order_type")) == service_kind(ship.order_type) == "换货订单"
                         and payload.get("status") == "Sent" and not payload.get("unsupported_currency")):
                     exchanges[root].append((ship, str(payload["service_case_id"])))
@@ -238,7 +244,7 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
                         costs[ship.id] = None
 
         extra_ships = [s for group in services.values() for s, _, _ in group]
-        service_costs = await web_totals(session, extra_ships)
+        service_costs = await actual_web_totals(session, extra_ships)
         if service_estimates is not None:
             from app.modules.order.freight_evidence import lookup
             estimates = await lookup(session, extra_ships)
@@ -255,6 +261,9 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
                 values = [number(estimates.get(b.io_id, {}).get("estimated")) for b, _, _ in extras]
                 service_estimates[anchor.id] = sum(values) if None not in values else None
             owner_cost, owner_fee = costs[anchor.id], freight[anchor.id]
+            # 只读比对沿用实际计入公司成本的出库批次，避免另猜关联。
+            if service_links is not None:
+                service_links[anchor.id] = [(ship, linked[ship.id]) for ship, _, _ in extras]
             for ship, bill, exempt in extras:
                 extra_cost = service_costs.get(ship.id, outbound_total(ship))
                 if (not closed_day(ship) or (ship.id not in service_costs

@@ -32,28 +32,36 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         p = self.p = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(p)
         p.asyncio = Mock(sleep=AsyncMock(), to_thread=AsyncMock(return_value=(Mock(), [])))
+        p.verified_api_ids = AsyncMock(return_value=set())
         p.time = Mock()
         p.time.monotonic.return_value = 0
         p.time.time.return_value = 1080
 
-    async def test_proxy_verified_only_and_partial_retry(self):
+    async def test_api_first_including_regular_and_retry(self):
         p = self.p
-        self.session.execute.return_value = [(i, True, False, i < 3) for i in range(1,6)]
+        self.session.execute.return_value = [(i, True, False, i != 5) for i in range(1,6)]
         (self.folder/'pricing-retry.json').write_text('[[1,2,3,4,5]]')
-        p.verified_proxy_ids = AsyncMock(return_value={1})
+        p.verified_api_ids.return_value = {1, 3}
         p.asyncio.to_thread.side_effect = [p.ScopeMismatch('部分', {2,4}), (Mock(), []), (Mock(), [])]
         await p.refresh(self.db.SessionLocal, False, 675)
-        p.verified_proxy_ids.assert_awaited_once_with(self.session,[1,2])
+        p.verified_api_ids.assert_awaited_once_with(self.session, [1,2,3,4])
         self.assertEqual([c.args[1] for c in p.asyncio.to_thread.await_args_list],
-                         [[2,3,4,5], [2,4], [3,5]])
+                         [[2,4,5], [2,4], [5]])
         self.assertEqual(self.session.commit.await_count, 2)
+
+    async def test_complete_api_batch_never_opens_browser(self):
+        self.session.execute.return_value = [(i, True, False, True) for i in range(200)]
+        self.p.verified_api_ids.return_value = set(range(200))
+        await self.p.refresh(self.db.SessionLocal, False, 675)
+        self.p.asyncio.to_thread.assert_not_awaited()
+        self.session.commit.assert_not_awaited()
 
     def test_partial_scope_strict(self):
         for raw in ('1,1','1,3','1,2','1x',''):
             self.assertFalse(self.p.partial_ids('CRM_SCOPE_PARTIAL:'+raw, [1,2]))
         self.assertEqual(self.p.partial_ids('CRM_SCOPE_PARTIAL:2', [1,2]), {2})
 
-    def test_proxy_requires_full_price_and_physical_match(self):
+    def test_api_requires_full_price_and_physical_match(self):
         from types import SimpleNamespace
         from decimal import Decimal
         ship = SimpleNamespace(shop_id='8', raw={'items':[{'sku_id':'A','qty':8}]})
@@ -61,7 +69,7 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         api = dict(status='Sent', shop_id='8', items=[item,item], freight='0', amount='23.1', is_split=True)
         kits = {'kit':{'A':4}}
         def check(**updates):
-            return self.p.proxy_matches(ship, {**api, **updates}, kits)
+            return self.p.api_matches(ship, {**api, **updates}, kits)
         with patch.dict(sys.modules, {
             'app.modules.order.jst_paid':SimpleNamespace(paid_value=lambda v:Decimal(v) if v is not None else None),
             'app.modules.analytics.distribution_prices':SimpleNamespace(
@@ -371,3 +379,21 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.session.commit.assert_not_awaited()
         self.session.rollback.assert_awaited_once()
         self.assertFalse(list(self.folder.iterdir()))
+
+
+class ApiPricing(unittest.IsolatedAsyncioTestCase):
+    async def test_ordinary_supply_api_must_cover_all_lines(self):
+        from types import SimpleNamespace
+        from app.main import app
+        from pricing import verified_api_ids
+        session = AsyncMock()
+        def order(oid, price):
+            ship = SimpleNamespace(o_id=oid, shop_id='a', order_type='普通订单,供销Plus',
+                                   raw={'items': [{'sku_id': 'sku', 'qty': '2'}]})
+            api = dict(status='Sent', shop_id='a', freight='0', amount='83',
+                       items=[dict(sku='sku', quantity='1', price='43'),
+                              dict(sku='sku', quantity='1', price=price)])
+            return ship, api
+
+        session.execute.side_effect = [[order(1, '40'), order(2, None), order(3, '39')], []]
+        self.assertEqual(await verified_api_ids(session, [1, 2, 3]), {1})

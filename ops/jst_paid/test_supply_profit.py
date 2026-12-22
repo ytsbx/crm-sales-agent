@@ -1,6 +1,9 @@
 import unittest
 from datetime import date, datetime, UTC
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import json
 import subprocess
 import supply_profit as sp
 
@@ -23,6 +26,19 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 sp.review(dict(example(),**change))
 
+    def test_optional_fees_do_not_block_product_margin(self):
+        for missing in ('expenses', 'operatingProfit', 'estimatedFreight'):
+            checked = sp.review(dict(example(), **{missing: None}))
+            self.assertIsNone(checked[missing])
+            self.assertEqual(checked['gross'], '-2.60')
+            if missing != 'estimatedFreight':
+                self.assertNotIn('operatingDelta', checked['checks'])
+        for field in ('netSales', 'refund', 'salesCost', 'gross'):
+            with self.assertRaises(ValueError):
+                sp.review(dict(example(), **{field: None}))
+        with self.assertRaises(ValueError):
+            sp.review(dict(example(), expenses='invalid'))
+
     def test_scope(self):
         items={str(i):(i,'X',str(i),date(2026,11 if i<26 else 12,1)) for i in range(28)}
         groups=list(sp.batches(items))
@@ -34,6 +50,11 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         s.execute.return_value=[(123,1,'a','YT123','2026-11-01 01:00:00',None,'CNY','false')]
         self.assertEqual(list(await sp.targets(s,[123])),['123'])
         self.assertIn('{2,100}',str(s.execute.call_args.args[0]))
+        await sp.targets(s)
+        sql = str(s.execute.call_args.args[0])
+        for updated in ('o.synced_at', 's.updated_at', 'a.changed'):
+            self.assertIn(updated+' > e.last_seen_at', sql)
+        self.assertIn("interval '7 days'", sql)
         s.execute.return_value=[(123,1,'a','YT123','2026-11-01 01:00:00','USD','CNY','false')]
         with self.assertRaises(ValueError):
             await sp.targets(s,[123])
@@ -48,6 +69,56 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(s.scalar.await_count,1)
             self.assertIn('ON CONFLICT',str(s.scalar.call_args.args[0]))
             self.assertEqual(await sp.save(s,{'123':(2,'shop','YT01',date.today())},[example()],datetime.now(UTC)),0)
+
+    def test_invalid_report_does_not_discard_valid_siblings(self):
+        expected = {str(k): (k, 'shop', f'YT{k}', date(2026, 11, 1)) for k in (123, 124)}
+        rows = [dict(example(), oid='124', salesCost=None), dict(example(), expenses=None)]
+        valid, rejected = sp.validated_reports(rows, expected, expected)
+        self.assertEqual(list(valid), ['123'])
+        self.assertEqual(rejected, ['124'])
+        self.assertIsNone(valid['123']['expenses'])
+        self.assertEqual(sp.validated_reports(rows * 2, expected, expected), ({}, []))
+        self.assertEqual(sp.validated_reports([example()], expected, expected), ({}, []))
+
+    async def run_scheduled(self, responses, save_result=1, clock=None):
+        from app.main import app
+        from app.core import database
+        items = {str(k): (k, 'shop', f'YT{k}', date(2026, 11, 1)) for k in (123, 124)}
+        browser = [r if isinstance(r, Exception) else SimpleNamespace(stdout=json.dumps(r))
+                   for r in responses]
+        self.saved = AsyncMock(return_value=save_result)
+        with TemporaryDirectory() as root, patch('run.RETRY_DIR', sp.Path(root)), \
+             patch.object(database, 'SessionLocal', MagicMock()), \
+             patch.object(database, 'engine', AsyncMock()), \
+             patch.object(sp, 'targets', AsyncMock(return_value=items)), \
+             patch.object(sp, 'time') as timer, patch.object(sp, 'save', self.saved), \
+             patch('resource_guard.check_capacity') as capacity, \
+             patch.object(sp.subprocess, 'run', side_effect=browser) as query:
+            timer.monotonic.side_effect = clock or [0]*5
+            self.capacity, self.query = capacity, query
+            await sp.main([])
+
+    async def test_incomplete_batch_rechecks_every_order(self):
+        combined = dict(example(), shippedCost='49.50')
+        first = dict(example(), shippedCost='18.80')
+        second = dict(example(), oid='124', shippedCost='30.70')
+        await self.run_scheduled([[combined], [first], [second]])
+        self.assertEqual(self.capacity.call_count, 3)
+        self.assertEqual([call.args[2] for call in self.saved.await_args_list], [[first], [second]])
+        self.assertEqual([[o['oid'] for o in json.loads(c.kwargs['input'])['orders']]
+                          for c in self.query.call_args_list], [['123', '124'], ['123'], ['124']])
+
+    async def test_scheduler_never_claims_partial_success(self):
+        for responses, clock, writes in [
+            ([[], [], [dict(example(), oid='124')]], None, 1),
+            ([[example(), dict(example(), oid='124')]], None, 1),
+            ([[]], [0, 1, 725], 0),
+            ([subprocess.TimeoutExpired('report', 75)], None, 0),
+        ]:
+            with self.assertRaisesRegex(RuntimeError, '未完成'):
+                await self.run_scheduled(responses, clock=clock)
+            self.assertEqual(self.saved.await_count, writes)
+            self.assertEqual(self.capacity.call_count, len(responses))
 
     def test_browser(self):
         subprocess.run(['node','-e',"""

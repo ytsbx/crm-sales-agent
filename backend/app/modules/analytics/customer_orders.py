@@ -14,7 +14,7 @@ from .distribution_prices import customer_prices, check_prices, distribution_rat
 from app.modules.order.jst_order_store import JstOrder, grouped_outbound
 from app.modules.order.jst_quotes import priced_quantities, quantities
 from app.modules.order.sku_margin import has_zero_cost_sale
-from app.modules.shipment.outbound_cost import fee_codes, web_totals
+from app.modules.shipment.outbound_cost import fee_codes, actual_web_totals
 from app.modules.product.model import Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.shipment.model import JstShipmentItem
@@ -170,7 +170,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
     by_io = {str(s.io_id): s.id for s in by_id.values()}
     codes = await fee_codes(session)
     zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s, codes)] if hidden or charges else []
-    verified = await web_totals(session, zero_sales) if zero_sales else {}
+    verified = await actual_web_totals(session, zero_sales) if zero_sales else {}
     unverified = {s.id for s in zero_sales if s.id not in verified}
     for root, rows in orders.items():
         products = defaultdict(list)

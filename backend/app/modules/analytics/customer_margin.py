@@ -11,7 +11,7 @@ from app.modules.customer.model import Customer
 from app.modules.customer.visibility import customer_scope_clause_from
 from .contribution import customer_contribution
 from app.modules.order.jst_freight import matches
-from app.modules.shipment.outbound_cost import web_totals, closed_day, fee_codes, zero_cost_sale
+from app.modules.shipment.outbound_cost import actual_web_totals, closed_day, fee_codes, zero_cost_sale
 from .return_difference import render_differences
 from .return_cost import apply_after_sales, outbound_total
 from app.modules.shipment.model import JstFreightBill, JstShipment
@@ -22,11 +22,11 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None):
+async def shipment_costs(session, ships, *, service_estimates=None, billed_main=None, differences=None, service_links=None):
     codes = await fee_codes(session) if ships else set()
     costs = {s.id: None if any(zero_cost_sale(i, codes) for i in (s.raw or {}).get("items") or [])
              else outbound_total(s) for s in ships}
-    costs.update(await web_totals(session, ships))
+    costs.update(await actual_web_totals(session, ships))
     bills = {}
     for offset in range(0, len(ships), 3000):
         batch = ships[offset:offset+3000]
@@ -39,7 +39,8 @@ async def shipment_costs(session, ships, *, service_estimates=None, billed_main=
     if billed_main is not None:
         billed_main.update(key for key, fee in fees.items() if fee is not None)
     personal = await apply_after_sales(session, ships, costs, fees, service_estimates=service_estimates,
-                                       fee_skus=codes, differences=differences)
+                                       fee_skus=codes, differences=differences,
+                                       service_links=service_links)
     # Keep today's sales visible, but withhold both customer and owner margins.
     for ship in ships:
         if not closed_day(ship):

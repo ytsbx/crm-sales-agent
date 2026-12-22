@@ -189,6 +189,18 @@ def quality_parts_only(raw):
                 and all(i.get("sku_id") == PART_SKU for i in items))
 
 
+def missing_parts_only(raw):
+    """按补发类型、完整漏发标签和全部实发 SKU 识别，不据此推断金额。"""
+    import re
+    raw = raw or {}
+    items = raw.get("items") or []
+    types = str(raw.get("order_type") or "").replace("，", ",").split(",")
+    tags = str(raw.get("labels") or "").replace("，", ",").split(",")
+    return bool(items and "补发订单" in {t.strip() for t in types}
+                and any(re.fullmatch(r"(?:[\u4e00-\u9fffA-Za-z0-9]+仓)?漏发", tag.strip()) for tag in tags)
+                and all(item.get("sku_id") == PART_SKU for item in items))
+
+
 def needs_cost(row, codes=()):
     return bool(row.get("items")) and any(not daily_fee_item(i, codes) and (i.get("cost_price") is None or zero_cost_sale(i)) for i in row["items"])
 
@@ -214,6 +226,21 @@ async def web_totals(session, ships):
                 if consistent_web_cost(ship.raw["items"], cost):
                     result[ship.id] = cost
     return result
+
+
+def pending_parts_zero(raw, cost):
+    return (cost == 0 and missing_parts_only(raw)
+            and any(number(i.get("cost_price")) is None for i in raw["items"]))
+
+
+async def actual_web_totals(session, ships):
+    """漏发配件的网页零值保留为已查凭证，缺出库行成本时不据此结算。"""
+    ships = list(ships)
+    totals = await web_totals(session, ships)
+    for ship in ships:
+        if pending_parts_zero(ship.raw, totals.get(ship.id)):
+            del totals[ship.id]
+    return totals
 
 
 async def reconcile_costs(session, rows, *, verified=None, sku_checked=False, export_only=None):
