@@ -283,7 +283,7 @@ async def apply_after_sales(session, ships, costs, freight, *, service_estimates
                     from .return_difference import difference
                     batch = batches[key][0]
                     if batch.id in costs and batch.status == "Confirmed":
-                        row = difference(batch, cases, costs[batch.id])
+                        row = difference(batch, cases, costs[batch.id], company=not services.get(key))
                         if row:
                             row["eligible"] &= not services.get(key)
                             differences[batch.id] = row

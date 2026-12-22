@@ -10,10 +10,10 @@ from app.core.timebase import to_business
 from app.modules.integration.model import ExternalRecord as E
 from app.modules.order.jst_order_store import JstOrder as O, offline_flag, supply_flag
 from app.modules.shipment.model import JstShipment as S
-from app.modules.shipment.outbound_cost import closed_day, number, zero_cost_sale
+from app.modules.shipment.outbound_cost import closed_day, fee_codes, number, zero_cost_sale
 
 
-def checked(ship, order, p, *, returned=None):
+def checked(ship, order, p, *, returned=None, codes=()):
     if not isinstance(p, dict) or not isinstance(order, dict):
         return None
     kinds = set(str(ship.order_type).split(','))
@@ -44,25 +44,28 @@ def checked(ship, order, p, *, returned=None):
                 return None
             qty = sum(quantities)
             net, refund, cost, gross = map(amount, ('netSales', 'refund', 'salesCost', 'gross'))
+            kit = bool(returned and returned.get('company_ok'))
+            delta = amount('adjustment') if returned is not None else Decimal(0)
             # A positive-priced line with zero ERP cost can leave only packaging in the report.
             proof = ship.raw.get('_web_cost') or {}
-            if (any(zero_cost_sale(i) for i in ship.raw['items'])
+            if (any(zero_cost_sale(i, codes if kit else ()) for i in ship.raw['items'])
                     or (proof and number(proof.get('cost')) != (amount('shippedCost') if returned is not None else cost))
-                    or number(order.get('amount')) != (refund if returned is not None else net + refund)):
+                    or number(order.get('amount')) != net + refund - delta):
                 return None
             if returned is not None:
-                # 仅限已核实的一对一异码全退，原单发出成本与退回成本分别核验。
+                # 实发与退回分别核实，套装退回件数按售后签收数量核对。
                 back = amount('returnedCost')
-                if (not returned.get('eligible') or returned.get('original_cost') != amount('shippedCost')
+                if (not (kit or returned.get('eligible')) or returned.get('original_cost') != amount('shippedCost')
                         or not qty.is_finite() or qty <= 0 or qty != amount('shippedQty')
-                        or qty != returned.get('received_qty') or qty != amount('returnedQty') or refund <= 0 or refund != returned.get('refund')
+                        or not 0 < amount('returnedQty') == returned.get('received_qty')
+                        or (not kit and (qty != amount('returnedQty') or net != delta)) or refund <= 0 or refund != returned.get('refund')
                         or refund != amount('postRefund') or amount('preRefund') or net < 0
-                        or net != amount('adjustment') or back <= 0 or back != amount('refundCost')
+                        or not 0 <= delta <= net or back <= 0 or back != amount('refundCost')
                         or amount('shippedCost') <= 0 or amount('shippedCost') - back != cost
                         or gross != net - cost or any(p.get(k) is not None and amount(k)
                                                 for k in ('manualCost','otherCost','classifiedCost'))):
                     return None
-                return dict(net=net, refund=refund, cost=cost, product_gross=gross, adjustment=net)
+                return dict(net=net, refund=refund, cost=cost, product_gross=gross, adjustment=delta)
             if (qty <= 0 or qty != amount('shippedQty') or min(net, refund, cost) < 0
                     or net - cost != gross or (net and not cost)
                     or cost != amount('shippedCost') or (p.get('manualCost') is not None and amount('manualCost'))
@@ -107,6 +110,7 @@ async def verified(session, ships, *, returns=None):
     # Fetch service cases once per batch. A case may refer to a different SKU.
     cases = select(E.order_key, E.payload, E.last_seen_at).where(
         E.system_type == 'jushuitan', E.object_type == 'order_after_sale')
+    codes = await fee_codes(session) if returns and any(x.get('company_ok') for x in returns.values()) else ()
     results = {}
     for pos in range(0, len(ids), 1000):
         part = ids[pos:pos+1000]
@@ -125,11 +129,13 @@ async def verified(session, ships, *, returns=None):
         blocked.update(await session.scalars(select(O.q_original_order_id).where(O.q_original_order_id.in_(oids))))
         parents = set(await session.scalars(select(O.q_service_parent_id).where(O.q_service_parent_id.in_(keys))))
         part = [i for i in part if candidates[i].o_id not in blocked and str(candidates[i].o_id) not in parents]
+        kits = {str(candidates[i].o_id) for i in part if (returns or {}).get(i, {}).get('company_ok')}
         refunds = {}
         for oid, case, seen in await session.execute(cases.where(E.order_key.in_(keys))):
             if returns is not None:
                 from app.modules.order.jst_after_sales import performance_refund
-                valid = (isinstance(case, dict) and case.get('type') == '普通退货'
+                valid = (isinstance(case, dict)
+                         and (case.get('type') == '普通退货' or oid in kits and case.get('type') == '拒收退货')
                          and case.get('status') == 'Confirmed' and case.get('goods_status') == 'SELLER_RECEIVED'
                          and performance_refund(case) is not None and not case.get('unsupported_currency')
                          and case.get('currency') in (None, 'CNY', 'RMB'))
@@ -146,7 +152,7 @@ async def verified(session, ships, *, returns=None):
                 continue
             if returns is not None and (sid not in returns or str(ship.o_id) not in refunds):
                 continue
-            row = checked(ship, order, payload, returned=returns[sid] if returns is not None else None)
+            row = checked(ship, order, payload, codes=codes, returned=returns[sid] if returns is not None else None)
             if not row:
                 continue
             k = str(ship.o_id)

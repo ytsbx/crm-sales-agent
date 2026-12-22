@@ -11,7 +11,7 @@ from app.modules.shipment.model import JstShipment
 from app.modules.shipment.outbound_cost import closed_day, number
 
 
-def difference(ship, cases, cost):
+def difference(ship, cases, cost, *, company=False):
     sent, received = Counter(), Counter()
     prices = {}
     for item in (ship.raw or {}).get("items") or []:
@@ -21,19 +21,24 @@ def difference(ship, cases, cost):
         sent[sku] += qty
         prices.setdefault(sku, set()).add(number(item.get("cost_price")))
     valid = len(cases) == 1 and closed_day(ship) and cost is not None
+    bundle = False
     for oid, case in cases:
         valid = (valid and ship.o_id == oid and case.get("goods_status") == "SELLER_RECEIVED"
                  and performance_refund(case) is not None)
         for line in case.get("return_lines") or []:
+            bundle |= bool(line.get("bundle"))
             sku, qty = line.get("sku"), number(line.get("received"))
-            if not sku or qty is None or line.get("defective") not in (None, "") and number(line["defective"]) != 0:
+            if not sku or qty is None or qty < 0 or line.get("defective") not in (None, "") and number(line["defective"]) != 0:
                 valid = False
             if sku and qty:
                 received[sku] += qty
     missing, extra = sent - received, received - sent
-    if not missing or not extra or not (extra.keys() - sent.keys()):
+    mismatch = bool(missing and extra and (extra.keys() - sent.keys()))
+    # 套装编码、包装数量可能变化。公司单独核对报表，不推断 SKU 等价。
+    company_ok = bool(company and bundle and valid and received and cost > 0)
+    if not mismatch and not company_ok:
         return
-    pair = len(missing) == len(extra) == 1 and sum(missing.values()) == sum(extra.values())
+    pair = mismatch and len(missing) == len(extra) == 1 and sum(missing.values()) == sum(extra.values())
     out_cost = None
     if pair:
         sku, qty = next(iter(missing.items()))
@@ -41,7 +46,7 @@ def difference(ship, cases, cost):
             out_cost = qty * price
         elif len(sent) == 1 and qty == sent[sku]:
             out_cost = cost
-    return dict(shop=ship.shop_id, created=(ship.raw or {}).get("created"),
+    return dict(company_ok=company_ok, mismatch=mismatch, shop=ship.shop_id, created=(ship.raw or {}).get("created"),
                 sent_items=ship.raw["items"], order_id=str(ship.o_id), io_id=str(ship.io_id),
                 sent=missing, received=extra, sent_cost=out_cost,
                 received_qty=sum(received.values()), original_cost=cost, eligible=bool(valid and pair),

@@ -82,10 +82,28 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     assert not await verified(session, [ship])
     match = await verified(session, [ship], returns={ship.id: diff})
     assert match[ship.id]['product_gross'] == Decimal('-2.60')
+    case.payload = dict(case.payload, type='拒收退货')
+    db.commit()
+    assert not await verified(session, [ship], returns={ship.id: diff})
+    kit_diff = dict(diff, company_ok=True, eligible=False)
+    assert ship.id in await verified(session, [ship], returns={ship.id: kit_diff})
     adjusted = dict(whole, adjustment='9', netSales='9', gross='10', salesCost='-1',
                     refundCost='62.0001', returnedCost='62.0001')
     assert checked(ship, order, adjusted, returned=diff)['product_gross'] == 10
     assert checked(ship, order, dict(adjusted, refund='95.95'), returned=diff) is None
+    kit = dict(diff, eligible=False, company_ok=True, received_qty=3, refund=90)
+    part = dict(whole, refund='90', postRefund='90', returnedQty='3', netSales='14.50',
+                adjustment='4.50', gross='11.90')
+    assert checked(ship, order, part, returned=kit)['product_gross'] == Decimal('11.90')
+    for change in (dict(returnedQty='2'), dict(adjustment='5'), dict(shippedCost='61'),
+                   dict(refundCost='55'), dict(gross='12'), dict(manualCost='1')):
+        assert checked(ship, order, dict(part, **change), returned=kit) is None
+    assert checked(ship, order, part, returned=dict(kit, company_ok=False)) is None
+    ship.raw = dict(raw, items=[dict(raw['items'][0], qty=1),
+                               dict(sku_id='FEE', cost_price=0, sale_amount=6, qty=1)])
+    assert checked(ship, order, part, returned=kit) is None
+    assert checked(ship, order, part, returned=kit, codes={'FEE'}) is not None
+    ship.raw = raw
     for change in (dict(returnedQty='1'), dict(returnedCost='58'), dict(adjustment='9'),
                    dict(gross='0'), dict(manualCost='1'), dict(refund='99')):
         assert checked(ship, order, dict(whole, **change), returned=diff) is None

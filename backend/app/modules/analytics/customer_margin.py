@@ -59,16 +59,19 @@ async def financials(session, ships, load, *, load_costs=None, **options):
         if fees[sid] is not None and options.get('billed_main') is not None:
             options['billed_main'].add(sid)
     differences = options.get('differences') or {}
-    candidates = [s for s in pending if differences.get(s.id, {}).get('eligible')
-                  and costs.get(s.id) is None and net.get(s.id) == 0
+    candidates = [s for s in pending if s.id in differences
+                  and (differences[s.id].get('company_ok') or differences[s.id].get('eligible') and net.get(s.id) == 0)
+                  and costs.get(s.id) is None and net.get(s.id) is not None
                   and refunds.get(s.id) == differences[s.id]['refund']
                   and first.get(s.o_id, s.id) == s.id]
     if candidates:
         matched = await verified(session, candidates, returns=differences)
         for sid, row in matched.items():
+            if net[sid] + row['adjustment'] != row['net']:
+                continue
+            reports[sid] = row
             net[sid] = row['net']
             costs[sid] = row['cost']
-        reports.update(matched)
     return net, first, refunds, costs, fees, personal, adjustments, reports
 
 
@@ -184,6 +187,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
         if diff := differences.get(s.id):
             if report:
+                owner_cost = personal.get(s.id, (None, None))[0]
                 sales -= report.get("adjustment", Decimal(0))
             diff["reversed_cost"] = None
             if diff["eligible"] and not later and sales == refund == diff["refund"]:
@@ -223,7 +227,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         return sorted(result, key=lambda r: (r["gross"] is not None, r["gross"] or 0), reverse=True)
 
     return {
-        "return_differences": await render_differences(session, list(differences.values()), user, owners),
+        "return_differences": await render_differences(session, [x for x in differences.values() if x.get("mismatch", True)], user, owners),
         "contribution": customer_contribution(customers, names, ships, net, first),
         "period": period,
         "shipment_count": len(ships), "missing_margin_count": missing,
