@@ -736,7 +736,9 @@ async def get_jst_order_detail(
             session, order, batches, shipments,
             has_service=bool(after_sales or replacements or service_parent),
         )
+    from .review_reasons import review_reasons
     return ok({
+        "review_reasons": await review_reasons(session, batches, owner_ids),
         "freight_result": freight_result,
         "order_id": str(root),
 

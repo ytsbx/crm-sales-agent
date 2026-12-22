@@ -420,6 +420,7 @@ export interface ReturnDifference {
 }
 
 export interface MarginReport {
+  review_reasons?: { order_id: string; title: string; detail: string; case_id: string }[]
   external_orders?: { root: string; orders: string[]; net: string | null; cost: string | null; review: boolean }[]
   return_differences?: ReturnDifference[]
   contribution?: {
