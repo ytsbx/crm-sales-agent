@@ -192,6 +192,27 @@ def same_split_receipt(snapshot, live):
                         'service_parent_id', 'service_case_id', 'replacement_only', 'payment_conflict', 'sales_review')))
 
 
+NO_LOGISTICS_KIND = 'no_logistics_profit_review'
+
+
+def no_logistics(ship, p):
+    from app.modules.shipment.outbound_cost import number
+    raw = ship.raw or {}
+    amount = number(p.get('amount'))
+    return bool(raw.get('logistics_company') == '无需物流' and not raw.get('l_id')
+        and ship.status == 'Confirmed' and ship.order_type in ('普通订单','普通订单,供销Plus')
+        and p.get('status') == 'Sent' and not any(p.get(k) for k in (
+            'is_split','is_merge','split_receipt','original_order_id','service_parent_id',
+            'service_case_id','sales_review','unsupported_currency','payment_conflict'))
+        and amount and amount == number(ship.pay_amount) and raw.get('items'))
+
+
+def evidence_kind(ship):
+    if getattr(ship, '_by_oid', False):
+        return NO_LOGISTICS_KIND
+    return SAMPLE_KIND if getattr(ship, '_zero_sample', False) else KIND
+
+
 async def scope(session, ids, *, skipped, originals=None):
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
@@ -212,6 +233,11 @@ async def scope(session, ids, *, skipped, originals=None):
     if split_ids:
         from profit_split import verified_splits
         verified_split = await verified_splits(session, split_ids)
+    untracked = {str(s.o_id) for s,p,tr,*_ in rows if not tr and p and no_logistics(s,p)}
+    if untracked:
+        from app.modules.integration.model import ExternalRecord as E
+        untracked.difference_update(await session.scalars(select(E.order_key).where(
+            E.system_type=='jushuitan', E.object_type=='order_after_sale', E.order_key.in_(untracked))))
     result = {}
     for ship,p,tracking,supply,customized,verified in rows:
         key = str(ship.o_id)
@@ -260,13 +286,14 @@ async def scope(session, ids, *, skipped, originals=None):
             skipped[key] = '售后单需核对原单及售后凭证'
         elif p.get('original_order_id') or (not split_ok and (p.get('split_receipt') or p.get('is_split'))):
             skipped[key] = '拆合单缺独立收款或唯一出库凭证'
-        elif not re.fullmatch('[A-Za-z0-9_-]{2,100}', tracking or ''):
+        elif key not in untracked and not re.fullmatch('[A-Za-z0-9_-]{2,100}', tracking or ''):
             skipped[key] = '缺有效运单'
         if key in skipped:
             continue
         from app.core.timebase import to_business
         day = to_business(ship.io_date).date()
         channel = channel_name(supply, customized, verified)
+        ship._by_oid = key in untracked
         ship._sample_freight = sample_freight(ship, p) if channel == '线下' else None
         ship._zero_sample = channel == '线下' and zero_sample(ship, p) and (
             not live or zero_sample(ship, live))
@@ -275,6 +302,14 @@ async def scope(session, ids, *, skipped, originals=None):
 
 
 def lookup_batches(missing, parent_days):
+    ordinary = {}
+    for key, item in missing.items():
+        if getattr(item[0], '_by_oid', False):
+            day = str(item[3])
+            yield dict(start=day, end=day, byOid=True, orders=[dict(oid=key, offline=item[1]!='供销')])
+        else:
+            ordinary[key] = item
+    missing = ordinary
     # 一起筛选原单和补发运单时，聚胜算可能只显示一张合计单。
     yield from batches({key: item for key, item in missing.items() if key not in parent_days})
     for key, item in missing.items():
@@ -355,6 +390,19 @@ def live_report(raw, target, require_cost):
     expected = kinds.intersection(order_kinds(ship.order_type))
     if len(expected) != 1 or expected != kinds.intersection(order_kinds(row['type'])):
         raise ValueError('出库与报表订单类型不一致')
+    if getattr(ship, '_by_oid', False):
+        from app.modules.analytics.return_cost import outbound_total
+        cost = outbound_total(ship)
+        amount = number(ship.pay_amount)
+        if (require_cost or not amount or not cost or row['oid'] != str(ship.o_id)
+                or order_kinds(ship.order_type) != order_kinds(row['type'])
+                or number(row['netSales']) != amount
+                or number(row['salesCost']) != cost or number(row['shippedCost']) != cost
+                or Decimal(row['gross']) != amount - cost
+                or any(number(row[k]) != 0 for k in ('refund','returnedQty','returnedCost',
+                    'manualCost','adjustment','refundCost','preRefund','postRefund'))):
+            raise ValueError('无需物流报表与出库不一致')
+        return dict(row, noLogistics=True)
     return row
 
 
@@ -383,12 +431,12 @@ async def reports(session, targets, fetch, *, require_cost=False, parent_days=No
         from app.modules.shipment.model import JstShipment
         records = await session.scalars(select(E).join(JstOrder, cast(JstOrder.order_id, String) == E.external_id)
             .join(JstShipment, JstShipment.o_id == JstOrder.order_id)
-            .where(E.system_type == 'jushuitan', E.object_type.in_([KIND, SAMPLE_KIND]), E.currency == 'CNY',
+            .where(E.system_type == 'jushuitan', E.object_type.in_([KIND, SAMPLE_KIND, NO_LOGISTICS_KIND]), E.currency == 'CNY',
                    JstShipment.status == 'Confirmed', E.last_seen_at >= JstShipment.updated_at,
                    E.external_id.in_(list(targets)), E.last_seen_at >= datetime.now(UTC) - timedelta(days=7),
                    E.last_seen_at >= JstOrder.synced_at, ~changed))
         saved = {(e.external_id, e.shop_id): e for e in records
-                 if getattr(e,'object_type',KIND) == (SAMPLE_KIND if getattr(targets[e.external_id][0], '_zero_sample', False) else KIND)}
+                 if getattr(e,'object_type',KIND) == evidence_kind(targets[e.external_id][0])}
 
     checked_rows, sources, invalid = {}, {}, {}
     for key, (ship, channel, _, day) in targets.items():

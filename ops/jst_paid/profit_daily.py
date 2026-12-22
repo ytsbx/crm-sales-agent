@@ -40,6 +40,22 @@ async def sample_targets(factory, ids=None):
         return {k:t for k,t in targets.items() if t[1]=='线下' and (getattr(t[0],'_sample_freight',None) or getattr(t[0],'_zero_sample',False))}
 
 
+async def untracked_targets(factory):
+    from sqlalchemy import text
+    async with factory() as session:
+        ids = list(await session.scalars(text("""
+            SELECT DISTINCT s.o_id FROM jst_shipments s
+            WHERE s.status='Confirmed' AND s.io_date IS NOT NULL AND s.o_id>0
+              AND s.raw->>'logistics_company'='无需物流' AND COALESCE(s.q_l_id,'')=''
+              AND s.io_date >= TIMESTAMPTZ '2026-11-01 00:00:00+08'
+        """)))
+        if not ids:
+            return {}
+        targets = await pc.scope(session, ids, skipped={})
+        saved,_,_ = await pc.reports(session, targets, None)
+        return {k:v for k,v in targets.items() if k not in saved and getattr(v[0], '_by_oid', False)}
+
+
 def split(batch, rows=None):
     orders = {item['oid']:item for item in batch['orders']}
     return [dict(batch, orders=[orders[k] for k in keys]) for keys in pb.retry_groups(orders, rows)]
@@ -51,6 +67,13 @@ async def store(factory, items, sample, batch, rows, captured):
         raise ValueError('返回单号不完整')
     if sample:
         subset = {k:items[k] for k in keys}
+        if batch.get('byOid'):
+            ship, channel, _, day = subset[keys[0]]
+            if (len(keys)!=1 or not getattr(ship,'_by_oid',False)
+                    or batch['start']!=str(day) or batch['end']!=str(day)):
+                raise ValueError('无需物流查询范围不符')
+            async with factory.begin() as session:
+                return set(await save_evidence(session,channel,subset,rows,captured))
         for row in rows:
             verified = pc.live_report(row,subset[row['oid']],False)
             if not (verified.get('freightOnly') or verified.get('zeroSample')):
@@ -65,6 +88,8 @@ async def store(factory, items, sample, batch, rows, captured):
 
 
 def retry_window(batch, targets):
+    if batch.get("byOid"):
+        return batch
     # 付款日与当天出库日可能跨日，仍须唯一运单和内部单号。
     start,end=date.fromisoformat(batch['start']),date.fromisoformat(batch['end'])
     if len(batch["orders"])==1:
@@ -80,7 +105,7 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
     queue = deque()
     for batch in pc.lookup_batches(samples, {}):
         for row in batch['orders']:
-            row['offline'] = True
+            row.setdefault('offline', True)
         queue.append((True,batch,0))
     queue.extend((False,b,0) for b in sp.batches(supply))
     stats = pb.AuditCounts(RETRY_DIR)
@@ -89,7 +114,8 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
     remaining = set(samples) | set(supply)
     if len(remaining)!=len(samples)+len(supply):
         raise ValueError('渠道冲突')
-    print('候选',len(remaining),'供销',len(supply),'样品',len(samples),flush=True)
+    by_oid = sum(bool(getattr(t[0], '_by_oid', False)) for t in samples.values())
+    print('候选',len(remaining),'供销',len(supply),'样品',len(samples)-by_oid,'无需物流',by_oid,flush=True)
     errors = 0
     cooling = False
     while queue and time.monotonic()+150 < limit and errors<3:
@@ -199,6 +225,7 @@ async def daily():
                 continue
             break
         samples=await sample_targets(factory)
+        samples.update(await untracked_targets(factory))
         async with factory() as session:
             supply=await sp.targets(session)
         checkpoint=RetryQueue(RETRY_DIR/'profit-daily')

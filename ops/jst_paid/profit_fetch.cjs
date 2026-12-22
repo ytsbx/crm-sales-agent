@@ -1,7 +1,7 @@
 'use strict'
 const {createInterface} = require('node:readline')
 const {makeReader} = require('./profit_api.cjs')
-const {validate} = require('./supply_profit.cjs')
+const {validate,query} = require('./supply_profit.cjs')
 
 function launch() {
   const {chromium} = require('/opt/crm-jst-browser-login/playwright')
@@ -24,7 +24,7 @@ async function run(input, output, open = launch, read = makeReader(undefined, ms
       let rows
       try {
         page.setDefaultTimeout(11000)
-        rows = await read(page, batch)
+        rows = await (batch.byOid ? query : read)(page, batch)
         if (!Array.isArray(rows)) throw Error('invalid response')
       } finally {
         await page.close()

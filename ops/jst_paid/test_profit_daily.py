@@ -188,3 +188,30 @@ def test_zero_sample_is_independent_and_preserves_expenses():
         for v in ('1',None):
             with pytest.raises(ValueError):
                 pc.live_report(dict(report,**{k:v}),target,False)
+
+
+def test_internal_id_requires_explicit_no_logistics_and_matching_totals():
+    day=date(2026,11,23)
+    ship=SimpleNamespace(o_id=7107233, status='Confirmed',order_type='普通订单',pay_amount=49910,
+        raw=dict(logistics_company='无需物流',items=[dict(qty=2170,cost_price='20.5',sku_id='A')]))
+    p=dict(status='Sent',amount='49910')
+    assert pc.no_logistics(ship,p)
+    for change in [dict(is_split=True),dict(is_merge=True),dict(amount=1),dict(status='Cancelled')]:
+        assert not pc.no_logistics(ship,dict(p,**change))
+    for change in [dict(logistics_company='顺丰'),dict(l_id='SF123'),dict(items=[])]:
+        assert not pc.no_logistics(SimpleNamespace(**dict(vars(ship),raw=dict(ship.raw,**change))),p)
+    ship._by_oid=True
+    target=(ship,'线下',None,day)
+    batch,=pc.lookup_batches({'7107233':target},{})
+    assert batch==dict(byOid=True,start=str(day),end=str(day),orders=[dict(oid='7107233',offline=True)])
+    assert daily.retry_window(batch,{})==batch
+    assert pc.evidence_kind(ship)!=sp.KIND
+    row=dict.fromkeys(sp.FIELDS,'0')
+    row.update(oid='7107233',ref='Q1',type='普通订单',netSales='49910',gross='5425',
+               salesCost='44485',shippedCost='44485',shippedQty='2170',expenses='114.50',
+               operatingProfit='5310.50',manualExpense='114.50')
+    result=pc.live_report(row,target,False)
+    assert result['noLogistics'] and result['manualExpense']=='114.50'
+    for key in ['oid','shippedQty','netSales','salesCost','gross','refund','shippedCost','adjustment']:
+        with pytest.raises(ValueError):
+            pc.live_report(dict(row,**{key:'1'}),target,False)
