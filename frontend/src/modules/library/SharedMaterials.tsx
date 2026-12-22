@@ -1,4 +1,4 @@
-import { UploadProgress, useUploadProgress } from '../../shared/components/UploadProgress'
+import { uploadInBackground } from '../../shared/components/UploadProgress'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
@@ -11,7 +11,7 @@ import { formatBeijingTime } from '../../shared/beijing-time'
 import { Media, bytes, type Edition } from './PublicMaterial'
 import './library.css'
 
-type Target = { product: number; sku?: number }
+type Target = { product: number; sku?: number; skuLabel?: string; styleLabel?: string }
 type Binding = Target & { image?: string | null; label: string; code?: string }
 type Material = { id: number; title: string; category: number; editions: Edition[]; links: Binding[] }
 type Category = { id: number; name: string }
@@ -105,14 +105,12 @@ function AddLabel({ data, select }: { data: Catalog; select: (id: number) => voi
 }
 
 function Upload({ data, row, target, close, initial }: { data: Catalog; initial?: number; row?: Material; target?: Target; close: () => void }) {
-  const progress = useUploadProgress()
   const [file, pick] = useState<File>()
   const [title, name] = useState(row?.title ?? '')
   const [category, select] = useState(row?.category ?? (initial || data.categories[0]?.id))
-  const { run, busy } = useAction()
-  return <Modal title={row ? '上传新版本' : '上传共享资料'} visible width={530} maskClosable={!busy} onCancel={()=>{if (!busy) close()}}
-    okText="保存" confirmLoading={busy} okButtonProps={{ disabled: !file || !title.trim() || !category }}
-    onOk={() => run(async () => {
+  return <Modal title={row ? '上传新版本' : '上传共享资料'} visible width={530} onCancel={close}
+    okText="开始上传" okButtonProps={{ disabled: !file || !title.trim() || !category }}
+    onOk={() => {
       if (!file) return
       const form = new FormData()
       form.set('file', file)
@@ -120,14 +118,13 @@ function Upload({ data, row, target, close, initial }: { data: Catalog; initial?
       form.set('category', String(category))
       if (row) { form.set('mid', String(row.id)); form.set('base', String(row.editions[0].version)) }
       if (target) { form.set('product', String(target.product)); form.set('sku', String(target.sku ?? 0)) }
-      progress.prepare('正在连接服务器')
-      await api.post(root + '/upload', form, progress.config)
-      progress.prepare('已保存，正在刷新资料')
-      Toast.success('资料已保存')
-    }, close)}>
+      const label = target ? (target.sku ? target.skuLabel : target.styleLabel) : title.trim()
+      uploadInBackground(file,root + '/upload',form,['shared-library'],label || title.trim())
+      close()
+    }}>
     <div className="lib-form">
       <label className="lib-drop"><IconUpload size="extra-large" />{file?.name ?? '选择视频、图片、PDF、Office 文档或 ZIP'}
-        <input type="file" disabled={busy} onChange={e => {
+        <input type="file" onChange={e => {
           const f = e.target.files?.[0]
           if (f && f.size > 200 * 1024**2) {
             pick(undefined)
@@ -138,10 +135,10 @@ function Upload({ data, row, target, close, initial }: { data: Catalog; initial?
           pick(f)
           if (f && !title) name(f.name.replace(/\.[^.]+$/, '').slice(0, 160))
         }} /></label>
-      {!busy && <small>单个文件最大 200 MB{file && " · 已选择 " + bytes(file.size)}</small>}
-      {busy && file && <UploadProgress stage={progress.stage} size={file.size}/>}
-      <Input disabled={busy} prefix="资料名称" value={title} onChange={name} maxLength={160} />
-      <div className="lib-pills">{data.categories.map(c => <button key={c.id} disabled={busy} aria-pressed={category === c.id} onClick={() => select(c.id)}>{c.name}</button>)}{!busy && <AddLabel data={data} select={select} />}</div>
+      <small>单个文件最大 200 MB{file && " · 已选择 " + bytes(file.size)}</small>
+      <small>上传时可切换页面，请勿刷新或关闭浏览器标签页。</small>
+      <Input prefix="资料名称" value={title} onChange={name} maxLength={160} />
+      <div className="lib-pills">{data.categories.map(c => <button key={c.id} aria-pressed={category === c.id} onClick={() => select(c.id)}>{c.name}</button>)}<AddLabel data={data} select={select} /></div>
       {row && <p>保存后，所有关联产品和已发出的有效链接都会打开新版本。旧版保留在版本记录里。</p>}
     </div>
   </Modal>
@@ -200,7 +197,7 @@ function confirmUnlink(row: Material, scope: number, remove: () => Promise<void>
   })
 }
 
-export function ProductMaterials({ product, sku }: Target) {
+export function ProductMaterials({ product, sku, skuLabel, styleLabel }: Target) {
   const { data, isError } = useCatalog()
   const [previewId, preview] = useState<number>()
   const { can } = usePermissions()
@@ -247,13 +244,13 @@ export function ProductMaterials({ product, sku }: Target) {
       </div>)}
     </div>}
     {editing && <Modal visible title={'编辑关联 · ' + editing.row.title} width={580} footer={null} onCancel={() => edit(undefined)}>
-      <ProductMaterialEditor product={product} sku={sku} initialScope={editing.scope} focusId={editing.row.id} />
+      <ProductMaterialEditor product={product} sku={sku} skuLabel={skuLabel} styleLabel={styleLabel} initialScope={editing.scope} focusId={editing.row.id} />
     </Modal>}
     {current && <Preview key={current.id} row={current} close={() => preview(undefined)} />}
   </section>
 }
 
-export function ProductMaterialEditor({ product, sku, initialScope, focusId }: Target & { initialScope?: number; focusId?: number }) {
+export function ProductMaterialEditor({ product, sku, skuLabel, styleLabel, initialScope, focusId }: Target & { initialScope?: number; focusId?: number }) {
   const { data, isError } = useCatalog()
   const [upload, add] = useState(false)
   const [scope, choose] = useState(initialScope ?? sku ?? 0)
@@ -331,7 +328,7 @@ export function ProductMaterialEditor({ product, sku, initialScope, focusId }: T
             terms.length ? '未找到匹配资料，试试其他关键词' : '该分类暂无资料'}</div>}
         </div>
       </div>
-    {upload && <Upload data={data} target={{product, sku: scope}} close={() => add(false)} />}
+    {upload && <Upload data={data} target={{product, sku: scope, skuLabel, styleLabel}} close={() => add(false)} />}
   </section>
 }
 

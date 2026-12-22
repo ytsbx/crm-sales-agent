@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import type { AxiosProgressEvent } from 'axios'
+import { create } from 'zustand'
+import { Toast } from '@douyinfe/semi-ui'
+import { currentAuthEpoch, useAuthStore } from '../store/auth'
+import { queryClient } from '../query-client'
+import { api } from '../api/client'
 import './upload-progress.css'
 
 type Stage = { label: string; fraction?: number; speed?: number; remaining?: number }
@@ -10,21 +14,108 @@ function duration(seconds:number) {
   return s < 60 ? s+' 秒' : Math.floor(s/60)+' 分'+(s%60 ? ' '+s%60+' 秒' : '')
 }
 
-export function useUploadProgress() {
-  const [stage,set] = useState<Stage>({label:'准备上传'})
-  function onUploadProgress({loaded,total,rate}:AxiosProgressEvent) {
-    if (total && loaded >= total) {
-      set({label:'已传输，正在保存文件和关联信息',fraction:1})
-      return
+type Task = { id:number; name:string; size:number; stage:Stage; failure?:string }
+const useTasks = create<{tasks:Task[]}>(()=>({tasks:[]}))
+let nextId = 0
+const waiting: Array<()=>Promise<void>> = []
+let running = 0
+function pump() {
+  while (running < 2 && waiting.length) {
+    running++
+    const start = waiting.shift()!
+    void start().finally(()=>{running--;pump()})
+  }
+}
+const controllers = new Map<number, AbortController>()
+function remove(id:number) {
+  useTasks.setState(({tasks})=>({tasks:tasks.filter(task=>task.id!==id)}))
+}
+
+function guardLeave(e:BeforeUnloadEvent) {
+  if (!controllers.size) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+
+useAuthStore.subscribe((state,previous)=>{
+  if (state.token !== previous.token) {
+    for (const controller of controllers.values()) controller.abort()
+    controllers.clear()
+    waiting.length = 0
+    window.removeEventListener('beforeunload',guardLeave)
+    useTasks.setState({tasks:[]})
+  }
+})
+
+export function uploadInBackground(file:File, url:string, form:FormData, keys:string[], label:string,
+  getCover?: (file:File)=>Promise<Blob|null>) {
+  const id = ++nextId
+  const epoch = currentAuthEpoch()
+  const controller = new AbortController()
+  const active = () => !controller.signal.aborted && epoch===currentAuthEpoch()
+  const update = (stage:Stage,failure?:string) => {
+    if (active()) useTasks.setState(({tasks})=>({tasks:tasks.map(task=>task.id===id ? {...task,stage,failure} : task)}))
+  }
+  const stage = {label:'等待上传'}
+  const name = label+' · '+file.name
+  controllers.set(id,controller)
+  window.addEventListener('beforeunload',guardLeave)
+  useTasks.setState(({tasks})=>({tasks:[{id,name,size:file.size,stage},...tasks]}))
+  waiting.push(async()=>{
+    try {
+      if (!active()) return
+      update({label:getCover?'正在生成视频封面':'正在连接服务器'})
+      if (getCover) {
+        const cover = await getCover(file)
+        if (!active()) return
+        if (cover) form.append('cover',cover,'cover.jpg')
+        update({label:'正在连接服务器'})
+      }
+      await api.post(url,form,{signal:controller.signal,timeout:3600000,
+        onUploadProgress:({loaded,total,rate})=>{
+          if (!controllers.has(id)) return
+          if (total && loaded>=total) {
+            update({label:'已传输，正在保存文件和关联信息',fraction:1})
+          } else {
+            update({label:'正在上传',fraction:total?loaded/total:undefined,speed:rate,
+              remaining:total && rate?(total-loaded)/rate:undefined})
+          }
+        }})
+      if (!active()) return
+      for(const key of keys) void queryClient.invalidateQueries({queryKey:[key]})
+      Toast.success(name+' 已上传')
+      remove(id)
+    } catch(e) {
+      if (active()) {
+        update({label:'上传未完成'},e instanceof Error?e.message:'请检查网络和资料列表')
+        Toast.error(name+' 上传未完成，请查看上传任务')
+      }
+    } finally {
+      controllers.delete(id)
+      if (!controllers.size) window.removeEventListener('beforeunload',guardLeave)
+      if (!active()) remove(id)
     }
-    set({label:'正在上传',fraction:total ? loaded/total : undefined,
-      speed:rate,remaining:total && rate ? (total-loaded)/rate : undefined})
-  }
-  return {
-    stage,
-    prepare:(label:string)=>set({label}),
-    config:{onUploadProgress,timeout:3600000},
-  }
+  })
+  pump()
+}
+
+export function UploadDock() {
+  const tasks = useTasks(s=>s.tasks)
+  const [collapsed,collapse] = useState(false)
+  const failed = tasks.filter(t=>t.failure).length
+  if (!tasks.length) return null
+  return <aside className="crm-upload-dock" aria-label="上传任务">
+    <button type="button" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
+      <strong>上传任务 · {tasks.length-failed} 个进行中{failed>0 && ' · '+failed+' 个未完成'}</strong>
+      <span>{collapsed?'展开':'收起'}</span>
+    </button>
+    {!collapsed && <section>{tasks.map(task=><div key={task.id}>
+      <div title={task.name}>{task.name}</div>
+      {task.failure ? <div role="alert">{task.failure}，请先核对资料列表，避免重复上传。
+        <button type="button" onClick={()=>remove(task.id)}>关闭</button></div>
+        : <UploadProgress stage={task.stage} size={task.size}/>}
+    </div>)}</section>}
+  </aside>
 }
 
 export function UploadProgress({stage,size}:{stage:Stage;size:number}) {

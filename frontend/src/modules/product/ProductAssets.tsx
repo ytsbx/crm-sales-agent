@@ -1,6 +1,6 @@
-import { UploadProgress, useUploadProgress } from '../../shared/components/UploadProgress'
+import { uploadInBackground } from '../../shared/components/UploadProgress'
 import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Button, Checkbox, Input, Modal, Pagination, Select, Toast } from '@douyinfe/semi-ui'
 import { IconDownload, IconSearch, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import { Link } from 'react-router-dom'
@@ -79,47 +79,37 @@ function UploadVideo({limit,close,done,productId}:{limit:number;close:()=>void;d
   const [term,setTerm] = useState('')
   const [chosen,choose] = useState<Sku[]>([])
   const [kind,setKind] = useState(kinds[0].value)
-  const progress = useUploadProgress()
   const [file,pick] = useState<File>()
-  const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   useEffect(() => { const t=setTimeout(()=>setTerm(keyword.trim()),250); return ()=>clearTimeout(t) },[keyword])
   const query = useQuery({queryKey:['asset-skus',term,productId],queryFn:()=>listSkus({keyword:term,product_id:productId,page_size:50})})
   const options = new Map([...chosen,...(query.data?.items ?? [])].filter(s=>s.crm_code && s.sku_code).map(s=>[s.id,s]))
-  async function save() {
-    if (!file || busy || !chosen.length) return
+  function save() {
+    if (!file || !chosen.length) return
     if (file.size>limit*1048576) { setError('视频超过 '+limit+' MB');return }
-    progress.prepare('正在生成视频封面')
-    setBusy(true);setError('')
-    try {
-      const form = new FormData()
-      form.append('file',file)
-      form.append('kind',kind)
-      chosen.forEach(s=>form.append('sku_ids',String(s.id)))
-      const cover = await makeCover(file)
-      if (cover) form.append('cover',cover,'cover.jpg')
-      progress.prepare('正在连接服务器')
-      await api.post(base,form,progress.config)
-      Toast.success('视频已上传并关联 '+chosen.length+' 个规格')
-      done()
-    } catch(e) { setError(errorText(e)); setBusy(false) }
+    const form = new FormData()
+    form.append('file',file)
+    form.append('kind',kind)
+    chosen.forEach(s=>form.append('sku_ids',String(s.id)))
+    uploadInBackground(file,base,form,['product-assets','business-files','sku-images'],chosen.map(s=>s.crm_code).join('、'),makeCover)
+    done()
   }
-  return <Modal visible title="上传产品视频" maskClosable={false} onCancel={()=>{if(!busy) close()}}
-    okText="上传并关联" onOk={()=>void save()} confirmLoading={busy} okButtonProps={{disabled:!file || !chosen.length}}>
+  return <Modal visible title="上传产品视频" maskClosable={false} onCancel={close}
+    okText="上传并关联" onOk={save} okButtonProps={{disabled:!file || !chosen.length}}>
     <div className="pa-form">
       <label className="pa-drop"><IconUpload size="large"/><b>{file?.name || '选择视频文件'}</b>
         <span>{file ? mb(file.size) : 'MP4、MOV、WebM · 最大 '+limit+' MB'}</span>
-        <input type="file" disabled={busy} accept=".mp4,.webm,.mov" onChange={e=>{const f=e.target.files?.[0]; const large=!!f && f.size>limit*1048576; pick(large?undefined:f); setError(large?'视频超过 '+limit+' MB':''); e.target.value=''}}/>
+        <input type="file" accept=".mp4,.webm,.mov" onChange={e=>{const f=e.target.files?.[0]; const large=!!f && f.size>limit*1048576; pick(large?undefined:f); setError(large?'视频超过 '+limit+' MB':''); e.target.value=''}}/>
       </label>
       <b>关联商品（可多选）</b>
-      <Select multiple filter remote disabled={busy} loading={query.isFetching} onSearch={search}
+      <Select multiple filter remote loading={query.isFetching} onSearch={search}
         value={chosen.map(s=>s.id)} placeholder="搜索商品编码或名称" emptyContent={query.isError?'加载失败':'未找到可用商品，请换个关键词'}
         optionList={Array.from(options.values(),s=>({value:s.id,label:s.crm_code+' · '+s.name}))}
         onChange={v=>choose((v as number[]).map(i=>options.get(i)!))}/>
       <b>视频类型</b>
-      <Select disabled={busy} value={kind} optionList={kinds} onChange={v=>setKind(String(v))}/>
+      <Select value={kind} optionList={kinds} onChange={v=>setKind(String(v))}/>
       <div className="pa-note">{chosen.length ? '以首选商品 '+chosen[0].crm_code+' 命名，自动附加商品名称、视频类型和唯一编号。':'同一视频可关联多个规格，只保存一份。'}</div>
-      {busy && file && <UploadProgress stage={progress.stage} size={file.size}/>}
+      <small>上传时可切换页面，请勿刷新或关闭浏览器标签页。</small>
       {error && <div role="alert">{error}</div>}
     </div>
   </Modal>
@@ -127,7 +117,6 @@ function UploadVideo({limit,close,done,productId}:{limit:number;close:()=>void;d
 
 export default function ProductAssets({productId,categories}:{productId?:number;categories?:{value:string;label:string}[]}) {
   const {can} = usePermissions()
-  const cache = useQueryClient()
   const [keyword,search] = useState('')
   const [term,setTerm] = useState('')
   const [category,filter] = useState('')
@@ -182,7 +171,6 @@ export default function ProductAssets({productId,categories}:{productId?:number;
       footer={<Button loading={busy} onClick={()=>void download(playing)}>下载视频</Button>}><Player key={playing.id} item={playing}/></Modal>}
     {upload && <UploadVideo limit={q.data?.limit??200} productId={productId} close={()=>show(false)} done={()=>{
       show(false);reset();search('');filter('');setKind('')
-      for(const key of ['product-assets','business-files','sku-images']) void cache.invalidateQueries({queryKey:[key]})
     }}/>}
   </section>
 }

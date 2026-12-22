@@ -2,3 +2,12 @@
 .crm-transfer > div {display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
 .crm-transfer strong,.crm-transfer b {font-size:13px;color:var(--semi-color-primary)}
 .crm-transfer progress {display:block;width:100%;height:7px;margin:10px 0;accent-color:var(--semi-color-primary);border:0;border-radius:6px;overflow:hidden}
+.crm-upload-dock{position:fixed;right:20px;bottom:20px;z-index:990;width:min(345px,calc(100vw - 40px));box-shadow:0 6px 30px #13325b26;background:var(--semi-color-bg-2);color:var(--semi-color-text-0);border:1px solid var(--semi-color-border);border-radius:12px;overflow:hidden;font-size:13px}
+.crm-upload-dock button{cursor:pointer;background:none;color:var(--semi-color-primary);border:0}
+.crm-upload-dock>button{display:flex;justify-content:space-between;width:100%;align-items:center;padding:14px 16px}
+.crm-upload-dock strong{color:var(--semi-color-text-0)}
+.crm-upload-dock section{max-height:45vh;overflow:auto}
+.crm-upload-dock section>div{padding:10px 14px 14px;border-top:1px solid var(--semi-color-border)}
+.crm-upload-dock [title]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:8px}
+.crm-upload-dock [role=alert]{color:var(--semi-color-danger);overflow-wrap:anywhere}
+@media(min-width:900px){body:has(.semi-sidesheet) .crm-upload-dock{left:20px;right:auto;z-index:1100}}

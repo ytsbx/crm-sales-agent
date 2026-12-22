@@ -383,7 +383,8 @@ export default function ProductDetailPage() {
 
       {!skuQuery.isLoading && (
         <SectionCard>
-          <ProductMaterials key={`${product.id}:${cardSku?.id ?? 'all'}`} product={product.id} sku={cardSku?.id} />
+          <ProductMaterials key={`${product.id}:${cardSku?.id ?? 'all'}`} product={product.id} sku={cardSku?.id}
+            skuLabel={cardSku ? skuCodeLabel(cardSku) : undefined} styleLabel={product.jst_style_code || product.name} />
         </SectionCard>
       )}
 

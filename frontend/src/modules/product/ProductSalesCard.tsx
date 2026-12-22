@@ -426,7 +426,7 @@ export default function ProductSalesCard({
           <Radio value="fields">产品资料</Radio>
           <Radio value="materials">相关资料</Radio>
         </RadioGroup>}
-        {editing && materialsTab && canLink && <ProductMaterialEditor key={skuId ?? product.id} product={product.id} sku={skuId} />}
+        {editing && materialsTab && canLink && <ProductMaterialEditor key={skuId ?? product.id} product={product.id} sku={skuId} skuLabel={sku ? skuCodeLabel(sku) : undefined} styleLabel={product.jst_style_code || product.name} />}
         {canEditFields && !materialsTab && <div className="product-sales-edit-form">
           <label>
             <span>归属部门</span>

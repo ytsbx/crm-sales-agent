@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ConfigProvider, Toast } from '@douyinfe/semi-ui'
 import zh_CN from '@douyinfe/semi-ui/lib/es/locale/source/zh_CN'
+import { UploadDock } from './shared/components/UploadProgress'
 import { RouterProvider } from 'react-router-dom'
 
 // React 19 需要先引入 Semi 适配器，再使用任何 Semi 组件
@@ -100,6 +101,7 @@ void (publicPage ? Promise.resolve() : consumeOaTicket()).finally(() => {
       <QueryClientProvider client={queryClient}>
         <ConfigProvider locale={zh_CN}>
           <RouterProvider router={router} />
+          {!publicPage && <UploadDock/>}
         </ConfigProvider>
       </QueryClientProvider>
     </StrictMode>,
