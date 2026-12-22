@@ -1,3 +1,4 @@
+import ProductAssets from './ProductAssets'
 import ProductPhotoUpload, { usePhotoAccess } from './ProductPhotoUpload'
 import ProductSourceTip from './ProductSourceTip'
 import { api } from '../../shared/api/client'
@@ -48,12 +49,12 @@ export default function ProductListPage() {
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const tabParam = searchParams.get('tab')
-  const activeTab = tabParam === 'products'
+  const activeTab = tabParam === 'assets' && can('file:view') ? 'assets' : tabParam === 'products'
     ? 'products'
     : 'sku-overview'
   const changeTab = (key: string) => {
     const next = new URLSearchParams(searchParams)
-    if (key === 'products') next.set('tab', 'products')
+    if (key === 'products' || key === 'assets') next.set('tab', key)
     else next.delete('tab')
     setSearchParams(next, { replace: true })
   }
@@ -464,6 +465,9 @@ export default function ProductListPage() {
         />
       </SectionCard>
         </Tabs.TabPane>
+        {can('file:view') && <Tabs.TabPane tab="数字资产" itemKey="assets">
+          {activeTab === 'assets' && <ProductAssets categories={categoryOptions(productCategoryQuery.data)}/>}
+        </Tabs.TabPane>}
       </Tabs>
 
       {photoProduct && (

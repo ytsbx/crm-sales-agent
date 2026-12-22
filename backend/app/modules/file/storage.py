@@ -232,8 +232,22 @@ async def save_bytes(data: bytes, suffix: str = ".pdf") -> tuple[str, int, str]:
     return object_key, len(data), hashlib.sha256(data).hexdigest()
 
 
+def save_video_cover(object_key: str, data: bytes) -> None:
+    """和视频使用同一挂载校验，断挂时不得写入本地目录。"""
+    if not object_key.startswith(NAS_PREFIX):
+        raise _nas_error()
+    with _nas_directory(False) as (root, fd):
+        target = _pinned_root(fd) / (object_key[len(NAS_PREFIX):] + ".cover.jpg")
+        if not target.resolve().is_relative_to(root):
+            raise _nas_error()
+        with target.open("xb") as f:
+            f.write(data)
+
+
 def delete_object(object_key: str) -> None:
     absolute_path(object_key).unlink(missing_ok=True)
+    if object_key.startswith(NAS_PREFIX):
+        absolute_path(object_key + ".cover.jpg").unlink(missing_ok=True)
 
 
 def copy_to(source_key: str, target_path: Path) -> None:

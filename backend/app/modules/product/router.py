@@ -52,7 +52,10 @@ from app.modules.product.schema import (
 from app.modules.recycle import service as recycle_svc
 from app.modules.settings.service import ensure_dictionary_value
 
+from .assets import router as asset_router
+
 router = APIRouter(tags=["Product"])
+router.include_router(asset_router)
 
 
 @router.get('/product-sync/jst')

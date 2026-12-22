@@ -235,8 +235,8 @@ export const api = {
    * 服务端特意把「（依据历史数据生成的副本）」写进了文件名，前端却固定用
    * `${doc_no}.pdf` 覆盖掉 —— 用户下载完根本看不出这是副本。
    */
-  download: async (url: string, filename?: string) => {
-    const response = await http.get(url, { responseType: 'blob' })
+  download: async (url: string, filename?: string, timeout = 30000) => {
+    const response = await http.get(url, { responseType: 'blob', timeout })
     const name =
       filename ??
       filenameFromDisposition(response.headers['content-disposition']) ??
@@ -255,8 +255,8 @@ export const api = {
    * 注意：这类接口返回的是裸二进制，**不是** {code,message,data} 信封，
    * 所以不能走 unwrap；错误体仍是 JSON 信封，由响应拦截器统一抛 ApiError。
    */
-  blob: async (url: string): Promise<{ blob: Blob; mime: string }> => {
-    const response = await http.get(url, { responseType: 'blob' })
+  blob: async (url: string, timeout = 30000): Promise<{ blob: Blob; mime: string }> => {
+    const response = await http.get(url, { responseType: 'blob', timeout })
     // axios 的 header 类型是 string | number | boolean | string[] | AxiosHeaders，先归一成字符串
     const mime = String(response.headers['content-type'] ?? 'application/octet-stream')
     return { blob: new Blob([response.data], { type: mime }), mime }
@@ -267,8 +267,8 @@ export const api = {
    * X-Backfilled 这类头带"还有几处红字""顺手补了几项档案"，
    * 前端要读它给提示。返回值以前是 void，加返回值不影响老调用方。
    */
-  downloadPost: async (url: string, body: unknown, filename: string) => {
-    const response = await http.post(url, body, { responseType: 'blob' })
+  downloadPost: async (url: string, body: unknown, filename: string, timeout = 30000) => {
+    const response = await http.post(url, body, { responseType: 'blob', timeout })
     const blobUrl = window.URL.createObjectURL(new Blob([response.data]))
     const link = document.createElement('a')
     link.href = blobUrl

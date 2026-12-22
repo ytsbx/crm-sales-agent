@@ -1,3 +1,4 @@
+import ProductAssets from './ProductAssets'
 import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhotoUpload'
 import ProductSourceTip from './ProductSourceTip'
 import { skuCodeLabel } from './skuCodeLabel'
@@ -70,7 +71,7 @@ export default function ProductDetailPage() {
   )
   const bundleCode = targetSku?.jst_bundle_code ? targetSku.sku_code : undefined
   const defaultTab = bundleId || bundleCode || (skuQuery.data?.length && skuQuery.data.every(sku => sku.jst_bundle_code)) ? 'bundles' : 'card'
-  const activeTab = requestedTab === 'card' || requestedTab === 'skus' || requestedTab === 'bundles'
+  const activeTab = (requestedTab === 'assets' && can('file:view')) || requestedTab === 'card' || requestedTab === 'skus' || requestedTab === 'bundles'
     ? requestedTab : defaultTab
   useEffect(() => {
     if (!bundleCode || activeTab !== 'bundles') return
@@ -367,7 +368,10 @@ export default function ProductDetailPage() {
       <Tabs.TabPane tab="组合套装" itemKey="bundles">
         <ProductBundlesPanel productId={productId} bundleId={bundleId} onImages={setImageSku} />
       </Tabs.TabPane>
-      </Tabs>
+      {can('file:view') && <Tabs.TabPane tab="数字资产" itemKey="assets">
+        {activeTab === 'assets' && <ProductAssets key={productId} productId={productId}/>}
+      </Tabs.TabPane>}
+    </Tabs>
 
       {Boolean(filesQuery.data?.length) && (
         <SectionCard key={productId} title="资料附件">

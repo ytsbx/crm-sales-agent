@@ -1,0 +1,25 @@
+.pa-panel{background:var(--semi-color-bg-0);border:1px solid var(--semi-color-border);padding:20px;border-radius:12px;margin:12px 0}
+.pa-bar,.pa-info,.pa-summary,.pa-title,.pa-tags{display:flex;align-items:center;gap:12px}
+.pa-bar,.pa-tags,.pa-summary{flex-wrap:wrap}
+.pa-bar .semi-select{min-width:150px}
+.pa-summary{min-height:48px;font-size:13px;color:var(--semi-color-text-2)}
+.pa-empty,.pa-drop{display:grid;place-items:center;align-content:center;gap:12px;color:var(--semi-color-text-2);min-height:240px}
+.pa-grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));margin-bottom:18px}
+.pa-grid article{border:1px solid var(--semi-color-border);border-radius:10px;overflow:hidden;min-width:0}
+.pa-cover,.pa-title button{border:0;cursor:pointer;background:none;padding:0}
+.pa-cover{width:100%;aspect-ratio:16/9;position:relative;background:linear-gradient(125deg,#15263e,#385375);color:white;display:grid;place-items:center}
+.pa-cover img{width:100%;height:100%;object-fit:contain;position:absolute}
+.pa-cover small,.pa-play{position:absolute;background:#091831a8;color:white}
+.pa-cover small{left:10px;bottom:10px;padding:4px 8px;border-radius:5px}
+.pa-play{border-radius:50%;width:42px;line-height:42px;text-align:center}
+.pa-cover:hover .pa-play{background:#245ae5}
+.pa-copy{padding:14px 14px 8px}
+.pa-title button{font-size:14px;font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--semi-color-text-0)}
+.pa-tags{gap:6px;margin:10px 0;max-height:78px;overflow:auto}
+.pa-tags a{font-size:12px;background:var(--semi-color-primary-light-default);border-radius:4px;padding:3px 6px;overflow-wrap:anywhere}
+.pa-info,.pa-note{font-size:12px;color:var(--semi-color-text-2);justify-content:space-between;line-height:1.6}
+.pa-form{display:grid;gap:12px;padding:8px 0;grid-template-columns:minmax(0,1fr)}
+.pa-drop{cursor:pointer;position:relative;min-height:136px;background:var(--semi-color-primary-light-default);border:1px dashed var(--semi-color-primary-light-active);border-radius:10px;overflow-wrap:anywhere;text-align:center}
+.pa-drop:focus-within{outline:2px solid var(--semi-color-primary)}
+.pa-drop input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.pa-form [role=alert]{color:var(--semi-color-danger)}
