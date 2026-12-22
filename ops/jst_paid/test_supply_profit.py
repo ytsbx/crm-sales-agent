@@ -73,6 +73,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('ON CONFLICT',str(s.scalar.call_args.args[0]))
             self.assertEqual(await sp.save(s,{'123':(2,'shop','YT01',date.today())},[example()],datetime.now(UTC)),0)
 
+    async def test_only_saved_replacements_queue_roots(self):
+        from app.main import app
+        s = AsyncMock()
+        ids = {"123": (1, "shop", "YT00", date(2026,11,1), "ordered")}
+        rows = [dict(example(), type="补发订单,供销Plus")]
+        with patch.object(sp, "targets", AsyncMock(return_value=ids)):
+            s.scalar.side_effect = [None, 5]
+            self.assertEqual(await sp.save(s, ids, rows, datetime.now(UTC)), 0)
+            s.execute.assert_not_awaited()
+            self.assertEqual(await sp.save(s, ids, rows, datetime.now(UTC)), 1)
+            self.assertEqual(s.execute.await_args.args[1], {"ids":[123]})
+
     def test_invalid_report_does_not_discard_valid_siblings(self):
         expected = {str(k): (k, 'shop', f'YT{k}', date(2026, 11, 1)) for k in (123, 124)}
         rows = [dict(example(), oid='124', salesCost=None), dict(example(), expenses=None)]

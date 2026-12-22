@@ -138,6 +138,26 @@ def validated_reports(rows, expected, current):
     return valid, rejected
 
 
+async def queue_replacement_roots(session, ids):
+    """随凭证一同提交，沿直接父单追到已有分销原单。UNION 避免环路和重复。"""
+    if not ids:
+        return
+    from sqlalchemy import text
+    await session.execute(text("""
+        WITH RECURSIVE chain(oid, parent) AS (
+            SELECT order_id, q_service_parent_id FROM jst_orders
+            WHERE order_id = ANY(CAST(:ids AS bigint[])) AND q_service_parent_id IS NOT NULL
+            UNION
+            SELECT o.order_id, o.q_service_parent_id
+            FROM chain c JOIN jst_orders o ON o.order_id =
+                CASE WHEN c.parent ~ '^[1-9][0-9]{0,17}$' THEN c.parent::bigint END
+        )
+        INSERT INTO drp_recalc(oid)
+        SELECT c.oid FROM chain c JOIN drp_fact f ON f.root=c.oid
+        WHERE c.parent IS NULL
+    """), {"ids": ids})
+
+
 async def save(session, expected, rows, captured, *, rejected=None):
     from app.modules.integration.model import ExternalRecord
     from app.modules.erp.collection import record_digest
@@ -149,6 +169,7 @@ async def save(session, expected, rows, captured, *, rejected=None):
     elif invalid:
         raise ValueError('订单利润凭证未通过校验')
     saved = 0
+    replacements = []
     for oid, checked in valid.items():
         io, shop, _, day, *source = expected[oid]
         payload = dict(checked, outbound=str(io))
@@ -162,7 +183,11 @@ async def save(session, expected, rows, captured, *, rejected=None):
             set_=dict(payload=payload,raw_digest=digest,last_seen_at=captured,
                       collected_count=ExternalRecord.collected_count+1),
             where=ExternalRecord.last_seen_at<captured).returning(ExternalRecord.id)
-        saved += (await session.scalar(stmt)) is not None
+        if await session.scalar(stmt) is not None:
+            saved += 1
+            if source:
+                replacements.append(int(oid))
+    await queue_replacement_roots(session, replacements)
     return saved
 
 
