@@ -71,3 +71,37 @@ test('diagnostics expose the failure category without query content', () => {
   assert.equal(failureLabel(new Error('report identity')), '聚胜算报表结构未通过核验')
   assert.equal(failureLabel(new Error('private')), '聚胜算批次查询失败')
 })
+
+test('query waits for the requested report before accepting an empty table', async () => {
+  const {query,URL_LIST} = require('./supply_profit.cjs')
+  const data = JSON.parse(batch('1'))
+  const field = value => ({
+    click:async()=>{}, fill:async v=>{value=v}, press:async()=>{},
+    inputValue:async()=>value, isVisible:async()=>false
+  })
+  const tracks = field('')
+  let responded = false
+  let submit
+  const page = {
+    goto:async()=>{}, waitForTimeout:async()=>{}, keyboard:{press:async()=>{}},
+    getByPlaceholder:ph=>({first:()=>field(ph==='开始日期' ? data.start : data.end)}),
+    getByText:()=>({first:()=>field('')}),
+    locator:id=>id==='#lIds'?tracks:field(''),
+    waitForResponse:match=>new Promise(resolve=>{
+      submit = status=>{
+        const response = {url:()=>URL_LIST,request:()=>({method:()=>'POST'}),
+          status:()=>status,json:async()=>({code:0,page:{count:0},data:{dataList:[]}})}
+        assert.ok(match(response))
+        responded=true
+        resolve(response)
+      }
+    }),
+    getByRole:()=>({first:()=>({click:async()=>{submit(page.status)}})}),
+    waitForFunction:async()=>{throw Error('initial DOM was read')}
+  }
+  page.status=200
+  assert.deepEqual(await query(page,data),[])
+  assert.ok(responded)
+  page.status=429
+  await assert.rejects(query(page,data),/session paused/)
+})

@@ -106,7 +106,9 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             net, first, refunds = await _board_amounts(session, ships)
         else:
             net, first, refunds = await grouped_amounts(session, batches.values())
-        costs, fees, _ = await shipment_costs(session, ships)
+        costs, fees, personal = await shipment_costs(session, ships)
+        from app.modules.analytics.manual_cost import adjust_costs
+        adjustments = await adjust_costs(session, ships, costs, net, refunds, personal)
         unverified = set()
         codes = await fee_codes(session)
         zero_sales = [s for s in ships if has_zero_cost_sale(s, codes)]
@@ -145,6 +147,8 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
                 date=to_business(rows[0].io_date).date().isoformat(),
                 net=None if sales is None else str(sales), gross=None if gross is None else str(gross),
                 refund=str(sum(refunds.get(s.id, Decimal(0)) for s in rows))))
+            if len(rows) == 1 and rows[0].id in adjustments:
+                group['orders'][-1]['cost_adjustment'] = adjustments[rows[0].id]
             group['orders'][-1]['product_gross'] = None if product_gross is None else str(product_gross)
             if 'missing_cost' in group:
                 group['orders'][-1]['freight'] = None if None in freight else str(sum(freight))

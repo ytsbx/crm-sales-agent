@@ -216,3 +216,19 @@ test('transport, single order or unknown response still pauses if web fails', as
     await assert.rejects(run(batch),/timeout/)
   }
 })
+
+test('render timeout after a scoped response splits partial results and stops on rate limit', async () => {
+  for (const status of [200,429]) {
+    const read = makeReader(async page => {
+      const payload = request()
+      Object.assign(payload.data.condition, require('./profit_api.cjs').filters(next))
+      page.emit('response',{url:()=>URL_LIST,status:()=>status,
+        request:()=>({method:()=>'POST',postDataJSON:()=>payload}),
+        json:async()=>fixture({...next,orders:next.orders.slice(0,1)})})
+      throw Object.assign(Error('timeout'),{name:'TimeoutError'})
+    })
+    const page = Object.assign(new EventEmitter(),{context:()=>({})})
+    if (status === 429) await assert.rejects(read(page,next),/session paused/)
+    else assert.deepEqual(await read(page,next),[])
+  }
+})

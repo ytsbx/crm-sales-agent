@@ -494,6 +494,7 @@ async def list_jst_orders(
     }
     if groups:
         await calculate_groups(session, groups, visible_ids, include_cancelled)
+    adjustments = {item["id"]: item.get("cost_adjustment") for group in groups.values() for item in group["orders"]}
     margins = {item["id"]: item["product_gross"] for group in groups.values() for item in group["orders"]}
     exports = await exported_supply_totals(session, export_ids)
     for row in rows:
@@ -541,7 +542,7 @@ async def list_jst_orders(
         salesperson = await session.get(User, next(iter(salespeople))) if len(salespeople) == 1 else None
         row.update(
             payment_status=payment_statuses.get(order_id),
-            product_gross=margins.get(order_id),
+            product_gross=margins.get(order_id), cost_adjustment=adjustments.get(order_id),
             quote_refs=quote_refs.get(order_id, []),
             crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
             confirmed_goods=[{"sku": sku, "name": name, "quantity": format(quantity.normalize(), "f")}

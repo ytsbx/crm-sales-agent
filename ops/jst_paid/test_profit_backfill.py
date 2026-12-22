@@ -220,3 +220,22 @@ class RecoveryTest(IsolatedAsyncioTestCase):
         self.assertEqual(written, 2)
         self.assertFalse(queue)
         self.assertNotIn('private', log)
+
+class FailureAuditTest(IsolatedAsyncioTestCase):
+    async def test_rejected_session_stops(self):
+        browser = Mock(stdout=AsyncMock(), wait=AsyncMock(return_value=77))
+        browser.stdin.drain = AsyncMock()
+        browser.stdout.readline.return_value = b''
+        with patch.object(job, 'check_capacity'), self.assertRaises(job.SessionPaused):
+            await job.read(browser, {})
+
+    def test_private_failure_list(self):
+        from tempfile import TemporaryDirectory
+        import json
+        with TemporaryDirectory() as folder:
+            counts = job.AuditCounts(folder)
+            with patch.object(job.pc, 'live_report', side_effect=[ValueError('private'), ValueError('实发数量不一致')]):
+                job.partition('供销', {'1': 1, '2': 2}, [{'oid':'1'}, {'oid':'2'}], counts)
+            self.assertEqual(counts.path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(list(map(json.loads, counts.path.read_text().splitlines())),
+                             [{'ids':[1], 'reason':'报表校验失败'}, {'ids':[2], 'reason':'实发数量不一致'}])

@@ -25,6 +25,7 @@ interface JstOrder {
   shop: string | null
   ordered_at: string | null
   product_gross: string | null
+  cost_adjustment?: {original:string; adjustment:string; adjusted:string} | null
   quote_refs?: { quote_id: number; quote_no: string; version_id: number }[]
   payment_status?: string | null
   has_order_snapshot: boolean
@@ -258,7 +259,9 @@ export default function JstOrdersPage() {
               width: 104, render: (_: unknown, row: JstOrder) =>
                 CANCELLED_STATUS[row.status ?? ''] ? '—' : row.product_gross == null
                   ? <span className="jst-orders-muted">{row.unsupported_currency ? '仅支持人民币' : '净额或成本待核'}</span>
-                  : orderMoney(row.product_gross, row.unsupported_currency) },
+                  : <>{orderMoney(row.product_gross, row.unsupported_currency)}
+                    {row.cost_adjustment && <div><HelpTip forLabel="成本已调整"
+                      text={`聚胜算原始成本 ¥${row.cost_adjustment.original}，手动调整 ¥${row.cost_adjustment.adjustment}，调整后成本 ¥${row.cost_adjustment.adjusted}`} /> 成本已调整</div>}</> },
             ...(can('payment:view') ? [{
               title: '回款', width: 92, render: (_: unknown, row: JstOrder) =>
                 CANCELLED_STATUS[row.status ?? ''] ? '已取消' : row.payment_status

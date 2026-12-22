@@ -108,6 +108,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         session, ships, service_estimates=service_estimates, billed_main=billed_main,
         differences=differences if customer_id is None else None,
     )
+    from .manual_cost import adjust_costs
+    await adjust_costs(session, ships, costs, net, refunds, personal)
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。

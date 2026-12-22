@@ -790,3 +790,42 @@ class CostGapsTest(IsolatedAsyncioTestCase):
                 self.assertEqual(result['matchedOrders'], 25)
                 self.assertEqual(result['reasons'], {'核查暂停，待重查': 26})
                 self.assertNotIn('private-command', str(result))
+
+
+class DiagnosticTest(IsolatedAsyncioTestCase):
+    async def test_splits_count_each_order_once_and_keep_other_channels_out(self):
+        from app.main import app
+        from profit_compare import split_case_counts
+        session = AsyncMock()
+        returned = dict(type='拒收退货', status='WaitConfirm')
+        replaced = dict(type='补发', status='Confirmed')
+        session.execute.return_value = [('1', returned), ('1', returned), ('1', replaced),
+                                        ('2', replaced), ('3', returned), ('5', None)]
+        channels = dict.fromkeys('123456', '供销')
+        channels['6'] = '线下'
+        skipped = dict.fromkeys('123456', '拆合单缺独立收款或唯一出库凭证')
+        self.assertEqual(await split_case_counts(session, channels, skipped),
+                         {'退货待确认且有已确认补发': 1, '已确认补发': 1, '退货待确认': 1,
+                          '需核对收款、运单或母子单': 1, '其他售后记录': 1})
+
+    def test_missing_detail_is_not_quantity_conflict(self):
+        from profit_compare import live_report
+        for items, name in [([], '缺出库商品明细'), ([{}], '缺有效实发数量'),
+                            ([dict(qty=2)], '实发数量不一致')]:
+            ship = SimpleNamespace(raw={'items':items})
+            with self.assertRaisesRegex(ValueError, name):
+                live_report(dict(example(), shippedQty='1'), (ship, '供销', '', None), False)
+
+    def test_source_cost_gap_is_not_a_refund(self):
+        from profit_compare import compare_group, summary
+        sale = dict(example(), shippedCost='41000', returnedCost='0', salesCost='38000',
+                    netSales='38000', refund='0', gross='0')
+        def group(item):
+            return dict(channel='线下', **compare_group([item], D(38000), D(41000), D(0)))
+        row = group(sale)
+        unknown = group(dict(sale, returnedCost=None))
+        self.assertEqual(row['evidence'][0]['costDelta'], '3000')
+        self.assertIsNone(unknown['evidence'][0]['costDelta'])
+        self.assertEqual(row['crm']['gross'], D(-3000))
+        self.assertEqual(row['report']['refund'], '0')
+        self.assertEqual(summary([row, unknown], {})['reportCostGapGroups'], 1)

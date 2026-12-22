@@ -56,6 +56,6 @@ if (require.main === module) {
   run(process.stdin, process.stdout).catch(error => {
     process.stdin.destroy()
     console.error(failureLabel(error))
-    process.exitCode = 1
+    process.exitCode = error?.message === 'session paused' ? 77 : 1
   })
 }

@@ -26,6 +26,10 @@ function readEvidence() {
     returnedQty:'发货后退款/退回数量', returnedCost:'发货后退款/退回成本', postRefund:'发货后退款/退款金额',
     preRefund:'发货前退款/退款金额', packaging:'订单费用/包材费(自动匹配)',
     estimatedFreight:'订单费用/快递费(自动匹配)', billExpense:'订单费用/账单费用(自动匹配)',
+    manualCost:'订单利润/其中:手动调整成本',
+    otherCost:'订单利润/其中:其他调整成本',
+    goodsCost:'订单数据/商品成本',
+    classifiedCost:'订单销售数据(其中分类单)/分类单销售成本(扣退)',
     manualExpense:'订单费用/人工维护'
   }
   return Array.from(body.rows, row => {
@@ -67,10 +71,23 @@ function reportState() {
   return false
 }
 
+const URL_LIST = 'https://pf.erp321.com/WebApi/PF/OrderSku/GetOrderSkuList?uvalue=pfcweb_profit-report.order-profit'
+
 async function query(page, batch) {
+  let stage = '打开报表'
+  try {
+    return await queryPage(page,batch, value => { stage = value })
+  } catch (error) {
+    if (error.name === 'TimeoutError') console.error('聚胜算超时阶段',stage)
+    throw error
+  }
+}
+
+async function queryPage(page, batch, phase) {
   validate(batch)
   const {start,end,orders} = batch
-  await page.goto('https://ss.erp321.com/profit-report/order-profit',{waitUntil:'domcontentloaded'})
+  await page.goto('https://ss.erp321.com/profit-report/order-profit',{waitUntil:'domcontentloaded',timeout:20000})
+  phase('日期')
   const dates = [['开始日期',start],['结束日期',end]]
   for (const [ph,v] of dates) {
     const field = page.getByPlaceholder(ph).first()
@@ -79,6 +96,7 @@ async function query(page, batch) {
     await field.press('Enter')
     await page.waitForTimeout(350)
   }
+  phase('运单筛选')
   await page.getByText('高级筛选',{exact:true}).first().click()
   const tracks = orders.map(o=>o.tracking).join(',')
   const input = page.locator('#lIds')
@@ -90,7 +108,19 @@ async function query(page, batch) {
     if (await page.getByPlaceholder(ph).first().inputValue() !== v) throw Error('dates')
   }
   if (await input.inputValue() !== tracks || await page.locator('#idType').inputValue()) throw Error('filter')
-  await page.getByRole('button',{name:/^查\s*询$/}).first().click()
+  phase('提交及响应')
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === URL_LIST && r.request().method() === 'POST',{timeout:30000}),
+    page.getByRole('button',{name:/^查\s*询$/}).first().click()
+  ])
+  const status = response.status()
+  if ([401,403,429].includes(status) || (status >= 300 && status < 400)) throw Error('session paused')
+  if (status !== 200) throw Error('report unavailable')
+  const result = await response.json()
+  if (result?.code !== 0) throw Error('session paused')
+  if (result.page?.count === 0 && Array.isArray(result.data?.dataList) && !result.data.dataList.length)
+    return []
+  phase('表格渲染')
   const state = await page.waitForFunction(reportState,null,{timeout:35000})
   if (await state.jsonValue() === 'empty') return []
   const rows = await page.evaluate(readEvidence)
@@ -99,7 +129,7 @@ async function query(page, batch) {
   return matched(orders,rows)
 }
 
-module.exports = {reportState, readEvidence, validate, matched, query}
+module.exports = {URL_LIST, reportState, readEvidence, validate, matched, query}
 if (require.main === module) (async()=>{
   const batch = JSON.parse(require('node:fs').readFileSync(0,'utf8'))
   validate(batch)

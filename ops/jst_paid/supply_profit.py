@@ -15,7 +15,7 @@ CORE = ('netSales', 'salesCost', 'refund', 'gross')
 KIND = 'supply_profit_review'
 FIELDS = set("""netSales salesCost gross adjustment expenses operatingProfit freightIncome
 shippedCost shippedQty refund refundCost returnedQty returnedCost postRefund preRefund
-packaging estimatedFreight billExpense manualExpense""".split())
+packaging estimatedFreight billExpense manualExpense manualCost otherCost goodsCost classifiedCost""".split())
 
 
 def review(row, *, offline=False, cost_only=False):

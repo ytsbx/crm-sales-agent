@@ -52,6 +52,14 @@ def compare_group(rows, sales, cost, refund):
             detail['beforeRefundAndAdjustment'] = (
                 str(Decimal(row['netSales']) + Decimal(row['refund']) - Decimal(row['adjustment']))
                 if row['adjustment'] is not None else None)
+            # 报表自身差额不代表退货，不能直接拿来冲减公司成本。
+            detail['manualCost'] = row.get('manualCost')
+            costs = (row['shippedCost'], row['returnedCost'], row['salesCost'])
+            detail['costDelta'] = (None if None in costs else
+                                   str(Decimal(costs[0]) - Decimal(costs[1]) - Decimal(costs[2])))
+            detail['unexplainedAfterManual'] = (
+                str(Decimal(detail['costDelta']) + Decimal(detail['manualCost']))
+                if detail['costDelta'] is not None and detail['manualCost'] is not None else None)
             evidence.append(detail)
         report = {k: str(sum(Decimal(row[k]) for row in rows))
                   for k in CORE}
@@ -291,7 +299,11 @@ def live_report(raw, target, require_cost):
     if row['reversal']:
         raise ValueError('红冲单需与原记录合并核实')
     quantities = [number(i.get('qty')) for i in (ship.raw or {}).get('items') or []]
-    if not quantities or not all(quantities) or number(row['shippedQty']) != sum(quantities):
+    if not quantities:
+        raise ValueError('缺出库商品明细')
+    if not all(quantities) or number(row['shippedQty']) is None:
+        raise ValueError('缺有效实发数量')
+    if number(row['shippedQty']) != sum(quantities):
         raise ValueError('实发数量不一致')
     kinds = {'普通订单', '补发订单', '换货订单', '退货订单', '红冲订单'}
     expected = kinds.intersection(order_kinds(ship.order_type))
@@ -484,6 +496,8 @@ def summary(rows, skipped):
                     metric['delta'] = (metric['delta'] or Decimal(0)) + Decimal(value)
     return dict(matchedGroups=len(rows), unmatched=len(skipped),
                 statuses=Counter(r['status'] for r in rows), byChannel=by_channel,
+                reportCostGapGroups=sum(any(e.get('costDelta') is not None and Decimal(e['costDelta']) != 0
+                                            for e in r.get('evidence', [])) for r in rows),
                 withConflicts=sum(bool(r.get('conflicts')) for r in rows),
                 conflictsWithMissing=sum(bool(r.get('conflicts') and r.get('missing')) for r in rows))
 
@@ -551,6 +565,40 @@ def coverage_stats(channels, rows, skipped):
                 comparison=summary(rows, skipped))
 
 
+def split_case_reason(events):
+    # 只解释拦截原因。待确认退货不能据此认定已退款，已确认补发也不说明成本为零。
+    pending = any(status == 'WaitConfirm' and kind in ('普通退货', '拒收退货')
+                  for kind, status in events)
+    replaced = ('补发', 'Confirmed') in events
+    if pending and replaced:
+        return '退货待确认且有已确认补发'
+    if pending:
+        return '退货待确认'
+    if replaced:
+        return '已确认补发且另有售后' if len(events) > 1 else '已确认补发'
+    return '其他售后记录' if events else '需核对收款、运单或母子单'
+
+
+async def split_case_counts(session, channels, skipped):
+    from collections import defaultdict
+    from sqlalchemy import select
+    from app.modules.integration.model import ExternalRecord as E
+    from app.modules.order.jst_after_sales import SYSTEM, KIND
+
+    keys = [k for k, label in skipped.items() if channels.get(k) == '供销'
+            and label == '拆合单缺独立收款或唯一出库凭证']
+    counts = Counter()
+    for offset in range(0, len(keys), 500):
+        batch = keys[offset:offset+500]
+        cases = defaultdict(set)
+        for key, payload in await session.execute(select(E.order_key, E.payload).where(
+                E.system_type == SYSTEM, E.object_type == KIND, E.order_key.in_(batch))):
+            data = payload if isinstance(payload, dict) else {}
+            cases[key].add((str(data.get('type')), str(data.get('status'))))
+        counts.update(split_case_reason(cases[k]) for k in batch)
+    return counts
+
+
 async def coverage(session, start, end):
     channels, ambiguous = await expected_orders(session, start, end)
     skipped = {k: '多批出库或共用运单' for k in ambiguous}
@@ -577,6 +625,7 @@ async def coverage(session, start, end):
                     original_gaps['已有应付及实付，仍缺原单'] += 1
     return dict(start=start, end=end, basis='源建单日，已确认业务出库，按内部单号去重，仅查已存凭证',
                 supplyOriginalGaps=original_gaps,
+                supplySplitReview=await split_case_counts(session, channels, skipped),
                 **coverage_stats(channels, rows, skipped), unmatched=skipped)
 
 

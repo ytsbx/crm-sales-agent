@@ -1,7 +1,6 @@
 'use strict'
-const {validate, matched, query} = require('./supply_profit.cjs')
+const {validate, matched, query, URL_LIST} = require('./supply_profit.cjs')
 
-const URL_LIST = 'https://pf.erp321.com/WebApi/PF/OrderSku/GetOrderSkuList?uvalue=pfcweb_profit-report.order-profit'
 const columns = {
   oid:[903,'','内部单号'], ref:[902,'','线上单号'], type:[966,'','订单类型'],
   netSales:[99,'订单利润','销售金额(扣退)'], salesCost:[299,'订单利润','销售成本(扣退)'],
@@ -13,6 +12,10 @@ const columns = {
   returnedCost:[932,'发货后退款','退回成本'], postRefund:[935,'发货后退款','退款金额'],
   preRefund:[930,'发货前退款','退款金额'], packaging:[409,'订单费用','包材费(自动匹配)'],
   estimatedFreight:[407,'订单费用','快递费(自动匹配)'], billExpense:[412,'订单费用','账单费用(自动匹配)'],
+  manualCost:[210,'订单利润','其中:手动调整成本'],
+  otherCost:[203,'订单利润','其中:其他调整成本'],
+  goodsCost:[201,'订单数据','商品成本'],
+  classifiedCost:[207,'订单销售数据(其中分类单)','分类单销售成本(扣退)'],
   manualExpense:[415,'订单费用','人工维护']
 }
 
@@ -123,6 +126,18 @@ function makeReader(web = query, log = () => {}) {
     try {
       webRows = await web(page,batch)
     } catch (error) {
+      if (results.some(r => [401,403,429].includes(r.status()))) throw Error('session paused')
+      if (error.name === 'TimeoutError' && results.length === 1 && results[0].status() === 200 &&
+          matchesRequest(results[0].request().postDataJSON(),batch)) {
+        const body = await results[0].json()
+        if (body?.code !== 0) throw Error('session paused')
+        const list = body.data?.dataList
+        if (Array.isArray(list) && list.length === body.page?.count && list.length < batch.orders.length &&
+            batch.orders.length > 1) {
+          log('聚胜算网页响应少单，整批拆查')
+          return []
+        }
+      }
       if (splitSession && error.name === 'TimeoutError' && !results.length) {
         log('聚胜算已确认少单，网页超时，整批拆查')
         session = splitSession

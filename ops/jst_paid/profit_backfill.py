@@ -5,6 +5,8 @@ from collections import Counter, defaultdict, deque
 from datetime import UTC, date, datetime
 import fcntl
 import json
+import os
+import tempfile
 from pathlib import Path
 import time
 from zoneinfo import ZoneInfo
@@ -12,6 +14,31 @@ from zoneinfo import ZoneInfo
 import profit_compare as pc
 from supply_profit import complete_batch
 from resource_guard import check_capacity
+
+
+class SessionPaused(RuntimeError):
+    pass
+
+
+class AuditCounts(Counter):
+    def __init__(self, directory):
+        super().__init__()
+        self.directory = directory
+        self.path = None
+
+    def record(self, ids, label):
+        if self.path is None:
+            fd, name = tempfile.mkstemp(prefix='profit-failures-', suffix='.jsonl', dir=self.directory)
+            os.close(fd)
+            self.path = Path(name)
+        with self.path.open('a', encoding='utf-8') as handle:
+            handle.write(json.dumps(dict(ids=list(map(int, ids)), reason=label), ensure_ascii=False) + '\n')
+
+
+def failed(counts, ids, label, detail=None):
+    counts[label] += len(ids)
+    if isinstance(counts, AuditCounts):
+        counts.record(ids, detail or label)
 
 
 def quiet_window(now):
@@ -125,8 +152,10 @@ async def read(browser, batch):
     check_capacity(browser=True)
     browser.stdin.write((json.dumps(batch) + '\n').encode())
     await browser.stdin.drain()
-    line = await asyncio.wait_for(browser.stdout.readline(), 75)
+    line = await asyncio.wait_for(browser.stdout.readline(), 125)
     if not line:
+        if await asyncio.wait_for(browser.wait(), 8) == 77:
+            raise SessionPaused('聚胜算拒绝或限流')
         raise RuntimeError('聚胜算读取未完成')
     return json.loads(line)
 
@@ -154,14 +183,18 @@ def partition(channel, targets, rows, reasons=None):
         ids = list(map(int, targets))
         mid = len(ids) // 2
         if not mid:
-            reasons['网页未唯一匹配'] += 1
+            failed(reasons, ids, '网页未唯一匹配')
         return [], [(channel, ids[:mid]), (channel, ids[mid:])] if mid else []
     valid = []
     for row in rows:
         try:
             pc.live_report(row, targets[row['oid']], False)
-        except (TypeError, ValueError, AttributeError):
-            reasons['报表校验失败'] += 1
+        except (TypeError, ValueError, AttributeError) as exc:
+            detail = str(exc) if str(exc) in (
+                '红冲单需与原记录合并核实', '实发数量不一致', '出库与报表订单类型不一致',
+                '缺出库商品明细', '缺有效实发数量', 'unexpected fields',
+                'invalid identity', 'invalid amount', 'incomplete report') else None
+            failed(reasons, [row['oid']], '报表校验失败', detail)
             continue
         valid.append(row)
     return valid, []
@@ -179,12 +212,12 @@ async def archive(factory, save, channel, targets, rows, captured, reasons):
     except ValueError:
         mid = len(rows) // 2
         if not mid:
-            reasons['写入复核冲突'] += 1
+            failed(reasons, [rows[0]['oid']], '写入复核冲突')
             return 0
         left = await archive(factory, save, channel, targets, rows[:mid], captured, reasons)
         return left + await archive(factory, save, channel, targets, rows[mid:], captured, reasons)
     if len(written) < len(rows):
-        reasons['写入未生效'] += len(rows) - len(written)
+        failed(reasons, sorted(set(subset) - set(written)), '写入未生效')
     return len(written)
 
 
@@ -209,7 +242,7 @@ async def run(start, end, limit):
     queue = await plan(factory, start, end)
     print('本次候选', dict(Counter(c for c, ids in queue for _ in ids)), flush=True)
     attempts = errors = 0
-    reasons, saved = Counter(), Counter()
+    reasons, saved = AuditCounts(RETRY_DIR), Counter()
     failures = Counter()
     exhausted = []
     until = time.monotonic() + 12 * 3600
@@ -227,6 +260,7 @@ async def run(start, end, limit):
         ready = deque()
         completed = []
         failed_batch = None
+        stage = "原单复核"
         try:
             # 前一轮发生故障后先单批恢复，防止后一批接口故障反复阻塞已准备好的单据。
             for _ in range(min(1 if errors else 4, limit - attempts)):
@@ -242,7 +276,7 @@ async def run(start, end, limit):
                     if mid:
                         queue.extend([(channel, ids[:mid]), (channel, ids[mid:])])
                     else:
-                        reasons['原单接口校验失败'] += 1
+                        failed(reasons, ids, '原单接口校验失败')
                     continue
                 except (RuntimeError, OSError, asyncio.TimeoutError):
                     failed_batch = queue.popleft()
@@ -263,6 +297,7 @@ async def run(start, end, limit):
                 reasons.update(counts)
             if not ready:
                 continue
+            stage = '浏览器启动'
             with open(RETRY_DIR/'writer.lock') as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -285,6 +320,7 @@ async def run(start, end, limit):
                         captured = datetime.now(UTC)
                         attempts += 1
                         try:
+                            stage = '聚胜算读取'
                             rows = await read(browser, batch)
                         except (RuntimeError, OSError, asyncio.TimeoutError, ValueError):
                             ready.popleft()
@@ -298,7 +334,14 @@ async def run(start, end, limit):
                         await close(browser)
         except (RuntimeError, OSError, asyncio.TimeoutError, ValueError) as exc:
             errors += 1
-            print('本批暂停', type(exc).__name__, errors, flush=True)
+            if isinstance(exc, SessionPaused):
+                stage = '拒绝或限流'
+                if failed_batch:
+                    reasons.record(failed_batch[1], stage)
+                raise
+            print('本批暂停', stage, type(exc).__name__, errors, flush=True)
+            if failed_batch:
+                reasons.record(failed_batch[1], stage + '重试 ' + type(exc).__name__)
         finally:
             # 无论后续页面是否失败，已完整返回的页面在锁释放后独立归档。
             for channel, targets, _ in ready:
