@@ -23,7 +23,7 @@ def stock(row):
 
 def issues(row):
     result = []
-    if not row.get("product_image_url"):
+    if not (row.get("source_image_url") or row.get("display_photo_id")):
         result.append("image")
     if row.get("factory_cost") is None:
         result.append("cost")

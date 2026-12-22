@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { PageResult, Product, Sku, SkuOverview, SkuWithWarehouses } from '../types'
 
 export interface ProductQuery {
+  available_only?: boolean
   keyword?: string
   status?: string
   /** 产品中心“产品”页签传 true，把只有套装 SKU 的承载产品从产品列表移走。 */
@@ -153,7 +154,7 @@ export interface SkuOverviewQuery {
   product_category?: string
   style_category?: string
   sku_type?: 'single' | 'bundle'
-  sort?: 'series' | 'code' | 'newest'
+  sort?: 'recommended' | 'series' | 'code' | 'newest'
   page?: number
   page_size?: number
 }
@@ -358,3 +359,14 @@ export const getJstProductSync = () => api.get<{ enabled: boolean; status: strin
 export const runJstProductSync = () => api.post<Record<string, never>>('/product-sync/jst/run')
 
 /** 商品资料回写一档出箱（2026-12-09）：看板与人工重试。 */
+
+export function deleteSkuCodes(rows: SkuOverview[]) {
+  return api.post<null>('/skus/batch-delete', {
+    confirmed: true,
+    codes: Object.fromEntries(rows.map(row => [row.id, row.sku_code])),
+  })
+}
+
+export function recordSkuInterest(id: number) {
+  return api.post<null>(`/skus/${id}/interest`)
+}

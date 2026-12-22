@@ -45,38 +45,30 @@ export function tokenFileId(src: string): number | null {
  * `file:` 走鉴权接口取 blob；http/https 直接用；其它（历史脏数据）返回 null 不渲染。
  */
 export function useImageUrl(src: string): { url: string | null; failed: boolean } {
-  const [url, setUrl] = useState<string | null>(() =>
-    isSafeExternalUrl(src) ? src : null,
-  )
-  const [failed, setFailed] = useState(false)
-
+  const [result, setResult] = useState<{src: string; url: string | null} | null>(null)
+  const id = tokenFileId(src)
   useEffect(() => {
-    const id = tokenFileId(src)
-    if (id === null) {
-      setUrl(isSafeExternalUrl(src) ? src : null)
-      return
-    }
+    if (id === null) return
     let cancelled = false
     let created: string | null = null
-    setUrl(null)
-    setFailed(false)
     void fetchFilePreview(id)
       .then(({ blob }) => {
         if (cancelled) return
         created = URL.createObjectURL(blob)
-        setUrl(created)
+        setResult({src, url: created})
       })
       .catch(() => {
-        // 取不到就显示占位块，不打断整张表 —— 一张图挂了不该让整行打不开
-        if (!cancelled) setFailed(true)
+        if (!cancelled) setResult({src, url: null})
       })
     return () => {
       cancelled = true
       if (created) URL.revokeObjectURL(created)
     }
-  }, [src])
+  }, [id, src])
 
-  return { url, failed }
+  if (id === null) return {url: isSafeExternalUrl(src) ? src : null, failed: !!src && !isSafeExternalUrl(src)}
+  if (result?.src !== src) return {url: null, failed: false}
+  return {url: result.url, failed: result.url === null}
 }
 
 function Thumb({ src, size, onClick }: { src: string; size: number; onClick?: () => void }) {

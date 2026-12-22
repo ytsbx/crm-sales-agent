@@ -182,7 +182,7 @@ async def list_bundles(
         Product.deleted_at.is_(None),
     )
     if status:
-        stmt = stmt.where(Sku.status == status)
+        stmt = stmt.where(Sku.available_for_sale() if status == "active" else Sku.status == status)
     if keyword and keyword.strip():
         like = f'%{keyword.strip()}%'
         matched_component = select(SkuBundleComponent.id).where(

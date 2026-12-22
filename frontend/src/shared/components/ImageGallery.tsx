@@ -119,8 +119,9 @@ export default function ImageGallery({
     return Promise.all([
       queryClient.invalidateQueries({ queryKey: ['business-files', businessType, businessId] }),
       queryClient.invalidateQueries({ queryKey: ['sku-images'] }),
+      ...(category === 'sku_display' ? [queryClient.invalidateQueries({ queryKey: ['sku-overview'] })] : []),
     ])
-  }, [queryClient, businessType, businessId])
+  }, [queryClient, businessType, businessId, category])
 
   // 整批取缩略图。用 `cancelled` 挡住"取到一半列表变了"时把旧 url 写回去。
   useEffect(() => {

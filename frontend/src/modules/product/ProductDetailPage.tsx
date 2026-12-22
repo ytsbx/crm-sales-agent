@@ -86,7 +86,7 @@ export default function ProductDetailPage() {
   const skuImagesQuery = useQuery({
     queryKey: ['sku-images', skuIds.join(',')],
     queryFn: () => listBusinessFilesBatch('sku', skuIds),
-    enabled: skuIds.length > 0,
+    enabled: skuIds.length > 0 && can('file:view'),
   })
   //: sku_id -> 图片附件（只留 mime 是 image/ 的；资料类不算"图片"）
   const skuImages = useMemo(() => {
@@ -174,7 +174,9 @@ export default function ProductDetailPage() {
       title: '产品图片',
       width: 72,
       render: (_: unknown, record: SkuWithWarehouses) => {
-        const image = record.source_image_url || product.source_image_url
+        const local = skuImages[record.id]?.filter(r => r.category === 'sku_display')
+        if (local?.length) return <SkuImageCell images={local} onClick={() => setImageSku(record)} />
+        const image = record.source_image_url
         return image ? (
           <button type="button" className="crm-text-action sku-image-preview" onClick={() => setImageSku(record)} aria-label="查看产品图片">
             <img src={image} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
@@ -182,7 +184,7 @@ export default function ProductDetailPage() {
           </button>
         ) : (
           <SkuImageCell
-            images={skuImages[record.id] ?? []}
+            images={skuImages[record.id]?.filter(r => r.category === 'real_photo') ?? []}
             onClick={() => setImageSku(record)}
           />
         )
@@ -326,6 +328,7 @@ export default function ProductDetailPage() {
             product={product}
             skus={regularSkus}
             sku={cardSku}
+            displayPhotoId={cardSku && can('file:view') ? skuImages[cardSku.id]?.find(r => r.category === 'sku_display')?.id : undefined}
             cartonSize={cartonSize ? `${cartonSize} cm` : undefined}
             onSkuChange={id => {
               const sku = regularSkus.find(item => item.id === id)
@@ -398,6 +401,10 @@ export default function ProductDetailPage() {
       >
         {imageSku && (
           <>
+            {can('file:view') && <>
+              <h3>CRM 展示图</h3>
+              <ImageGallery businessType="sku" businessId={imageSku.id} category="sku_display" />
+            </>}
             <h3>产品实拍图</h3>
             <ImageGallery
               businessType="sku"

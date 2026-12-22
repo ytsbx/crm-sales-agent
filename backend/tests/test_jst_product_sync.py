@@ -537,3 +537,45 @@ async def test_removed_last_variant_reappears_on_sync(catalog):
     await session.commit()
     assert db.scalar(build_product_stmt().where(Product.id == original.product_id))
     assert db.scalar(build_sku_overview_stmt(keyword='SKU-2')).id == original_id
+
+
+@pytest.mark.anyio
+async def test_confirmed_sku_removal_for_product_viewers(catalog):
+    import httpx
+    from fastapi import FastAPI
+    from app.core.database import get_db
+    from app.core.deps import get_current_user
+    from app.core.errors import register_exception_handlers
+    from app.modules.product.router import router
+
+    db, session = catalog
+    records = [record(1), record(2), record(3)]
+    await sync.apply_records(session, records)
+    await session.commit()
+    rows = db.scalars(select(Sku).order_by(Sku.id)).all()
+    codes = {str(row.id): row.sku_code for row in rows[:2]}
+    app = FastAPI()
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    perms = set()
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=perms)
+    url = '/skus/batch-delete'
+    body = dict(confirmed=True, codes=codes)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        assert (await client.post(url, json=body)).status_code == 403
+        perms.add('product:view')
+        assert (await client.post(url, json={'codes': codes})).status_code == 400
+        stale = {**codes, str(rows[1].id): 'changed'}
+        assert (await client.post(url, json=dict(confirmed=True, codes=stale))).status_code == 409
+        assert all(row.deleted_at is None for row in rows)
+        response = await client.post(url, json=body)
+        assert response.status_code == 200, response.text
+        assert (await client.post(url, json=body)).status_code == 409
+    assert (await sync.apply_records(session, records))['skipped'] >= 2
+    assert all(row.deleted_at for row in rows[:2]) and rows[2].deleted_at is None
+    logs = db.scalars(select(AuditLog).where(AuditLog.action == 'delete')).all()
+    assert len(logs) == 2
+    for log in logs:
+        assert log.operator_id == 101 and log.before_data['sku_code'] == codes[str(log.business_id)]
+        assert log.after_data['via'] == 'direct' and log.after_data['deleted_at']

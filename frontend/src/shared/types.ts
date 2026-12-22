@@ -159,6 +159,7 @@ export interface SkuOverview extends Sku {
   product_category_code?: string | null
   style_category_code?: string | null
   product_image_url?: string | null
+  display_photo_id?: number | null
   sku_type: 'single' | 'bundle'
   factory_cost?: number | null
   sale_price?: number | null

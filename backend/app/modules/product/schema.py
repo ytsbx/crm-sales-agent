@@ -272,3 +272,8 @@ class CategoryBatch(BaseModel):
     products: list[CategoryTarget] = Field(min_length=1, max_length=200)
     product_category_code: str | None = Field(None, min_length=1, max_length=64)
     style_category_code: str | None = Field(None, min_length=1, max_length=64)
+
+
+class SkuDeletion(BaseModel):
+    confirmed: Literal[True]
+    codes: dict[Annotated[int, Field(gt=0)], Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=500)

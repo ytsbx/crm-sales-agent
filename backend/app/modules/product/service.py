@@ -1,17 +1,17 @@
 """产品与 SKU 业务逻辑。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 from collections import defaultdict
 from os.path import commonprefix
 import re
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
-from app.modules.product.model import Product, Sku
+from app.modules.product.model import Product, Sku, SkuInterest
 
 # 列表筛选用：产品大类 / 款式分类允许筛“还没归类”的产品。
 # 字典 code 不会以双下划线开头，用这个哨兵值不会和真实分类冲突。
@@ -76,13 +76,14 @@ def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
     }
 
 
-async def product_display_details(session: AsyncSession, products: list[Product]) -> dict[int, dict]:
+async def product_display_details(session: AsyncSession, products: list[Product], *, available_only=False) -> dict[int, dict]:
     """Read-only labels from all visible SKUs; never persist a guessed parent name."""
     if not products:
         return {}
     rows = (await session.execute(select(
         Sku.product_id, Sku.name, Sku.jst_bundle_code, Sku.source_image_url,
-    ).where(Sku.product_id.in_([p.id for p in products]), Sku.in_catalog())
+    ).where(Sku.product_id.in_([p.id for p in products]),
+            Sku.available_for_sale() if available_only else Sku.in_catalog())
       .order_by(Sku.product_id, Sku.id))).all()
     grouped = defaultdict(list)
     for row in rows:
@@ -117,7 +118,8 @@ async def product_display_details(session: AsyncSession, products: list[Product]
         result[product.id] = {
             "display_name": display_name, "sku_summary": summary,
             "sku_count": len(skus),
-            "source_image_url": product.source_image_url or next((row.source_image_url for row in skus if row.source_image_url), None),
+            "source_image_url": (product.jst_style_image_url if available_only and product.jst_style_code
+                                 else product.source_image_url or next((row.source_image_url for row in skus if row.source_image_url), None)),
         }
     return result
 
@@ -191,6 +193,7 @@ def build_product_stmt(
     keyword: str | None = None,
     status: str | None = None,
     exclude_bundles: bool = False,
+    available_only: bool = False,
     product_category: str | None = None,
     style_category: str | None = None,
 ) -> Select:
@@ -199,6 +202,10 @@ def build_product_stmt(
                                    Sku.status == "jst_missing").exists()
     visible = select(Sku.id).where(Sku.product_id == Product.id, Sku.in_catalog()).exists()
     stmt = select(Product).where(Product.deleted_at.is_(None), ~missing | visible)
+    if available_only:
+        has_skus = select(Sku.id).where(Sku.product_id == Product.id).exists()
+        for_sale = select(Sku.id).where(Sku.product_id == Product.id, Sku.available_for_sale()).exists()
+        stmt = stmt.where(~has_skus | for_sale)
     if exclude_bundles:
         # 只有套装 SKU 的“产品”是聚水潭套装的承载行，不是可单独维护的产品。
         # 产品中心把它从“产品”页签移走，改在“组合套装”页签按套装 SKU 展示；
@@ -251,7 +258,7 @@ def build_product_stmt(
                 select(Sku.id)
                 .where(
                     Sku.product_id == Product.id,
-                    Sku.in_catalog(),
+                    Sku.available_for_sale() if available_only else Sku.in_catalog(),
                     *sku_conditions,
                 )
                 .exists()
@@ -263,6 +270,27 @@ def build_product_stmt(
         stmt = stmt.where(Product.status == status)
     stmt = _filter_categories(stmt, product_category, style_category)
     return stmt.order_by(Product.id.desc())
+
+
+INTEREST_WINDOW = timedelta(days=30)
+
+
+async def record_interest(session, sku_id, employee_id):
+    # Serialize concurrent visits to this SKU before checking the rolling cooldown.
+    found = await session.scalar(select(Sku.id).join(Product).where(
+        Sku.id == sku_id, Sku.available_for_sale(), Product.deleted_at.is_(None),
+    ).with_for_update(of=Sku))
+    if not found:
+        raise AppError(ErrorCode.NOT_FOUND, "商品已下架或不存在", 404)
+    now = datetime.now(UTC)
+    recent = await session.scalar(select(SkuInterest.sku_id).where(
+        SkuInterest.sku_id == sku_id, SkuInterest.employee_id == employee_id,
+        SkuInterest.seen_at > now - timedelta(minutes=10),
+    ).limit(1))
+    if not recent:
+        await session.execute(delete(SkuInterest).where(SkuInterest.seen_at < now - INTEREST_WINDOW))
+        session.add(SkuInterest(sku_id=sku_id, employee_id=employee_id, seen_at=now))
+    await session.commit()
 
 
 def build_sku_overview_stmt(
@@ -315,6 +343,8 @@ def build_sku_overview_stmt(
         stmt = stmt.where(Sku.jst_enabled == (0 if status == "standby" else -1))
     elif status == "local_disabled":
         stmt = stmt.where(Sku.status == "disabled", (Sku.jst_enabled.is_(None) | (Sku.jst_enabled == 1)))
+    elif status == "active":
+        stmt = stmt.where(Sku.available_for_sale())
     elif status and status != "all":
         stmt = stmt.where(Sku.status == status)
     if sku_type == "single":
@@ -327,6 +357,12 @@ def build_sku_overview_stmt(
     elif sort == "newest":
         stmt = stmt.order_by(Sku.id.desc())
     else:
+        if sort == "recommended":
+            popularity = select(SkuInterest.sku_id, func.count().label("hits")).where(
+                SkuInterest.seen_at >= datetime.now(UTC) - INTEREST_WINDOW
+            ).group_by(SkuInterest.sku_id).subquery()
+            stmt = stmt.outerjoin(popularity, popularity.c.sku_id == Sku.id).order_by(
+                popularity.c.hits.desc().nulls_last())
         # 聚水潭的首页是按款排列的：同一款号的 SKU 挨在一起；没有款号的排最后。
         stmt = stmt.order_by(
             Product.jst_style_code.asc().nulls_last(),

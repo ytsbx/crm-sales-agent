@@ -35,6 +35,7 @@ from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import warehouse_payloads
 from app.modules.product.schema import (
     CategoryBatch,
+    SkuDeletion,
     ProductCreate,
     ProductUpdate,
     SkuAuthorityRequest,
@@ -102,6 +103,7 @@ async def list_products(
     keyword: str | None = None,
     status: str | None = None,
     exclude_bundles: bool = Query(False),
+    available_only: bool = False,
     product_category: str | None = Query(None, max_length=2048),
     style_category: str | None = Query(None, max_length=2048),
     page: int = Query(1, ge=1),
@@ -110,11 +112,11 @@ async def list_products(
     session: AsyncSession = Depends(get_db),
 ):
     stmt = svc.build_product_stmt(
-        keyword=keyword, status=status, exclude_bundles=exclude_bundles,
+        keyword=keyword, status=status, exclude_bundles=exclude_bundles, available_only=available_only,
         product_category=product_category, style_category=style_category,
     )
     rows, total = await paginate(session, stmt, page, page_size)
-    details = await svc.product_display_details(session, rows)
+    details = await svc.product_display_details(session, rows, available_only=available_only)
     items = [{**svc.serialize_product(p), **details[p.id]} for p in rows]
     return ok(page_data(items, total, page, page_size))
 
@@ -492,7 +494,7 @@ async def list_sku_overview(
     product_category: str | None = Query(None, max_length=2048),
     style_category: str | None = Query(None, max_length=2048),
     sku_type: str | None = Query(None, pattern="^(single|bundle)$"),
-    sort: str = Query("series", pattern="^(series|code|newest)$"),
+    sort: str = Query("series", pattern="^(recommended|series|code|newest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("product:view")),
@@ -516,7 +518,7 @@ async def list_sku_overview(
             batch = (await session.execute(stmt.offset(offset).limit(500))).all()
             if not batch:
                 break
-            matched.extend(item for item in await _overview_items(session, batch)
+            matched.extend(item for item in await _overview_items(session, batch, user)
                            if not selected_issues or selected_issues.intersection(item["issues"]))
             offset += len(batch)
             if len(batch) < 500:
@@ -536,10 +538,20 @@ async def list_sku_overview(
     rows = (await session.execute(
         stmt.offset((page - 1) * page_size).limit(page_size)
     )).all()
-    return ok(page_data(await _overview_items(session, rows), total, page, page_size))
+    return ok(page_data(await _overview_items(session, rows, user), total, page, page_size))
 
 
-async def _overview_items(session, rows):
+async def _overview_items(session, rows, user):
+    # Only explicitly uploaded SKU display photos. Ordinary attachments are not product photos.
+    photos = {}
+    if rows and "file:view" in user.permissions:
+        from app.modules.file.model import BusinessFile, FileRecord
+        photos = dict((await session.execute(select(BusinessFile.business_id, FileRecord.id)
+            .join(FileRecord, FileRecord.id == BusinessFile.file_id)
+            .where(BusinessFile.business_type == "sku", BusinessFile.category == "sku_display",
+                   BusinessFile.business_id.in_([s.id for s, _ in rows]),
+                   FileRecord.mime_type.in_(("image/jpeg", "image/png", "image/webp", "image/gif")))
+            .order_by(BusinessFile.id))).all())
     products = list({product.id: product for _, product in rows}.values())
     counts = dict((await session.execute(select(Sku.product_id, func.count()).where(
         Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None)
@@ -560,9 +572,10 @@ async def _overview_items(session, rows):
             "jst_style_code": product.jst_style_code,
             "product_category_code": product.product_category_code,
             "style_category_code": product.style_category_code,
-            "product_image_url": (
-                sku.source_image_url
-                or product.source_image_url
+            "display_photo_id": photos.get(sku.id),
+            # Legacy product previews can come from another SKU.
+            "product_image_url": product.jst_style_image_url or (
+                product.source_image_url if not (sku.jst_id or sku.jst_bundle_code or product.jst_style_code) else None
             ),
             "sku_type": "bundle" if sku.jst_bundle_code else "single",
             "factory_cost": cost.factory_cost if cost is not None else None,
@@ -653,7 +666,7 @@ async def list_skus(
     session: AsyncSession = Depends(get_db),
 ):
     stmt = select(Sku, Product.name, *svc.choice_image_columns()).join(Product, Product.id == Sku.product_id).where(
-        Sku.in_catalog()
+        Sku.in_catalog(), Product.deleted_at.is_(None)
     )
     if keyword:
         term = keyword.strip()
@@ -672,7 +685,7 @@ async def list_skus(
     if product_id:
         stmt = stmt.where(Sku.product_id == product_id)
     if status:
-        stmt = stmt.where(Sku.status == status)
+        stmt = stmt.where(Sku.available_for_sale() if status == "active" else Sku.status == status)
     stmt = stmt.order_by(Sku.id.desc())
 
     count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
@@ -804,14 +817,53 @@ async def delete_sku(
     user: CurrentUser = Depends(require_permission("product:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    from datetime import UTC, datetime
-
     locked = await svc.lock_sku_with_product(session, sku_id)
     if locked is None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
     sku, product = locked
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
+    await _remove_sku(session, sku, user, request)
+    await session.commit()
+    return ok(None, "SKU 已删除")
+
+
+@router.post("/skus/{sku_id}/interest")
+async def record_sku_interest(
+    sku_id: int,
+    user: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    await svc.record_interest(session, sku_id, user.id)
+    return ok(None)
+
+
+@router.post("/skus/batch-delete")
+async def delete_sku_codes(
+    payload: SkuDeletion,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    ids = list(payload.codes)
+    # Lock parents first, in a stable order consistent with product deletion.
+    parents = (await session.execute(select(Product).join(Sku)
+        .where(Sku.id.in_(ids), Product.deleted_at.is_(None))
+        .order_by(Product.id).with_for_update(of=Product))).scalars().all()
+    rows = (await session.execute(select(Sku).where(
+        Sku.id.in_(ids), Sku.product_id.in_({p.id for p in parents}), Sku.deleted_at.is_(None)
+    ).order_by(Sku.id).with_for_update().execution_options(populate_existing=True))).scalars().all()
+    if len(rows) != len(ids) or any(payload.codes[row.id] != row.sku_code for row in rows):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商品编码已变更或删除，本次未删除任何编码，请刷新后重选", 409)
+    for row in rows:
+        await _remove_sku(session, row, user, request)
+    await session.commit()
+    return ok(None, "商品编码已删除")
+
+
+async def _remove_sku(session, sku, user, request):
+    from datetime import UTC, datetime
+
     before = svc.serialize_sku(sku)
     sku.deleted_at = datetime.now(UTC)
     await write_audit(
@@ -827,8 +879,6 @@ async def delete_sku(
         after={"via": "direct", "deleted_at": sku.deleted_at.isoformat()},
         ip=client_ip(request),
     )
-    await session.commit()
-    return ok(None, "SKU 已删除")
 
 
 @router.post("/skus/{sku_id}/restore")

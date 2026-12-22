@@ -158,6 +158,12 @@ class Sku(Base, IdMixin, TimestampMixin):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @classmethod
+    def available_for_sale(cls):
+        return cls.in_catalog() & (cls.status == "active") & (
+            cls.jst_enabled.is_(None) | (cls.jst_enabled == 1)
+        )
+
+    @classmethod
     def in_catalog(cls):
         """Keep missing identities for references and later sync, outside live catalogues."""
         return cls.deleted_at.is_(None) & (cls.status != "jst_missing")
@@ -385,3 +391,13 @@ class JstWritebackJob(Base, IdMixin, TimestampMixin):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SkuInterest(Base):
+    """Product-center visits. No keywords or customer data."""
+    __tablename__ = "sku_interests"
+    __table_args__ = (Index("ix_sku_interests_seen", "seen_at"),)
+
+    sku_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("skus.id"), primary_key=True)
+    employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)

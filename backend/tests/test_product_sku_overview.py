@@ -357,3 +357,78 @@ def test_photo_bridge():
     assert transfer(c,'01','A','12',url) == 'confirmed'
     c._signed_request.assert_called_once_with('POST','jushuitan.itemsku.upload',
         {'items':[dict(sku_id='01', i_id='A', name='X', sku_pic=url)]}, log_to_db=False)
+
+
+@pytest.mark.anyio
+async def test_recommendation_recent_distinct_visits_and_verified_images(catalog):
+    from datetime import UTC, datetime, timedelta
+    from sqlalchemy import select
+    from app.modules.product.model import SkuInterest
+    from app.modules.file.model import BusinessFile, FileRecord
+    from app.core.errors import register_exception_handlers
+
+    db, session = catalog
+    for table in (SkuWarehouseStock, SkuInterest, BusinessFile, FileRecord):
+        table.__table__.create(db.get_bind(), checkfirst=True)
+    p = Product(name='商品', jst_style_code='A', source_image_url='https://example.org/other.jpg')
+    db.add(p)
+    db.flush()
+    a, b, c = [Sku(product_id=p.id, sku_code=k, name=k, jst_id=str(i),
+                   jst_enabled=1 if i < 3 else -1) for i,k in enumerate(['A','B','C'],1)]
+    db.add_all([a,b,c])
+    db.flush()
+    db.add(SkuInterest(sku_id=a.id, employee_id=1, seen_at=datetime.now(UTC)-timedelta(days=31)))
+    db.commit()
+    async with _client(session) as client:
+        app = client._transport.app
+        register_exception_handlers(app)
+        url = '/skus/overview?sort=recommended'
+        first = (await client.get(url)).json()['data']['items']
+        assert [r['sku_code'] for r in first] == ['A','B']
+        assert first[0]['product_image_url'] is None
+        assert (await client.post(f'/skus/{c.id}/interest')).status_code == 404
+        hit = f'/skus/{b.id}/interest'
+        assert (await client.post(hit)).status_code == 200
+        assert (await client.post(hit)).status_code == 200
+        assert len(db.scalars(select(SkuInterest)).all()) == 1
+        app.dependency_overrides[get_current_user] = lambda: make_user(2, roles=(), permissions={'product:view'})
+        assert (await client.post(hit)).status_code == 200
+        assert (await client.post(f'/skus/{a.id}/interest')).status_code == 200
+        assert len(db.scalars(select(SkuInterest)).all()) == 3
+        p.jst_style_image_url = 'https://example.org/style.png'
+        photo = FileRecord(object_key='display', file_name='photo.jpg', mime_type='image/jpeg')
+        db.add(photo)
+        db.flush()
+        db.add(BusinessFile(business_type='sku', business_id=b.id, file_id=photo.id, category='sku_display'))
+        db.commit()
+        page = (await client.get(url+'&page_size=1')).json()['data']
+        assert page['total'] == 2 and page['items'][0]['sku_code'] == 'B'
+        assert page['items'][0]['product_image_url'] == p.jst_style_image_url
+        assert not page['items'][0]['display_photo_id']
+        app.dependency_overrides[get_current_user] = lambda: make_user(2, roles=(), permissions={'product:view','file:view'})
+        items = (await client.get(url)).json()['data']['items']
+        assert items[0]['display_photo_id'] == photo.id and 'image' not in items[0]['issues']
+        assert 'image' in items[1]['issues']
+        assert (await client.get(url+'&issue=image')).json()['data']['total'] == 1
+
+
+@pytest.mark.anyio
+async def test_active_product_tab_excludes_discontinued_and_deleted_codes(catalog):
+    from datetime import UTC, datetime
+    db, session = catalog
+    p, q, empty = Product(name='混合'), Product(name='停产'), Product(name='新款')
+    db.add_all([p, q, empty])
+    db.flush()
+    db.add_all([
+        Sku(product_id=p.id, sku_code='CURRENT', name='新品', status='active'),
+        Sku(product_id=p.id, sku_code='OLD', name='老款', status='active', jst_enabled=-1),
+        Sku(product_id=q.id, sku_code='STOP', name='停产', status='disabled', jst_enabled=-1),
+        Sku(product_id=q.id, sku_code='GONE', name='移除', deleted_at=datetime.now(UTC)),
+    ])
+    db.commit()
+    async with _client(session) as client:
+        url = '/products?available_only=true'
+        rows = (await client.get(url)).json()['data']['items']
+        assert {r['id']: r['sku_count'] for r in rows} == {p.id:1, empty.id:0}
+        assert (await client.get(url+'&keyword=OLD')).json()['data']['total'] == 0
+        assert (await client.get('/products?keyword=OLD')).json()['data']['total'] == 1

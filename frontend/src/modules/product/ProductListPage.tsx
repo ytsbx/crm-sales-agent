@@ -117,8 +117,9 @@ export default function ProductListPage() {
   }
 
   const query = useQuery({
-    queryKey: ['products', { keyword, categoryFilter, styleFilter, page, pageSize }],
+    queryKey: ['products', { available_only: true, keyword, categoryFilter, styleFilter, page, pageSize }],
     queryFn: () => listProducts({
+      available_only: true,
       keyword,
       product_category: categoryFilter.join(',') || undefined,
       style_category: styleFilter.join(',') || undefined,

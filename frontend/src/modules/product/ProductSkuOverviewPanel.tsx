@@ -1,13 +1,13 @@
 import { QuickCell, SkuPhoto } from './SkuQuickEdit'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Button, Input, Select, Table, Toast } from '@douyinfe/semi-ui'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, Input, Modal, Select, Table, Toast } from '@douyinfe/semi-ui'
 
 import { emptyText } from '../../shared/hooks/emptyText'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
-import { listSkuOverview } from '../../shared/api/product'
+import { deleteSkuCodes, listSkuOverview, recordSkuInterest } from '../../shared/api/product'
 import { formatUnitPrice } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
 import { useAuthStore } from '../../shared/store/auth'
@@ -86,9 +86,38 @@ export default function ProductSkuOverviewPanel() {
   const navigate = useNavigate()
   const manage = usePermissions().can('product:view')
   const [selected, setSelected] = useState<SkuOverview[]>([])
+  const cache = useQueryClient()
+  const [removing, setRemoving] = useState<SkuOverview[]>([])
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const confirmRemoval = (rows: SkuOverview[]) => {
+    if (rows.length > 500) return Toast.warning('一次最多删除 500 个编码，请分批选择')
+    setFailure('')
+    setRemoving(rows)
+  }
+  const removeCodes = async () => {
+    if (busy || !removing.length) return
+    setBusy(true)
+    setFailure('')
+    try {
+      await deleteSkuCodes(removing)
+      Toast.success(`已将 ${removing.length} 个商品编码移入回收站`)
+      setSelected([])
+      setRemoving([])
+      setPage(Math.min(page, Math.max(1, Math.ceil(((query.data?.total ?? 0) - removing.length) / pageSize))))
+      for (const key of ['sku-overview', 'products', 'product', 'skus', 'product-skus', 'sku-images', 'product-bundle-catalog', 'recycle']) {
+        void cache.invalidateQueries({ queryKey: [key] })
+      }
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : '删除结果未确认，请刷新列表核对')
+    } finally {
+      setBusy(false)
+    }
+  }
   const [editing, setEditing] = useState<SkuOverview[]>([])
 
   const userId = useAuthStore((state) => state.user?.id)
+  const searching = useRef(false)
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<string[]>([])
@@ -96,7 +125,7 @@ export default function ProductSkuOverviewPanel() {
   const [styleFilter, setStyleFilter] = useState<string[]>([])
   const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
   const [statusFilter, setStatusFilter] = useState<SkuStatusFilter>('active')
-  const [sort, setSort] = useState<'series' | 'code' | 'newest'>('series')
+  const [sort, setSort] = useState<'recommended' | 'series' | 'code' | 'newest'>('recommended')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(() => readStoredPageSize(userId))
 
@@ -141,8 +170,21 @@ export default function ProductSkuOverviewPanel() {
     queryFn: () => listDictionaries('product_style_category', false),
   })
 
-  const hasFilter = Boolean(issue.length || categoryFilter.length || styleFilter.length || skuType !== 'all' || statusFilter !== 'active')
+  const hasFilter = Boolean(keyword || issue.length || categoryFilter.length || styleFilter.length || skuType !== 'all' || statusFilter !== 'active')
+  // A broad search must not credit every row on the page.
+  const onlyMatch = keyword && keywordInput.trim() === keyword && statusFilter === 'active'
+    && query.data?.total === 1 ? query.data.items[0]?.id : undefined
+  useEffect(() => {
+    if (!onlyMatch || !searching.current) return
+    const timer = window.setTimeout(() => {
+      searching.current = false
+      void recordSkuInterest(onlyMatch).catch(() => {})
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [onlyMatch, keyword])
+
   const openSku = (row: SkuOverview) => {
+    if (row.status === 'active') void recordSkuInterest(row.id).catch(() => {})
     const route = row.sku_type === 'bundle'
       ? `/products/${row.product_id}?bundle=${row.id}`
       : `/products/${row.product_id}?sku=${encodeURIComponent(row.sku_code)}`
@@ -156,7 +198,7 @@ export default function ProductSkuOverviewPanel() {
       width: 300,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
-          <SkuPhoto key={row.id} row={row} />
+          <SkuPhoto key={JSON.stringify([row.id, row.display_photo_id, row.source_image_url, row.product_image_url])} row={row} />
           <div style={{minWidth:0}}>
           <button type="button" onClick={() => openSku(row)} className="product-cell-name crm-text-action" title={displayName(row.name).trim() || row.sku_code}>
             {displayName(row.name).trim() || row.sku_code}
@@ -296,8 +338,9 @@ export default function ProductSkuOverviewPanel() {
     },
     {
       title: '操作',
-      width: 96,
+      width: 134,
       render: (_: unknown, row: SkuOverview) => (
+        <span style={{display:'inline-flex', alignItems:'center', gap:12}}>
         <button
           type="button"
           className="crm-text-action"
@@ -308,6 +351,10 @@ export default function ProductSkuOverviewPanel() {
         >
           {row.sku_type === 'bundle' ? '查看套装' : '查看'}
         </button>
+        {manage && <Button type="danger" size="small" theme="borderless"
+          aria-label={`删除编码 ${row.sku_code}`}
+          onClick={event => { event.stopPropagation(); confirmRemoval([row]) }}>删除</Button>}
+        </span>
       ),
     },
   ].map(column => {
@@ -325,7 +372,7 @@ export default function ProductSkuOverviewPanel() {
             className="product-search-input"
             placeholder="搜索产品 / 款号 / 商品编码 / 颜色及规格"
             value={keywordInput}
-            onChange={setKeywordInput}
+            onChange={value => { searching.current = !!value.trim(); setKeywordInput(value) }}
             onEnterPress={() => {
               setKeyword(keywordInput.trim())
               setPage(1)
@@ -388,12 +435,13 @@ export default function ProductSkuOverviewPanel() {
         <Select
           value={sort}
           optionList={[
+            { value: 'recommended', label: '推荐排序' },
             { value: 'series', label: '按系列排序' },
             { value: 'code', label: '按编码排序' },
             { value: 'newest', label: '最新在前' },
           ]}
           onChange={(value) => {
-            setSort((value as 'series' | 'code' | 'newest') || 'series')
+            setSort((value as 'recommended' | 'series' | 'code' | 'newest') || 'recommended')
             setPage(1)
           }}
           style={{ width: 130 }}
@@ -403,6 +451,8 @@ export default function ProductSkuOverviewPanel() {
           onChange={v => {setIssue(Array.isArray(v) ? v.map(String) : []); setPage(1)}} />
         {manage && <Button disabled={!selected.length}
           onClick={() => setEditing(selected)}>批量分类{selected.length ? `（${selected.length}）` : ''}</Button>}
+        {manage && selected.length > 0 && <Button type="danger" theme="outline"
+          onClick={() => confirmRemoval(selected)}>批量删除（{selected.length}）</Button>}
         {manage && selected.length > 0 && <Button theme="borderless" onClick={() => setSelected([])}>清空选择</Button>}
         <SkuSheetActions filters={filters} />
         <span className="sku-overview-total">
@@ -417,6 +467,18 @@ export default function ProductSkuOverviewPanel() {
           setEditing([])
           if (saved) { setSelected([]); setPage(1) }
         }} />}
+      {removing.length > 0 && <Modal visible title={`确认删除这 ${removing.length} 个商品编码？`}
+        okText="确认删除" cancelText="取消" okType="danger" confirmLoading={busy}
+        onOk={removeCodes} onCancel={() => { if (!busy) setRemoving([]) }}>
+        <p>删除后将移入 CRM 回收站，不能再用于新报价和下单。聚水潭商品和历史单据不受影响</p>
+        <div style={{maxHeight: 240, overflowY: 'auto', margin: '16px 0'}}>
+          {removing.map(row => <div key={row.id} style={{padding:'8px 0', borderBottom:'1px solid var(--semi-color-border)'}}>
+            <strong>{row.sku_code}</strong>　{row.name}
+          </div>)}
+        </div>
+        <div>系统将记录操作人、操作时间和删除的编码</div>
+        {failure && <p role="alert" style={{color:'var(--semi-color-danger)'}}>{failure}</p>}
+      </Modal>}
       <Table<SkuOverview>
         rowSelection={manage ? {
           selectedRowKeys: selected.map(r => r.id),
@@ -435,7 +497,7 @@ export default function ProductSkuOverviewPanel() {
         loading={query.isLoading}
         rowKey="id"
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: manage ? 1965 : 1905, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 2003 : 1943, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,
