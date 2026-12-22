@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import profit_compare as pc
 from supply_profit import complete_batch
-from resource_guard import check_capacity
+from resource_guard import HighLoad, check_capacity
 
 
 class SessionPaused(RuntimeError):
@@ -239,13 +239,21 @@ async def run(start, end, limit):
     from app.core.timebase import today_business
     if start > end or end >= today_business() or limit <= 0:
         raise ValueError('范围无效')
-    queue = await plan(factory, start, end)
+    until = time.monotonic() + 12 * 3600
+    while True:
+        try:
+            queue = await plan(factory, start, end)
+            break
+        except HighLoad:
+            if time.monotonic() + 30 >= until:
+                raise
+            print('计划阶段负载高，30 秒后重查', flush=True)
+            await asyncio.sleep(30)
     print('本次候选', dict(Counter(c for c, ids in queue for _ in ids)), flush=True)
     attempts = errors = 0
     reasons, saved = AuditCounts(RETRY_DIR), Counter()
     failures = Counter()
     exhausted = []
-    until = time.monotonic() + 12 * 3600
 
     def paused():
         return time.monotonic() >= until or quiet_window(datetime.now(ZoneInfo('Asia/Shanghai')))
@@ -260,6 +268,7 @@ async def run(start, end, limit):
         ready = deque()
         completed = []
         failed_batch = None
+        cooling = False
         stage = "原单复核"
         try:
             # 前一轮发生故障后先单批恢复，防止后一批接口故障反复阻塞已准备好的单据。
@@ -270,6 +279,8 @@ async def run(start, end, limit):
                 counts = Counter()
                 try:
                     targets = await prepare(factory, channel, ids, counts)
+                except HighLoad:
+                    raise
                 except ValueError:
                     queue.popleft()
                     mid = len(ids) // 2
@@ -322,6 +333,9 @@ async def run(start, end, limit):
                         try:
                             stage = '聚胜算读取'
                             rows = await read(browser, batch)
+                        except HighLoad:
+                            attempts -= 1
+                            raise
                         except (RuntimeError, OSError, asyncio.TimeoutError, ValueError):
                             ready.popleft()
                             failed_batch = channel, list(map(int, targets))
@@ -332,6 +346,9 @@ async def run(start, end, limit):
                 finally:
                     if browser is not None:
                         await close(browser)
+        except HighLoad:
+            cooling = True
+            print('负载高，释放浏览器后等待 30 秒，保留未读批次', stage, flush=True)
         except (RuntimeError, OSError, asyncio.TimeoutError, ValueError) as exc:
             errors += 1
             if isinstance(exc, SessionPaused):
@@ -368,7 +385,7 @@ async def run(start, end, limit):
             print('连续失败，停止本轮', flush=True)
             break
         if queue and attempts < limit:
-            await asyncio.sleep(30 if errors else 2)
+            await asyncio.sleep(30 if errors or cooling else 2)
     if exhausted:
         print('达到重试上限，保留至下轮', sum(len(ids) for _, ids in exhausted), flush=True)
     queue.extend(exhausted)

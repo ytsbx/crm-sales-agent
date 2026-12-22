@@ -115,6 +115,17 @@ class RecoveryTest(IsolatedAsyncioTestCase):
             result = await job.run(date(2020, 1, 1), date(2020, 1, 1), limit)
             return result, archive.await_count, stream.getvalue()
 
+    async def test_pressure_keeps_unread_work_and_preserves_attempts(self):
+        queue = deque([('线下', [1]), ('线下', [2])])
+        a, b = ({k: self.targets[k]} for k in ('1', '2'))
+        result, written, log = await self.simulate(
+            queue, [job.HighLoad(), job.HighLoad(), job.HighLoad(), a, b, b],
+            [[{'oid': '1'}], job.HighLoad(), [{'oid': '2'}]], 2)
+        self.assertTrue(result)
+        self.assertEqual(written, 2)
+        self.assertFalse(queue)
+        self.assertEqual(log.count('负载高'), 4)
+
     async def test_partial_results_survive_timeout_and_limit(self):
         queue = deque([('线下', [1]), ('线下', [2])])
         result, written, log = await self.simulate(
