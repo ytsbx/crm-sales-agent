@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 
 from app.core.audit import AuditLog
+from app.modules.settings.model import DictionaryItem
 from app.modules.user.model import Department, User
 
 FIELDS = {
@@ -24,9 +25,14 @@ ACTIONS = {'create': '新建', 'update': '修改资料', 'clear_sku_code': '删�
            'enable': '启用', 'disable': '停用', 'restore': '恢复', 'jst_photo': '回传商品图'}
 
 
-def display(key, value, departments):
+CATEGORY_TYPES = {'product_category_code': 'product_category', 'style_category_code': 'product_style_category'}
+
+
+def display(key, value, departments, categories):
     if value is None or value == '':
         return '未维护'
+    if key in CATEGORY_TYPES:
+        return categories.get((CATEGORY_TYPES[key], value)) or '分类名称已不可用'
     if key == 'department_id':
         return departments.get(str(value), '原部门已不可用')
     if key in DIMENSIONS:
@@ -49,6 +55,14 @@ async def card_history(session, product_id, sku_id, page, size):
     if ids:
         departments = {str(i): name for i, name in (await session.execute(
             select(Department.id, Department.name).where(Department.id.in_(ids)))).all()}
+    # 历史记录也解析已停用分类，每页只查询一次。
+    codes = {data[key] for log, _ in rows[:size] for data in (log.before_data, log.after_data)
+             for key in CATEGORY_TYPES if isinstance(data, dict) and data.get(key)}
+    categories = {}
+    if codes:
+        query = select(DictionaryItem.type, DictionaryItem.code, DictionaryItem.label).where(
+            DictionaryItem.type.in_(list(CATEGORY_TYPES.values())), DictionaryItem.code.in_(codes))
+        categories = {(kind, code): label for kind, code, label in (await session.execute(query)).all()}
     items = []
     for log, name in rows[:size]:
         before, after = log.before_data or {}, log.after_data or {}
@@ -60,8 +74,8 @@ async def card_history(session, product_id, sku_id, page, size):
             for key, label in FIELDS.items():
                 if key not in after or key not in before or before[key] == after[key]:
                     continue
-                old, new = (display(key, data[key], departments) for data in (before, after))
-                if old != new:
+                old, new = (display(key, data[key], departments, categories) for data in (before, after))
+                if old != new or key in CATEGORY_TYPES:
                     changes.append(dict(label=label, old=old, new=new))
         items.append(dict(id=log.id, time=log.created_at, operator=name or (
             '系统' if log.operator_id is None else '原操作人已不可用'),

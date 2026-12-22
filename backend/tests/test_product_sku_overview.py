@@ -472,9 +472,15 @@ async def test_product_card_history_scope_and_redaction(catalog):
                              for code, parent in [('A', a), ('B', a), ('C', b)]]
     db.add_all([first, other, foreign])
     db.flush()
-    for i in range(10):
+    from app.modules.settings.model import DictionaryItem
+    db.add_all([DictionaryItem(type='product_category', code='accessories', label='配件'),
+                DictionaryItem(type='product_style_category', code='style_060', label='充气泵', enabled=False)])
+    for i in range(9):
         await write_audit(session, operator_id=3, business_id=a.id, business_type='product',
                           action='update', before={'remark': str(i)}, after={'remark': str(i+1)})
+    await write_audit(session, operator_id=None, business_id=a.id, business_type='product',
+                      action='update', before={'product_category_code': None, 'style_category_code': 'retired'},
+                      after={'product_category_code': 'accessories', 'style_category_code': 'style_060'})
     for sku in (first, other, foreign):
         await write_audit(session, operator_id=3, business_id=sku.id, business_type='sku',
                           action='update', ip='192.0.2.1', before={'carton_length': 125, 'unit_cost': 5},
@@ -495,6 +501,10 @@ async def test_product_card_history_scope_and_redaction(catalog):
         data = response.json()['data']
         assert data['has_more'] and len(data['items']) == 10
         deleted, packing = data['items'][:2]
+        assert data['items'][2]['changes'] == [
+            {'label': '产品分类', 'old': '未维护', 'new': '配件'},
+            {'label': '款式分类', 'old': '分类名称已不可用', 'new': '充气泵'},
+        ]
         assert deleted['operator'] == '小王' and deleted['changes'][0]['new'] == '未维护'
         assert packing['changes'] == [{'label': '外箱长（cm）', 'old': '12.5', 'new': '14.5'}]
         last = (await client.get(path, params={'sku_id': first.id, 'page': 2})).json()['data']

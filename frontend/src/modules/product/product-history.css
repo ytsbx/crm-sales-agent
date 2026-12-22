@@ -1,0 +1,94 @@
+.product-history {
+  display: flex;
+  flex-direction: column;
+  max-height: 68vh;
+  overflow-wrap: anywhere;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.product-history-name {
+  padding: 10px 14px;
+  background: var(--semi-color-primary-light-default);
+  border-radius: 8px;
+  font-weight: 600;
+  max-height: 12vh;
+  overflow: auto;
+}
+.product-history-list {
+  overflow: auto;
+  padding: 18px 10px 4px 0;
+  overscroll-behavior: contain;
+}
+.product-history article {
+  position: relative;
+  padding: 0 0 22px 22px;
+}
+.product-history article:last-child { padding-bottom: 0; }
+.product-history article:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 12px auto -12px 5px;
+  border-left: 1px solid var(--semi-color-border);
+}
+.product-history article::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--semi-color-primary);
+}
+.product-history header, .product-history nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.product-history small {
+  background: var(--semi-color-fill-0);
+  padding: 1px 7px;
+  border-radius: 5px;
+  color: var(--semi-color-text-1);
+}
+.product-history time {
+  margin-left: auto;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+}
+.product-history table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  border-collapse: separate;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 9px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.product-history :is(td, th) {
+  padding: 7px 12px;
+  vertical-align: top;
+  text-align: left;
+  font-weight: 400;
+  white-space: pre-wrap;
+}
+.product-history thead th {
+  font-size: 13px;
+  color: var(--semi-color-text-1);
+  background: var(--semi-color-fill-0);
+}
+.product-history tbody :is(th, td) { border-top: 1px solid var(--semi-color-border); }
+.product-history td { color: var(--semi-color-text-2); }
+.product-history td:last-child:not(.is-empty) { font-weight: 600; color: var(--semi-color-text-0); }
+.product-history nav { justify-content: flex-end; padding-top: 12px; }
+@media (max-width: 540px) {
+  .product-history article { padding-left: 0; }
+  .product-history article::before, .product-history article::after { display: none; }
+  .product-history time { width: 100%; }
+  .product-history :is(td, th) { padding: 6px; font-size: 12px; }
+}
