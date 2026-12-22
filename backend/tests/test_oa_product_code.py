@@ -261,13 +261,11 @@ async def test_customer_and_oa_choices(local, monkeypatch):
     assert row.customer_id == 81 and inquiry.customer_id == 1 and row.originator_user_id == "actor"
 
 
-@pytest.mark.parametrize(("reference", "expected"), [
-    ("DZ0061011NL", "DZ0061012NL"), ("DZ3343Q-12", "DZ3344Q-12"),
-    ("800605", "800606"), ("N0999", "N1000"), ("N999", None),
-    ("QA-1", None), ("3344MX-12", "3345MX-12"), ("蓝色", None),
-])
-def test_suggest_sequence(reference, expected):
-    assert pc.code_suggestion.next_code(reference, set()) == expected
+@pytest.mark.parametrize("reference", ["DZ0061011NL", "DZ3343Q-12", "800605", "N0999", "N999",
+                                         "QA-1", "3344MX-12", "蓝色", "99003020108"])
+def test_no_sequence_from_format_alone(reference):
+    result = pc.code_suggestion.series_hint(reference, False, [], {}, {"99610840901"}, [])
+    assert result["code"] is None and result["reason"]
 
 
 @pytest.mark.anyio
@@ -279,8 +277,8 @@ async def test_suggest_known_and_duplicate_codes(local):
     db.add(Sku(id=2, product_id=1, sku_code="dz0101", status="disabled"))
     db.add(Sku(id=3, product_id=1, sku_code="DZ0102", jst_bundle_code="DZ0102", jst_enabled=1))
     db.commit()
-    assert (await pc.recommend(333, 1, "basic", ACTOR, session))["data"]["code"] == "DZ0103"
-    assert (await pc.recommend(333, 3, "combo", ACTOR, session))["data"]["code"] == "DZ0103"
+    assert (await pc.recommend(333, 1, "basic", ACTOR, session))["data"]["code"] is None
+    assert (await pc.recommend(333, 3, "combo", ACTOR, session))["data"]["code"] is None
     assert [s["id"] for s in (await router.fulfillment_skus("DZ", ACTOR, session, "combo"))["data"]] == [3]
     with pytest.raises(AppError):
         await pc.recommend(333, 3, "basic", ACTOR, session)
@@ -310,7 +308,7 @@ async def test_archived_order_codes_and_gaps_are_not_recommended(local):
     db.commit()
     codes = await pc.code_suggestion.taken_codes(session)
     assert {"DZ0120-B", "DZ0150-B", "DZ0090-B", "DZ0100-B"} <= codes
-    assert pc.code_suggestion.next_code("DZ0100-B", codes) == "DZ0151-B"
+    assert pc.code_suggestion.series_hint("DZ0100-B", False, [], {}, codes, [])["code"] is None
     with pytest.raises(AppError, match="编码已被使用"):
         await pc.download_template("basic", ACTOR, "dz0150-b", session)
 
@@ -366,7 +364,7 @@ async def test_auto_reference_by_name_size_and_availability(local):
         return (await pc.auto_recommend(333, form, ACTOR, session))["data"]
 
     result = await match("儿童泳池", "１５０ x ９０ x ５０", exclude=["DZ0041-B"])
-    assert result["id"] == 2 and result["suggested"] == "DZ0042-B"
+    assert result["id"] == 2 and result["suggested"] is None and result["reason"]
     assert result["source_image_url"] == "https://example.com/sku.jpg"
     assert result["reference_images"] == ["https://example.com/style.jpg", "https://example.com/product.jpg"]
     combo = (await router.fulfillment_skus("DZ0090", ACTOR, session, "combo"))["data"][0]
@@ -399,7 +397,14 @@ def test_code_progress_only_reports_summary():
 async def test_combo_series_requires_consistent_bundle_evidence(local):
     db, session, _ = local
     db.add(CustomInquiry(id=333, title="浴桶", customer_id=1, created_by=1))
+    from app.modules.product.model import Product, SkuBundleComponent
+    product = db.get(Product, 1)
+    product.jst_style_code = "308"
+    product.product_category_code = "folding_bath"
+    db.add(Sku(id=19, product_id=1, sku_code="3083WS", jst_id="3083WS", jst_enabled=1))
     for i in range(1, 9):
+        db.add_all([SkuBundleComponent(bundle_sku_id=20+i, component_code=c, quantity=1)
+                    for c in ("3083WS", f"PART-{i}")])
         code = f"993083WS{i:02d}"
         db.add(Sku(id=20+i, product_id=1, sku_code=code, jst_bundle_code=code,
                    name=f"折叠浴桶70#白色+配件{chr(64+i)}", jst_enabled=1))
@@ -409,6 +414,13 @@ async def test_combo_series_requires_consistent_bundle_evidence(local):
         return (await pc.recommend(333, 21, "combo", ACTOR, session, exclude))["data"]["code"]
 
     assert await suggest() == "993083WS09"
+    auto = await pc.auto_combo(333, pc.ComboReference(main_code="3083ws"), ACTOR, session)
+    assert auto["data"] == dict(id=21, code="993083WS01", suggested="993083WS09")
+    assert await pc.code_suggestion.automatic_combo(session, "3083WS", ["993083WS09"]) == dict(
+        id=21, code="993083WS01", suggested="993083WS10")
+    assert await pc.code_suggestion.automatic_combo(session, "0030201", []) is None
+    assert (await pc.code_available(333, "993083ws01", ACTOR, session))["data"]["available"] is False
+    assert (await pc.code_available(333, "993083ws09", ACTOR, session))["data"]["available"] is True
     assert await suggest("993083ws09,993083MX15") == "993083WS10"
     assert await suggest("993083WS99") is None
     assert await suggest("993083WS11") is None
@@ -423,4 +435,53 @@ async def test_combo_series_requires_consistent_bundle_evidence(local):
     db.commit()
     assert await suggest() is None
     for code in ("993083WS-12", "993083PCS02", "993083X03", "993083WS1", "993083WS02A"):
-        assert await pc.code_suggestion.combo_sequence(session, code, set()) is None
+        assert (await pc.code_suggestion.recommend_series(session, code, True, []))["code"] is None
+
+
+@pytest.mark.anyio
+async def test_bath_bag_cannot_increment_unrelated_pool_and_cleared_ref_is_blocked(local):
+    from app.modules.product.model import Product
+    db, session, _ = local
+    db.add(CustomInquiry(id=333, title="浴袋", customer_id=1, created_by=1))
+    p = db.get(Product, 1)
+    p.product_category_code, p.jst_style_code = 'daily_goods', '00302'
+    for key, code in enumerate(('99003020108', '99003020111', '99610840901'), 10):
+        db.add(Sku(id=key, name='浴袋' if key < 12 else '泳池', product_id=1,
+                   sku_code=code, jst_bundle_code=code, jst_enabled=1))
+    db.commit()
+    result = (await pc.recommend(333, 10, 'combo', ACTOR, session))['data']
+    assert result['code'] is None and '连续' in result['reason']
+    db.get(Sku, 10).manual_fields = {'crm_code': None}
+    db.commit()
+    with pytest.raises(AppError):
+        await pc.recommend(333, 10, 'combo', ACTOR, session)
+    assert '99003020108' in await pc.code_suggestion.taken_codes(session)
+
+
+@pytest.mark.anyio
+async def test_basic_series_auto_and_manual_require_matching_evidence(local):
+    from app.modules.product.model import Product
+    db, session, _ = local
+    db.add(CustomInquiry(id=333, title="泳池", customer_id=1, created_by=1))
+    p = db.get(Product, 1)
+    p.product_category_code, p.jst_style_code = 'outdoor_pool', 'DZ123'
+    for n, color in enumerate(('蓝','红','绿','紫'), 1):
+        db.add(Sku(id=20+n, product_id=1, name=f'儿童充气泳池【{color}色】',
+                   sku_code=f'DZ1230{n}', specification='150*90', jst_id=str(n), jst_enabled=1))
+    db.commit()
+    async def suggest():
+        return (await pc.recommend(333, 21, 'basic', ACTOR, session))['data']
+    result = await suggest()
+    assert result['code'] == 'DZ12305' and 'DZ12304' in result['reason']
+    auto = pc.code_suggestion.automatic_reference
+    assert (await auto(session, '儿童充气泳池', '150*90', True, []))['suggested'] == 'DZ12305'
+    assert await auto(session, '儿童充气泳池', '150*90', False, []) is None
+    assert await auto(session, '儿童充气泳池', '150*80', True, []) is None
+    db.get(Sku, 22).manual_fields = {'crm_code': None}
+    db.commit()
+    assert (await suggest())['code'] is None
+    db.get(Sku, 22).manual_fields = {}
+    for i in range(1, 5):
+        db.get(Sku, 20+i).name = '分体式充气沙发【' + ('黑' if i < 3 else '棕') + '】' + ('脚蹬' if i%2 else '主体')
+    db.commit()
+    assert (await suggest())['code'] is None

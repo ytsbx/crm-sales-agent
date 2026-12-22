@@ -56,12 +56,9 @@
   .pc-modal .pc-info,.pc-modal .pc-line {grid-template-columns:minmax(0,1fr)}
   .pc-customer {grid-column:auto}
 }
-.pc-recommend-start,.pc-recommend-edit {display:flex;align-items:center;gap:12px}
-.pc-recommend-start span,.pc-recommend small {font-size:12px;color:var(--crm-text-2)}
-.pc-recommend {display:grid;gap:10px;padding:14px 16px;border:1px solid #dbe5f2;border-radius:8px;background:var(--semi-color-bg-0);min-width:0;overflow-wrap:anywhere}
-.pc-recommend .pc-results {min-height:0;max-height:190px;overflow:auto}
-.pc-recommend .pc-bar button,.pc-recommend-edit button {flex:none}
-.pc-recommend-edit input {font-weight:600;letter-spacing:.04em}
+.pc-panel label.pc-code-hint {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;color:var(--crm-text-2)}
+.pc-code-hint input[aria-label="推荐编码"] {max-width:min(260px,100%);font-variant-numeric:tabular-nums}
+.pc-code-hint [role=status] {color:var(--semi-color-text-2)}
 .pc-progress {margin-top:16px;padding:16px 18px;background:var(--semi-color-bg-2);border-radius:10px;overflow-wrap:anywhere}
 .pc-progress small {font-size:12px;color:var(--semi-color-text-2);font-variant-numeric:tabular-nums}
 .pc-waiting {display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 14px;margin-top:14px;border-radius:8px;background:var(--semi-color-primary-light-default);color:var(--semi-color-primary)}
@@ -70,7 +67,5 @@
 .pc-results button:hover,.pc-results button[aria-pressed=true] {background:var(--semi-color-primary-light-default);border-color:var(--semi-color-primary)}
 .pc-panel .crm-choice-image {width:60px;height:60px}
 .pc-panel .crm-choice-copy {display:grid;gap:3px}
-.pc-reference .crm-product-choice {flex:1 1 240px}
-.pc-reference .crm-choice-image {width:78px;height:78px}
 .pc-panel .crm-choice-caption {font-size:11px;line-height:16px}
 .pc-panel .crm-choice-copy small {color:var(--semi-color-text-2)}

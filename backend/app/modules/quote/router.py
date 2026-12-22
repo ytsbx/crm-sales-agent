@@ -2672,7 +2672,7 @@ async def fulfillment_skus(keyword: str = Query(min_length=1, max_length=100),
         stmt = stmt.where(source.is_not(None), source != "")
     return ok([dict(id=s.id, code=s.sku_code, name=s.name or name, spec=s.specification,
                     source_image_url=s.source_image_url, reference_images=reference_images(style, photo))
-               for s, name, style, photo in (await session.execute(stmt)).all()])
+               for s, name, style, photo in (await session.execute(stmt)).all() if s.crm_code])
 
 
 @router.post("/quotes/{quote_id}/versions/{version_id}/items/{item_id}/fulfillment-sku")

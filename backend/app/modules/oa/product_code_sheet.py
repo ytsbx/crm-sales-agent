@@ -151,6 +151,6 @@ def verify_sheet_hint(content: bytes, expected: str | None):
             entries = root.findall(".//{*}c[@r='C8']")
             code = value(entries[0]) if len(entries) == 1 else None
             if not code or code != expected:
-                raise AppError(ErrorCode.PARAM_ERROR, "Excel 的 C8 建议编码与申请表不一致，请在 CRM 修改并重新确认", 422)
+                raise AppError(ErrorCode.PARAM_ERROR, "Excel 的 C8 建议编码与申请表不一致，请核对编码后重新上传", 422)
     except (BadZipFile, KeyError, ValueError, IndexError, RuntimeError, xml.XMLSyntaxError) as exc:
         raise AppError(ErrorCode.PARAM_ERROR, "无法核对 Excel 建议编码，请使用原模板或重新下载副本", 422) from exc

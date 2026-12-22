@@ -121,6 +121,24 @@ class AutoReference(BaseModel):
     exclude: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=30)
 
 
+class ComboReference(BaseModel):
+    main_code: str = Field(min_length=1, max_length=200)
+    exclude: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=30)
+
+
+@router.post("/{inquiry_id}/recommend-combo")
+async def auto_combo(inquiry_id: int, payload: ComboReference, user: CurrentUser = manage, session=Depends(get_db)):
+    await service.get_visible_or_404(session, user, inquiry_id)
+    return ok(await code_suggestion.automatic_combo(session, payload.main_code.strip(), payload.exclude))
+
+
+@router.get("/{inquiry_id}/code-available")
+async def code_available(inquiry_id: int, code: Annotated[str, Query(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")],
+                         user: CurrentUser = manage, session=Depends(get_db)):
+    await service.get_visible_or_404(session, user, inquiry_id)
+    return ok(dict(available=code.upper() not in await code_suggestion.taken_codes(session)))
+
+
 @router.post("/{inquiry_id}/recommend")
 async def auto_recommend(inquiry_id: int, payload: AutoReference, user: CurrentUser = manage, session=Depends(get_db)):
     await service.get_visible_or_404(session, user, inquiry_id)
@@ -135,12 +153,8 @@ async def recommend(inquiry_id: int, reference_id: int, kind: Literal["basic", "
     code = (await code_suggestion.references(session, [reference_id], kind == "combo")).get(reference_id)
     if not code:
         raise AppError(ErrorCode.PARAM_ERROR, "请选择同类型且已启用的参考商品", 422)
-    taken = await code_suggestion.taken_codes(session)
-    taken.update(exclude[:1950].upper().split(","))
-    candidate = code_suggestion.next_code(code, taken)
-    if not candidate and kind == "combo":
-        candidate = await code_suggestion.combo_sequence(session, code, taken)
-    return ok(dict(reference_code=code, code=candidate))
+    hint = await code_suggestion.recommend_series(session, code, kind == "combo", exclude[:1950].split(","))
+    return ok(dict(reference_code=code, **hint))
 
 
 @router.get("/templates/{kind}")
