@@ -97,3 +97,37 @@ async def test_checkpoint_keeps_unfinished_only(tmp_path,monkeypatch):
         assert second.data['confirmed']==[2]
     finally:
         second.close()
+
+
+@pytest.mark.anyio
+async def test_load_pause_releases_browser_and_retries_same_batch(tmp_path, monkeypatch):
+    import fcntl
+    from unittest.mock import Mock
+    monkeypatch.setattr(daily, 'RETRY_DIR', tmp_path)
+    guard = Mock(side_effect=[daily.HighLoad(), None, None])
+    monkeypatch.setattr(daily, 'check_capacity', guard)
+    spawn, close = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(daily.asyncio, 'create_subprocess_exec', spawn)
+    monkeypatch.setattr(daily.pb, 'close', close)
+    reader = AsyncMock(side_effect=[daily.HighLoad(), []])
+    monkeypatch.setattr(daily.pb, 'read', reader)
+    store = AsyncMock(return_value={'1'})
+    monkeypatch.setattr(daily, 'store', store)
+    waits = []
+
+    async def wait(delay):
+        assert spawn.await_count == close.await_count
+        with (tmp_path/'writer.lock').open('a') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        waits.append(delay)
+
+    monkeypatch.setattr(daily.asyncio, 'sleep', wait)
+    targets = {'1': (1, 'shop', 'YT', date.today())}
+    assert await daily.process(None, targets, {}) == set()
+    assert waits == [30, 30] and spawn.await_count == close.await_count == 2
+    assert reader.await_args_list[0].args[1] == reader.await_args_list[1].args[1]
+    store.assert_awaited_once()
+    guard.side_effect = RuntimeError('浏览器内存上限未生效')
+    with pytest.raises(RuntimeError, match='内存上限'):
+        await daily.process(None, targets, {})
+    assert spawn.await_count == 2

@@ -4,6 +4,10 @@ from pathlib import Path
 from shutil import disk_usage
 
 
+class HighLoad(RuntimeError):
+    """Transient CPU pressure. All other safety failures remain fatal."""
+
+
 def check_capacity(*, browser=False):
     memory = {}
     for line in Path('/proc/meminfo').read_text().splitlines():
@@ -15,7 +19,7 @@ def check_capacity(*, browser=False):
     if memory['SwapTotal'] and memory['SwapFree'] < memory['SwapTotal'] * 0.25:
         raise RuntimeError('交换空间紧张，暂停供销实付补查')
     if os.getloadavg()[0] >= (os.cpu_count() or 1):
-        raise RuntimeError('主机负载过高，暂停供销实付补查')
+        raise HighLoad('主机负载过高，暂停供销实付补查')
     if disk_usage('/var/lib/crm-jst-browser').free < 2 * 1024**3:
         raise RuntimeError('磁盘空间不足，暂停供销实付补查')
     if browser:

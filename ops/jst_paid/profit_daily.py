@@ -12,7 +12,7 @@ import supply_profit as sp
 from profit_archive import save_evidence
 from profit_links import recover
 from run import RETRY_DIR, OWNER, load_crm_environment, RetryQueue
-from resource_guard import check_capacity
+from resource_guard import HighLoad, check_capacity
 
 
 async def sample_targets(factory, ids=None):
@@ -90,7 +90,13 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
         raise ValueError('渠道冲突')
     print('候选',len(remaining),'供销',len(supply),'样品',len(samples),flush=True)
     errors = 0
+    cooling = False
     while queue and time.monotonic()+150 < limit and errors<3:
+        if cooling:
+            print('主机负载高，已释放浏览器，30 秒后复查', flush=True)
+            await asyncio.sleep(30)
+            cooling = False
+            continue
         if (RETRY_DIR/'login-required').exists():
             raise pb.SessionPaused('等待登录')
         with (RETRY_DIR/'writer.lock').open('a') as lock:
@@ -99,7 +105,11 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
             except BlockingIOError:
                 await asyncio.sleep(5)
                 continue
-            check_capacity(browser=True)
+            try:
+                check_capacity(browser=True)
+            except HighLoad:
+                cooling = True
+                continue
             browser = await asyncio.create_subprocess_exec(
                 '/usr/sbin/runuser','-u',OWNER,'--','env','HOME=/var/lib/crm-jst-browser',
                 '/usr/bin/node',str(Path(__file__).with_name('profit_fetch.cjs')),
@@ -116,6 +126,11 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
                     captured=datetime.now(UTC)
                     try:
                         rows=await pb.read(browser,batch)
+                    except HighLoad:
+                        queue.appendleft((sample,batch,retry))
+                        total -= 1
+                        cooling = True
+                        break
                     except pb.SessionPaused:
                         raise
                     except (RuntimeError, OSError, asyncio.TimeoutError, ValueError):
@@ -147,7 +162,7 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
             finally:
                 await pb.close(browser)
         print('已读批次',total,'保存',saved,'待核批次',len(queue),flush=True)
-        if queue:
+        if queue and not cooling:
             await asyncio.sleep(15 if errors else 2)
     if checkpoint:
         checkpoint.keep("confirmed", set(map(int,remaining)))
@@ -161,13 +176,25 @@ async def daily():
     from app.main import app
     from app.core.database import SessionLocal as factory, engine
     try:
-        check_capacity()
+        startup_limit = time.monotonic() + 300
         link_error=False
-        try:
-            await recover(factory)
-        except (ValueError, TimeoutError, OSError, RuntimeError) as exc:
-            print('免费补发查询暂未完成',type(exc).__name__,flush=True)
-            link_error=True
+        while True:
+            try:
+                check_capacity()
+                try:
+                    await recover(factory)
+                except HighLoad:
+                    raise
+                except (ValueError, TimeoutError, OSError, RuntimeError) as exc:
+                    print('免费补发查询暂未完成',type(exc).__name__,flush=True)
+                    link_error=True
+            except HighLoad:
+                if time.monotonic() >= startup_limit:
+                    raise
+                print('启动时负载高，30 秒后复查', flush=True)
+                await asyncio.sleep(30)
+                continue
+            break
         samples=await sample_targets(factory)
         async with factory() as session:
             supply=await sp.targets(session)
