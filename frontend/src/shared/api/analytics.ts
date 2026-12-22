@@ -369,6 +369,7 @@ export function listAuditLogs(query: {
   action?: string
   /** 操作人（后端原来就支持，前端一直没用） */
   operator_id?: number
+  exclude_system?: boolean
   /** 时间范围（ISO 字符串，后端按 created_at 过滤） */
   start?: string
   end?: string

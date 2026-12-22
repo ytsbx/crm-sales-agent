@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 
-def transfer(client, code, style, identity, url):
+def transfer(client, code, style, identity, url, style_photo=False):
     if not re.fullmatch(r'https://crm\.mandla\.cn/api/v1/sku-photos/[0-9a-f]{64}\.jpg', url):
         return 'blocked'
 
@@ -19,7 +19,7 @@ def transfer(client, code, style, identity, url):
         return item
 
     item = read()
-    if item.get('pic_big') or item.get('pic'):
+    if not style_photo and (item.get('pic_big') or item.get('pic')):
         return 'occupied'
     # 款式名和公共图属于整个系列，只核对款式下的目标规格。
     def read_style():
@@ -38,9 +38,11 @@ def transfer(client, code, style, identity, url):
     master, child = read_style()
     if not child:
         return 'blocked'
-    if child.get('pic') or child.get('pic_big'):
+    target = master if style_photo else child
+    if target.get('pic') or target.get('pic_big'):
         return 'occupied'
-    payload = dict(sku_id=code, i_id=style, name=item['name'], sku_pic=url)
+    payload = dict(sku_id=code, i_id=style, name=item['name'])
+    payload['pic' if style_photo else 'sku_pic'] = url
     response = client._signed_request('POST', 'jushuitan.itemsku.upload',
                                       {'items': [payload]}, log_to_db=False)
     ack, = response['datas']
@@ -49,6 +51,19 @@ def transfer(client, code, style, identity, url):
     for delay in (0, 2):
         time.sleep(delay)
         current = read()
+        if style_photo:
+            latest, updated = read_style()
+            def photos(row):
+                return row.get('pic'), row.get('pic_big')
+
+            def children(row):
+                return {s['sku_id']: (s.get('name'), photos(s)) for s in row['skus']}
+
+            if (updated and (latest.get('pic_big') or latest.get('pic')) == url
+                    and master.get('name') == latest.get('name') and current['name'] == item['name']
+                    and children(master) == children(latest) and photos(current) == photos(item)):
+                return 'confirmed'
+            continue
         if (current.get('pic_big') or current.get('pic')) == url:
             latest, updated = read_style()
             if (updated and current['name'] == item['name']

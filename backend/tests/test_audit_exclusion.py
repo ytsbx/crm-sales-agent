@@ -96,3 +96,18 @@ def test_exclusion_normalizes_empty_duplicate_and_unknown_values(client, exclude
 
 def test_exclusion_parameter_length_is_bounded(client):
     assert client.get('/audit-logs', params={'exclude_actions':'x'*1001}).status_code == 422
+
+
+def test_system_filter_precedes_count_and_pagination(client):
+    session = client.app.dependency_overrides[get_db]()._session
+    for i, source in enumerate(('INTEGRATION', 'SYSTEM'), 9):
+        session.add(AuditLog(id=i, operator_id=None, action='update', business_type='sku',
+                             source=source, created_at=datetime(2026, 11, 17, tzinfo=UTC)))
+    session.commit()
+    params = {'exclude_system': True, 'page_size': 2}
+    data = client.get('/audit-logs', params=params).json()['data']
+    assert data['total'] == 8 and [item['id'] for item in data['items']] == [8, 7]
+    data = client.get('/audit-logs', params={**params, 'page': 2, 'exclude_actions': 'login,logout,refresh'}).json()['data']
+    assert data['total'] == 5 and [item['id'] for item in data['items']] == [3, 2]
+    data = client.get('/audit-logs', params={**params, 'exclude_system': False}).json()['data']
+    assert data['total'] == 10 and [item['id'] for item in data['items']] == [10, 9]

@@ -77,6 +77,7 @@ async def list_audit_logs(
     action: str | None = None,
     exclude_actions: Annotated[str | None, Query(max_length=1000, description="排除的动作，多个值用英文逗号分隔，例如 login,logout,refresh")] = None,
     operator_id: int | None = None,
+    exclude_system: bool = False,
     keyword: str | None = None,
     start: datetime | None = None,
     end: datetime | None = None,
@@ -94,6 +95,8 @@ async def list_audit_logs(
         excluded = {value.strip() for value in exclude_actions.split(",") if value.strip()}
         if excluded:
             stmt = stmt.where(AuditLog.action.not_in(excluded))
+    if exclude_system:
+        stmt = stmt.where(AuditLog.operator_id.is_not(None))
     if operator_id:
         stmt = stmt.where(AuditLog.operator_id == operator_id)
     if start:

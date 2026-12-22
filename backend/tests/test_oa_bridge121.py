@@ -39,6 +39,7 @@ pytestmark = pytest.mark.anyio
         "expired",
         "tenant_id",
         "sub",
+        "sid",
         "version",
         "revoked",
         "timeout",
@@ -87,7 +88,7 @@ async def test_login(monkeypatch, db_session, case):
                 iss=issuer,
                 aud="crm-web-test",
             )
-            if case in ("nonce", "issuer", "aud", "tenant_id", "sub"):
+            if case in ("nonce", "issuer", "aud", "tenant_id", "sub", "sid"):
                 claims["iss" if case == "issuer" else case] = "wrong"
             if case == "expired":
                 claims["exp"] = 1
@@ -132,7 +133,7 @@ async def test_login(monkeypatch, db_session, case):
     response = await oidc.start(target, embedded=embedded)
     query = parse_qs(urlsplit(response.headers["location"]).query)
     assert query["code_challenge_method"] == ["S256"]
-    request = NS(cookies={oidc.COOKIE: response.headers["set-cookie"].split(";")[0].split("=", 1)[1]})
+    request = NS(cookies={oidc.cookie_name(query["state"][0]): response.headers["set-cookie"].split(";")[0].split("=", 1)[1]})
     from app.modules.auth.model import OaOidcUnboundSubject
     from app.modules.user.model import User
 
@@ -469,3 +470,103 @@ async def test_worker_checks_receipt_after_timeout_before_reassignment(db_sessio
     await tasks.deliver()
     assert requests == [("POST", before.body["id"]), ("GET", before.body["id"]), ("POST", after.body["id"])]
     assert after.state == "applied"
+
+
+async def test_independent_login_tabs(monkeypatch):
+    from http.cookies import SimpleCookie
+    issuer = "https://oa.invalid"
+    for k, v in dict(oa_oidc_enabled=True, oa_oidc_issuer=issuer, oa_oidc_client_id="crm",
+                     oa_oidc_client_secret=SecretStr("test"), oa_oidc_callback="https://crm.invalid/sso/callback").items():
+        monkeypatch.setattr(cfg, k, v)
+
+    async def discover():
+        return {"authorization_endpoint": issuer + "/authorize"}
+
+    monkeypatch.setattr(oidc, "discovery", discover)
+    cookies = {}
+    states = []
+    for path, prompt in [("/quotes", "login"), ("/products", ""), ("/tasks/7", "none")]:
+        response = await oidc.start(path, prompt=prompt)
+        query = parse_qs(urlsplit(response.headers["location"]).query)
+        assert query.get("prompt", [""]) == [prompt]
+        state = query["state"][0]
+        states.append(state)
+        name = oidc.cookie_name(state)
+        cookie = SimpleCookie(response.headers["set-cookie"])[name]
+        assert cookie["secure"] and cookie["httponly"]
+        assert oidc._flows[state]["verifier"] not in cookie.value
+        cookies[name] = cookie.value
+    req = NS(cookies=cookies)
+    with pytest.raises(AppError):
+        oidc.consume_flow(NS(cookies={}), states[0])
+    assert oidc.consume_flow(req, states[1])["next"] == "/products"
+    assert oidc.consume_flow(req, states[0])["next"] == "/quotes"
+    with pytest.raises(AppError):
+        oidc.consume_flow(req, states[0])
+    oidc._flows[states[2]]["expires"] = 0
+    with pytest.raises(AppError):
+        oidc.consume_flow(req, states[2])
+    oidc._flows.pop(states[2], None)
+
+
+@pytest.mark.parametrize("status,body", [(200, {"active": True}), (200, {"active": True, "current_version": True}),
+                                         (201, {"active": True, "current_version": 1}), (429, {}), (503, {})])
+async def test_session_fault_is_not_revocation(monkeypatch, status, body):
+    monkeypatch.setattr(cfg, "oa_oidc_issuer", "https://oa.invalid")
+    monkeypatch.setattr(cfg, "oa_sso_service_token", SecretStr("test"))
+
+    async def handle(self, request):
+        return httpx.Response(status, json=body)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    with pytest.raises(AppError) as error:
+        await oidc.verify_remote_session({"auth_version": 1})
+    assert error.value.http_status == 503
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"state":"a","state":"b","code":"x"}',
+    b'{"state":"a","code":"x","code":"y"}',
+    b'{"code":"x"}', b'null', b'invalid',
+])
+async def test_bad_callback_is_rejected(raw):
+    with pytest.raises(AppError) as exc:
+        oidc.callback_params(raw)
+    assert exc.value.http_status == 401
+
+
+@pytest.mark.parametrize("body", [
+    {"error": "login_required"}, {"error": "consent_required", "code": "unused"}, {"code": ""},
+])
+async def test_error_callback_consumes_only_its_own_flow(monkeypatch, body):
+    state = str(uuid4())
+    monkeypatch.setitem(oidc._flows, state, dict(expires=time.monotonic()+60, browser="tab"))
+    code, returned = oidc.callback_params(json.dumps(dict(body, state=state)).encode())
+    assert code == "" and returned == state
+    req = NS(cookies={oidc.cookie_name(state): "tab"})
+    with pytest.raises(AppError) as exc:
+        await oidc.exchange(None, req, code, returned)
+    assert exc.value.http_status == 401
+    with pytest.raises(AppError):
+        oidc.consume_flow(req, state)
+
+
+async def test_http_callback_cancel_and_replay(monkeypatch):
+    from fastapi import FastAPI
+    from app.core.database import get_db
+    from app.core.errors import register_exception_handlers
+    from app.modules.auth.router import router
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: None
+    state = str(uuid4())
+    monkeypatch.setitem(oidc._flows, state, dict(expires=time.monotonic()+60, browser="tab"))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://crm.invalid") as client:
+        client.cookies.set(oidc.cookie_name(state), "tab")
+        path = "/auth/oidc/exchange"
+        cancelled = await client.post(path, json={"state": state, "error": "login_required", "code": "unused"})
+        assert cancelled.status_code == 401 and state not in oidc._flows
+        assert state not in cancelled.text and "unused" not in cancelled.text
+        assert (await client.post(path, json={"state": state, "code": "unused"})).status_code == 401

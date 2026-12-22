@@ -13,3 +13,26 @@
 .product-photo-submit { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .product-photo-submit button { flex-shrink: 0; }
 .product-photo-upload [role=alert] { color: var(--semi-color-danger); }
+
+.style-photo-add, .style-photo-empty {
+  display: grid;
+  place-content: center;
+  flex: 0 0 56px;
+  height: 52px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--semi-color-text-2);
+  background: var(--semi-color-fill-0);
+}
+.style-photo-add {
+  border: 1px dashed var(--semi-color-primary-light-active);
+  color: var(--semi-color-primary);
+  cursor: pointer;
+}
+.style-photo-add span { font-size: 20px; text-align: center; }
+.style-photo-add:hover, .style-photo-add:focus-visible {
+  border-color: currentColor;
+  background: var(--semi-color-primary-light-default);
+}

@@ -4,7 +4,7 @@ import { Button, Toast } from '@douyinfe/semi-ui'
 import { IconUpload } from '@douyinfe/semi-icons'
 import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
-import type { Sku } from '../../shared/types'
+import type { Sku, Product } from '../../shared/types'
 import './product-photo-upload.css'
 
 export function usePhotoAccess() {
@@ -17,7 +17,11 @@ export function acceptsPhoto(sku: Sku, style?: string | null) {
     sku.sku_code && sku.crm_code !== null)
 }
 
-export default function ProductPhotoUpload({ sku, close }: { sku: Sku; close: () => void }) {
+export default function ProductPhotoUpload(props: ({ sku: Sku } | { product: Product }) & { close: () => void }) {
+  const { close } = props
+  const style = 'product' in props
+  const path = style ? '/products/' + props.product.id : '/skus/' + props.sku.id
+  const code = style ? props.product.jst_style_code : props.sku.sku_code
   const picker = useRef<HTMLInputElement>(null)
   const cache = useQueryClient()
   const [file, setFile] = useState<File>()
@@ -48,7 +52,7 @@ export default function ProductPhotoUpload({ sku, close }: { sku: Sku; close: ()
     try {
       const form = new FormData()
       form.append('file', file)
-      await api.post('/skus/' + sku.id + '/jst-photo', form, { params: { code: sku.sku_code }, timeout: 50000 })
+      await api.post(path + '/jst-photo', form, { params: { code }, timeout: 50000 })
       Toast.success('图片已同步到聚水潭')
       close()
     } catch (e) {
@@ -79,7 +83,7 @@ export default function ProductPhotoUpload({ sku, close }: { sku: Sku; close: ()
     </button>
     {error && <div role="alert">{error}</div>}
     <div className="product-photo-submit">
-      <span>图片将公开，仅用于当前规格，不替换款式主图。</span>
+      <span>{style ? '图片将公开并同步为聚水潭款式主图，各规格图片保持不变。' : '图片将公开，仅用于当前规格，不替换款式主图。'}</span>
       <Button theme="outline" disabled={!preview} loading={busy} onClick={() => void upload()}>上传图片</Button>
     </div>
   </div>

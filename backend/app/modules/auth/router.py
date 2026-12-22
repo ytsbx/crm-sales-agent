@@ -808,20 +808,19 @@ async def oidc_mode():
 
 
 @router.get("/oidc/start")
-async def oidc_start(next: str = "/workbench", embed: str = ""):
+async def oidc_start(next: str = "/workbench", embed: str = "", prompt: str = ""):
     from app.modules.oa import oidc
-    return await oidc.start(next, embedded=embed == "1")
+    return await oidc.start(next, embedded=embed == "1", prompt=prompt)
 
 
 @router.post("/oidc/exchange")
-async def oidc_exchange(payload: dict[str, str], request: Request, response: Response,
+async def oidc_exchange(request: Request, response: Response,
                         session: AsyncSession = Depends(get_db)):
     from app.modules.oa import oidc
     from app.modules.user.service import lock_user_row
 
-    user_id, identity, path = await oidc.exchange(
-        session, request, payload.get("code", ""), payload.get("state", ""),
-    )
+    code, state = oidc.callback_params(await request.body())
+    user_id, identity, path = await oidc.exchange(session, request, code, state)
     if not await lock_user_row(session, user_id) or await oidc.binding(session, identity) != user_id:
         raise oidc.denied()
     user = await session.get(User, user_id, populate_existing=True)
@@ -832,6 +831,6 @@ async def oidc_exchange(payload: dict[str, str], request: Request, response: Res
     await write_audit(session, operator_id=user.id, action="login", business_type="user",
                       business_id=user.id, after={"via": "oa_oidc"}, ip=client_ip(request))
     await session.commit()
-    response.delete_cookie(oidc.COOKIE, secure=True, httponly=True)
+    response.delete_cookie(oidc.cookie_name(state), secure=True, httponly=True)
     response.headers["Cache-Control"] = "no-store"
     return ok({"access_token": token, "token_type": "Bearer", "next": path})

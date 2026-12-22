@@ -32,15 +32,26 @@ async function consumeOaTicket() {
   const params = new URLSearchParams(window.location.search)
   if (window.location.pathname === '/sso/callback') {
     window.history.replaceState({}, '', '/login')
-    useAuthStore.getState().clear()
+    const state = params.get('state')
+    if (!state || params.getAll('state').length !== 1) {
+      sessionStorage.setItem('crm-oa-sso-error', 'OA 登录未完成，请重新选择登录方式')
+      window.location.replace('/login?oa_error=1')
+      return
+    }
+    // OA 拒绝或参数异常也要让后端核销本次请求，不能拿错误回调中的 code 换码。
+    const code = params.get('code')
+    const invalid = !code || params.has('error') || params.size !== new Set(params.keys()).size
     try {
-      const result = await api.post<{ access_token: string; next: string }>('/auth/oidc/exchange', {
-        code: params.get('code') ?? '', state: params.get('state') ?? '',
-      })
+      const result = await api.post<{ access_token: string; next: string }>('/auth/oidc/exchange',
+        invalid ? { state, error: 'login_incomplete' } : { state, code })
+      useAuthStore.getState().clear()
       useAuthStore.getState().setAuth(result.access_token, null)
       window.location.replace(loginReturnPath(result.next))
-    } catch {
-      sessionStorage.setItem('crm-oa-sso-error', 'OA 登录失败，请确认账号已绑定并重新登录')
+    } catch (error) {
+      sessionStorage.setItem('crm-oa-sso-error', invalid ? 'OA 登录未完成，请重新选择登录方式'
+        : error instanceof ApiError && error.status === 503
+        ? 'OA 暂时无法核验登录，请稍后重试'
+        : 'OA 登录失败，请确认账号已绑定并重新登录')
       window.location.replace('/login?oa_error=1')
     }
     return

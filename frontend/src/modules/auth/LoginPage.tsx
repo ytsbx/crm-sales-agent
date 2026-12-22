@@ -226,8 +226,8 @@ export default function LoginPage() {
             </div>
           )}
           {oaMode?.enabled && <button className="crm-login-dingtalk" type="button"
-            onClick={() => location.assign(oidcUrl)}>
-            OA 统一登录
+            onClick={() => location.assign(oidcUrl + '&prompt=login')}>
+            使用天初 OA 登录
           </button>}
           {oaMode?.required === false && <>
           <form

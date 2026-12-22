@@ -129,7 +129,7 @@ export function handleSessionRejection(sentAt: number | undefined, expired: bool
 
 http.interceptors.request.use((config) => {
   const token = useAuthStore.getState().token
-  if (token) {
+  if (token && config.url !== '/auth/oidc/exchange') {
     config.headers.Authorization = `Bearer ${token}`
   }
   // 记下"这次请求是拿谁的登录态发出去的"（第十批审查 ⑩，2026-10-13）。
@@ -167,7 +167,8 @@ http.interceptors.response.use(
       invalidFields.length > 0 && baseMessage === GENERIC_VALIDATION_MESSAGE
         ? `${baseMessage}：${invalidFields.join('、')}`
         : baseMessage
-    if (status === 401 || code === 40101 || code === 40102) {
+    // 换码失败只影响这次尝试，不能注销其他标签页已经建立的 CRM 会话。
+    if (error.config?.url !== '/auth/oidc/exchange' && (status === 401 || code === 40101 || code === 40102)) {
       // ⚠️ 只有"这次失败属于**当前**登录态"时才清（第十批审查 ⑩）。
       // 迟到的 401（旧账号发出的请求）不能把新登录的账号踢下线。
       const sentAt = (error.config as { authEpochAtSend?: number } | undefined)?.authEpochAtSend

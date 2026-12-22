@@ -1,5 +1,7 @@
-"""OA OIDC confidential client. Only a signed short-lived flow cookie reaches the browser."""
+"""OA OIDC confidential client. One opaque browser cookie per short-lived server-side login attempt."""
 
+import asyncio
+import json
 import secrets
 import time
 from urllib.parse import urlsplit
@@ -23,6 +25,45 @@ from app.modules.user.model import User
 from . import identity_platform
 
 COOKIE = "__Host-crm-flow"
+# Production runs a single ASGI worker. Restarting safely expires pending logins.
+_flows: dict[str, dict] = {}
+_TTL = 300
+
+
+def cookie_name(state: str) -> str:
+    return f"{COOKIE}-{state}"
+
+
+def callback_params(raw: bytes) -> tuple[str, str]:
+    # 不让 JSON 解码器静默接受重复参数，也不回显回调内容。
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise denied()
+        return result
+
+    try:
+        data = json.loads(raw, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise denied() from None
+    if not isinstance(data, dict) or not isinstance(data.get("state"), str):
+        raise denied()
+    code = data.get("code")
+    if "error" in data or not isinstance(code, str) or not code.strip():
+        code = ""
+    return code, data["state"]
+
+
+def consume_flow(request, state):
+    # No await between verification and removal in the worker event loop.
+    flow = _flows.get(state)
+    if not flow or flow["expires"] <= time.monotonic():
+        raise denied()
+    browser = request.cookies.get(cookie_name(state), "")
+    if not browser.isascii() or not secrets.compare_digest(browser, flow["browser"]):
+        raise denied()
+    return _flows.pop(state)
+
 
 
 def denied():
@@ -105,23 +146,34 @@ async def verify_remote_session(proof: dict) -> None:
     if not token or not cfg.oa_oidc_issuer.startswith("https://"):
         raise unavailable()
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.post(
-                cfg.oa_oidc_issuer.rstrip("/") + "/api/v1/sso/session-check",
-                headers={"Authorization": "Bearer " + token, "X-Request-ID": str(uuid4())},
-                json=proof,
-            )
-            response.raise_for_status()
+        # Retry transient session checks once, keeping the original overall timeout.
+        async with asyncio.timeout(5), httpx.AsyncClient(timeout=5) as client:
+            for attempt in range(2):
+                try:
+                    response = await client.post(
+                        cfg.oa_oidc_issuer.rstrip("/") + "/api/v1/sso/session-check",
+                        headers={"Authorization": "Bearer " + token, "X-Request-ID": str(uuid4())},
+                        json=proof,
+                    )
+                except httpx.TransportError:
+                    if attempt:
+                        raise
+                else:
+                    if attempt or response.status_code not in (502, 503, 504):
+                        break
+                await asyncio.sleep(0.2)
+            if response.status_code != 200:
+                raise unavailable()
             result = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ValueError, TimeoutError) as exc:
         raise unavailable() from exc
     if not isinstance(result, dict) or type(result.get("active")) is not bool:
         raise unavailable()
-    if (
-        not result["active"]
-        or type(result.get("current_version")) is not int
-        or result["current_version"] != proof["auth_version"]
-    ):
+    if not result["active"]:
+        raise denied()
+    if type(result.get("current_version")) is not int or result["current_version"] < 1:
+        raise unavailable()
+    if result["current_version"] != proof["auth_version"]:
         raise denied()
 
 
@@ -161,8 +213,9 @@ async def discovery():
                 .raise_for_status()
                 .json()
             )
-        if meta["issuer"] != issuer or any(
-            urlsplit(meta[k])[:2] != urlsplit(issuer)[:2]
+        if not isinstance(meta, dict) or meta["issuer"] != issuer or any(
+            not isinstance(meta[k], str) or urlsplit(meta[k])[:2] != urlsplit(issuer)[:2]
+            or urlsplit(meta[k]).fragment
             for k in ("authorization_endpoint", "token_endpoint", "jwks_uri")
         ):
             raise unavailable()
@@ -171,35 +224,35 @@ async def discovery():
         raise unavailable() from exc
 
 
-async def start(next_path, *, embedded=False):
+async def start(next_path, *, embedded=False, prompt=""):
+    if prompt not in ("", "login", "none"):
+        raise denied()
+    if len(_flows) >= 2048:
+        raise unavailable()
     async with oauth() as client:
         meta = await discovery()
         nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         url, state = client.create_authorization_url(
-            meta["authorization_endpoint"], nonce=nonce, code_verifier=verifier
+            meta["authorization_endpoint"], nonce=nonce, code_verifier=verifier,
+            **({"prompt": prompt} if prompt else {}),
         )
     if (
         not next_path.startswith("/")
         or next_path.startswith("//")
         or "\\" in next_path
+        or any(ord(c) < 32 for c in next_path)
         or len(next_path) > 512
     ):
         next_path = "/workbench"
-    flow = jwt.encode(
-        dict(
-            state=state,
-            nonce=nonce,
-            verifier=verifier,
-            next=next_path,
-            embedded=embedded,
-            aud="crm-oa-flow",
-            exp=int(time.time()) + 300,
-        ),
-        cfg.jwt_secret,
-        algorithm="HS256",
-    )
+    if state in _flows or len(_flows) >= 2048:
+        raise unavailable()
+    browser = secrets.token_urlsafe(32)
+    _flows[state] = dict(browser=browser, nonce=nonce, verifier=verifier, next=next_path,
+                         embedded=embedded, expires=time.monotonic() + _TTL,
+                         callback=cfg.oa_oidc_callback, issuer=cfg.oa_oidc_issuer, client=cfg.oa_oidc_client_id)
+    asyncio.get_running_loop().call_later(_TTL, _flows.pop, state, None)
     response = RedirectResponse(url, 302, headers={"Cache-Control": "no-store"})
-    response.set_cookie(COOKIE, flow, max_age=300, secure=True, httponly=True, samesite="lax")
+    response.set_cookie(cookie_name(state), browser, max_age=_TTL, secure=True, httponly=True, samesite="lax")
     return response
 
 
@@ -216,7 +269,9 @@ async def verified_claims(meta: dict, raw: str, client_id: str, nonce: str) -> d
         options={"require": ["exp", "iat", "sub", "sid", "tenant_id", "auth_version", "nonce"]},
     )
     if (
-        claims["nonce"] != nonce
+        type(claims["exp"]) is not int or type(claims["iat"]) is not int
+        or claims["exp"] <= claims["iat"]
+        or claims["nonce"] != nonce
         or claims.get("azp", client_id) != client_id
         or (isinstance(claims["aud"], list) and len(claims["aud"]) > 1 and not claims.get("azp"))
         or type(claims["auth_version"]) is not int
@@ -228,10 +283,9 @@ async def verified_claims(meta: dict, raw: str, client_id: str, nonce: str) -> d
 
 async def exchange(session: AsyncSession, request: Request, code: str, state: str):
     try:
-        flow = jwt.decode(
-            request.cookies.get(COOKIE, ""), cfg.jwt_secret, algorithms=["HS256"], audience="crm-oa-flow"
-        )
-        if not code or not secrets.compare_digest(flow["state"], state):
+        flow = consume_flow(request, state)
+        if (not code or flow["callback"] != cfg.oa_oidc_callback
+                or flow["issuer"] != cfg.oa_oidc_issuer or flow["client"] != cfg.oa_oidc_client_id):
             raise denied()
         async with oauth() as client:
             meta = await discovery()
@@ -242,6 +296,8 @@ async def exchange(session: AsyncSession, request: Request, code: str, state: st
                 code_verifier=flow["verifier"],
             )
         claims = await verified_claims(meta, tokens["id_token"], cfg.oa_oidc_client_id, flow["nonce"])
+        if not isinstance(claims["sid"], str) or str(UUID(claims["sid"])) != claims["sid"]:
+            raise denied()
         identity = dict(
             issuer=claims["iss"],
             client_id=cfg.oa_oidc_client_id,

@@ -2,7 +2,7 @@ import './audit-log.css'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, DatePicker, Input, Radio, RadioGroup, Select, SideSheet, Table, Tag, Typography } from '@douyinfe/semi-ui'
+import { Button, Checkbox, DatePicker, Input, Radio, RadioGroup, Select, SideSheet, Table, Tag, Typography } from '@douyinfe/semi-ui'
 
 import { listAuditLogs, type AuditLogRow } from '../../shared/api/analytics'
 import { listUsers } from '../../shared/api/system'
@@ -226,6 +226,7 @@ function auditDetailFields(record: AuditLogRow) {
 }
 
 export default function AuditLogPanel({ active }: AuditLogPanelProps) {
+  const [showSystem, setShowSystem] = useState(false)
   const [view, setView] = useState<AuditView>('all')
   const [keywordInput, setKeywordInput] = useState('')
   // 关键字与输入框分开：输入框每敲一下都会变，直接进 queryKey 会每敲一下就发一次请求
@@ -271,7 +272,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
   })
 
   const query = useQuery({
-    queryKey: ['audit-logs', view, page, pageSize, keyword, businessType, action, operatorId, range?.[0]?.toISOString(), range?.[1]?.toISOString()],
+    queryKey: ['audit-logs', showSystem, view, page, pageSize, keyword, businessType, action, operatorId, range?.[0]?.toISOString(), range?.[1]?.toISOString()],
     queryFn: () =>
       listAuditLogs({
         page,
@@ -283,6 +284,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
         action: view === 'login' ? 'login' : action,
         exclude_actions: view === 'biz' ? LOGIN_ACTIONS : undefined,
         operator_id: operatorId,
+        exclude_system: !showSystem,
         // 时间范围：后端按 created_at 过滤。结束那天要**含当天**
         // （用户选"到今天"是想看到今天发生的，而不是到昨天 24:00 为止）。
         start: range?.[0] ? new Date(range[0].setHours(0, 0, 0, 0)).toISOString() : undefined,
@@ -300,9 +302,10 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
   }))
 
   const hasFilter = Boolean(
-    view !== 'all' || keyword || businessType || action || operatorId || range,
+    showSystem || view !== 'all' || keyword || businessType || action || operatorId || range,
   )
   const resetAll = () => {
+    setShowSystem(false)
     setView('all')
     setKeywordInput('')
     setKeyword('')
@@ -404,7 +407,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
           minHeight: 24,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flexWrap: 'wrap' }}>
           <RadioGroup
             type="button"
             buttonSize="small"
@@ -415,6 +418,10 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
             <Radio value="biz">只看业务变更</Radio>
             <Radio value="login">只看登录</Radio>
           </RadioGroup>
+          <Checkbox checked={showSystem} onChange={e => {
+            setShowSystem(Boolean(e.target.checked))
+            setPage(1)
+          }}>显示系统记录</Checkbox>
           <span style={{ fontSize: 12, color: 'var(--crm-text-3)', whiteSpace: 'nowrap' }}>
             {hasFilter ? `筛选出 ${total} 条` : `共 ${total} 条`}
           </span>
@@ -474,8 +481,8 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
             width: 95,
             // 没有操作人的记录（定时任务、集成回调）说「系统」，
             // 但用灰字 —— 它不是一个人名，别和真人姓名抢注意力。
-            render: (v: string | null) =>
-              v ? v : <span style={{ color: 'var(--crm-text-3)' }}>系统</span>,
+            render: (v: string | null, row: AuditLogRow) =>
+              v || <span style={{ color: 'var(--crm-text-3)' }}>{row.operator_id == null ? '系统' : '姓名未知'}</span>,
           },
           {
             // 对象拆两段：类型正常字重 + 编号小灰字。
@@ -609,7 +616,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
           <div style={{ display: 'grid', gap: 12 }}>
             <Typography.Text type="tertiary">
               {`${formatBeijingTime(detail.created_at)} · ${
-                detail.operator_name ?? '系统'
+                detail.operator_name || (detail.operator_id == null ? '系统' : '姓名未知')
               } · ${auditTypeLabel(detail.business_type)}${
                 objectLabel(detail) ? ` ${objectLabel(detail)}` : ''
               } · ${actionLabel(detail.action, detail.after_data)}`}

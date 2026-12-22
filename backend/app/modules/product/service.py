@@ -82,6 +82,7 @@ async def product_display_details(session: AsyncSession, products: list[Product]
         return {}
     rows = (await session.execute(select(
         Sku.product_id, Sku.name, Sku.jst_bundle_code, Sku.source_image_url,
+        Sku.jst_id, Sku.sku_code, Sku.manual_fields,
     ).where(Sku.product_id.in_([p.id for p in products]),
             Sku.available_for_sale() if available_only else Sku.in_catalog())
       .order_by(Sku.product_id, Sku.id))).all()
@@ -118,6 +119,11 @@ async def product_display_details(session: AsyncSession, products: list[Product]
         result[product.id] = {
             "display_name": display_name, "sku_summary": summary,
             "sku_count": len(skus),
+            "can_add_style_photo": bool(available_only and product.jst_style_code
+                and not product.jst_style_image_url and any(
+                    row.jst_id and not row.jst_bundle_code and row.sku_code
+                    and (row.manual_fields or {}).get("crm_code", row.sku_code) for row in skus
+                )),
             "source_image_url": (product.jst_style_image_url if available_only and product.jst_style_code
                                  else product.source_image_url or next((row.source_image_url for row in skus if row.source_image_url), None)),
         }

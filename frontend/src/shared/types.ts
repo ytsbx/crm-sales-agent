@@ -52,6 +52,7 @@ export interface CurrentUser {
 export interface Product {
   display_name?: string
   sku_summary?: string
+  can_add_style_photo?: boolean
   jst_style_code?: string | null
   product_category_code?: string | null
   style_category_code?: string | null

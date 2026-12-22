@@ -1,3 +1,4 @@
+import ProductPhotoUpload, { usePhotoAccess } from './ProductPhotoUpload'
 import ProductSourceTip from './ProductSourceTip'
 import { api } from '../../shared/api/client'
 import { ApplicationRecords } from './ProductCode'
@@ -59,6 +60,8 @@ export default function ProductListPage() {
   // 没有「产品管理」权限时，工具栏上的产品导出**不渲染**（判据照旧，没动），
   // 但要有一行灰字说清它们为什么不在、找谁能开；点这行灰字会弹一句同样的话
   // （看得见 + 点得动，见 shared/components/BlockedHint.tsx）。
+  const photoAccess = usePhotoAccess()
+  const [photoProduct, setPhotoProduct] = useState<Product | null>(null)
   const canManageProduct = can('product:manage')
   const [classification, setClassification] = useState<ClassificationEdit | null>(null)
   const notifyManageBlocked = useBlockedNotify(
@@ -200,23 +203,17 @@ export default function ProductListPage() {
       width: compact ? '47%' : '40%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
-          <span className="product-thumb" aria-hidden>
-            <svg className="product-thumb-placeholder" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 8l-9-5-9 5 9 5 9-5z" />
-              <path d="M3 8v8l9 5 9-5V8" />
-              <path d="M12 13v8" />
-            </svg>
-            {record.source_image_url && (
-              <img
-                src={record.source_image_url}
-                alt=""
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                onError={(event) => { event.currentTarget.style.display = 'none' }}
-              />
-            )}
-          </span>
+          {record.source_image_url ? (
+            <span className="product-thumb">
+              <img src={record.source_image_url} alt="产品图" loading="lazy" referrerPolicy="no-referrer"
+                onError={event => { event.currentTarget.style.display = 'none' }} />
+            </span>
+          ) : photoAccess && record.can_add_style_photo ? (
+            <button type="button" className="style-photo-add" aria-label={`上传款号 ${record.jst_style_code} 的主图`}
+              onClick={event => { event.stopPropagation(); setPhotoProduct(record) }}>
+              <span aria-hidden>＋</span>上传主图
+            </button>
+          ) : <span className="style-photo-empty">暂无图片</span>}
           <span className="product-cell-copy">
             <span className="product-cell-name" title={displayName(record.display_name || text)}>{displayName(record.display_name || text)}</span>
             {record.sku_summary && <span className="product-cell-summary" title={displayName(record.sku_summary)}>{displayName(record.sku_summary)}</span>}
@@ -469,6 +466,12 @@ export default function ProductListPage() {
         </Tabs.TabPane>
       </Tabs>
 
+      {photoProduct && (
+        <Modal visible title="上传产品主图" footer={null} onCancel={() => setPhotoProduct(null)}>
+          <p>款号 {photoProduct.jst_style_code} · {photoProduct.display_name || photoProduct.name}</p>
+          <ProductPhotoUpload product={photoProduct} close={() => setPhotoProduct(null)} />
+        </Modal>
+      )}
       {classification && (
         <Modal
           visible

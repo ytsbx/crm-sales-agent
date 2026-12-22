@@ -1592,6 +1592,17 @@ def _send_photo(root, args):
 async def add_jst_photo(sku_id: int, file: UploadFile, request: Request, code: str,
                         user: CurrentUser = Depends(require_permission("product:manage")),
                         session: AsyncSession = Depends(get_db)):
+    return await _upload_photo(session, user, request, file, code, sku_id)
+
+
+@router.post("/products/{product_id}/jst-photo")
+async def add_style_photo(product_id: int, file: UploadFile, request: Request, code: str,
+                          user: CurrentUser = Depends(require_permission("product:manage")),
+                          session: AsyncSession = Depends(get_db)):
+    return await _upload_photo(session, user, request, file, code, product_id, style_photo=True)
+
+
+async def _upload_photo(session, user, request, file, code, target_id, *, style_photo=False):
     import secrets
     from app.core.config import settings
     if not {"file:manage", "file:view", "product:view"} <= set(user.permissions):
@@ -1602,27 +1613,49 @@ async def add_jst_photo(sku_id: int, file: UploadFile, request: Request, code: s
     if len(data) > 10 * 1024 * 1024:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "图片不得超过 10 MB", 422)
     photo = await run_in_threadpool(_photo_bytes, data)
-    locked = await svc.lock_sku_with_product(session, sku_id)
-    if not locked:
-        raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
-    sku, product = locked
-    if (sku.deleted_at or product.deleted_at or sku.sku_code != code or not sku.crm_code or not sku.jst_id
-            or sku.jst_bundle_code or not product.jst_style_code or sku.source_image_url):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "仅支持补充聚水潭无图的普通 SKU，请刷新核对", 409)
+    if style_photo:
+        product = await svc.lock_product(session, target_id)
+        if (not product or product.deleted_at or not code.strip() or product.jst_style_code != code
+                or product.jst_style_image_url):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请刷新核对款号和现有主图", 409)
+        candidates = (await session.execute(select(Sku).where(
+            Sku.product_id == target_id, Sku.available_for_sale(), Sku.jst_id.is_not(None),
+            Sku.jst_bundle_code.is_(None), Sku.sku_code.is_not(None)
+        ).order_by(Sku.id).with_for_update())).scalars()
+        sku = next((s for s in candidates if s.crm_code and s.jst_id and s.sku_code), None)
+        if not sku:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "缺少可核对的聚水潭普通商品，无法上传款式主图", 409)
+    else:
+        locked = await svc.lock_sku_with_product(session, target_id)
+        if not locked:
+            raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
+        sku, product = locked
+        if (sku.deleted_at or product.deleted_at or sku.sku_code != code or not sku.crm_code or not sku.jst_id
+                or sku.jst_bundle_code or not product.jst_style_code or sku.source_image_url):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "仅支持补充聚水潭无图的普通 SKU，请刷新核对", 409)
     key = secrets.token_hex(32)
     path = _photo_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(photo)
     url = f"https://crm.mandla.cn/api/v1/sku-photos/{key}.jpg"
-    status = await run_in_threadpool(_send_photo, settings.jst_product_bridge_root,
-                                    dict(code=code, style=product.jst_style_code, identity=str(sku.jst_id), url=url))
+    previous = product.source_image_url if style_photo else sku.source_image_url
+    args = dict(code=sku.sku_code, style=product.jst_style_code, identity=str(sku.jst_id), url=url)
+    if style_photo:
+        args["style_photo"] = True
+    status = await run_in_threadpool(_send_photo, settings.jst_product_bridge_root, args)
     if status == "confirmed":
-        sku.source_image_url = url
+        if style_photo:
+            product.jst_style_image_url = url
+            product.source_image_url = url
+        else:
+            sku.source_image_url = url
     elif status in ("blocked", "occupied"):
         path.unlink(missing_ok=True)
-    await write_audit(session, operator_id=user.id, action="jst_photo", business_type="sku",
-                      business_id=sku.id, before={"source_image_url": None},
-                      after={"sku_code": code, "result": status, "url": url}, ip=client_ip(request))
+    await write_audit(session, operator_id=user.id, action="jst_photo",
+                      business_type="product" if style_photo else "sku",
+                      business_id=target_id, before={"source_image_url": previous},
+                      after={"jst_style_code" if style_photo else "sku_code": code,
+                             "result": status, "url": url}, ip=client_ip(request))
     await session.commit()
     if status != "confirmed":
         msg = {"blocked": "商品编码、名称或款式不匹配，请在聚水潭核对",

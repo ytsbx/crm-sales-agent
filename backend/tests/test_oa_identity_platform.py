@@ -267,3 +267,26 @@ async def test_concurrent_oa_verification_shares_only_pending_call():
     with pytest.raises(AppError):
         await identity_platform.share_in_flight(("test-session", "a"), fetch)
     assert len(calls) == 2
+
+
+async def test_local_binding_two_devices_and_oa_revocation(platform, monkeypatch):
+    db, identity, state = platform
+    monkeypatch.setattr(settings, "identity_platform_bindings_enabled", False)
+    a = await open_session(db, 18, oa_identity=identity)
+    b = await open_session(db, 18, oa_identity=dict(identity, sid=str(uuid4())))
+    await db.commit()
+    inactive = {identity["sid"]}
+
+    async def check(_, request):
+        sid = json.loads(request.content)["sid"]
+        return httpx.Response(200, json={"active": sid not in inactive, "current_version": 7})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", check)
+    with pytest.raises(AppError):
+        await load_active_session(db, a.sid, 18)
+    assert a.status == "revoked"
+    assert (await load_active_session(db, b.sid, 18)).status == "active"
+    inactive.add(b.oa_identity["sid"])
+    with pytest.raises(AppError):
+        await load_active_session(db, b.sid, 18)
+    assert b.status == "revoked"

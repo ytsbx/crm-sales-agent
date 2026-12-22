@@ -361,6 +361,15 @@ async def test_jst_missing_photo(catalog, tmp_path, monkeypatch):
         assert (await client.get(sku.source_image_url.split('/api/v1')[1])).content.startswith(b'\xff\xd8')
         assert (await client.post(path, files=files)).status_code == 409
         assert len(calls) == 2
+        original = sku.source_image_url
+        style_path = f'/products/{p.id}/jst-photo?code='
+        assert (await client.post(style_path+'B', files=files)).status_code == 409
+        assert (await client.post(style_path+'A', files=files)).status_code == 200
+        assert calls[-1]['style_photo'] and calls[-1]['code'] == '012'
+        assert p.jst_style_image_url == calls[-1]['url']
+        assert sku.source_image_url == original
+        assert (await client.post(style_path+'A', files=files)).status_code == 409
+        assert len(calls) == 3
 
 
 def test_photo_bridge():
@@ -539,3 +548,27 @@ def test_photo_rechecks_exact_child(extra, expected):
     url = 'https://crm.mandla.cn/api/v1/sku-photos/' + 'a'*64 + '.jpg'
     assert transfer(client, '01', 'A', '12', url) == expected
     client._signed_request.assert_not_called()
+
+
+def test_style_photo_bridge(monkeypatch):
+    from app.modules.product import jst_photo
+    from unittest.mock import Mock
+    monkeypatch.setattr(jst_photo.time, 'sleep', lambda _: None)
+    url = 'https://crm.mandla.cn/api/v1/sku-photos/' + 'a'*64 + '.jpg'
+    client = Mock()
+    child = dict(sku_id='01', i_id='A', autoid=12, name='X', pic='existing')
+    other = dict(child, sku_id='02')
+    master = dict(i_id='A', name='series', skus=[child, other])
+    client.query_sku.return_value = dict(datas=[child])
+    client._signed_request.return_value = dict(datas=[dict(is_success=True,sku_id='01')])
+    read = client.query_mall_items
+    read.return_value = dict(datas=[dict(master, pic='occupied')])
+    args = (client, '01', 'A', '12', url)
+    assert jst_photo.transfer(*args, style_photo=True) == 'occupied'
+    client._signed_request.assert_not_called()
+    read.side_effect = [dict(datas=[master]), dict(datas=[dict(master, pic=url)])]
+    assert jst_photo.transfer(*args, style_photo=True) == 'confirmed'
+    assert client._signed_request.call_args.args[2] == {'items': [dict(sku_id='01', i_id='A', name='X', pic=url)]}
+    changed = dict(master, pic=url, skus=[child, dict(other, pic=url)])
+    read.side_effect = [dict(datas=[master])] + [dict(datas=[changed])]*2
+    assert jst_photo.transfer(*args, style_photo=True) == 'unknown'
