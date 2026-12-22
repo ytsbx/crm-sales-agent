@@ -93,7 +93,7 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
             row["status"] = "Split" if split else "Merged"
             if scenario != "recover_split" or len(reads) > 1:
                 for index, qty in enumerate([1, 2] if split else [3]):
-                    child = dict(lines[0], qty=qty, raw_so_id="OTHER" if scenario == "merge_other" else row["so_id"])
+                    child = dict(lines[0], qty=qty, amount=qty * lines[0]["price"], raw_so_id="OTHER" if scenario == "merge_other" else row["so_id"])
                     if scenario == "split_wrong_qty":
                         child["qty"] += 1
                     rows.append(dict(row, o_id=12346+index, status="WaitConfirm", is_split=split,

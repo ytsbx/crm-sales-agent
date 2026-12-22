@@ -728,3 +728,21 @@ async def test_retry_null_service_link_once(monkeypatch):
         assert await jst_order_sync._fetch_missing_orders({"7"}) == 0
         assert calls == [110]
     engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_store_original_amount_for_discount_review():
+    from app.modules.order.jst_quotes import _discount_check, priced_quantities
+    engine = make_engine()
+    JstOrder.__table__.create(engine)
+    with Session(engine) as session:
+        item = dict(sku="S", quantity="2000", price="1.3950", amount="2789.97")
+        order = _business_order(15, amount="2791.97", freight="2", items=[item])
+        await import_orders(SyncSessionAsAsync(session), [order], captured_at=datetime.now(UTC),
+                            offline_shop_ids={"7"})
+        p = session.get(JstOrder, 15).payload
+        assert p['items'][0]['amount'] == item['amount']
+        v = SimpleNamespace(discount_amount=0, other_charge_amount=0)
+        prices = priced_quantities([('S', 2000, '1.3950')])
+        assert _discount_check(p, v, prices, True) == (None, False)
+        assert _discount_check(dict(p, amount='2791.95'), v, prices, True) == (None, True)

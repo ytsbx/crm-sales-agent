@@ -73,3 +73,29 @@ async def test_tax_amount_survives_jst_price_rounding(local, price, qty, count, 
     assert not _matching_lines(data, rows, grouped=True)
     del rows[0]["amount"]
     assert not _matching_lines(data, rows)
+
+
+def test_expanded_kit_and_split_preserve_tax_cents():
+    from app.modules.quote.jst_order_submit import _matching_lines
+    receipt = dict(items=[dict(sku_id='KIT', qty=2000, amount='2789.97', price='1.3950')],
+                   bundle_parts={'KIT': {'A': 3}})
+    parts = [dict(sku='A', bundle='KIT', quantity=6000, price='0.4650', amount='2789.97')]
+    assert _matching_lines(receipt, parts)
+    assert not _matching_lines(receipt, [dict(parts[0], price='0.4649')])
+    assert not _matching_lines(receipt, [dict(parts[0], amount='2789.98')])
+    for sku, bundle, qty, price in [('A', 'KIT', 3000, '0.4650'), ('KIT', None, 1000, '1.3950')]:
+        rows = [dict(sku=sku, bundle=bundle, quantity=qty, price=price, amount=a)
+                for a in ('1394.98', '1394.99')]
+        assert _matching_lines(receipt, rows, grouped=True)
+        rows[0]['amount'] = '1394.99'
+        assert not _matching_lines(receipt, rows, grouped=True)
+        del rows[0]['amount']
+        assert not _matching_lines(receipt, rows, grouped=True)
+
+
+def test_opposite_split_errors_do_not_cancel():
+    from app.modules.quote.jst_order_submit import _matching_lines
+    receipt = dict(items=[dict(sku_id='A', qty=3, amount='30', price='10')])
+    rows = [dict(sku='A', quantity=1, price='10', amount='9.99'),
+            dict(sku='A', quantity=2, price='10', amount='20.01')]
+    assert not _matching_lines(receipt, rows, grouped=True)

@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import func, or_, select
 
-from app.core.money import line_amount
+from app.core.money import jst_line_matches, line_amount
 from app.core.timebase import to_business
 from app.core.data_scope import scoped_owner_ids
 from app.core.errors import AppError, ErrorCode
@@ -60,8 +60,22 @@ def _number(value):
 def _discount_check(payload, version, priced, goods):
     """仅对可对平的商品净额作判断。平台补贴不视为商家让价。"""
     # priced 已校验原始行，合并同编码同价行后再舍入会丢掉分位。
-    gross = sum((line_amount(Decimal(str(i['quantity'])), Decimal(str(i['price'])))
-                 for i in payload['items']), Decimal(0)) if priced else None
+    gross = Decimal(0)
+    if priced:
+        for item in payload['items']:
+            qty, price = Decimal(str(item['quantity'])), Decimal(str(item['price']))
+            if 'amount' not in item:  # 历史快照
+                gross += line_amount(qty, price)
+                continue
+            amount = _number(item['amount'])
+            if amount is None or amount != amount.quantize(Decimal('0.01')):
+                return None, True
+            # 防止错误的回传行金额掩盖实际降价。已核对的 CRM 含税单允许分税尾差。
+            if (not jst_line_matches(qty, price, amount)
+                    and not (payload.get('gross_quote_version_id') is not None
+                             and payload['gross_quote_version_id'] == version.id)):
+                return None, True
+            gross += amount
     approved = max(Decimal(0), -(version.discount_amount or 0))
     total = _number(payload.get('free_amount'))
     shop = _number(payload.get('shop_free_amount'))

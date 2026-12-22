@@ -1293,6 +1293,9 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
                     QuoteItem.profit_snapshot,
                     QuoteItem.quoted_price,
                     QuoteVersion.price_includes_tax,
+                    QuoteVersion.invoice_tax_amount,
+                    QuoteItem.cost_snapshot,
+                    QuoteItem.id.label("line_id"),
                 )
                 .join(QuoteVersion, QuoteVersion.id == QuoteItem.quote_version_id)
                 .join(Quote, Quote.id == QuoteVersion.quote_id)
@@ -1316,9 +1319,28 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
     # 每个定制项单独成行；有 SKU 的仍按 SKU 归并。分组键抽成模块级 `_product_bucket`，
     # 避免嵌套函数把 `product_stats` 的聚合代码切成两段、让软删静态检查误报。
 
+    # 先按整版货款分摊内含税，再按产品取最新正式版本。不能对单件未税价舍入后放大。
+    tax_groups = {}
+    for row in quote_rows:
+        if row.is_formal and row.price_includes_tax:
+            tax_groups.setdefault(row.version_id, []).append(row)
+    line_tax = {}
+    for group in tax_groups.values():
+        gross = {r.line_id: line_amount(r.quantity, r.quoted_price) for r in group}
+        total = sum(gross.values())
+        if not total:
+            continue
+        cents = int((group[0].invoice_tax_amount or 0) * 100)
+        shares = {key: divmod(int(value * 100) * cents, int(total * 100))
+                  for key, value in gross.items()}
+        left = cents - sum(value[0] for value in shares.values())
+        for pos, key in enumerate(sorted(shares, key=lambda k: (-shares[k][1], k))):
+            line_tax[key] = Decimal(shares[key][0] + int(pos < left)) / 100
+
     name_fallback: dict[object, tuple] = {}
     for row in quote_rows:
-        sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec, profit, price, included = row
+        (sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec,
+         profit, price, included, _, cost, line_id) = row
         bid = _product_bucket(sku_id, q_name, q_spec)
         if sku_id is None and (q_name or q_spec):
             name_fallback.setdefault(bid, (q_name, q_spec))
@@ -1328,7 +1350,8 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
             )
 
     for row in quote_rows:
-        sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec, profit, price, included = row
+        (sku_id, quote_id, version_id, version_no, formal, quantity, q_name, q_spec,
+         profit, price, included, _, cost, line_id) = row
         bid = _product_bucket(sku_id, q_name, q_spec)
         acc = quoted.setdefault(
             bid,
@@ -1346,10 +1369,11 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
             acc["formal_times"] += 1
             acc["formal_quotes"].add(quote_id)
             if (version_no or 0) == latest_formal[(bid, quote_id)]:
-                if profit is not None:
-                    acc["profit"] += profit * quantity
-                    if not included:
-                        acc["profit"] += line_amount(quantity, price) - price * quantity
+                if included:
+                    acc["profit"] += (line_amount(quantity, price) - line_tax.get(line_id, 0)
+                                      - (cost or Decimal(0)) * quantity)
+                elif profit is not None:
+                    acc["profit"] += profit * quantity + line_amount(quantity, price) - price * quantity
         else:
             acc["draft_times"] += 1
         acc["quantity"] += quantity if quantity is not None else Decimal(0)

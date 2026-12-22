@@ -4,6 +4,7 @@ import asyncio
 from collections import Counter
 from datetime import datetime
 from decimal import Decimal
+from fractions import Fraction
 from hashlib import sha256
 import json
 import os
@@ -20,7 +21,7 @@ from app.core.audit import AuditLog, write_audit
 from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.jsonio import exact_json_dumps
-from app.core.money import line_amount
+from app.core.money import jst_line_matches, line_amount
 from app.core.timebase import BUSINESS_TZ
 from app.modules.order.jst_order_store import JstOrder, read_page
 from app.modules.customer.model import Customer
@@ -539,11 +540,32 @@ def _matching_lines(reservation, lines, *, grouped=False):
             actual[line.get("sku"), Decimal(line["price"]), None if grouped else int(qty)] += int(qty)
     if actual != expected:
         return False
-    # 对单价反算不出行金额的订单，聚水潭须明确回传对应金额。
-    if any(Decimal(i["amount"]) != line_amount(i["qty"], Decimal(i["price"]))
-           for i in reservation["items"] if "amount" in i):
-        if any(line.get("amount") is None for line in lines):
+    # 明示金额必须逐行核实。旧回执仅在普通无尾差且未拆单时可按单价反算。
+    needs_amount = grouped or any(
+        Decimal(i["amount"]) != line_amount(i["qty"], Decimal(i["price"]))
+        for i in reservation["items"] if "amount" in i
+    )
+    if needs_amount or any(line.get("amount") is not None for line in lines):
+        if any(line.get("amount") is None or Decimal(line["amount"]) < 0 for line in lines):
             return False
+        if any(i.get("amount") is None for i in reservation["items"]):
+            return False
+        if grouped:
+            # 对照同编码、同单价的原始金额比例，保留拆分到分的余数。
+            bounds = {}
+            for item in reservation["items"]:
+                key = (item["sku_id"], Decimal(item["price"]))
+                unit = Fraction(Decimal(item["amount"])) / int(item["qty"])
+                low, high = bounds.get(key, (unit, unit))
+                bounds[key] = min(low, unit), max(high, unit)
+            for line in lines:
+                if line.get("bundle"):
+                    continue
+                low, high = bounds[line["sku"], Decimal(line["price"])]
+                value, qty = Fraction(Decimal(line["amount"])), int(Decimal(line["quantity"]))
+                if value <= low * qty - Fraction(1, 100) or value >= high * qty + Fraction(1, 100):
+                    return False
+
         def amounts(rows, sku, qty):
             totals = Counter()
             for row in rows:
@@ -569,10 +591,14 @@ def _matching_lines(reservation, lines, *, grouped=False):
             if line.get("bundle") == code:
                 qty = Decimal(line["quantity"])
                 quantities[line.get("sku")] += int(qty)
-                computed = line_amount(qty, Decimal(line["price"]))
-                if line.get("amount") is not None and Decimal(line["amount"]) != computed:
-                    return False
-                amount += computed
+                price = Decimal(line["price"])
+                if line.get("amount") is None:
+                    amount += line_amount(qty, price)
+                else:
+                    value = Decimal(line["amount"])
+                    if not jst_line_matches(qty, price, value):
+                        return False
+                    amount += value
         if quantities != {k: n * kits[0]["qty"] for k, n in parts.items()} or amount != Decimal(kits[0]["amount"]):
             return False
     return True
@@ -601,6 +627,16 @@ def _related_orders(reservation, parent, children):
             return False
         if sum(Decimal(r[field]) for r in children) != Decimal(reservation[key]):
             return False
+    # 无整单优惠时，每张子单本身也要对平，不能相互抵消。
+    if all(i.get("amount") is not None for i in reservation["items"]) and (
+        sum(Decimal(i["amount"]) for i in reservation["items"]) + Decimal(reservation["freight"])
+        == Decimal(reservation["pay_amount"])
+    ):
+        for row in children:
+            if any(i.get("amount") is None for i in row["items"]):
+                return False
+            if sum(Decimal(i["amount"]) for i in row["items"]) + Decimal(row["freight"]) != Decimal(row["amount"]):
+                return False
     return _matching_lines(reservation, [line for row in children for line in row["items"]], grouped=True)
 
 

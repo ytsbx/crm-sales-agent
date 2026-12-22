@@ -85,3 +85,18 @@ def test_each_sku_uses_its_own_price_without_regional_fees():
                                           expected='36.50', delta='-1.00')]
     b[2].quoted_price = None
     assert check([a, b], ['49'])['checked'] == 1
+
+
+def test_explicit_order_rates_only_no_derived_kit_price():
+    from app.modules.analytics.distribution_prices import distribution_rates
+    quote = line()
+    quote[2].quoted_price = Decimal('1.3950')
+    index = price_index([quote])
+    pairs = [({'id': '1'}, {'code': 'A', 'price': '1.394985'})]
+    item = dict(sku='A', quantity='2000', price='1.3950', amount='2789.97')
+    def run(i):
+        return check_prices(pairs, {'1'}, {'1': now}, index, {'1': distribution_rates([i])})
+    assert run(item)['mismatches'] == 0
+    assert run(dict(item, price='1.3949'))['mismatches'] == 1
+    for change in (dict(gift=True), dict(bundle='KIT'), dict(price=None)):
+        assert run(dict(item, **change))['unavailable'] == 1

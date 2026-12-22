@@ -90,8 +90,10 @@ def check_prices(pairs, hidden, times, index, rates=None):
             continue
         number, expected = ref
         values = (rates or {}).get(oid, {}).get(item['code'])
-        if not values and item['price'] is not None:
-            values = [Decimal(item['price'])]
+        # 提供原单时只核对原单明示的单价，不能用出库均价填补赠品、拆件或缺失单价。
+        if rates is None and item['price'] is not None:
+            fallback = priced_quantities([(item['code'], 1, item['price'])])
+            values = [price for _, price in fallback] if fallback else []
         if expected is None or not values:
             unavailable += 1
             continue

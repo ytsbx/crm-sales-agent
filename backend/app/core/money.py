@@ -61,3 +61,10 @@ def exact_decimal_text(value: Decimal) -> str:
     if len(dec) < 2:
         text = head + "." + dec.ljust(2, "0")
     return text
+
+
+def jst_line_matches(quantity: Decimal, price: Decimal, amount: Decimal) -> bool:
+    """四位单价和分位金额对应的舍入区间必须相交，不能只靠整单差额抵消。"""
+    return (quantity.is_finite() and quantity > 0 and price.is_finite() and price >= 0
+            and amount.is_finite() and amount >= 0 and amount == amount.quantize(Decimal("0.01"))
+            and abs(amount - quantity * price) < Decimal("0.005") + quantity * Decimal("0.00005"))
