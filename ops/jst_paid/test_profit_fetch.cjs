@@ -86,7 +86,7 @@ test('query waits for the requested report before accepting an empty table', asy
     goto:async()=>{}, waitForTimeout:async()=>{}, keyboard:{press:async()=>{}},
     getByPlaceholder:ph=>({first:()=>field(ph==='开始日期' ? data.start : data.end)}),
     getByText:()=>({first:()=>field('')}),
-    locator:id=>id==='#lIds'?tracks:{...field(''),id,filter:({has})=>({first:()=>({innerText:async()=>has.id==='#dateFld'?'发货时间':'内部单号'})})},
+    locator:id=>id==='#lIds'?tracks:{...field(''),id,filter:({has})=>({first:()=>({locator:()=>({innerText:async()=>has.id==='#dateFld'?'发货时间':'内部单号'})})})},
     waitForResponse:match=>new Promise(resolve=>{
       submit = status=>{
         const response = {url:()=>URL_LIST,request:()=>({method:()=>'POST',postDataJSON:()=>({data:{condition:{dateFld:page.mode||'send_date'}}})}),

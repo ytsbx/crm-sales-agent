@@ -89,13 +89,14 @@ async function queryPage(page, batch, phase) {
   await page.goto('https://ss.erp321.com/profit-report/order-profit',{waitUntil:'domcontentloaded',timeout:20000})
   phase('日期')
   const dateMode = page.locator('.ant-select').filter({has:page.locator('#dateFld')}).first()
-  if ((await dateMode.innerText()).trim() !== '发货时间') {
+  const selected = dateMode.locator('.ant-select-selection-item')
+  if ((await selected.innerText()).trim() !== '发货时间') {
     await dateMode.locator('.ant-select-selector').click()
     await page.locator('.ant-select-item-option[title="发货时间"]:visible').click()
   }
   const assertMode = async () => {
-    if ((await dateMode.innerText()).trim() !== '发货时间' ||
-        (await page.locator('.ant-select').filter({has:page.locator('#type')}).first().innerText()).trim() !== '内部单号')
+    if ((await selected.innerText()).trim() !== '发货时间' ||
+        (await page.locator('.ant-select').filter({has:page.locator('#type')}).first().locator('.ant-select-selection-item').innerText()).trim() !== '内部单号')
       throw Error('filter')
   }
   await assertMode()

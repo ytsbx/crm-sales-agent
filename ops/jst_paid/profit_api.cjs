@@ -55,7 +55,7 @@ function filters({orders,start,end}) {
 function matchesRequest(body, batch) {
   const c = body?.data?.condition
   if (body?.page?.currentPage !== 1 || body.page.pageSize !== 25 ||
-      c?.type !== 'oId' || c.dateFld !== 'send_date' || c.isCrossBorder !== false ||
+      c?.type !== 'oid' || c.dateFld !== 'send_date' || c.isCrossBorder !== false ||
       !Object.entries(filters(batch)).every(([k,v])=>JSON.stringify(c[k]) === JSON.stringify(v))) return false
   return true
 }

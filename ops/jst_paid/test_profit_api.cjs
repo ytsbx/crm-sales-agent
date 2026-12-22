@@ -9,7 +9,7 @@ const next = {start:'2026-12-01', end:'2026-12-21', orders:[
   {oid:'22',tracking:'BB22'}, {oid:'33',tracking:'CC33', offline:true}
 ]}
 const request = () => ({page:{currentPage:1,pageSize:25}, data:{condition:{
-  type:'oId',dateFld:'send_date',isCrossBorder:false,ruleId:7,
+  type:'oid',dateFld:'send_date',isCrossBorder:false,ruleId:7,
   beginDate:first.start,endDate:first.end,lIds:'AA11',
   combineDate:['2026-10-31T16:00:00.000Z','2026-11-19T16:00:00.000Z']
 }}})
