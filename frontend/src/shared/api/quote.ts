@@ -367,6 +367,10 @@ export function createQuote(payload: {
   )
 }
 
+export function deleteArchivedQuotes(ids: number[]) {
+  return api.post<{ deleted_count: number }>('/quotes/archive-delete', { ids })
+}
+
 export function batchDeleteQuotes(ids: number[]) {
   return api.post<{ deleted_count: number }>('/quotes/batch-delete', { ids })
 }
