@@ -2,12 +2,11 @@ import PersonalProfilePanel from './PersonalProfilePanel'
 import { useAuthStore } from '../../shared/store/auth'
 import UnratedRulesPanel from './UnratedRulesPanel'
 import AutoTaskRulesPanel from './AutoTaskRulesPanel'
-import { customerRuleLevelLabel } from '../../shared/customer-level'
 import { paymentCents } from '../../shared/payment-allocation'
 import { useState, useRef, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Dropdown, Table, Tag, Typography } from '@douyinfe/semi-ui'
+import { Dropdown, Table, Tag } from '@douyinfe/semi-ui'
 import {
   IconApartment, IconBell, IconBookmark, IconEditStroked, IconHistory, IconHome, IconIdCard,
   IconList, IconSetting, IconUser, IconUserGroup,
@@ -50,7 +49,6 @@ import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
 import PermissionPicker from '../../shared/components/PermissionPicker'
 import {
-  listPublicPoolRules,
   listDictionaries,
   createDictionary,
   deleteDictionary,
@@ -58,16 +56,13 @@ import {
   listSettings,
   listTaskRules,
   runAutoTaskRules,
-  runPublicPoolRecycle,
   saveSetting,
-  updatePublicPoolRule,
   updateTaskRule,
-  type PublicPoolRuleRow,
   type SystemSettingRow,
   type TaskRuleRow,
   type DictionaryItemRow,
 } from '../../shared/api/settings'
-import { Button, Input, Modal, Popconfirm, Select, Switch, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Popconfirm, Select, TextArea, Toast } from '@douyinfe/semi-ui'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { SystemDepartment, SystemRole, SystemUser } from '../../shared/api/system'
 import AuditLogPanel from './AuditLogPanel'
@@ -90,7 +85,7 @@ const TABS = [
   { tab: '数据字典', itemKey: 'dictionaries', permission: 'settings:manage', icon: IconList, description: '维护客户等级、产品大类与款式分类等下拉选项' },
   // 我方签约主体（2026-12-06）：合同抬头的乙方信息从这儿取，不再每次手打。
   { tab: '签约主体', itemKey: 'subjects', permission: 'settings:manage', icon: IconHome, description: '维护我方签约主体的名称、税号、开户行和账号' },
-  { tab: '业务规则', itemKey: 'rules', permission: 'settings:manage', icon: IconSetting, description: '在这里设置公海回收、待办提醒、报价和其他业务规则' },
+  { tab: '业务规则', itemKey: 'rules', permission: 'settings:manage', icon: IconSetting, description: '在这里设置待办提醒、报价和其他业务规则' },
   { tab: '通知', itemKey: 'notifications', permission: 'settings:manage', icon: IconBell, description: '设置通知渠道和发送方式，查看企微送达情况' },
   { tab: '审计日志', itemKey: 'audit', permission: 'audit:view', icon: IconHistory, description: '查看谁在什么时候做了哪些操作' },
 ]
@@ -203,7 +198,6 @@ const GROUP_TAB_LABEL: Record<string, string> = {
 
 const RULE_PANELS = [
   { key: 'unrated', label: '未分级客户' },
-  { key: 'pool', label: '公海回收' },
   { key: 'auto', label: '自动任务' },
   ...SETTING_GROUPS.map((g) => ({
     key: `g-${g.id}`,
@@ -219,7 +213,6 @@ const SETTINGS_SEARCH = [
     label: panel.label,
     description: {
       unrated: '设置未分级客户的提醒与处理方式',
-      pool: '设置公海回收、未跟进天数、预告期和暂缓期',
       auto: '设置报价未跟进和应收即将到期的待办提醒',
     }[panel.key] ?? SETTING_GROUPS.find((group) => `g-${group.id}` === panel.key)?.note ?? '',
     place: '业务规则',
@@ -231,14 +224,6 @@ const SETTINGS_SEARCH = [
     place: `业务规则 / ${GROUP_TAB_LABEL[group.id] ?? group.title}`,
     to: `/settings?tab=rules&section=g-${group.id}`,
   }))),
-  ...['pool_recycle_notice_days', 'pool_recycle_defer_days', 'pool_recycle_max_protect_days'].map((key) => ({
-    label: settingLabel(key), description: settingDescription(key), place: '业务规则 / 公海回收',
-    to: '/settings?tab=rules&section=pool',
-  })),
-  {
-    label: '恢复公海客户', description: '在角色里选择哪些岗位有权恢复已回收的客户',
-    place: '角色与数据范围', to: '/settings?tab=roles',
-  },
   {
     label: '企业微信提醒怎么发', description: '选择逐条即时推送或每天汇总发送',
     place: '通知', to: '/settings?tab=notifications',
@@ -250,9 +235,6 @@ const SETTING_FIELD_META: Record<string, SettingFieldMeta> = {
   customer_active_days: { unit: '天', presets: [7, 15, 30] },
   customer_stale_days: { unit: '天', presets: [30, 60, 90] },
   quote_valid_days: { unit: '天', presets: [7, 15, 30, 60] },
-  pool_recycle_defer_days: { unit: '天', presets: [15, 30, 60], min: 0, max: 365 },
-  pool_recycle_notice_days: { unit: '天', presets: [0, 3, 7, 15], min: 0, max: 365 },
-  pool_recycle_max_protect_days: { unit: '天', presets: [30, 60, 90] },
   default_min_margin: { kind: 'percent', hint: '填 15 表示最低毛利 15%' , presets: [10, 15, 20, 25] },
   default_target_margin: { kind: 'percent', hint: '填 30 表示目标毛利 30%' , presets: [20, 25, 30, 35] },
   price_range_ratio: { kind: 'percent', hint: '报价区间宽度，填 4 表示 ±4%' , presets: [3, 4, 5] },
@@ -636,7 +618,6 @@ export default function SettingsPage() {
     return searchTerms.every((term) => text.includes(term))
   }) : []
   // 个人账号向全部登录人开放；管理与规则配置按 settings:manage 开放。
-  // 公海回收的**复核**已经搬成独立页（/pool-recycle），这里不再有复核页签。
   // 第一个页签改叫「我的」而不是「个人账号」：它现在不只有登录名/密码，
   // 还挂着「我的信息」和「我的权限」—— 叫「个人账号」的话，想看自己有哪些
   // 权限的人根本不会往这里点。
@@ -668,7 +649,7 @@ export default function SettingsPage() {
   // 就发一次请求，人还没打完列表已经翻腾好几轮了。
   // 业务规则子页由 URL 参数选中。
   const requestedPanel = searchParams.get('section')
-  const panelKey = RULE_PANELS.some((panel) => panel.key === requestedPanel) ? requestedPanel! : 'pool'
+  const panelKey = RULE_PANELS.some((panel) => panel.key === requestedPanel) ? requestedPanel! : 'auto'
   const [userKeywordInput, setUserKeywordInput] = useState('')
   const [userKeyword, setUserKeyword] = useState('')
   const [userStatus, setUserStatus] = useState<string>('')
@@ -701,11 +682,6 @@ export default function SettingsPage() {
     enabled: canManageUsers,
   })
   const queryClient = useQueryClient()
-  const poolRulesQuery = useQuery({
-    queryKey: ['public-pool-rules'],
-    queryFn: listPublicPoolRules,
-    enabled: canManageSettings && activeKey === 'rules',
-  })
   const taskRulesQuery = useQuery({
     queryKey: ['task-rules'],
     queryFn: listTaskRules,
@@ -727,9 +703,6 @@ export default function SettingsPage() {
   })
   const settingRow = (key: string): SystemSettingRow | null =>
     (settingsQuery.data ?? []).find((row) => row.key === key) ?? null
-  const noticeSetting = settingRow('pool_recycle_notice_days')
-  const deferSetting = settingRow('pool_recycle_defer_days')
-  const protectSetting = settingRow('pool_recycle_max_protect_days')
 
   // 客户标签字典（03-API §7 的 /tags）
   const tagsQuery = useQuery({
@@ -778,20 +751,9 @@ export default function SettingsPage() {
   })
 
   const refreshRules = () => {
-    void queryClient.invalidateQueries({ queryKey: ['public-pool-rules'] })
     void queryClient.invalidateQueries({ queryKey: ['task-rules'] })
     void queryClient.invalidateQueries({ queryKey: ['system-settings'] })
   }
-
-  const poolRuleMutation = useMutation({
-    mutationFn: ({ id, ...changes }: { id: number; days?: number; enabled?: boolean }) =>
-      updatePublicPoolRule(id, changes),
-    onSuccess: () => {
-      Toast.success('公海规则已保存')
-      refreshRules()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
 
   const taskRuleMutation = useMutation({
     mutationFn: ({ id, days }: { id: number; days: number }) => {
@@ -952,25 +914,6 @@ export default function SettingsPage() {
       />
     )
   }
-
-  const recycleMutation = useMutation({
-    mutationFn: runPublicPoolRecycle,
-    onSuccess: (data) => {
-      Toast.success(data.nominated_count ? `扫描完成，新生成 ${data.nominated_count} 条回收预告` : '扫描完成，没有新增回收预告')
-      void queryClient.invalidateQueries({ queryKey: ['recycle-candidates'] })
-      refreshRules()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-  const poolScan = recycleMutation.data
-  const poolScanReasons = poolScan ? [
-    { count: poolScan.cooldown_count, label: '距离上次驳回未满 30 天' },
-    { count: poolScan.already_open_count, label: '已有回收复核记录，等待处理' },
-    { count: poolScan.protected_count, label: '仍在履约保护期' },
-    { count: poolScan.disputed_count, label: '撞单争议待裁定' },
-    { count: poolScan.unknown_contact_count, label: '最近联系时间待核实' },
-    { count: poolScan.wecom_unfollowed_count, label: '企业微信导入未跟进（暂不回收）' },
-  ].filter(({ count }) => (count ?? 0) > 0) : []
 
   const autoTaskMutation = useMutation({
     mutationFn: runAutoTaskRules,
@@ -2111,170 +2054,6 @@ export default function SettingsPage() {
                   <UnratedRulesPanel />
                 </div>
               )}
-              {/* ⚠️ 下面这三块（公海回收规则 / 自动任务规则 / 系统配置）都是**管理员**的活儿：
-                  改规则、调参数、跑扫描，后端一律要 `settings:manage`。
-                  主管只有 `customer:pool_review`，看到这些控件也点不动（会吃 403），
-                  所以对非管理员**整块不渲染** —— 返修单 R12 要求"主管只进入本团队
-                  复核功能"，露着不能用的按钮比藏起来更糟。 */}
-              {canManageSettings && (
-              <div className={`rule-block${panelKey === 'pool' ? '' : ' panel-hidden'}`}>
-                <div className="rule-block-title">公海回收规则</div>
-                {/* 说明收成两行 + 「展开」：这四句话合起来二十多行灰字，把下面那张表
-                    压到屏幕外去了。默认两行够看明白"这规则干嘛的"，要抠细节再展开
-                    （2026-11-17）。 */}
-                <Typography.Paragraph
-                  ellipsis={{ rows: 2, expandable: true }}
-                  style={{ color: 'var(--crm-text-2)', fontSize: 12, lineHeight: 1.65, marginBottom: 12 }}
-                >
-                  客户超过设定天数没有跟进记录，就会被提名成回收候选。
-                  回收不会自动发生 —— 要先预告、再由主管逐条或批量批准；
-                  批准时还会再检查一遍这期间有没有新的跟进、报价、订单或回款。
-                  客户手上还有在途订单、未结应收、有效正式报价或在途打样时会被保护
-                </Typography.Paragraph>
-                <Table<PublicPoolRuleRow> className="table-center pool-rule-table"
-                  columns={[
-                    { title: '客户等级', dataIndex: 'level', render: (v: string) => customerRuleLevelLabel(v) },
-                    {
-                      title: '未跟进天数',
-                      dataIndex: 'days',
-                      render: (days: number, record: PublicPoolRuleRow) => (
-                        <Input
-                          aria-label={`${customerRuleLevelLabel(record.level)}未跟进天数`}
-                          defaultValue={String(days)}
-                          /* 单位补上（2026-11-19）：原来只有 30 / 60 / 90 三个数字，
-                             表头写「未跟进天数」还算能猜到，但和自动任务表并排放时
-                             一边有天一边没天，看着就是两套标准。 */
-                          suffix="天"
-                          style={{ width: 104, maxWidth: '100%' }}
-                          onBlur={(event) => {
-                            const raw = (event.target as HTMLInputElement).value.trim()
-                            const next = Number(raw)
-                            if (!raw || !Number.isInteger(next) || next <= 0) {
-                              Toast.warning('公海回收天数须为正整数')
-                              return
-                            }
-                            if (Number.isFinite(next) && next !== days) {
-                              poolRuleMutation.mutate({ id: record.id, days: next })
-                            }
-                          }}
-                        />
-                      ),
-                    },
-                    {
-                      title: '启用',
-                      dataIndex: 'enabled',
-                      render: (enabled: boolean, record: PublicPoolRuleRow) => (
-                        <Switch
-                          aria-label={`启用${customerRuleLevelLabel(record.level)}回收规则`}
-                          checked={enabled}
-                          onChange={(value) =>
-                            poolRuleMutation.mutate({ id: record.id, enabled: value })
-                          }
-                        />
-                      ),
-                    },
-                    // 「说明」这一列写的是「A 级客户 30 天未跟进回收」，和前三列完全重复。
-                    // 1024 下它只剩 30px，把表撑出横向滚动、右侧还被裁，所以整列去掉
-                    // （2026-11-18）。
-                  ]}
-                  dataSource={(poolRulesQuery.isError ? [] : poolRulesQuery.data ?? []).filter((row) => row.level !== 'UNRATED' && (row.level !== 'D' || row.enabled))}
-                  loading={poolRulesQuery.isFetching}
-                  empty={emptyTextNode(poolRulesQuery, '暂无公海回收规则')}
-                  rowKey="id"
-                  pagination={false}
-                />
-                <div className="pool-scan-toolbar">
-                  <Popconfirm title="确认扫描并生成回收预告？" content="会按当前规则生成待复核候选，不会直接回收客户" onConfirm={() => recycleMutation.mutate()}>
-                    <Button loading={recycleMutation.isPending}>扫描并生成回收预告</Button>
-                  </Popconfirm>
-                  <span>
-                    定时任务也会按这些规则生成回收预告，由主管复核
-                  </span>
-                </div>
-                {poolScan && (
-                  <section className="pool-scan-result" aria-label="本次公海扫描结果">
-                    <div className="pool-scan-result-heading">
-                      <strong role="status">{poolScan.nominated_count
-                        ? `新生成 ${poolScan.nominated_count} 条回收预告`
-                        : '本次没有新增回收预告'}</strong>
-                      <Link to="/pool-recycle">打开公海回收复核</Link>
-                    </div>
-                    {poolScan.enabled_rule_count === 0 && <div>当前没有启用的回收规则</div>}
-                    {Boolean(poolScan.protection_overridden_count) && (
-                      <div>其中 {poolScan.protection_overridden_count} 位客户仍有履约事项，请复核时重点核对</div>
-                    )}
-                    {poolScanReasons.length > 0 && <ul>
-                      {poolScanReasons.map(({ label, count }) => <li key={label}>{label} · {count} 位</li>)}
-                    </ul>}
-                  </section>
-                )}
-              </div>
-              )}
-
-              {canManageSettings && (
-                <div className={`rule-block${panelKey === 'pool' ? '' : ' panel-hidden'}`}>
-                  <div className="rule-block-title">回收等待时间</div>
-                  {/* 原来用 Typography ellipsis 折叠两行 —— 这段里带 <b>，
-                      折叠模式把元素串成 [object Object] 显示出来（1024 下亲眼看到）。
-                      说明本身不长，直接整段铺开，不再折叠。 */}
-                  <div
-                    style={{ color: 'var(--crm-text-2)', fontSize: 12, lineHeight: 1.65, marginBottom: 12 }}
-                  >
-                    保存预告期或暂缓期后，待复核、已暂缓的候选会按对应的新天数重算到期时间。
-                    修改与重算记录可在审计日志查看
-                  </div>
-                  {/* 三项原来横排成三列，每列下面挂一段三四行的灰色说明 ——
-                      三段说明离得远、又都压在下沿，读起来像三张便签贴在一起。
-                      改成一行一项：名称 200px、控件 200 上下、说明右对齐占剩下的宽度，
-                      每项一行或两行，纵向是一条干净的左边缘。 */}
-                  <div style={{ display: 'grid', gap: 18 }}>
-                    <div className="recycle-pace-row">
-                      <FormLabel>回收预告期（天）</FormLabel>
-                      <SettingValueField
-                        rowKey="pool_recycle_notice_days"
-                        field="days"
-                        value={noticeSetting?.value?.days}
-                        onSave={(next) => settingMutation.mutateAsync({ key: 'pool_recycle_notice_days', value: next, silent: true })}
-                      />
-                      <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 4 }}>
-                        扫描命中后先预告这么多天，期间业务员仍可跟进自救；
-                        没满之前主管只能走「提前回收」例外。0 = 不设缓冲
-                      </div>
-                    </div>
-                    <div className="recycle-pace-row">
-                      <FormLabel>主管暂缓等待期（天）</FormLabel>
-                      <SettingValueField
-                        rowKey="pool_recycle_defer_days"
-                        field="days"
-                        value={deferSetting?.value?.days}
-                        onSave={(next) => settingMutation.mutateAsync({ key: 'pool_recycle_defer_days', value: next, silent: true })}
-                      />
-                      <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 4 }}>
-                        主管点「暂缓」之后要等这么多天才能再批准回收
-                        （暂缓期内随时可以驳回结案）
-                      </div>
-                    </div>
-                    <div className="recycle-pace-row">
-                      <FormLabel>{settingLabel('pool_recycle_max_protect_days')}</FormLabel>
-                      <SettingValueField
-                        rowKey="pool_recycle_max_protect_days"
-                        field="days"
-                        value={protectSetting?.value?.days}
-                        onSave={(next) => settingMutation.mutateAsync({ key: 'pool_recycle_max_protect_days', value: next, silent: true })}
-                      />
-                      <div className="settings-help">{settingDescription('pool_recycle_max_protect_days')}</div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 复核已经搬成独立页（/pool-recycle）。这里只留一句指路：
-                  规则页改的是"多少天算冷落、保护多久"，批不批是另一件事。 */}
-              <div className={`rule-block-hint${panelKey === 'pool' ? '' : ' panel-hidden'}`}>
-                <span>候选的复核在「客户中心 → 回收复核」页签里处理，这里只改规则</span>
-                <Link to="/customers">去客户中心 →</Link>
-              </div>
-
               {canManageSettings && panelKey === 'auto' && (
                 <AutoTaskRulesPanel
                   rules={(taskRulesQuery.data ?? []).filter((row) => row.code !== 'customer_unrated_silent')}
@@ -2750,7 +2529,7 @@ export default function SettingsPage() {
                   // 「用户管理」是能改别人账号和权限的钥匙：勾上时在选项下面说清它到底能做什么，
                   // 只作说明，不拦保存（2026-11-18 主人要求）
                   note: perm.code === 'customer:pool_restore'
-                    ? '与「公海回收复核」一起使用。可将数据范围内已回收的客户交还原负责人'
+                    ? '历史权限，客户回收已关闭'
                     : perm.code === 'user:manage'
                     ? '授予后，此人可以重置他人密码、分配管理员角色，以及修改角色权限和数据范围。请确认授权对象'
                     : undefined,

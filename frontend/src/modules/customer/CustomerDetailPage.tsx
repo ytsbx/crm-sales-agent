@@ -1,3 +1,4 @@
+import CreateQuoteDialog from '../quote/CreateQuoteDialog'
 import { PurchaseTags, useSignals } from '../order/PurchaseSignals'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -588,6 +589,7 @@ export default function CustomerDetailPage() {
     enabled: Number.isFinite(customerId) && activeKey === 'logs',
   })
 
+  const [distributionCustomer, setDistributionCustomer] = useState<number>()
   const quotesQuery = useQuery({
     queryKey: ['customer-quotes', customerId, quotePage],
     queryFn: () => listQuotes({ customer_id: customerId, page: quotePage, page_size: listPageSize }),
@@ -1700,8 +1702,14 @@ export default function CustomerDetailPage() {
             <>
             {can('quote:manage') && (
               <div className="toolbar">
-                <Button type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建报价</Button>
-                <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>
+                {customer.channels?.ordinary && <Button theme="solid" type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建普通报价</Button>}
+                {customer.channels?.distribution && <Button theme={customer.channels.ordinary ? 'outline' : 'solid'} type="primary"
+                  onClick={() => setDistributionCustomer(customerId)}>新建分销报价</Button>}
+                {customer.channels?.distribution && distributionCustomer === customerId && customer.id === customerId && (
+                  <CreateQuoteDialog fixedCustomer={{value: customerId, label: customer.name}}
+                    onClose={() => setDistributionCustomer(undefined)} />
+                )}
+                {customer.channels?.ordinary && <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>}
               </div>
             )}
             <Table<Quote>
@@ -1716,6 +1724,7 @@ export default function CustomerDetailPage() {
                     </Link>
                   ),
                 },
+                { title: '报价类型', dataIndex: 'distribution_pricing', width: 110, render: (v: boolean) => v ? '分销报价' : '普通报价' },
                 { title: '版本', dataIndex: 'current_version_no', width: 80, render: (v: number | null) => (v ? `V${v}` : '-') },
                 {
                   title: '金额',

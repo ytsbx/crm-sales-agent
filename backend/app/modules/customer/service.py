@@ -158,8 +158,35 @@ def in_flight_business_clause():
     )
 
 
+def customer_channels():
+    """按当前客户关联判断，普通业务和分销业务可以共用档案。"""
+    from app.modules.quote.model import Quote, QuoteVersion
+    from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstShipment
+    from app.core.config import settings
+
+    def linked(model, *conditions):
+        return select(model.id).where(model.customer_id == Customer.id, *conditions).correlate(Customer).exists()
+
+    distributor = linked(JstDrpLink)
+    regular_quote = (select(Quote.id).join(QuoteVersion, QuoteVersion.id == Quote.current_version_id)
+                     .where(Quote.customer_id == Customer.id, Quote.deleted_at.is_(None),
+                            QuoteVersion.distribution_pricing.is_(False)).correlate(Customer).exists())
+    regular = or_(~distributor, linked(JstBuyerLink), regular_quote,
+                  linked(JstShipment, JstShipment.status.notin_(["Cancelled", "Delete"]),
+                         ~func.coalesce(JstShipment.order_type, "").contains(settings.jst_shipment_drp_keyword),
+                         func.trim(func.coalesce(JstShipment.drp_co_id_from, "")).in_(["", "0"])))
+    return regular, distributor
+
+
+async def channel_flags(session, customer_id):
+    regular, distributor = customer_channels()
+    row = (await session.execute(select(regular, distributor).select_from(Customer)
+                                 .where(Customer.id == customer_id))).one()
+    return {"ordinary": bool(row[0]), "distribution": bool(row[1])}
+
+
 async def filtered_customers(session, user, *, mine=False, stage=None, activity=None,
-                             keyword=None, stale_before=None, **filters):
+                             keyword=None, stale_before=None, is_distributor=None, **filters):
     """列表、阶段分布与导出共用同一可见范围，阶段筛选先于分页。"""
     if activity == "stale" and stale_before is None:
         from datetime import timedelta
@@ -172,6 +199,9 @@ async def filtered_customers(session, user, *, mine=False, stage=None, activity=
         follower_id=user.id if mine else None, prioritize_exact_name=True,
         remark_owner_userid=await my_wecom_userid(session, user.id) if keyword else None,
     )), user, session)
+    if is_distributor is not None:
+        regular, distributor = customer_channels()
+        stmt = stmt.where(distributor if is_distributor else regular)
     if stage is not None:
         from app.modules.customer.stage import customer_stages, stage_counts_map
         ids = await session.scalars(stmt.with_only_columns(Customer.id).order_by(None))

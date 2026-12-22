@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, DatePicker, Popconfirm, Popover, Tag, Toast } from '@douyinfe/semi-ui'
 import { IconCalendar } from '@douyinfe/semi-icons'
-import { usePermissions } from '../../shared/hooks/permissions'
+
 
 import {
   dismissNotification,
@@ -114,7 +114,7 @@ const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
 export default function NotificationBell() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { can } = usePermissions()
+
   const [open, setOpen] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [dateRange, setDateRange] = useState<[Date, Date] | null>(null)
@@ -280,20 +280,15 @@ export default function NotificationBell() {
           const type = item.business_type ?? ''
           const isRecycle = type === 'pool_recycle'
           const build = LINK_BY_TYPE[type]
-          const destination = isRecycle
-            ? (can('customer:view') ? '/customers?tab=review' : '/pool-recycle')
-            : (build && item.business_id ? build(item.business_id) : undefined)
+          const destination = !isRecycle && build && item.business_id ? build(item.business_id) : undefined
+          let message = noticeSummary(isRecycle ? '客户回收已关闭，无需处理' : item.content)
           const actionLabel = !destination ? '标为已读'
-            : isRecycle ? '去回收复核'
             : type === 'jst_order' ? '查看聚水潭订单'
             : type === 'lead' ? '查看线索'
             : type === 'contract' ? '查看合同'
             : type === 'task' ? '打开销售任务'
             : type === 'product_jst_auto_update' || type === 'product' ? '查看产品'
             : '查看相关记录'
-          let message = noticeSummary(isRecycle
-            ? item.content?.replace('系统设置 → 业务规则 → 回收待复核', '客户中心 → 回收复核')
-            : item.content)
           // 聚水潭自动覆盖：正文能拆成「一条改动一块」就按块渲染，拆不动退回纯文本
           const autoUpdate = type === 'product_jst_auto_update' ? parseAutoUpdate(item.content) : null
           // 标题已经写在第一行，正文里再重复一遍就是废话（2026-12-08 主人「还是不够好看」）

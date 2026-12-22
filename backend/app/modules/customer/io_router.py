@@ -180,7 +180,7 @@ async def export_customers_filtered(
     stmt = await svc.filtered_customers(
         session, user, keyword=payload.keyword, level=payload.level, status=payload.status,
         source=payload.source, owner_id=payload.owner_id, mine=payload.mine,
-        pool_status=payload.pool_status, activity=payload.activity, stage=payload.stage,
+        is_distributor=payload.is_distributor, pool_status=payload.pool_status, activity=payload.activity, stage=payload.stage,
     )
     filters = {
         "keyword_applied": bool(payload.keyword and payload.keyword.strip()),
@@ -191,6 +191,7 @@ async def export_customers_filtered(
         "source": payload.source,
         "owner_id": payload.owner_id,
         "pool_status": payload.pool_status,
+        "customer_group": None if payload.is_distributor is None else ("distribution" if payload.is_distributor else "ordinary"),
     }
     filters = {key: value for key, value in filters.items() if value is not None and value is not False}
     return await _export(

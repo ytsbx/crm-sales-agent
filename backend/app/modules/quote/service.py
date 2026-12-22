@@ -865,6 +865,11 @@ async def create_quote(
     from app.modules.customer import service as customer_service
     # 接住客户对象：创建版本时要把「当时的客户抬头」钉进版本快照（审查 2026-10-07）。
     customer = await customer_service.get_visible_customer(session, user, customer_id)
+    channels = await customer_service.channel_flags(session, customer.id)
+    if distribution_pricing and not channels["distribution"]:
+        raise AppError(ErrorCode.PARAM_ERROR, "请先关联聚水潭分销商，再新建分销报价", 422)
+    if not distribution_pricing and not channels["ordinary"]:
+        raise AppError(ErrorCode.PARAM_ERROR, "该客户仅有分销业务，请从客户档案新建分销报价", 422)
     resolved_contact_id = contact_id or (
         opportunity.primary_contact_id if opportunity else None
     )

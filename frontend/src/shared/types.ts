@@ -173,6 +173,7 @@ export interface SkuOverview extends Sku {
 }
 
 export interface Customer {
+  channels?: { ordinary: boolean; distribution: boolean }
   id: number
   name: string
   /**

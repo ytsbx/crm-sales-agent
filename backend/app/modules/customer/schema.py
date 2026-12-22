@@ -206,6 +206,7 @@ class CustomerExportFilter(BaseModel):
     #: true = 只导出我跟进的客户（有效跟进人包含当前用户）
     mine: bool = False
     pool_status: str | None = None
+    is_distributor: bool | None = None
 
     @model_validator(mode="after")
     def validate_purpose_note(self):

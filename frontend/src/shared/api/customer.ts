@@ -11,6 +11,7 @@ export interface CustomerQuery {
   /** true = 我跟进的（有效跟进人包含当前用户） */
   mine?: boolean
   pool_status?: string
+  is_distributor?: boolean
   /**
    * stale = 在途业务停滞（有未结束业务且最近跟进/进展早于阈值）
    * unknown_contact = 非企业微信的历史导入且没有任何可信活动时间，联系时间待补核
@@ -271,6 +272,7 @@ export function exportCustomersFiltered(
     source?: string
     mine?: boolean
     pool_status?: string
+    is_distributor?: boolean
   },
   filename = '客户列表.csv',
 ) {

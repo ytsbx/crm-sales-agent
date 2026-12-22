@@ -1,4 +1,6 @@
 """按聚水潭分销商编号归档，调用方控制归属范围和事务。"""
+import unicodedata
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +30,15 @@ async def archive_partners(session: AsyncSession, *, partner_ids: set[str],
         Customer.status == "active",
     ))).scalars())
     result["skipped"] = len(partner_ids) - len(partners)
+    def normalized(value):
+        return "".join(unicodedata.normalize("NFKC", value or "").casefold().split())
+
+    # 只在出现新编号时查重。名称相同不表示同一家，保留待认领订单供人工核对。
+    known = set()
+    if any(p.drp_co_id not in links for p in partners):
+        for full, short in await session.execute(select(Customer.name, Customer.short_name)
+                                                 .where(Customer.deleted_at.is_(None))):
+            known.update(normalized(v) for v in (full, short) if v)
     keys = []
     for partner in partners:
         key = partner.drp_co_id
@@ -37,9 +48,10 @@ async def archive_partners(session: AsyncSession, *, partner_ids: set[str],
             result["skipped"] += 1
             continue
         if cid is None:
-            if not name or len(name) > 200:
+            if not name or len(name) > 200 or normalized(name) in known:
                 result["skipped"] += 1
                 continue
+            known.add(normalized(name))
             note = f"聚水潭分销商编号 {key}"
             if partner.salesman:
                 note += f"\n建档时聚水潭业务员 {partner.salesman}"

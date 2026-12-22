@@ -44,7 +44,6 @@ const ProductListPage = lazyPage(() => import('../modules/product/ProductListPag
 const ProductDetailPage = lazyPage(() => import('../modules/product/ProductDetailPage'))
 const ProductBundleDetailPage = lazyPage(() => import('../modules/product/ProductBundleDetailPage'))
 const RecycleBinPage = lazyPage(() => import('../modules/recycle/RecycleBinPage'))
-const PoolRecyclePage = lazyPage(() => import('../modules/recycle/PoolRecyclePage'))
 const PriceCenterPage = lazyPage(() => import('../modules/pricing/PriceCenterPage'))
 const PricingPage = lazyPage(() => import('../modules/pricing/PricingPage'))
 const LogisticsPage = lazyPage(() => import('../modules/logistics/LogisticsPage'))
@@ -136,7 +135,7 @@ export const router = createBrowserRouter([
       { path: 'products/bundles/:id', element: <ProductBundleDetailPage /> },
       { path: 'products/:id', element: <ProductDetailPage /> },
       { path: 'recycle-bin', element: <RecycleBinPage /> },
-      { path: 'pool-recycle', element: <PoolRecyclePage /> },
+      { path: 'pool-recycle', element: <Navigate to="/customers" replace /> },
       {
         path: 'prices',
         element: <PriceCenterPage />,

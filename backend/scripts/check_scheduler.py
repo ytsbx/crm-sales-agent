@@ -50,24 +50,16 @@ async def main():
     from sqlalchemy import text
 
     async with SessionLocal() as s:
-        pool_states = (await s.execute(
-            text("select id, enabled from public_pool_rules")
-        )).all()
         task_states = (await s.execute(
             text("select id, status from task_rules")
         )).all()
-        await s.execute(text("update public_pool_rules set enabled = false"))
         await s.execute(text("update task_rules set status = 'disabled'"))
         await s.commit()
 
     try:
-        await sched.run_public_pool_recycle_job()
         await sched.run_auto_tasks_job()
     finally:
         async with SessionLocal() as s:
-            for row_id, enabled in pool_states:
-                await s.execute(text("update public_pool_rules set enabled = :e where id = :i"),
-                                {'e': enabled, 'i': row_id})
             for row_id, status in task_states:
                 await s.execute(text("update task_rules set status = :st where id = :i"),
                                 {'st': status, 'i': row_id})
@@ -75,19 +67,6 @@ async def main():
 
     # job 函数返回 None（日志在内部），真正断言靠审计来源——直接查库
 
-    async with SessionLocal() as s:
-        row = (
-            await s.execute(
-                text("select source, operator_id from audit_logs "
-                     "where action='scan_public_pool_recycle' order by id desc limit 1")
-            )
-        ).first()
-    check_true('公海回收审计存在', row is not None, '')
-    if row:
-        check('审计来源是 SCHEDULER', row[0], 'SCHEDULER')
-        check('操作人是系统（NULL）', row[1], None)
-
-    await sched.run_auto_tasks_job()
     async with SessionLocal() as s:
         row = (
             await s.execute(
@@ -107,22 +86,12 @@ async def main():
 
     probe = AsyncIOScheduler(timezone='Asia/Shanghai')
     probe.add_job(
-        sched.run_public_pool_recycle_job, 'cron',
-        hour=settings.scheduler_recycle_hour, minute=0,
-        id='public_pool_recycle', max_instances=1, coalesce=True, misfire_grace_time=3600,
-    )
-    probe.add_job(
         sched.run_auto_tasks_job, 'cron',
         hour=settings.scheduler_task_rules_hour, minute=10,
         id='auto_task_rules', max_instances=1, coalesce=True, misfire_grace_time=3600,
     )
     jobs = {job.id: job for job in probe.get_jobs()}
-    check_true('注册了两个任务', set(jobs) == {'public_pool_recycle', 'auto_task_rules'}, str(set(jobs)))
-    trigger_str = str(jobs['public_pool_recycle'].trigger)
-    check_true('公海回收触发时间（每日定点）',
-               f"hour='{settings.scheduler_recycle_hour}'" in trigger_str
-               and "minute='0'" in trigger_str,
-               trigger_str)
+    check_true("长期未跟进回收已关闭", not hasattr(sched, "run_public_pool_recycle_job"), "")
     check_true('max_instances=1（防并发重跑）',
                all(job.max_instances == 1 for job in jobs.values()), '')
     check_true('misfire_grace_time=3600（停机后补跑）',
