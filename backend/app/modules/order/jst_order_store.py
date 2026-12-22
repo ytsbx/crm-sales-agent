@@ -138,7 +138,9 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
                 for item in row["fulfillment_lines"]
             ]
         payload["items"] = [
-            {field: item.get(field) for field in ("sku", "name", "quantity", "price", "bundle", "gift")} for item in row.get("items", [])
+            {**{field: item.get(field) for field in ("sku", "name", "quantity", "price", "bundle", "gift")},
+             **({"amount": item["amount"]} if "amount" in item and not row.get("unsupported_currency") else {})}
+            for item in row.get("items", [])
         ]
         payload["channel"] = channel
         dedup[order_id] = {

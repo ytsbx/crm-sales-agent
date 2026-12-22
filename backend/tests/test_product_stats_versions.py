@@ -168,3 +168,32 @@ async def test_profit_uses_cent_rounded_quote_rows(stats_db):
     stats_db.flush()
     result = (await read_stats(stats_db))[0]
     assert Decimal(str(result['quote_estimated_profit'])) == Decimal('1.02')
+
+
+@pytest.mark.anyio
+async def test_tax_included_profit_uses_whole_invoice(stats_db):
+    version(stats_db, 1, profits=('0.5925',))
+    v = stats_db.query(QuoteVersion).one()
+    v.price_includes_tax = True
+    v.invoice_tax_amount = Decimal('284.04')
+    item = stats_db.query(QuoteItem).one()
+    item.quantity = 2000
+    item.quoted_price = Decimal('1.2345')
+    item.cost_snapshot = Decimal('0.5')
+    stats_db.flush()
+    assert Decimal(str((await read_stats(stats_db))[0]['quote_estimated_profit'])) == Decimal('1184.96')
+
+
+@pytest.mark.anyio
+async def test_different_products_share_single_tax_cent(stats_db):
+    version(stats_db, 1, profits=('0.04', '0.04'))
+    v = stats_db.query(QuoteVersion).one()
+    v.price_includes_tax = True
+    v.invoice_tax_amount = Decimal('0.01')
+    for n, item in enumerate(stats_db.query(QuoteItem).all(), 1):
+        item.sku_id = n
+        item.quoted_price = Decimal('0.05')
+        item.cost_snapshot = Decimal('0.01')
+    stats_db.flush()
+    assert sorted(Decimal(str(r['quote_estimated_profit'])) for r in await read_stats(stats_db)) == [
+        Decimal('0.03'), Decimal('0.04')]
