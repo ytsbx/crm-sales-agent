@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import { useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { Link } from 'react-router-dom'
@@ -51,15 +52,15 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
         <div className="bundle-list">
           {query.data.items.map((row) => {
             const images = (imagesQuery.data?.[row.id] ?? []).filter((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/'))
-            return <article className="bundle-card" key={row.id} aria-label={row.name || row.sku_code} data-bundle-code={row.sku_code}>
+            return <article className="bundle-card" key={row.id} aria-label={row.name || skuCodeLabel(row)} data-bundle-code={row.sku_code}>
             <div className="bundle-card-head">
               <div className="bundle-card-heading">
                 <div className="bundle-card-title">
-                  <h3>{displayName(row.name) || row.sku_code}</h3>
+                  <h3>{displayName(row.name) || skuCodeLabel(row)}</h3>
                   <Tag color={row.status === 'active' ? 'green' : 'grey'}>{row.status === 'active' ? '可用' : '不可用'}</Tag>
                 </div>
                 <div className="bundle-card-meta">
-                  <span>套装编码 {row.sku_code}</span>
+                  <span>套装编码 {skuCodeLabel(row)}</span>
                   {row.product_name && <span>所属产品 <Link to={`/products/${row.product_id}`}>{displayName(row.product_name)}</Link></span>}
                 </div>
               </div>
@@ -67,14 +68,14 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
                 <Dropdown trigger="click" position="bottomRight" render={<Dropdown.Menu>
                   <Dropdown.Item onClick={() => onImages(row)}>图片资料</Dropdown.Item>
                   <Dropdown.Item><Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}&sku_id=${row.id}`}>价格中心</Link></Dropdown.Item>
-                </Dropdown.Menu>}><button type="button" className="crm-text-action" aria-label={`更多操作：${row.name || row.sku_code}`}>更多</button></Dropdown>
+                </Dropdown.Menu>}><button type="button" className="crm-text-action" aria-label={`更多操作：${row.name || skuCodeLabel(row)}`}>更多</button></Dropdown>
               </div>
             </div>
             <div className="bundle-card-body">
               <div className="bundle-card-summary">
               <div className="bundle-image-list" aria-label="套装全部图片">
-                {row.source_image_url && <button type="button" className="bundle-source-image" onClick={() => onImages(row)} aria-label={`查看套装图片：${row.name || row.sku_code}`}>
-                  <img src={row.source_image_url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer" />
+                {row.source_image_url && <button type="button" className="bundle-source-image" onClick={() => onImages(row)} aria-label={`查看套装图片：${row.name || skuCodeLabel(row)}`}>
+                  <img src={row.source_image_url} alt={row.name || skuCodeLabel(row)} loading="lazy" referrerPolicy="no-referrer" />
                 </button>}
                 {images.map((image) => <div className="bundle-image-item" key={image.id}>
                   <SkuImageCell images={[image]} onClick={() => onImages(row)} size={144} fit="contain" />

@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import { useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { IconEdit } from '@douyinfe/semi-icons'
@@ -51,9 +52,9 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
   const origin = local ? 'CRM 实拍图' : '聚水潭商品图'
   const label = show ? origin + ' · 查看图片' : canEdit ? '暂无图片 · 点击补图' : '暂无图片'
   return <div className="sku-photo" onClick={e => e.stopPropagation()}>
-    <button type="button" title={label} aria-label={label + row.sku_code} disabled={!!loading || (!show && !canEdit)}
+    <button type="button" title={label} aria-label={label + skuCodeLabel(row)} disabled={!!loading || (!show && !canEdit)}
       onClick={() => setPreview(true)}>
-      {show ? <img src={url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer"
+      {show ? <img src={url} alt={row.name || skuCodeLabel(row)} loading="lazy" referrerPolicy="no-referrer"
         onError={() => setBroken(true)} /> : loading ? '…' : <span className="sku-empty-photo">暂无图片</span>}
     </button>
     {show && local && <small>实拍图</small>}
@@ -61,11 +62,11 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
       void upload(e.target.files?.[0])
       e.target.value = ''
     }}/>
-    {preview && <Modal visible title={row.sku_code + ' · ' + (row.name || '商品图片')} footer={null} width={720}
+    {preview && <Modal visible title={skuCodeLabel(row) + ' · ' + (row.name || '商品图片')} footer={null} width={720}
       style={{maxWidth:'95vw'}} onCancel={() => setPreview(false)}>
       {show && <>
         <p>{origin}</p>
-        <img src={url} alt={row.sku_code} referrerPolicy="no-referrer" style={{width:'100%',maxHeight:'45vh',objectFit:'contain'}}/>
+        <img src={url} alt={skuCodeLabel(row)} referrerPolicy="no-referrer" style={{width:'100%',maxHeight:'45vh',objectFit:'contain'}}/>
       </>}
       {canEdit && <>
         <p>CRM 展示图 · 最新上传的图片优先展示，仅用于本商品，不回传聚水潭</p>
@@ -128,7 +129,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
   }
   const trigger = (
     <button type="button" className={'sku-quick-value' + (empty ? ' sku-muted' : '')}
-      aria-label={`编辑${title} ${row.sku_code}`} aria-expanded={!!edit}
+      aria-label={`编辑${title} ${skuCodeLabel(row)}`} aria-expanded={!!edit}
       title={hint || `点击编辑${title}`} onClick={start}>
       {children}<IconEdit size="small" />
     </button>
@@ -144,7 +145,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
           if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); void save() }
         }}>
           <strong>编辑{title}</strong>
-          <div className="sku-edit-product" title={row.name || row.sku_code}>{row.sku_code} · {row.name}</div>
+          <div className="sku-edit-product" title={row.name || skuCodeLabel(row)}>{skuCodeLabel(row)} · {row.name}</div>
           <div className="sku-edit-fields">
             {fields.map((k,i) => <label key={k}>
               {size ? label[i] : group === 'carton_qty' ? '每箱数量' : '含包装重量'}

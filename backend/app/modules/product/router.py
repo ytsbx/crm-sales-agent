@@ -35,7 +35,7 @@ from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import warehouse_payloads
 from app.modules.product.schema import (
     CategoryBatch,
-    SkuDeletion,
+    SkuDeletion, SkuCodeChange,
     ProductCreate,
     ProductUpdate,
     SkuAuthorityRequest,
@@ -845,6 +845,17 @@ async def delete_sku_codes(
     user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
+    # Older clients used this route for both single and bulk removal.
+    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "旧版删除入口已停用，商品未改动，请刷新页面", 410)
+
+
+@router.post("/skus/change-codes")
+async def change_sku_codes(
+    payload: SkuCodeChange,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
     ids = list(payload.codes)
     # Lock parents first, in a stable order consistent with product deletion.
     parents = (await session.execute(select(Product).join(Sku)
@@ -853,10 +864,19 @@ async def delete_sku_codes(
     rows = (await session.execute(select(Sku).where(
         Sku.id.in_(ids), Sku.product_id.in_({p.id for p in parents}), Sku.deleted_at.is_(None)
     ).order_by(Sku.id).with_for_update().execution_options(populate_existing=True))).scalars().all()
-    if len(rows) != len(ids) or any(payload.codes[row.id] != row.sku_code for row in rows):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商品编码已变更或删除，本次未删除任何编码，请刷新后重选", 409)
+    if len(rows) != len(ids) or any(
+        payload.codes[row.id] != row.sku_code or row.crm_code is None
+        for row in rows
+    ):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "编码或状态已变化，本次未修改，请刷新后重选", 409)
     for row in rows:
-        await _remove_sku(session, row, user, request)
+        before = row.crm_code
+        row.manual_fields = {**(row.manual_fields or {}), "crm_code": None}
+        await write_audit(
+            session, operator_id=user.id, business_type="sku", business_id=row.id,
+            action="clear_sku_code",
+            before={"sku_code": before}, after={"sku_code": row.crm_code}, ip=client_ip(request),
+        )
     await session.commit()
     return ok(None, "商品编码已删除")
 

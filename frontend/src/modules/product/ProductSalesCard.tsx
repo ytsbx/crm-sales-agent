@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import { useImageUrl } from './InsightImages'
 import { IconEdit, IconImage } from '@douyinfe/semi-icons'
 import { optionMatcher } from '../../shared/components/optionMatch'
@@ -307,7 +308,7 @@ export default function ProductSalesCard({
           )}
           <div className="product-sales-identity">
             <h2>{skuName || productName}</h2>
-            <p className="product-sales-code">{sku ? `商品编码 ${sku.sku_code}` : '商品编码未维护'}</p>
+            <p className="product-sales-code">{sku ? `商品编码 ${skuCodeLabel(sku)}` : '商品编码未维护'}</p>
             {sku && skuName && skuName !== productName && (
               <p className="product-sales-code">所属款式 {productName}</p>
             )}
@@ -348,7 +349,7 @@ export default function ProductSalesCard({
                 optionList={skus.map(item => ({
                   value: item.id,
                   label: <ProductChoice src={item.source_image_url}>
-                    {item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code}
+                    {item.crm_code === null ? `未维护 · ${item.name || item.specification || "商品"}` : item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code}
                   </ProductChoice>,
                 }))}
                 onChange={value => onSkuChange(Number(value))}

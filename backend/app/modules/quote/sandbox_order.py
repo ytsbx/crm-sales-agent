@@ -106,6 +106,9 @@ async def previous(db, quote_id):
 async def preview(db, user, quote_id, version_id):
     info = await prepare(db, user, quote_id, version_id)
     prior = await previous(db, quote_id)
+    if not prior:
+        from .jst_order_submit import check_order_codes
+        await check_order_codes(db, await service.version_items(db, version_id))
     require(not prior or prior["fingerprint"] == info["fingerprint"], "此报价已有其他版本的沙箱记录，请核对")
     return {
         **info,

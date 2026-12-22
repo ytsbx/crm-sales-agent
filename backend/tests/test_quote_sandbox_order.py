@@ -626,3 +626,20 @@ async def test_distribution_pricing_blocks_order_even_after_acceptance(local, mo
     upload.assert_not_called()
     assert not calls
     assert db.get(Quote, 20).status == "accepted"
+
+
+@pytest.mark.anyio
+async def test_cleared_code_blocks_existing_quote_and_custom_binding(local):
+    from app.modules.product.model import Sku
+    from app.modules.quote import jst_order_submit as formal
+    db, session, calls = local
+    line = db.get(QuoteItem, 20)
+    sku = db.get(Sku, line.sku_id)
+    sku.manual_fields = {'crm_code': None}
+    db.commit()
+    for operation in (formal.preview, sb.preview):
+        with pytest.raises(AppError, match='编码未维护'):
+            await operation(session, ACTOR, 20, 20)
+    with pytest.raises(AppError, match='编码未维护'):
+        await formal.validate_fulfillment(session, sku.id, sku.sku_code)
+    assert not calls and line.sku_code_snapshot == SKU

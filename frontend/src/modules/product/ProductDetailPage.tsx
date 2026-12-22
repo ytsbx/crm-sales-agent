@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import SkuPackingEditor from './SkuPackingEditor'
 import EmptyState, { emptyTextNode } from '../../shared/components/EmptyState'
 import { displayName } from '../../shared/display-name'
@@ -178,7 +179,7 @@ export default function ProductDetailPage() {
         const image = record.source_image_url
         return image ? (
           <button type="button" className="crm-text-action sku-image-preview" onClick={() => setImageSku(record)} aria-label="查看产品图片">
-            <img src={image} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
+            <img src={image} alt={record.name || skuCodeLabel(record)} loading="lazy" referrerPolicy="no-referrer"
               style={{ width: 44, height: 44, objectFit: 'contain', borderRadius: 6 }} />
           </button>
         ) : (
@@ -213,7 +214,7 @@ export default function ProductDetailPage() {
       title: '商品编码',
       width: 104,
       render: (_: unknown, record: SkuWithWarehouses) => (
-        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.sku_code}</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{skuCodeLabel(record)}</span>
       ),
     },
     {
@@ -287,7 +288,7 @@ export default function ProductDetailPage() {
         <button
           type="button"
           className="product-sku-remark"
-          aria-label={`查看商品 ${record.sku_code} 的完整聚水潭备注`}
+          aria-label={`查看商品 ${skuCodeLabel(record)} 的完整聚水潭备注`}
           onClick={() => setRemarkSku(record)}
         >
           <span>{record.jst_remark}</span>
@@ -379,7 +380,7 @@ export default function ProductDetailPage() {
       )}
 
       <Modal
-        title={`聚水潭备注${remarkSku ? ` · ${remarkSku.sku_code}` : ''}`}
+        title={`聚水潭备注${remarkSku ? ` · ${skuCodeLabel(remarkSku)}` : ''}`}
         visible={remarkSku !== null}
         onCancel={() => setRemarkSku(null)}
         footer={null}
@@ -391,7 +392,7 @@ export default function ProductDetailPage() {
       {/* SKU 图片弹窗：产品挂主图/系列图，SKU 挂各型号实拍图（2026-10-10 主人拍板 B）。
           SKU 行可能很多，所以这一级用弹窗而不是常驻区块。 */}
       <Modal
-        title={imageSku ? `图片：${imageSku.sku_code}` : '图片'}
+        title={imageSku ? `图片：${skuCodeLabel(imageSku)}` : '图片'}
         visible={imageSku !== null}
         onCancel={() => setImageSku(null)}
         footer={null}

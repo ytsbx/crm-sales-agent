@@ -361,8 +361,8 @@ export const runJstProductSync = () => api.post<Record<string, never>>('/product
 /** 商品资料回写一档出箱（2026-12-09）：看板与人工重试。 */
 
 export function deleteSkuCodes(rows: SkuOverview[]) {
-  return api.post<null>('/skus/batch-delete', {
-    confirmed: true,
+  return api.post<null>('/skus/change-codes', {
+    confirmed: true, operation: 'clear',
     codes: Object.fromEntries(rows.map(row => [row.id, row.sku_code])),
   })
 }

@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import { useEffect, useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
@@ -40,7 +41,7 @@ export default function ProductInventoryPage(){
  {query.isError?<Button onClick={()=>void query.refetch()}>读取失败，点击重试</Button>:<Table<Row> className="product-inventory-table" rowKey="id" rowClassName={(row:Row)=>row.id===detail?.id?'is-inspecting':''} onRow={(row?:Row)=>({onClick:()=>{if(row)setDetail(row)},title:'点击查看包装与库存资料'})} dataSource={query.data?.items??[]} loading={query.isLoading} scroll={{x:1117}} columns={[
  {title:'产品图片',width:72,render:(_:unknown,row:Row)=>row.source_image_url?<img src={row.source_image_url} alt="" referrerPolicy="no-referrer" style={{width:44,height:44,objectFit:'contain',borderRadius:8,display:'block',margin:'0 auto'}}/>:<div style={{width:44,height:44,borderRadius:8,background:'var(--crm-bg)',margin:'0 auto'}}/>},
  {title:'产品名称',width:210,ellipsis:true,render:(_:unknown,row:Row)=>{const name=displayName(row.product_name||row.name)||'未命名产品';return <Link to={`/products/${row.product_id}`} title={name} onClick={e=>e.stopPropagation()}>{name}</Link>}},
- {title:'产品编码',dataIndex:'sku_code',width:112,ellipsis:true,render:(v:string)=><span style={{fontVariantNumeric:'tabular-nums',color:'var(--crm-text-2)'}}>{v}</span>},
+ {title:'产品编码',dataIndex:'sku_code',width:112,ellipsis:true,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:'var(--crm-text-2)'}}>{skuCodeLabel(row)}</span>},
  {title:'内箱箱规',className:'sku-size-cell',width:130,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:row.bulk_length==null&&row.bulk_width==null&&row.bulk_height==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{dims(row.bulk_length,row.bulk_width,row.bulk_height)}</span>},
  {title:'重量',width:88,align:'right',render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums'}}>{row.weight==null?'—':`${row.weight} kg`}</span>},
  {title:'外箱箱规',className:'sku-size-cell',width:130,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:row.carton_length==null&&row.carton_width==null&&row.carton_height==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{dims(row.carton_length,row.carton_width,row.carton_height)}</span>},
@@ -60,7 +61,7 @@ export default function ProductInventoryPage(){
   title={detail?<div className="inventory-inspector-title">
    <div className="inventory-inspector-name">{displayName(detail.name||detail.product_name)||'未命名商品'}</div>
    <div className="inventory-inspector-meta">
-    <span className="inventory-code">{detail.sku_code}</span>
+    <span className="inventory-code">{skuCodeLabel(detail)}</span>
     {detail.specification&&<span>{detail.specification}</span>}
     <span className={detail.status==='active'?'inventory-inspector-status is-on':'inventory-inspector-status'}>{detail.status==='active'?'在售':'不可用'}</span>
    </div>

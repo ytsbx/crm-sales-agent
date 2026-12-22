@@ -540,7 +540,7 @@ async def test_removed_last_variant_reappears_on_sync(catalog):
 
 
 @pytest.mark.anyio
-async def test_confirmed_sku_removal_for_product_viewers(catalog):
+async def test_old_code_removal_never_deletes_skus(catalog):
     import httpx
     from fastapi import FastAPI
     from app.core.database import get_db
@@ -566,16 +566,67 @@ async def test_confirmed_sku_removal_for_product_viewers(catalog):
         assert (await client.post(url, json=body)).status_code == 403
         perms.add('product:view')
         assert (await client.post(url, json={'codes': codes})).status_code == 400
-        stale = {**codes, str(rows[1].id): 'changed'}
-        assert (await client.post(url, json=dict(confirmed=True, codes=stale))).status_code == 409
-        assert all(row.deleted_at is None for row in rows)
-        response = await client.post(url, json=body)
-        assert response.status_code == 200, response.text
+        for selection in (codes, {str(rows[0].id): rows[0].sku_code}):
+            response = await client.post(url, json=dict(confirmed=True, codes=selection))
+            assert response.status_code == 410, response.text
+    db.expire_all()
+    assert all(row.deleted_at is None for row in rows)
+    assert not db.scalars(select(AuditLog).where(AuditLog.action == 'delete')).all()
+
+
+@pytest.mark.anyio
+async def test_clear_code_preserves_sku_and_sync_and_cannot_restore(catalog):
+    import httpx
+    from fastapi import FastAPI
+    from app.core.database import get_db
+    from app.core.deps import get_current_user
+    from app.core.errors import register_exception_handlers
+    from app.modules.product.router import router
+
+    db, session = catalog
+    records = [record(i, cost_price=20) for i in (1, 2)]
+    await sync.apply_records(session, records)
+    await session.commit()
+    rows = db.scalars(select(Sku).order_by(Sku.id)).all()
+    first = rows[0]
+    mark_manual_override(first, 'weight', user_id=1)
+    db.commit()
+    codes = {str(row.id): row.sku_code for row in rows}
+    app = FastAPI()
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    perms = set()
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=perms)
+    url = '/skus/change-codes'
+    body = dict(confirmed=True, codes=codes, operation='clear')
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        assert (await client.post(url, json=body)).status_code == 403
+        perms.add('product:view')
+        assert (await client.post(url, json={**body, 'confirmed':False})).status_code == 400
+        stale = {**codes, str(first.id): 'changed'}
+        assert (await client.post(url, json={**body, 'codes':stale})).status_code == 409
+        assert all(r.crm_code == r.sku_code for r in rows)
+        result = await client.post(url, json=body)
+        assert result.status_code == 200, result.text
         assert (await client.post(url, json=body)).status_code == 409
-    assert (await sync.apply_records(session, records))['skipped'] >= 2
-    assert all(row.deleted_at for row in rows[:2]) and rows[2].deleted_at is None
-    logs = db.scalars(select(AuditLog).where(AuditLog.action == 'delete')).all()
-    assert len(logs) == 2
-    for log in logs:
-        assert log.operator_id == 101 and log.before_data['sku_code'] == codes[str(log.business_id)]
-        assert log.after_data['via'] == 'direct' and log.after_data['deleted_at']
+        await sync.apply_records(session, records)
+        await session.commit()
+        db.expire_all()
+        for r in rows:
+            assert serialize_sku(r)['crm_code'] is None and r.deleted_at is None
+            assert r.name and r.source_image_url and r.sku_code == codes[str(r.id)]
+            assert db.scalar(select(ProductCost.factory_cost).where(ProductCost.sku_id == r.id)) == 20
+        restore = dict(confirmed=True, operation='restore', codes={str(first.id):first.sku_code})
+        assert (await client.post(url, json=restore)).status_code == 400
+        assert has_manual_override(first, 'weight')
+        logs = db.scalars(select(AuditLog).where(AuditLog.action == 'clear_sku_code')).all()
+        assert len(logs) == 2 and all(log.operator_id == 101 for log in logs)
+        for log in logs:
+            assert log.before_data['sku_code'] == codes[str(log.business_id)]
+            assert log.after_data['sku_code'] is None
+        await sync.apply_records(session, [record(2, sku_id="CORRECTED")])
+        await session.commit()
+        db.expire_all()
+        assert rows[1].sku_code == "CORRECTED"
+        assert all(row.crm_code is None and row.deleted_at is None for row in rows)

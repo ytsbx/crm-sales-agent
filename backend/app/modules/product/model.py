@@ -157,6 +157,11 @@ class Sku(Base, IdMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(32), default="active")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    @property
+    def crm_code(self) -> str | None:
+        # sku_code stays the unique source key for inventory, price sync and history.
+        return (self.manual_fields or {}).get("crm_code", self.sku_code)
+
     @classmethod
     def available_for_sale(cls):
         return cls.in_catalog() & (cls.status == "active") & (

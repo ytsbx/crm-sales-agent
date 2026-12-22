@@ -277,3 +277,7 @@ class CategoryBatch(BaseModel):
 class SkuDeletion(BaseModel):
     confirmed: Literal[True]
     codes: dict[Annotated[int, Field(gt=0)], Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=500)
+
+
+class SkuCodeChange(SkuDeletion):
+    operation: Literal["clear"]

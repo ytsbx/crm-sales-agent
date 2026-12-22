@@ -219,3 +219,14 @@
 
 .sku-photo small { display: block; font-size: 10px; text-align: center; line-height: 16px; color: var(--crm-text-3); }
 .sku-empty-photo { display: inline-block; width: 2em; white-space: normal; font-size: 11px; line-height: 14px; text-align: center; color: var(--semi-color-text-2); }
+
+.sku-quick-value.sku-code-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 5px 4px;
+}
+.sku-code-action .sku-code { overflow-wrap: anywhere; min-width: 0; }
+.sku-code-action > span:last-child { flex: none; font-size: 12px; color: var(--semi-color-primary); }

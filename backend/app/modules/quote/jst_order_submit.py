@@ -433,6 +433,16 @@ async def buyer_accounts(session, user, customer_id, shops):
     return choices
 
 
+async def check_order_codes(session, items):
+    """Lock current SKU identities until reservation. Existing receipts remain queryable."""
+    from app.modules.product.model import Sku
+    ids = {line.sku_id or line.fulfillment_sku_id for line in items}
+    rows = (await session.scalars(select(Sku).where(Sku.id.in_(ids))
+            .order_by(Sku.id).with_for_update().execution_options(populate_existing=True))).all()
+    for sku in rows:
+        require(sku.crm_code, f"「{sku.name or sku.sku_code}」商品编码未维护，无法下单")
+
+
 async def preview(session, user, quote_id, version_id):
     quote, data = await prepare(session, user, quote_id, version_id)
     action, record = await latest_submission(session, quote_id)
@@ -455,7 +465,9 @@ async def preview(session, user, quote_id, version_id):
     if not record:
         from app.modules.product.model import SkuBundleComponent
         from app.modules.product.service import require_available_sku
-        for item in await service.version_items(session, version_id):
+        items = await service.version_items(session, version_id)
+        await check_order_codes(session, items)
+        for item in items:
             if item.sku_id is None:
                 sku = await validate_fulfillment(session, item.fulfillment_sku_id, item.fulfillment_sku_code)
             else:
@@ -769,6 +781,7 @@ async def validate_fulfillment(session, sku_id, code):
     from app.modules.product.service import require_sku_for_new_business
 
     sku = await require_sku_for_new_business(session, sku_id)
+    require(sku.crm_code, "商品编码未维护，请重新选择")
     require((sku.jst_id or sku.jst_bundle_code) and sku.jst_enabled == 1 and sku.sku_code == code,
             "商品编码已变更或未在聚水潭启用，请重新选择")
     return sku

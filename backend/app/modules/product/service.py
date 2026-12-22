@@ -138,6 +138,7 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "product_id": sku.product_id,
         "product_name": product_name,
         "sku_code": sku.sku_code,
+        "crm_code": sku.crm_code,
         "jst_id": sku.jst_id,
         "jst_bundle_code": sku.jst_bundle_code,
         "source_image_url": sku.source_image_url,

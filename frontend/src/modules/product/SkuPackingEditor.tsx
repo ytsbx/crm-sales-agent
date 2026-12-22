@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import { useState } from 'react'
 import { Modal, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -41,7 +42,7 @@ export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () =
     onSuccess: changed => { if (changed) Toast.success('包装资料已保存'); close() },
     onError: error => Toast.error(error.message),
   })
-  return <Modal visible title={`编辑包装 · ${sku.sku_code}`} width="min(480px, 94vw)"
+  return <Modal visible title={`编辑包装 · ${skuCodeLabel(sku)}`} width="min(480px, 94vw)"
     okText="保存" confirmLoading={save.isPending} onOk={() => save.mutate()} onCancel={() => { if (!save.isPending) close() }}>
     {groups.map(([title, ...keys]) => <div key={title} style={{ marginBottom: 16 }}>
       {title}

@@ -75,6 +75,7 @@ export interface Product {
 }
 
 export interface Sku {
+  crm_code?: string | null
   reference_images?: string[]
   jst_remark?: string | null
   jst_enabled?: number | null

@@ -1,3 +1,4 @@
+import { skuCodeLabel } from './skuCodeLabel'
 import { QuickCell, SkuPhoto } from './SkuQuickEdit'
 import { useEffect, useRef, useState } from 'react'
 import { displayName } from '../../shared/display-name'
@@ -87,29 +88,28 @@ export default function ProductSkuOverviewPanel() {
   const manage = usePermissions().can('product:view')
   const [selected, setSelected] = useState<SkuOverview[]>([])
   const cache = useQueryClient()
-  const [removing, setRemoving] = useState<SkuOverview[]>([])
+  const [pending, setPending] = useState<SkuOverview[]>([])
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const confirmRemoval = (rows: SkuOverview[]) => {
-    if (rows.length > 500) return Toast.warning('一次最多删除 500 个编码，请分批选择')
+  const clearable = selected.filter(row => row.crm_code !== null)
+  const confirmCodes = (rows: SkuOverview[]) => {
     setFailure('')
-    setRemoving(rows)
+    setPending(rows)
   }
-  const removeCodes = async () => {
-    if (busy || !removing.length) return
+  const saveCodes = async () => {
+    if (busy || !pending.length) return
     setBusy(true)
     setFailure('')
     try {
-      await deleteSkuCodes(removing)
-      Toast.success(`已将 ${removing.length} 个商品编码移入回收站`)
+      await deleteSkuCodes(pending)
+      Toast.success('已删除商品编码，商品资料已保留')
       setSelected([])
-      setRemoving([])
-      setPage(Math.min(page, Math.max(1, Math.ceil(((query.data?.total ?? 0) - removing.length) / pageSize))))
-      for (const key of ['sku-overview', 'products', 'product', 'skus', 'product-skus', 'sku-images', 'product-bundle-catalog', 'recycle']) {
+      setPending([])
+      for (const key of ['sku-overview', 'product', 'product-skus', 'skus', 'product-bundles', 'product-bundle-catalog', 'skus-for-pricing', 'product-inventory']) {
         void cache.invalidateQueries({ queryKey: [key] })
       }
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : '删除结果未确认，请刷新列表核对')
+      setFailure(error instanceof Error ? error.message : '操作结果未确认，请刷新页面核对')
     } finally {
       setBusy(false)
     }
@@ -200,8 +200,8 @@ export default function ProductSkuOverviewPanel() {
         <div className="product-cell">
           <SkuPhoto key={JSON.stringify([row.id, row.display_photo_id, row.source_image_url, row.product_image_url])} row={row} />
           <div style={{minWidth:0}}>
-          <button type="button" onClick={() => openSku(row)} className="product-cell-name crm-text-action" title={displayName(row.name).trim() || row.sku_code}>
-            {displayName(row.name).trim() || row.sku_code}
+          <button type="button" onClick={() => openSku(row)} className="product-cell-name crm-text-action" title={displayName(row.name).trim() || skuCodeLabel(row)}>
+            {displayName(row.name).trim() || skuCodeLabel(row)}
           </button>
           {row.specification && row.specification !== row.name && <span className="sku-spec" title={row.specification}>{row.specification}</span>}
           <div className="sku-issues">{row.issues?.map(k => <span key={k}>{issueNames[k]}</span>)}</div>
@@ -213,8 +213,18 @@ export default function ProductSkuOverviewPanel() {
     {
       title: '商品编码',
       dataIndex: 'sku_code',
-      width: 135,
-      render: (value: string) => <span className="sku-code">{value}</span>,
+      width: 169,
+      render: (value: string, row: SkuOverview) => {
+        if (row.crm_code === null || !value) return <span className="sku-muted">未维护</span>
+        const label = <span className="sku-code">{value}</span>
+        return manage ? (
+          <button type="button" className="sku-quick-value sku-code-action"
+            aria-label={`删除编码 ${value}`} title="只删除编码，保留商品资料"
+            onClick={event => { event.stopPropagation(); confirmCodes([row]) }}>
+            {label}<span>删除编码</span>
+          </button>
+        ) : label
+      },
     },
     {
       title: '基本售价',
@@ -323,7 +333,7 @@ export default function ProductSkuOverviewPanel() {
         )
         return manage ? (
           <button type="button" className="crm-text-action sku-category-edit"
-            aria-label={`编辑 ${row.sku_code} 分类`} title="编辑同款产品分类"
+            aria-label={`编辑 ${skuCodeLabel(row)} 分类`} title="编辑同款产品分类"
             onClick={event => { event.stopPropagation(); setEditing([row]) }}>
             {content}
           </button>
@@ -351,9 +361,6 @@ export default function ProductSkuOverviewPanel() {
         >
           {row.sku_type === 'bundle' ? '查看套装' : '查看'}
         </button>
-        {manage && <Button type="danger" size="small" theme="borderless"
-          aria-label={`删除编码 ${row.sku_code}`}
-          onClick={event => { event.stopPropagation(); confirmRemoval([row]) }}>删除</Button>}
         </span>
       ),
     },
@@ -451,8 +458,8 @@ export default function ProductSkuOverviewPanel() {
           onChange={v => {setIssue(Array.isArray(v) ? v.map(String) : []); setPage(1)}} />
         {manage && <Button disabled={!selected.length}
           onClick={() => setEditing(selected)}>批量分类{selected.length ? `（${selected.length}）` : ''}</Button>}
-        {manage && selected.length > 0 && <Button type="danger" theme="outline"
-          onClick={() => confirmRemoval(selected)}>批量删除（{selected.length}）</Button>}
+        {manage && clearable.length > 0 && <Button type="danger" theme="outline"
+          onClick={() => confirmCodes(clearable)}>批量删除编码（{clearable.length}）</Button>}
         {manage && selected.length > 0 && <Button theme="borderless" onClick={() => setSelected([])}>清空选择</Button>}
         <SkuSheetActions filters={filters} />
         <span className="sku-overview-total">
@@ -467,16 +474,16 @@ export default function ProductSkuOverviewPanel() {
           setEditing([])
           if (saved) { setSelected([]); setPage(1) }
         }} />}
-      {removing.length > 0 && <Modal visible title={`确认删除这 ${removing.length} 个商品编码？`}
-        okText="确认删除" cancelText="取消" okType="danger" confirmLoading={busy}
-        onOk={removeCodes} onCancel={() => { if (!busy) setRemoving([]) }}>
-        <p>删除后将移入 CRM 回收站，不能再用于新报价和下单。聚水潭商品和历史单据不受影响</p>
+      {pending.length > 0 && <Modal visible title={`删除 ${pending.length} 个商品编码？`}
+        okText="确认删除编码" cancelText="取消" okType="danger"
+        confirmLoading={busy} onOk={saveCodes} onCancel={() => { if (!busy) setPending([]) }}>
+        <p style={{color: 'var(--semi-color-danger)', fontWeight: 600}}>删除后无法恢复，编码将显示为「未维护」。该规格不能再下单，已接受的报价也受影响。</p>
         <div style={{maxHeight: 240, overflowY: 'auto', margin: '16px 0'}}>
-          {removing.map(row => <div key={row.id} style={{padding:'8px 0', borderBottom:'1px solid var(--semi-color-border)'}}>
-            <strong>{row.sku_code}</strong>　{row.name}
+          {pending.map(row => <div key={row.id} style={{padding:'8px 0', borderBottom:'1px solid var(--semi-color-border)'}}>
+            <strong>{row.sku_code}</strong>　{row.name} {row.status === 'active' && (row.jst_enabled ?? 1) === 1 && '（在售）'}
           </div>)}
         </div>
-        <div>系统将记录操作人、操作时间和删除的编码</div>
+        <p>商品、图片、价格、库存及历史单据均保留。操作会留痕，聚水潭不受影响。</p>
         {failure && <p role="alert" style={{color:'var(--semi-color-danger)'}}>{failure}</p>}
       </Modal>}
       <Table<SkuOverview>
@@ -497,7 +504,7 @@ export default function ProductSkuOverviewPanel() {
         loading={query.isLoading}
         rowKey="id"
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
-        scroll={{ x: manage ? 2003 : 1943, y: 'calc(100vh - 470px)' }}
+        scroll={{ x: manage ? 2037 : 1943, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,
