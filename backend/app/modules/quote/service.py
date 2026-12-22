@@ -2972,14 +2972,9 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
             ZERO,
         )
         amount_total = sum((line_amount(item.quantity, item.quoted_price) for item in v_items), ZERO)
-        # 毛利按明细的利润快照汇总，保证与报价明细表里逐条显示的数字完全对得上
-        profit_total = sum((item.profit_snapshot * item.quantity for item in v_items), ZERO)
-        if not v_items:
-            profit_total = amount_total - cost_total
-        net_amount = amount_total
-        if version.price_includes_tax:
-            net_amount -= version.invoice_tax_amount or ZERO
-            profit_total = net_amount - cost_total
+        included_tax = (version.invoice_tax_amount or ZERO) if version.price_includes_tax else ZERO
+        net_amount = amount_total - included_tax
+        profit_total = net_amount - cost_total
         margin = (profit_total / net_amount) if net_amount else ZERO
         skus = {item.sku_id for item in v_items}
         rows.append(

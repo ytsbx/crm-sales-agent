@@ -246,6 +246,7 @@ def parse_page(result, page):
             "items": [
                 {"sku": item.get("sku_id"), "name": item.get("name"),
                  "quantity": _decimal(item.get("qty")), "price": _decimal(item.get("price")) if cny else None,
+                 **({"amount": _decimal(item["amount"])} if cny and item.get("amount") is not None else {}),
                  "bundle": item.get("src_combine_sku_id"), "gift": item.get("is_gift")}
                 for item in row.get("items") or []
             ],

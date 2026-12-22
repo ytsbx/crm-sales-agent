@@ -400,11 +400,23 @@ async def prepare(session, user, quote_id, version_id):
         data["tax_in_price"] = True
     elif tax:
         require(version.invoice_type in ("normal", "special"), "请核对开票类型")
+        # 聚水潭单价保留四位，行金额独立保留到分。先沿用能对平的旧报价。
+        net = [item["amount"] for item in goods]
         for item in goods:
             item["price"] = inclusive_price(item["price"], rate)
             item["amount"] = line_amount(item["qty"], item["price"])
-        require(sum(item["amount"] for item in goods) == subtotal + tax,
-                "含税单价按四位小数计算后与报价总额不一致，请核对报价")
+        if sum(item["amount"] for item in goods) != subtotal + tax:
+            data["tax_allocated"] = True
+            # 按整单税额分配，余数大的行优先补分，同余数按原行顺序。
+            shares = [value * rate for value in net]  # 税额，单位分
+            cents = [int(value) for value in shares]
+            remaining = int(tax * 100) - sum(cents)
+            require(0 <= remaining <= len(goods), "开票税额无法分配，请核对报价")
+            for index in sorted(range(len(goods)), key=lambda i: shares[i] - cents[i], reverse=True)[:remaining]:
+                cents[index] += 1
+            for item, value, share in zip(goods, net, cents):
+                item["amount"] = value + Decimal(share) / 100
+            require(sum(item["amount"] for item in goods) == subtotal + tax, "含税商品金额与报价不一致")
         data.update(tax_in_price=True, pay_amount=version.total_amount)
     return quote, data
 
@@ -527,6 +539,25 @@ def _matching_lines(reservation, lines, *, grouped=False):
             actual[line.get("sku"), Decimal(line["price"]), None if grouped else int(qty)] += int(qty)
     if actual != expected:
         return False
+    # 对单价反算不出行金额的订单，聚水潭须明确回传对应金额。
+    if any(Decimal(i["amount"]) != line_amount(i["qty"], Decimal(i["price"]))
+           for i in reservation["items"] if "amount" in i):
+        if any(line.get("amount") is None for line in lines):
+            return False
+        def amounts(rows, sku, qty):
+            totals = Counter()
+            for row in rows:
+                if row.get("bundle") or row[sku] in expanded:
+                    continue
+                key = (row[sku], Decimal(row["price"]))
+                value = Decimal(row["amount"])
+                if grouped:
+                    totals[key] += value
+                else:
+                    totals[key + (Decimal(row[qty]), value)] += 1
+            return totals
+        if amounts(reservation["items"], "sku_id", "qty") != amounts(lines, "sku", "quantity"):
+            return False
     for code in expanded:
         parts = reservation.get("bundle_parts", {}).get(code)
         kits = [i for i in reservation["items"] if i["sku_id"] == code]
@@ -538,7 +569,10 @@ def _matching_lines(reservation, lines, *, grouped=False):
             if line.get("bundle") == code:
                 qty = Decimal(line["quantity"])
                 quantities[line.get("sku")] += int(qty)
-                amount += line_amount(qty, Decimal(line["price"]))
+                computed = line_amount(qty, Decimal(line["price"]))
+                if line.get("amount") is not None and Decimal(line["amount"]) != computed:
+                    return False
+                amount += computed
         if quantities != {k: n * kits[0]["qty"] for k, n in parts.items()} or amount != Decimal(kits[0]["amount"]):
             return False
     return True
