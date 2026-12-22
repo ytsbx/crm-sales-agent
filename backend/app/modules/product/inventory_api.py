@@ -29,5 +29,5 @@ async def inventory(keyword:str|None=None,stock_state:str|None=Query(None,patter
     items=[]
     for sku in rows:
         product=products[sku.product_id]
-        items.append({**serialize_sku(sku,product_name=product.name),'source_image_url':sku.source_image_url or product.source_image_url,'warehouses':warehouse_map.get(sku.id,{})})
+        items.append({**serialize_sku(sku,product_name=product.name),'warehouses':warehouse_map.get(sku.id,{})})
     return ok(page_data(items,total,page,page_size))

@@ -218,3 +218,4 @@
 .sku-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 .sku-photo small { display: block; font-size: 10px; text-align: center; line-height: 16px; color: var(--crm-text-3); }
+.sku-empty-photo { display: inline-block; width: 2em; white-space: normal; font-size: 11px; line-height: 14px; text-align: center; color: var(--semi-color-text-2); }

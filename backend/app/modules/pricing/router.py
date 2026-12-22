@@ -1967,7 +1967,7 @@ async def products_for_pricing(
                 "name": sku.name,
                 "specification": sku.specification,
                 "product_name": product_name,
-                "source_image_url": sku.source_image_url or style_image or product_image_url,
+                "source_image_url": sku.source_image_url,
                 "reference_images": reference_images(style_image, product_image_url),
                 "moq": sku.moq,
                 "unit": sku.unit,

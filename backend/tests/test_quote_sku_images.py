@@ -1,4 +1,4 @@
-"""报价选项图片来自所选 SKU，未维护时沿用产品图；仅使用隔离替身。"""
+"""报价选项图片来自所选 SKU，未维护时留空；仅使用隔离替身。"""
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -21,7 +21,7 @@ async def test_quote_options_keep_sku_identity_and_prefer_its_image():
     result = SimpleNamespace(all=lambda: rows)
     session = SimpleNamespace(execute=AsyncMock(return_value=result))
     data = (await products_for_pricing(None, session))['data']
-    assert [row['source_image_url'] for row in data] == ['/sku.png', '/product.png', None]
+    assert [row['source_image_url'] for row in data] == ['/sku.png', None, None]
     assert [row['reference_images'] for row in data] == [['/product.png'], ['/product.png'], []]
     assert [row['source_price_readonly'] for row in data] == [True, True, False]
     assert data[0]['name'] == '规格1'

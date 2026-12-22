@@ -155,8 +155,7 @@ export default function ProductSalesCard({
   }, [departments.data, product.department_id])
 
   const {url: localPhoto} = useImageUrl(displayPhotoId ? 'file:' + displayPhotoId : '')
-  const reference = sku && !sku.source_image_url && !displayPhotoId && product.jst_style_image_url
-  const photo = sku ? (displayPhotoId ? localPhoto : sku.source_image_url || reference) : product.source_image_url
+  const photo = sku ? (displayPhotoId ? localPhoto : sku.source_image_url) : product.source_image_url
   // 口径（2026-12-12 按《产品身份卡 · 销售版》对齐）：
   // 出厂价 = cost_price（成本，仍受权限保护）；基本售价 = sale_price。
   // factory_price 是接口遗留字段名，值仍是 sale_price，不能当成本读取。
@@ -306,7 +305,6 @@ export default function ProductSalesCard({
                 : <><IconImage size="extra-large" /><span>暂无图片</span></>}
             </div>
           )}
-          {reference && <small>款式参考图</small>}
           <div className="product-sales-identity">
             <h2>{skuName || productName}</h2>
             <p className="product-sales-code">{sku ? `商品编码 ${sku.sku_code}` : '商品编码未维护'}</p>

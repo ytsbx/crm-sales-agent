@@ -8,7 +8,6 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Button,
-  Image,
   Modal,
   Table,
   Tabs,
@@ -413,19 +412,6 @@ export default function ProductDetailPage() {
               readOnly
               externalImageUrl={imageSku.source_image_url ?? undefined}
             />
-            {imageSku.product_id === productId && product.jst_style_image_url && (
-              <>
-                <h3>所属款式图片</h3>
-                <Image
-                  src={product.jst_style_image_url}
-                  alt={`${displayName(product.name)}的款式图片`}
-                  referrerPolicy="no-referrer"
-                  width={120}
-                  height={100}
-                  style={{ objectFit: 'contain' }}
-                />
-              </>
-            )}
             <h3>包装图片</h3>
             <ImageGallery businessType="sku" businessId={imageSku.id} category="packaging_photo" readOnly />
           </>

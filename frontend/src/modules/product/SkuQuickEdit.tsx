@@ -23,8 +23,7 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
   const [preview, setPreview] = useState(false)
   const canEdit = can('product:manage') && can('file:manage') && can('file:view')
   const local = can('file:view') && row.display_photo_id
-  const reference = !local && !row.source_image_url && !!row.product_image_url
-  const src = local ? 'file:' + local : row.source_image_url || row.product_image_url || ''
+  const src = local ? 'file:' + local : row.source_image_url || ''
   const {url, failed} = useImageUrl(src)
   const [broken, setBroken] = useState(false)
   const show = url && !broken
@@ -49,15 +48,15 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
     } finally { setBusy(false) }
   }
   const loading = busy || ((local || isSafeExternalUrl(src)) && !url && !failed)
-  const origin = local ? 'CRM 实拍图' : reference ? '款式参考图' : '聚水潭商品图'
-  const label = show ? origin + ' · 查看图片' : canEdit ? '补充图片' : '暂无图片'
+  const origin = local ? 'CRM 实拍图' : '聚水潭商品图'
+  const label = show ? origin + ' · 查看图片' : canEdit ? '暂无图片 · 点击补图' : '暂无图片'
   return <div className="sku-photo" onClick={e => e.stopPropagation()}>
     <button type="button" title={label} aria-label={label + row.sku_code} disabled={!!loading || (!show && !canEdit)}
       onClick={() => setPreview(true)}>
       {show ? <img src={url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer"
-        onError={() => setBroken(true)} /> : loading ? '…' : canEdit ? '+ 图片' : '暂无'}
+        onError={() => setBroken(true)} /> : loading ? '…' : <span className="sku-empty-photo">暂无图片</span>}
     </button>
-    {show && (reference || local) && <small>{reference ? '款式参考' : '实拍图'}</small>}
+    {show && local && <small>实拍图</small>}
     <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={e => {
       void upload(e.target.files?.[0])
       e.target.value = ''
@@ -65,7 +64,7 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
     {preview && <Modal visible title={row.sku_code + ' · ' + (row.name || '商品图片')} footer={null} width={720}
       style={{maxWidth:'95vw'}} onCancel={() => setPreview(false)}>
       {show && <>
-        <p>{origin}{reference ? '，实际规格请以商品编码为准' : ''}</p>
+        <p>{origin}</p>
         <img src={url} alt={row.sku_code} referrerPolicy="no-referrer" style={{width:'100%',maxHeight:'45vh',objectFit:'contain'}}/>
       </>}
       {canEdit && <>
