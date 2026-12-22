@@ -138,6 +138,7 @@ export interface Sku {
 }
 
 export interface SkuWarehouseStock {
+  warehouse_failed?: boolean
   remaining_qty?: string | null
   name: string
   qty: string | null
