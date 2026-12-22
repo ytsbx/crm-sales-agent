@@ -6,7 +6,22 @@ import { formatUnitPrice } from '../../shared/components/money'
 import { requiredQuantityText } from '../../shared/number-input'
 import { useAuthStore } from '../../shared/store/auth'
 
-export default function QuoteItemPrices({ distributionPricing, includesTax, sku, customerId, quantity, value, onChange }: {
+import { previewLine } from './quoteLinePreview'
+
+export function LinePreview({quantity, price, cost}: {quantity: string; price: string; cost?: string}) {
+  const line = previewLine(quantity, price, cost)
+  if (!line) return null
+  return <div className="quote-line-preview">
+    <span>商品金额 <b>¥{line.amount}</b></span>
+    {line.gain != null && <>
+      <span>单件毛利 <b data-loss={line.loss}>¥{line.gain}</b></span>
+      <span>毛利率 <b data-loss={line.loss}>{line.rate}%</b></span>
+    </>}
+  </div>
+}
+
+export default function QuoteItemPrices({ preview, distributionPricing, includesTax, sku, customerId, quantity, value, onChange }: {
+  preview?: boolean
   distributionPricing?: boolean
   includesTax?: boolean
   sku?: PricingSkuOption
@@ -34,6 +49,10 @@ export default function QuoteItemPrices({ distributionPricing, includesTax, sku,
     ? result.unit_price_exact ?? String(result.unit_price ?? '') : ''
   const defaultPrice = rawDefaultPrice.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
   const specialPrice = result?.source === 'customer_specific' && defaultPrice !== '' ? defaultPrice : null
+  const price = value?.trim() || (distributionPricing ? '' : defaultPrice)
+  const cost = business.data?.cost_price_visible && !business.isError &&
+    (!business.data.cost_price_currency || business.data.cost_price_currency === 'CNY')
+    ? business.data.cost_price : undefined
   const displayPrice = (price: number | string | null | undefined) =>
     price == null ? '未维护' : formatUnitPrice(price, 'CNY')
   const businessText = (price: number | null | undefined, currency?: string | null) => {
@@ -77,10 +96,18 @@ export default function QuoteItemPrices({ distributionPricing, includesTax, sku,
             ? <button type="button" className="crm-text-action" onClick={() => { void applicable.refetch(); void business.refetch() }}>重新读取价格</button>
             : !cny ? '仅支持人民币'
             : distributionPricing ? '以上价格仅供参考，请填写约定的含运单价'
-            : specialPrice != null ? '已采用客户特殊价；达到或高于此价可免价格审批，最终以核价校验为准'
-            : result?.status === 'pending' ? result.fallback_note || '请手工填写报价'
-            : '报价按基本售价带入，可手动修改'}
+            : !customerId ? '先选择客户，再匹配价格'
+            : !validQuantity ? '请填写有效数量'
+            : value?.trim() ? '已手动填写，清空后按适用价取价'
+            : applicable.isPending ? '正在匹配价格…'
+            : !defaultPrice || Number(defaultPrice) <= 0 ? '暂无适用售价，请手填给客户的报价单价'
+            : (specialPrice ? '按客户特殊价' : result?.source === 'level' ? '按客户等级价' : '按基本售价') +
+              (value === '' ? '取价 ¥' + defaultPrice : '自动带入，可修改')}
         </p>
+        {preview && business.data?.cost_price_visible && business.data.cost_price == null &&
+          <div className="quote-cost-alert">缺少出厂价，请联系产品负责人在聚水潭补齐成本价，等同步后再确认报价。</div>}
+        {preview && cny && <LinePreview quantity={quantity} price={price}
+          cost={cost == null || distributionPricing || includesTax ? undefined : String(cost)}/>}
       </div>
     </div>}
   </>
