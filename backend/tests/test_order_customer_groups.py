@@ -81,7 +81,7 @@ async def test_customer_margin_separates_goods_and_freight(board, monkeypatch):
         return ({s.id: sales[s.o_id] for s in ships}, {},
                 {s.id: Decimal("20") for s in ships if s.o_id == 1})
 
-    async def expenses(session, ships):
+    async def expenses(session, ships, *, differences=None):
         return ({s.id: costs[s.o_id] for s in ships}, {s.id: fees[s.o_id] for s in ships}, {})
 
     monkeypatch.setattr(distribution, "grouped_amounts", amounts)

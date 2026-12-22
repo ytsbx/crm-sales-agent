@@ -44,7 +44,7 @@ def difference(ship, cases, cost):
     return dict(shop=ship.shop_id, created=(ship.raw or {}).get("created"),
                 sent_items=ship.raw["items"], order_id=str(ship.o_id), io_id=str(ship.io_id),
                 sent=missing, received=extra, sent_cost=out_cost,
-                original_cost=cost, eligible=bool(valid and pair),
+                received_qty=sum(received.values()), original_cost=cost, eligible=bool(valid and pair),
                 refund=performance_refund(cases[0][1]))
 
 

@@ -71,6 +71,23 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     case.payload = dict(case.payload, refund_amount='10', type='普通退货')
     db.commit()
     assert not await verified(session, [ship])
+    case.payload = dict(case.payload, refund_amount='100', goods_status='SELLER_RECEIVED',
+                        return_lines=[dict(sku='OTHER', received='2')])
+    whole = dict(data, refund='100', postRefund='100', netSales='0', returnedQty='2',
+                 returnedCost='58.4001', refundCost='58.4001', gross='-2.60', salesCost='2.60',
+                 adjustment='0', expenses='3', operatingProfit='-5.60')
+    e.payload = whole
+    db.commit()
+    diff = dict(eligible=True, original_cost=Decimal('61.0001'), refund=100, received_qty=2)
+    assert not await verified(session, [ship])
+    match = await verified(session, [ship], returns={ship.id: diff})
+    assert match[ship.id]['product_gross'] == Decimal('-2.60')
+    for change in (dict(returnedQty='1'), dict(returnedCost='58'), dict(adjustment='9'),
+                   dict(gross='0'), dict(manualCost='1'), dict(refund='99')):
+        assert checked(ship, order, dict(whole, **change), returned=diff) is None
+    for change in (dict(eligible=False), dict(original_cost=60), dict(received_qty=1)):
+        assert checked(ship, order, whole, returned=dict(diff, **change)) is None
+    e.payload = data
     db.delete(case)
     db.commit()
     second, _ = await upsert_shipment(session, outbound(2, 30), now=NOW)
@@ -79,7 +96,7 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
     costs.return_value = ({second.id: Decimal('60')}, {second.id: None}, {})
     mixed = await financials(session, [ship, second], load, load_costs=costs)
     load.assert_awaited_once_with(session, [second])
-    costs.assert_awaited_once_with(session, [second])
+    costs.assert_awaited_once_with(session, [second], differences={})
     assert mixed[0] == {ship.id: Decimal('90'), second.id: Decimal('100')}
     e.last_seen_at = stamp - timedelta(days=8)
     db.commit()

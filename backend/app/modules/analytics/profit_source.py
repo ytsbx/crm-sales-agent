@@ -12,7 +12,7 @@ from app.modules.shipment.model import JstShipment as S
 from app.modules.shipment.outbound_cost import closed_day, number, zero_cost_sale
 
 
-def checked(ship, order, p):
+def checked(ship, order, p, *, returned=None):
     if not isinstance(p, dict) or not isinstance(order, dict):
         return None
     kinds = set(str(ship.order_type).split(','))
@@ -46,9 +46,22 @@ def checked(ship, order, p):
             # A positive-priced line with zero ERP cost can leave only packaging in the report.
             proof = ship.raw.get('_web_cost') or {}
             if (any(zero_cost_sale(i) for i in ship.raw['items'])
-                    or (proof and number(proof.get('cost')) != cost)
+                    or (proof and number(proof.get('cost')) != (amount('shippedCost') if returned is not None else cost))
                     or number(order.get('amount')) != net + refund):
                 return None
+            if returned is not None:
+                # 仅限已核实的一对一异码全退，原单发出成本与退回成本分别核验。
+                back = amount('returnedCost')
+                if (not returned.get('eligible') or returned.get('original_cost') != amount('shippedCost')
+                        or not qty.is_finite() or qty <= 0 or qty != amount('shippedQty')
+                        or qty != returned.get('received_qty') or qty != amount('returnedQty') or refund <= 0 or refund != returned.get('refund')
+                        or refund != amount('postRefund') or amount('preRefund') or net
+                        or amount('adjustment') or back <= 0 or back != amount('refundCost')
+                        or amount('shippedCost') <= 0 or amount('shippedCost') - back != cost
+                        or gross != -cost or any(p.get(k) is not None and amount(k)
+                                                for k in ('manualCost','otherCost','classifiedCost'))):
+                    return None
+                return dict(net=net, refund=refund, cost=cost, product_gross=gross)
             if (qty <= 0 or qty != amount('shippedQty') or min(net, refund, cost) < 0
                     or net - cost != gross or (net and not cost)
                     or cost != amount('shippedCost') or (p.get('manualCost') is not None and amount('manualCost'))
@@ -79,7 +92,7 @@ def refund_only(case):
     )
 
 
-async def verified(session, ships):
+async def verified(session, ships, *, returns=None):
     candidates = {s.id: s for s in ships if s.o_id and s.status == 'Confirmed' and s.raw and closed_day(s)}
     ids = list(candidates)
     evidence = select(E.external_id, E.shop_id, E.payload, E.last_seen_at).where(
@@ -103,14 +116,25 @@ async def verified(session, ships):
         if not part:
             continue
         oids = [candidates[i].o_id for i in part]
-        blocked = set(await session.scalars(select(S.o_id).where(S.o_id.in_(oids))
+        scope = [S.o_id.in_(oids)]
+        if returns is not None:
+            scope.append(S.status != 'Delete')
+        blocked = set(await session.scalars(select(S.o_id).where(*scope)
                                            .group_by(S.o_id).having(func.count() > 1)))
         blocked.update(await session.scalars(select(O.q_original_order_id).where(O.q_original_order_id.in_(oids))))
         parents = set(await session.scalars(select(O.q_service_parent_id).where(O.q_service_parent_id.in_(keys))))
         part = [i for i in part if candidates[i].o_id not in blocked and str(candidates[i].o_id) not in parents]
         refunds = {}
         for oid, case, seen in await session.execute(cases.where(E.order_key.in_(keys))):
-            if oid in refunds or not refund_only(case):
+            if returns is not None:
+                from app.modules.order.jst_after_sales import performance_refund
+                valid = (isinstance(case, dict) and case.get('type') == '普通退货'
+                         and case.get('status') == 'Confirmed' and case.get('goods_status') == 'SELLER_RECEIVED'
+                         and performance_refund(case) is not None and not case.get('unsupported_currency')
+                         and case.get('currency') in (None, 'CNY', 'RMB'))
+            else:
+                valid = refund_only(case)
+            if oid in refunds or not valid:
                 refunds[oid] = None
             else:
                 refunds[oid] = (number(case.get('refund_amount')), seen)
@@ -119,7 +143,9 @@ async def verified(session, ships):
             payload, captured = saved[str(ship.o_id), ship.shop_id]
             if not updated or not synced or captured < max(updated, synced):
                 continue
-            row = checked(ship, order, payload)
+            if returns is not None and (sid not in returns or str(ship.o_id) not in refunds):
+                continue
+            row = checked(ship, order, payload, returned=returns[sid] if returns is not None else None)
             if not row:
                 continue
             k = str(ship.o_id)
