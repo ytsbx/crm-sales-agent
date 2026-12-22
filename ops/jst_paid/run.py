@@ -775,7 +775,7 @@ async def pending_lookup(group, todo, *, initial=None, bulk_only=False):
 
 async def process_pending(factory, todo, keys, deadline, queue):
     """First collect bulk evidence, then spend only the remaining window on individual checks."""
-    from app.modules.order.pending_sales import verified, save
+    from app.modules.order.pending_sales import verified, save, save_split
 
     # Share the window with confirmed orders and costs. Never launch parallel browsers.
     if time.monotonic() >= deadline:
@@ -806,7 +806,7 @@ async def process_pending(factory, todo, keys, deadline, queue):
         written += len(accepted)
 
     async def persist_api(batch, found, left):
-        nonlocal split
+        nonlocal split, written
         dues = {}
         for k in set(batch) - set(left):
             data = found.get(k, {})
@@ -815,6 +815,10 @@ async def process_pending(factory, todo, keys, deadline, queue):
                 dues[k] = due
             elif data.get("is_split"):
                 split += 1
+                async with factory() as session, session.begin():
+                    if await save_split(session, todo[k], data):
+                        completed.add(k)
+                        written += 1
         await commit(dues, "api")
         checked.update(set(batch) - set(left))
         queue.checked("pending", set(batch) - set(left))
@@ -923,7 +927,7 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
     from app.modules.shipment import service as svc
     from app.modules.shipment.model import JstShipment as S
     from app.modules.order.jst_order_store import JstOrder
-    from app.modules.order.pending_sales import eligible, verified, save
+    from app.modules.order.pending_sales import eligible, verified, save, save_split
 
     async with factory() as session:
         scope = and_(svc._board_created_column() >= lower.isoformat(), svc._board_created_column() < end.isoformat())
@@ -965,6 +969,9 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
                             completed.add(k)
                     elif data.get("is_split"):
                         split += 1
+                        if await save_split(session, todo[k], data):
+                            written += 1
+                            completed.add(k)
         if queue:
             queue.checked("pending", set(group) - set(left))
         missing += len(left)

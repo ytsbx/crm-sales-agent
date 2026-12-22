@@ -92,7 +92,7 @@ def split_evidence(row):
         if {s.strip() for s in str(row.get("type") or "").split(",")} != {"普通订单", "供销Plus"}:
             return result
         result["merged_split"] = True
-    if (row.get("is_split") is not True or row.get("status") != "Sent"
+    if (row.get("is_split") is not True or row.get("status") not in ("Sent", "Delivering")
             or (row.get("is_merge") and not merged) or len(pays) not in (1, 3, 5) or not row.get("l_id")
             or str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
         return result
@@ -119,7 +119,14 @@ def split_evidence(row):
         return result
     due, paid, payment, freight, *lines = map(Decimal, values)
     if due > 0 and due == paid == payment == sum(lines) + freight and min(freight, *lines) >= 0:
-        result["split_receipt"] = hashlib.sha256(str(pay["pay_id"]).encode()).hexdigest()
+        receipt = hashlib.sha256(str(pay["pay_id"]).encode()).hexdigest()
+        if row.get("status") == "Delivering":
+            # 只给待出库榜单核验使用，不生成正式收款或已发货凭证。
+            if not merged:
+                result["pending_receipt"] = receipt
+                result["pending_tracking"] = str(row["l_id"])
+            return result
+        result["split_receipt"] = receipt
         result["split_tracking"] = str(row["l_id"])
     return result
 
