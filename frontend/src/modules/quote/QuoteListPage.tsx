@@ -5,7 +5,7 @@ import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
 import './quote-list.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
-import QuoteItemPrices from './QuoteItemPrices'
+import QuoteItemPrices, { LinePreview } from './QuoteItemPrices'
 import InquiryQuoteDialog from "./InquiryQuoteDialog"
 import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
@@ -473,7 +473,7 @@ export default function QuoteListPage() {
             </span>
             <div>
               新建报价
-              <div className="modal-subtitle">选择已有客户，填写商品和单价</div>
+              <div className="modal-subtitle">选客户和商品 → 创建报价 → 核对费用并确认报价</div>
             </div>
           </div>
         }
@@ -574,7 +574,7 @@ export default function QuoteListPage() {
           </section>
           <section className="form-card">
             <div className="form-card-title">商品明细</div>
-            <p className="workflow-guide">{distributionPricing ? '每款填一件代发的含运单价。偏远地区另收的运费不填在这里。' : '现货单价留空时按客户约定价或基本售价取价，无可用价格时请手填。'}</p>
+            <p className="workflow-guide">{distributionPricing ? '每款填一件代发的含运单价。偏远地区另收的运费不填在这里。' : '现货选商品后自动查价，定制选已审批的需求。报价单价是给客户的价格，运费另计。'}</p>
             {lines.map((line, i) => {
               const patch = (values: Partial<typeof line>) => setLines(prev => prev.map((item, n) => n === i ? {...item,...values} : item))
               return <div key={i} className="quote-new-item">
@@ -583,7 +583,7 @@ export default function QuoteListPage() {
                   {['现货','定制'].map((name,n)=><button type="button" key={name} aria-pressed={line.custom===!!n}
                     onClick={()=>{if(line.custom!==!!n) patch({...blankLine(),qty:line.qty,custom:!!n})}}>{name}</button>)}
                 </div>}
-                <div className="quote-new-line">
+                <div className={line.custom ? "quote-new-line is-custom" : "quote-new-line"}>
                 {line.custom ? <>
                   <div>定制需求
                     <RecordSearchSelect<CustomInquiryRow> key={quoteCustomer?.value}
@@ -597,14 +597,19 @@ export default function QuoteListPage() {
                   </div>
                   <label>数量<Input value={line.qty} onChange={qty=>patch({qty})}/></label>
                   <label>报价单价（元）<Input value={line.price??''} onChange={price=>patch({price})}/></label>
-                  <label>出厂单价（元）<Input value={line.cost} onChange={cost=>patch({cost})}/></label>
+                  <label>出厂单价（元/件）<Input placeholder="按核价结果填写" value={line.cost} onChange={cost=>patch({cost})}/></label>
+                  <div className="quote-cost-guide">
+                    {!line.inquiry ? '请先选择该客户已审批的定制需求。没有可选需求时，请先到「定制需求」完成询价审批。'
+                      : '出厂单价是内部成本，不含税和运费。请按 OA 核价结果核对或填写。'}
+                  </div>
+                  <LinePreview quantity={line.qty} price={line.price ?? ''} cost={can('price:manage') ? line.cost : undefined}/>
                 </> : <>
                 <div style={{minWidth:0}}>商品
                   <Select style={{width:'100%'}} aria-label={'商品'+(i+1)} placeholder="搜索商品名称或编码" filter={optionMatcher}
                     optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined, alternatePrice:undefined})}/>
                 </div>
                 <label style={{minWidth:0}}>数量<Input value={line.qty} onChange={qty => patch({qty})}/></label>
-                <QuoteItemPrices distributionPricing={distributionPricing} sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
+                <QuoteItemPrices preview distributionPricing={distributionPricing} sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
                   quantity={line.qty} value={line.price} onChange={price => patch({price})}/>
                 </>}
                 <Button className="quote-new-remove" type="danger" theme="borderless" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>移除</Button>
@@ -613,6 +618,9 @@ export default function QuoteListPage() {
             })}
             {skus.isError && <Button onClick={() => void skus.refetch()}>商品加载失败，重试</Button>}
             <Button disabled={lines.length >= 100} onClick={() => setLines([...lines,blankLine()])}>＋ 添加商品</Button>
+            <p className="quote-cost-guide">{distributionPricing
+              ? '创建后核对含运单价并确认报价，客户接受后用于分销核价。'
+              : '创建后核对运费和其他费用，再确认报价。如需审批，通过后再发给客户。客户接受后可下单。'}</p>
           </section>
         </div>
       </Modal>
