@@ -119,6 +119,16 @@ async def retry_missing(session, data, ids):
                 data.refunds[r.id] = refunds[r.id]
 
 
+def reconciliation_window(now):
+    """Previous and next full reconciliation, in business time."""
+    cutoff = now.replace(hour=1, minute=19, second=0, microsecond=0)
+    cutoff -= timedelta(days=(now.weekday() + 1) % 7)  # Sunday
+    period = timedelta(weeks=1)
+    if cutoff > now:
+        cutoff -= period
+    return cutoff, cutoff + period
+
+
 async def run():
     while True:
         started = now_business()
@@ -129,9 +139,7 @@ async def run():
         _ready.set()
         _recent_ready.set()
         now = now_business()
-        cutoff = started.replace(hour=8, minute=0, second=0, microsecond=0)
-        if cutoff <= started:
-            cutoff += timedelta(days=1)
+        _, cutoff = reconciliation_window(started)
         await asyncio.sleep(max(1, (min(cutoff, started + timedelta(minutes=1)) - now).total_seconds()))
 
 
