@@ -1,8 +1,10 @@
+import HelpTip from '../../shared/components/HelpTip'
+import { weeklyReviewRefresh, reviewRefreshTip } from './weeklyReviewRefresh'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Table } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
-import { formatBeijingDate } from '../../shared/beijing-time'
+import { formatBeijingDate, formatBeijingDateTime } from '../../shared/beijing-time'
 
 type Row = {
   oid: string; staff: string | null; products: string[]; status: string; version: number
@@ -13,7 +15,7 @@ type Row = {
 const money = (value?: string | null) => value == null ? '待核实' : '¥' + value
 export function useSpecialOrders(id?: number) {
   return useQuery({ queryKey: ['special-orders', id], enabled: id != null,
-    queryFn: () => api.get<Row[]>('/special-orders'), refetchInterval: 300000 })
+    queryFn: () => api.get<Row[]>('/special-orders'), ...weeklyReviewRefresh })
 }
 
 export function SpecialOrders({ query }: { query: ReturnType<typeof useSpecialOrders> }) {
@@ -26,6 +28,8 @@ export function SpecialOrders({ query }: { query: ReturnType<typeof useSpecialOr
       <button aria-pressed={!all} onClick={() => setAll(false)}>待核实 {rows.filter(r => r.pending).length}</button>
       <button aria-pressed={all} onClick={() => setAll(true)}>全部记录 {rows.length}</button>
       <Button size="small" loading={query.isFetching} onClick={() => query.refetch()}>刷新</Button>
+      <HelpTip forLabel="刷新时间" text={reviewRefreshTip} />
+      {query.dataUpdatedAt > 0 && <small>上次刷新 {formatBeijingDateTime(query.dataUpdatedAt, true)}（北京时间）</small>}
     </div>
     {query.isError ? <p role="alert">核实记录读取失败，请刷新重试</p> :
     <Table<Row> rowKey="oid" size="small" loading={query.isLoading} scroll={{ x: 1140 }}

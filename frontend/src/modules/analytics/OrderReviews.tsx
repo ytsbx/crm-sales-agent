@@ -1,3 +1,6 @@
+import { formatBeijingDateTime } from '../../shared/beijing-time'
+import HelpTip from '../../shared/components/HelpTip'
+import { weeklyReviewRefresh, reviewRefreshTip } from './weeklyReviewRefresh'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Select, Table } from '@douyinfe/semi-ui'
@@ -11,7 +14,7 @@ export function OrderReviews({ kind, userId }: { kind: 'fees' | 'exceptions'; us
   const [status, setStatus] = useState('待人工核实')
   const fees = kind === 'fees'
   const query = useQuery({ queryKey: ['order-reviews', userId, kind],
-    queryFn: () => api.get<Report>('/order-reviews', { kind }), staleTime: 60000, refetchInterval: fees ? false : 300000 })
+    queryFn: () => api.get<Report>('/order-reviews', { kind }), ...weeklyReviewRefresh })
   const data = query.data
   const rows = data?.rows ?? []
   const statuses = ['待人工核实', '自动跟踪', '已核实']
@@ -39,6 +42,8 @@ export function OrderReviews({ kind, userId }: { kind: 'fees' | 'exceptions'; us
         }))} />}
       <Input showClear style={{ width: 300 }} placeholder="订单号、业务员或原因" value={search} onChange={setSearch} />
       <Button onClick={() => query.refetch()} loading={query.isFetching}>刷新</Button>
+      <HelpTip forLabel="刷新时间" text={reviewRefreshTip + ' 按发货日期统计至昨天。'} />
+      {query.dataUpdatedAt > 0 && <small>上次刷新 {formatBeijingDateTime(query.dataUpdatedAt, true)}（北京时间）</small>}
       {data && <span>当前显示 {visible.length} {fees ? '单' : '组'}</span>}
     </div>
     <Table<Row> key={[status, selected, search].join('|')} rowKey={r => [r?.oid, r?.category].join('-')} size="small" loading={query.isFetching}
