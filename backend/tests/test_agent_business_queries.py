@@ -386,28 +386,28 @@ async def test_real_agent_returns_sql_result_with_one_model_call(case, monkeypat
     ("我是新来的业务，我怎么学习产品", ("product:view", "order:view"), ("产品中心", "规格 SKU", "/library")),
     ("我是创建这个系统的业务主管，我需要怎么把新人培训放在这个系统，而不是重复培训",
      ("order:view", "order:manage", "file:manage", "task:view", "task:manage"), ("上传资料", "销售任务", "/library")),
-    ("销售目标是做什么的", ("customer:view",), ("/analytics?view=target", "月度考核", "实际完成情况")),
+    ("销售目标是做什么的", ("customer:view", "task:view"), ("/tasks?view=goals", "月度考核", "实际完成情况")),
     ("销售任务这个模块是干嘛的", ("task:view",), ("/tasks", "具体的销售待办", "截止时间")),
-    ("销售目标和销售任务分别是做什么的", ("customer:view", "task:view"), ("/analytics?view=target", "/tasks")),
+    ("销售目标和销售任务分别是做什么的", ("customer:view", "task:view"), ("/tasks?view=goals", "/tasks")),
     ("销售目标和销售任务有什么区别", ("customer:view", "task:view"),
-     ("/analytics?view=target", "/tasks", "实际完成情况", "具体的销售待办")),
+     ("/tasks?view=goals", "/tasks", "实际完成情况", "具体的销售待办")),
     ("销售任务这个模块是干嘛的", (), ("销售任务", "缺少该模块的查看权限")),
     ("销售目标怎么建立任务", ("customer:view", "task:view", "task:manage"),
-     ("/analytics?view=target", "/tasks", "新建任务", "主管确认后才派发")),
+     ("/tasks?view=goals", "/tasks", "新建任务", "主管确认后才派发")),
     ("销售目标怎么建立任务", ("customer:view", "task:view"),
-     ("/analytics?view=target", "/tasks", "缺少执行该操作的权限")),
-    ("销售目标怎么用", ("customer:view",),
-     ("/analytics?view=target", "聚水潭", "销售主管")),
-    ("销售目标怎么用", ("customer:view", "settings:manage"),
-     ("/analytics?view=target", "查看计入明细", "销售主管")),
-    ("怎么在销售目标建立目标", ("customer:view", "settings:manage"),
-     ("/analytics?view=target", "任务管理权限", "销售主管")),
-    ("怎么在销售目标建立目标", ("customer:view",),
-     ("/analytics?view=target", "任务管理权限", "销售主管")),
-    ("销售目标在这个系统里我怎么建立", ("customer:view", "settings:manage"),
-     ("/analytics?view=target", "任务管理权限", "销售主管")),
-    ("销售目标在这个系统里我怎么建立", ("customer:view",),
-     ("/analytics?view=target", "任务管理权限", "销售主管")),
+     ("/tasks?view=goals", "/tasks", "缺少执行该操作的权限")),
+    ("销售目标怎么用", ("customer:view", "task:view"),
+     ("/tasks?view=goals", "聚水潭", "销售主管")),
+    ("销售目标怎么用", ("customer:view", "task:view", "settings:manage"),
+     ("/tasks?view=goals", "查看明细", "销售主管")),
+    ("怎么在销售目标建立目标", ("customer:view", "task:view", "settings:manage"),
+     ("/tasks?view=goals", "任务管理权限", "销售主管")),
+    ("怎么在销售目标建立目标", ("customer:view", "task:view"),
+     ("/tasks?view=goals", "任务管理权限", "销售主管")),
+    ("销售目标在这个系统里我怎么建立", ("customer:view", "task:view", "settings:manage"),
+     ("/tasks?view=goals", "任务管理权限", "销售主管")),
+    ("销售目标在这个系统里我怎么建立", ("customer:view", "task:view"),
+     ("/tasks?view=goals", "任务管理权限", "销售主管")),
     ("怎么上传新人培训课件", (), ("有资料库", "缺少「查看订单」权限")),
 ])
 async def test_usage_guidance_answers_real_workflows_without_model(case, monkeypatch, question, permissions, expected):
@@ -461,8 +461,8 @@ def test_every_sidebar_path_has_usage_guidance_and_matches_display_name():
     ("salesperson", ("lead:view",), "怎么新建线索", "缺少执行该操作的权限"),
     ("salesperson", ("wecom:view", "wecom:import"), "在哪预览生成线索", "缺少执行该操作的权限"),
     ("admin", (), "订单中心怎么用", "聚水潭"),
-    ("salesperson", ("order:view",), "怎么新建销售订单", "仅同步聚水潭订单"),
-    ("salesperson", ("order:view",), "怎么新建订单", "仅同步聚水潭订单"),
+    ("salesperson", ("order:view",), "怎么新建销售订单", "线下大货和定制订单"),
+    ("salesperson", ("order:view",), "怎么新建订单", "线下大货和定制订单"),
     ("admin", (), "如何登记发货", "聚水潭"),
     ("salesperson", ("order:view", "order:manage"), "在哪登记回款", "聚水潭"),
     ("salesperson", ("order:view", "payment:manage"), "在哪登记回款", "聚水潭"),
@@ -470,7 +470,8 @@ def test_every_sidebar_path_has_usage_guidance_and_matches_display_name():
     ("admin", (), "作废报价在哪", "关联订单"),
     ("salesperson", (), "在哪里修改密码", "/settings?tab=profile"),
 ])
-def test_system_catalog_matches_intent_and_permissions(role, permissions, question, expected):
+def test_system_catalog_matches_intent_and_permissions(role, permissions, question, expected, monkeypatch):
+    monkeypatch.setattr(settings, "scheduler_enabled", False)
     user = make_user(1, permissions=permissions, roles=(role,))
     assert expected in runtime.quick_usage_reply(question, user)
 
@@ -498,6 +499,7 @@ async def test_quote_void_diagnosis_matches_the_action_gate(case, order_status):
 @pytest.mark.anyio
 @pytest.mark.parametrize("order_status,quote_status,question,expected", [
     (None, "draft", "这张报价怎么不能转订单", "聚水潭"),
+    (None, "draft", "这张报价为什么不能下单", "客户接受"),
     ("pending", "accepted", "Q202612020001 为什么不能转销售订单", "聚水潭"),
     ("cancelled", "accepted", "这张报价为什么不能转成订单", "聚水潭"),
     ("pending", "accepted", "这张报价为何不能作废", "已转成订单"),
@@ -519,7 +521,7 @@ async def test_quote_diagnostic_checks_real_record_without_model(case, monkeypat
     result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
     assert expected in result["reply"]
     if "转" in question:
-        assert "CRM 仅同步聚水潭订单" in result["reply"]
+        assert "客户接受" in result["reply"] and "仅同步" not in result["reply"]
         assert "转销售订单" not in result["reply"]
     assert "SO-PRIVATE" not in result["reply"]
     assert not result["actions"]
@@ -636,7 +638,7 @@ async def test_shipment_check_cannot_read_other_owners_order(case):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("role,permissions,entry,work_question,work_entry", [
-    ("admin", (), "/settings", "怎么设置月度目标", "/analytics?view=target"),
+    ("admin", (), "/settings", "怎么设置月度目标", "/tasks?view=goals"),
     ("sales_manager", ("quote:view", "quote:approve", "opportunity:view", "task:view", "task:manage"),
      "/approvals", "怎么布置任务", "/tasks"),
     ("salesperson", ("lead:view", "lead:create", "customer:view", "opportunity:view", "quote:view"),
@@ -683,3 +685,36 @@ async def test_quote_comparison_reports_ambiguous_lines(case):
     result = await tools.compare_quote_versions(context(session), quote_id=quote.id)
     assert "无法唯一对应" in result["reply"]
     assert "其他变化" not in result["reply"]
+
+
+def test_guidance_for_current_sales_workflows(monkeypatch):
+    user = make_user(1, roles=["admin"])
+    assert "无需先设月度目标" in runtime.quick_usage_reply("一定要有月目标才有周目标？", user)
+    assert "查看任务" in runtime.quick_usage_reply("销售目标怎么用", make_user(permissions=["customer:view"]))
+    assert "分销客户" in runtime.quick_usage_reply("分销报价在哪里建？", user)
+    assert "现货或定制" in runtime.quick_usage_reply("普通报价怎么建？", user)
+    monkeypatch.setattr(settings, "scheduler_enabled", True)
+    assert "无需人工确认" in runtime.quick_usage_reply("在哪里预览生成线索", user)
+
+
+@pytest.mark.anyio
+async def test_price_explanation_preserves_precision_and_verdict():
+    from app.modules.agent import commentary
+    assert "1.2345" in commentary._facts_text({"quoted_price": Decimal("1.2345")})
+    for facts, expected in [({}, "填入拟报价"), ({"quoted_price": 1, "below_hard_floor": True}, "调整"),
+                            ({"quoted_price": 1, "approval_required": True}, "提交审批"),
+                            ({"quoted_price": 1, "approval_required": False}, "整单")]:
+        explanation, _ = await commentary.build_commentary("pricing-analysis", facts)
+        assert expected in explanation
+
+
+@pytest.mark.anyio
+async def test_distribution_quote_cannot_be_recommended_for_order(case):
+    raw, session, quote, version = case
+    version.distribution_pricing = True
+    raw.commit()
+    user = make_user(1, permissions=("quote:manage", "quote:view"), data_scope="all")
+    result = await tools.explain_quote_blocker(tools.ToolContext(session, user, 1),
+                                               operation="convert", quote_id=quote.id)
+    assert result["status"] == "blocked"
+    assert "分销报价只用于核价" in result["reply"]

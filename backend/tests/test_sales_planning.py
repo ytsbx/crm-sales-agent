@@ -352,7 +352,8 @@ async def test_issue_failure_is_atomic_and_pending_target_change_blocks_issue(be
 
 
 @pytest.mark.anyio
-async def test_ai_unknown_candidate_is_rejected_with_local_fallback(monkeypatch):
+@pytest.mark.parametrize("identity", ["customer:999", "customer:10"])
+async def test_ai_only_ranks_actual_candidates_and_cannot_invent_reasons(monkeypatch, identity):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     import openai
@@ -361,11 +362,12 @@ async def test_ai_unknown_candidate_is_rejected_with_local_fallback(monkeypatch)
     monkeypatch.setattr(settings, "agent_commentary_enabled", True)
     monkeypatch.setattr(settings, "deepseek_api_key", "isolated-never-sent")
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(
-        return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"items":[{"candidate":"customer:999","reason":"编造"}]}'))])))), close=AsyncMock())
+        return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"items":[{"candidate":"customer:999","reason":"编造"}]}'.replace("customer:999", identity)))])))), close=AsyncMock())
     monkeypatch.setattr(openai, "AsyncOpenAI", lambda **kwargs: client)
     candidates = [{"candidate": "customer:10", "title": "真实客户行动", "reason": "真实数据", "priority": "normal"}]
     result, note = await prioritize(candidates, {})
-    assert result == candidates and "暂不可用" in note
+    assert result[0]["reason"] == "真实数据"
+    assert ("暂不可用" in note) == (identity == "customer:999")
     client.close.assert_awaited_once()
 
 
@@ -527,3 +529,14 @@ async def test_week_amount_survives_refresh_and_can_be_cleared(bench):
 def test_invalid_week_amount(invalid):
     with pytest.raises(ValueError):
         PlanSave(expected_version=1, items=[], weekly_amount=invalid)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("archived,days,eligible", [(True, 1, False), (False, -1, False), (False, 0, True)])
+async def test_weekly_quote_suggestion_requires_active_quote_at_start(bench, archived, days, eligible):
+    db, session, users = bench
+    db.add(Quote(id=12, quote_no="Q12", customer_id=10, owner_id=2, status="sent",
+                 archived=archived, valid_until=WEEK + timedelta(days=days)))
+    db.commit()
+    rows = await planning._candidates(session, users[2], WEEK)
+    assert any(row.get("quote_id") == 12 for row in rows) is eligible

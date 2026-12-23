@@ -27,6 +27,7 @@ from app.modules.order.model import ORDER_STATUS_LABEL, SalesOrder, SalesOrderIt
 from app.modules.payment.model import PaymentRecord, ReceivablePlan
 from app.modules.pricing import service as pricing_service
 from app.modules.product.model import Product, Sku
+from app.modules.customer.levels import level_label
 from app.modules.quote.model import QUOTE_STATUS_LABEL, Quote, QuoteVersion
 from app.modules.task.model import Task
 
@@ -190,7 +191,7 @@ def quote_diagnostic_operation(text: str) -> str | None:
         ("mark_sent", r"标记已发送|登记(?:首次|再次)?发送"),
         ("pdf", r"下载(?:正式)?(?:报价)?\s*PDF|导出(?:正式)?(?:报价)?\s*PDF"),
         ("void", r"作废"),
-        ("convert", r"转(?:为|成)?(?:销售)?订单|生成(?:正式|销售)订单"),
+        ("convert", r"转(?:为|成)?(?:销售)?订单|生成(?:正式|销售)订单|下单"),
     )
     matches = [action for action, pattern in actions if re.search(pattern, text, re.I)]
     return matches[0] if len(matches) == 1 else None
@@ -222,7 +223,7 @@ TOOL_GROUPS = (
     (("物流", "运费"), {"calculate_logistics", "list_sku_options", "search_skus"}),
     (("订单", "发货", "交期"), {"get_order"}),
     (("发货",), {"explain_shipment_blocker"}),
-    (("转订单", "转为订单", "转销售订单", "转成订单"), {"explain_quote_blocker"}),
+    (("转订单", "转为订单", "转销售订单", "转成订单", "下单"), {"explain_quote_blocker"}),
     (("订单", "发货", "交期"), {"list_order_progress"}),
     (("打样", "样品", "寄样"), {"get_sample_progress"}),
     (("资料", "文档", "培训", "文件"), {"find_library_materials"}),
@@ -430,10 +431,10 @@ async def search_customers(ctx: ToolContext, keyword: str = "", mine: bool = Fal
             {
                 "id": c.id,
                 "name": c.name,
-                "level": c.level,
+                "level": level_label(c.level),
                 "region": c.region,
                 "pool_status": c.pool_status,
-                "last_followup_at": c.last_followup_at.isoformat() if c.last_followup_at else None,
+                "last_followup_at": c.last_followup_at.isoformat() if ctx.user.has("followup:view") and c.last_followup_at else None,
             }
             for c, _ in result
         ],
@@ -470,9 +471,18 @@ async def list_my_followup_customers(ctx: ToolContext) -> dict:
     }
 
 
+def customer_question(text):
+    question = (text or "").strip().rstrip("？?。")
+    if question in {"总结这个客户的业务情况", "总结这个客户", "客户总结", "这个客户的情况怎么样"}:
+        return "summary"
+    if question in {"这个客户下一步怎么跟进", "这个客户怎么跟进", "跟进建议", "这个客户的跟进建议"}:
+        return "followup"
+    return None
+
+
 @tool(
     "get_customer_overview",
-    "获取一个客户的完整画像：基本信息、联系人、商机、报价、订单与待回款。",
+    "按权限查客户档案、联系人、报价和聚水潭有效原单数。订单与回款明细请到对应中心核实。",
     {"type": "object", "properties": {"customer_id": {"type": "integer"}}, "required": ["customer_id"]},
     "L1",
     permissions=('customer:view',),
@@ -512,6 +522,26 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
     历史资料全挡住"：现在不再挡，是因为**交接把 owner 改对了**，
     而不是读侧不看 owner。）
     """
+    if customer_question(ctx.request_text):
+        from app.modules.agent.insights import customer_summary
+
+        summary = await customer_summary(ctx.session, ctx.user, customer_id=customer_id)
+        facts = summary["insights"]
+        steps = summary["next_steps"]
+        if customer_question(ctx.request_text) == "summary":
+            steps = steps[:1]
+
+        def plain(text):
+            return re.sub(r"([\\*_\[\]`<>|~])", r"\\\1", " ".join(text.split()))
+
+        lines = [f"**{plain(summary['customer']['name'])}**"]
+        lines.extend(f"- {plain(line)}" for line in facts)
+        lines.append("\n**建议下一步**")
+        lines.extend(f"{n}. {plain(step['action'])}（{plain(step['reason'])}）"
+                     for n, step in enumerate(steps, 1))
+        lines.append(f"\n[打开客户档案](/customers/{customer_id})")
+        return {"customer_id": customer_id, "reply": "\n".join(lines)}
+
     customer = await ctx.session.get(Customer, customer_id)
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
@@ -536,13 +566,13 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
         "customer": {
             "id": customer.id,
             "name": customer.name,
-            "level": customer.level,
+            "level": level_label(customer.level),
             "source": customer.source,
             "region": customer.region,
             "address": customer.address,
             "pool_status": customer.pool_status,
             "last_followup_at": customer.last_followup_at.isoformat()
-            if customer.last_followup_at
+            if ctx.user.has("followup:view") and customer.last_followup_at
             else None,
         },
         "contacts": [
@@ -582,6 +612,10 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
 
     # 当前业务只在聚水潭查询，不能将旧 CRM 订单和收款数据传给模型。
     if ctx.user.has("order:view"):
+        from app.modules.customer.stage import historical_order_counts_map
+
+        counts = await historical_order_counts_map(ctx.session, [customer_id])
+        result["historical_order_count"] = counts.get(customer_id, 0)
         result["orders_url"] = "/orders"
     else:
         unavailable.append("订单（需要 order:view）")
@@ -640,10 +674,12 @@ async def list_my_tasks(ctx: ToolContext) -> dict:
     permissions=('product:view',),
 )
 async def list_sku_options(ctx: ToolContext, keyword: str = "") -> dict:
+    from app.modules.agent.customer_facts import selectable_code
     stmt = (
         select(Sku, Product.name)
         .join(Product, Product.id == Sku.product_id)
-        .where(Sku.deleted_at.is_(None), Sku.status == "active")
+        .where(Sku.available_for_sale(), selectable_code(ctx.session, Sku),
+               Product.deleted_at.is_(None), Product.status == "active")
     )
     if keyword:
         # 2026-12-08：过去只匹配 sku_code / 规格，业务问"纸箱有哪些规格"时按产品名搜会 0 条。
@@ -651,22 +687,23 @@ async def list_sku_options(ctx: ToolContext, keyword: str = "") -> dict:
         like = f"%{keyword.strip()}%"
         stmt = stmt.where(or_(
             Sku.sku_code.ilike(like),
+            Sku.name.ilike(like),
             Sku.specification.ilike(like),
             Product.name.ilike(like),
         ))
     rows = (await ctx.session.execute(stmt.limit(30))).all()
     return {
-        "count": len(rows),
+        "count": sum(bool(sku.crm_code) for sku, _ in rows),
         "skus": [
             {
                 "id": sku.id,
                 "product": product_name,
-                "sku_code": sku.sku_code,
+                "sku_code": sku.crm_code,
                 "specification": sku.specification,
                 "moq": sku.moq,
                 "unit": sku.unit,
             }
-            for sku, product_name in rows
+            for sku, product_name in rows if sku.crm_code
         ],
     }
 
@@ -780,7 +817,7 @@ async def calculate_price(
     if not ctx.user.has("price:manage") and any(
         before.get(k) is not None for k in before
     ):
-        data["warnings"] = [*data["warnings"], "成本、保护价与利润仅价格管理员可见"]
+        data["warnings"] = [*data["warnings"], "当前账号不展示内部成本明细、授权底价和利润"]
     return data
 
 
@@ -1338,7 +1375,7 @@ async def get_sku(ctx: ToolContext, sku_id: int) -> dict:
     cost = await pricing_service.get_effective_cost(ctx.session, sku.id)
     data = {
         "sku_id": sku.id,
-        "sku_code": sku.sku_code,
+        "sku_code": sku.crm_code,
         "name": sku.name,
         "product_name": product_name,
         "specification": sku.specification,
@@ -1380,7 +1417,7 @@ async def get_product(ctx: ToolContext, product_id: int) -> dict:
         "skus": [
             {
                 "id": sku.id,
-                "sku_code": sku.sku_code,
+                "sku_code": sku.crm_code,
                 "specification": sku.specification,
                 "color": sku.color,
                 "material": sku.material,
@@ -1407,14 +1444,15 @@ async def get_product(ctx: ToolContext, product_id: int) -> dict:
     permissions=('product:view',),
 )
 async def search_skus(ctx: ToolContext, keyword: str, limit: int = 15) -> dict:
+    from app.modules.agent.customer_facts import selectable_code
     like = f"%{keyword.strip()}%"
     rows = (
         await ctx.session.execute(
             select(Sku, Product.name)
             .join(Product, Product.id == Sku.product_id)
             .where(
-                Sku.deleted_at.is_(None),
-                Sku.status == "active",
+                Sku.available_for_sale(), selectable_code(ctx.session, Sku),
+                Product.deleted_at.is_(None), Product.status == "active",
                 or_(
                     Sku.sku_code.ilike(like),
                     Sku.specification.ilike(like),
@@ -1427,17 +1465,17 @@ async def search_skus(ctx: ToolContext, keyword: str, limit: int = 15) -> dict:
     ).all()
     return {
         "keyword": keyword,
-        "count": len(rows),
+        "count": sum(bool(sku.crm_code) for sku, _ in rows),
         "skus": [
             {
                 "id": sku.id,
                 "product": product_name,
-                "sku_code": sku.sku_code,
+                "sku_code": sku.crm_code,
                 "specification": sku.specification,
                 "moq": sku.moq,
                 "unit": sku.unit,
             }
-            for sku, product_name in rows
+            for sku, product_name in rows if sku.crm_code
         ],
     }
 
@@ -1847,7 +1885,7 @@ async def compare_quote_versions(ctx: ToolContext, quote_id: int | None = None,
 
 @tool(
     "explain_quote_blocker",
-    "只读检查报价为何不能标记已发送、导出正式PDF、作废，转订单问题仅说明聚水潭录单流程。仅支持 mark_sent、pdf、void、convert；不支持提交审批或邮件投递诊断。",
+    "只读检查报价为何不能标记已发送、导出正式PDF、作废，转订单检查报价类型、权限及版本状态。仅支持 mark_sent、pdf、void、convert；不支持提交审批或邮件投递诊断。",
     {"type": "object", "properties": {
         "quote_id": {"type": "integer"}, "quote_no": {"type": "string"},
         "version_no": {"type": "integer"},
@@ -1886,11 +1924,22 @@ async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int 
         raise AppError(ErrorCode.NOT_FOUND, "报价版本不存在", 404)
     version = await service.get_visible_version(ctx.session, ctx.user, version_id)
     if operation == "convert":
-        reply = "CRM 仅同步聚水潭订单，客户接受报价后请在聚水潭录单"
-        if ctx.user.has("order:view"):
-            reply += "，同步后可在[订单中心](/orders)核对报价关联"
+        reason = None
+        if version.distribution_pricing:
+            reason = "分销报价只用于核价，不能从 CRM 下单"
+        elif not ("admin" in ctx.user.roles or ctx.user.has("quote:manage")):
+            reason = "当前账号缺少报价管理权限"
+        elif quote.current_version_id != version.id or quote.in_archive:
+            reason = "请使用未归档的当前报价版本"
+        elif version.currency != "CNY":
+            reason = "只支持人民币报价"
+        elif not (version.approval_status == "approved" and version.sent_at
+                  and version.accepted_at and quote.status == "accepted"):
+            reason = "需审批通过、正式发送并按实际反馈登记客户接受"
+        detail = reason or "报价状态符合下单前提。请在详情核对商品、运费和下单记录。结果不明先回查原单，避免重复下单"
         return {"quote_id": quote.id, "version_id": version.id, "operation": operation,
-                "status": "external_only", "reason": "销售订单由聚水潭创建", "reply": reply}
+                "status": "blocked" if reason else "check_submission", "reason": reason,
+                "reply": f"{quote.quote_no} V{version.version_no} · 聚水潭下单\n\n{detail}。\n\n[打开报价单](/quotes/{quote.id})"}
     reason = None
     if operation == "mark_sent" and "admin" not in ctx.user.roles and not ctx.user.has("quote:manage"):
         reason = "当前账号没有管理报价的权限，无法标记已发送。"

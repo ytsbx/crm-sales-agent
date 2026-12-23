@@ -1,7 +1,7 @@
 """只拦截没有范围条件的简短客户名单问法，不改写复杂业务请求。"""
 import re
 
-CLARIFICATION = '你想看哪一份名单？\n\n1. 我负责跟进的全部客户\n2. 较长时间未联系、按工作台规则需要跟进的客户'
+CLARIFICATION = '你想看哪一份名单？\n\n1. 我负责跟进的全部客户\n2. 按工作台规则近期缺少进展的待跟进客户'
 
 SCOPE_CHOICES = {'1': 'directory', '第一种': 'directory', '第一个': 'directory', '2': 'stale', '第二种': 'stale', '第二个': 'stale'}
 

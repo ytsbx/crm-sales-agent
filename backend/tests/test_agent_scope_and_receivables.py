@@ -83,6 +83,10 @@ def _ctx(session, user, action_id=None):
 
 
 def _customer(session, *, owner_id=101, name="宏远科技"):
+    from app.modules.shipment.model import JstShipment
+    from app.modules.order.jst_order_store import JstOrder
+    for model in (JstShipment, JstOrder):
+        model.__table__.create(session.bind, checkfirst=True)
     row = Customer(
         name=name,
         level="A",
@@ -328,6 +332,8 @@ async def test_overview_skips_unauthorised_blocks(db_session):
         data_scope="self",
     )
     data_full = await get_customer_overview(_ctx(db_session, full), customer.id)
+    assert data_full["historical_order_count"] == 0
+    assert data_full["customer"]["level"] == "核心"
     assert data_full["orders_url"] == "/orders" and "orders" not in data_full
     assert "unavailable_blocks" not in data_full
 

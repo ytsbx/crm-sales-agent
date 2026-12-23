@@ -9,6 +9,7 @@ from app.modules.agent.model import AgentAction,AgentSession,AgentMessage,AgentE
 from app.modules.customer.model import Customer,Contact
 from app.modules.lead.model import Lead
 from app.modules.task.model import Task
+from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstShipment
 from app.modules.followup.model import FollowUp
 from app.modules.opportunity.model import Opportunity,OpportunityStage,OpportunityItem,OpportunityStageHistory
 from app.modules.user.model import User
@@ -19,7 +20,7 @@ class AcceptanceSession(SyncSessionAsAsync):
 @pytest.fixture
 def full_data(case):
  raw,session,q,v=case
- for cls in (BusinessEvent,WeComExternalContact,Task,FollowUp,OpportunityItem,OpportunityStageHistory,AgentAction,AgentSession,AgentMessage,AgentExecution,Notification):cls.__table__.create(raw.get_bind(),checkfirst=True)
+ for cls in (JstBuyerLink,JstDrpLink,JstShipment,BusinessEvent,WeComExternalContact,Task,FollowUp,OpportunityItem,OpportunityStageHistory,AgentAction,AgentSession,AgentMessage,AgentExecution,Notification):cls.__table__.create(raw.get_bind(),checkfirst=True)
  raw.add_all([User(id=1,name='甲',username='acceptance1',password_hash='isolated'),User(id=2,name='乙',username='acceptance2',password_hash='isolated'),OpportunityStage(id=1,code='new',name='新询盘'),Customer(id=2,name='范围外客户',owner_id=2),Opportunity(id=2,title='范围外商机',customer_id=2,owner_id=2,stage_id=1),Contact(id=1,customer_id=1,name='甲联系人',mobile='13812345678'),Contact(id=2,customer_id=2,name='乙联系人',mobile='13912345678'),Lead(id=1,name='甲线索',owner_id=1,status='following'),Lead(id=2,name='乙线索',owner_id=2,status='following'),Task(id=1,title='我的过期待办',owner_id=1,status='pending',due_at=datetime.now(UTC)-timedelta(days=1)),Task(id=2,title='别人的待办',owner_id=2,status='pending'),AgentSession(id=1,user_id=1,title='隔离验收')]);raw.commit();follow_customer(raw,1,1);follow_customer(raw,2,2);raw.commit()
  permissions={p for s in tools.TOOLS.values() for p in (*s.permissions,*s.any_permissions)}
  user=make_user(1,permissions=permissions,roles=('admin',),data_scope='all');session=AcceptanceSession(raw)
