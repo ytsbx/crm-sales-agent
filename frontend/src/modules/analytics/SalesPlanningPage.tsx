@@ -30,7 +30,7 @@ const failure = (error: unknown) => Toast.error(error instanceof Error ? error.m
 export function PersonalGoal() {
   const id = useAuthStore(state => state.user?.id)
   const month = currentDay().slice(0, 7)
-  const goals = useQuery({ queryKey: ['sales-planning', month], queryFn: () => loadGoals(month), enabled: !!id })
+  const goals = useQuery({ queryKey: ['sales-planning', month, id], queryFn: () => loadGoals(month), enabled: !!id })
   const row = goals.data?.rows.find(item => item.user_id === id)
   if (!id || !row) return null
   const rate = row.complete && !row.attribution_pending ? row.achievement : null
@@ -69,8 +69,8 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
   const [editor, setEditor] = useState<{ plan: WeekPlan; items: PlanItem[] } | null>(null)
   const [details, setDetails] = useState<GoalRow | null>(null)
   const [review, setReview] = useState<{ plan: WeekPlan; action: 'issue' | 'return'; note: string } | null>(null)
-  const goals = useQuery({ queryKey: ['sales-planning', period], queryFn: () => loadGoals(period), enabled: /^\d{4}-\d{2}$/.test(period) })
-  const plans = useQuery({ queryKey: ['sales-plans', week], queryFn: () => loadPlans(week), enabled: tab === 'weeks' && can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
+  const goals = useQuery({ queryKey: ['sales-planning', period, me?.id], queryFn: () => loadGoals(period), enabled: /^\d{4}-\d{2}$/.test(period) })
+  const plans = useQuery({ queryKey: ['sales-plans', week, me?.id], queryFn: () => loadPlans(week), enabled: tab === 'weeks' && can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
   const manager = !readOnly && !!goals.data?.can_manage
   const refresh = async () => {
     await Promise.all([

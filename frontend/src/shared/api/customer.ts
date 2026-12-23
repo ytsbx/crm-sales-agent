@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { Contact, ContactWecomRemark, Customer, PageResult } from '../types'
 
 export interface CustomerQuery {
+  count_only?: boolean
   stage?: string
   keyword?: string
   level?: string

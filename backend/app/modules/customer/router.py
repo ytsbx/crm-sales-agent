@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import idempotency
@@ -74,6 +74,7 @@ async def list_customers(
     is_distributor: bool | None = None,
     activity: str | None = None,
     stage: CustomerStage | None = None,
+    count_only: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -89,6 +90,9 @@ async def list_customers(
         owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
         stale_before=stale_cutoff, stage=stage,
     )
+    if count_only:
+        total = await session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+        return ok(page_data([], total, page, page_size))
     rows, total = await paginate(session, stmt, page, page_size)
 
     counts = await svc.contact_counts(session, [c.id for c in rows])
