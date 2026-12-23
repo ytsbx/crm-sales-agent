@@ -1006,6 +1006,15 @@ export default function QuoteDetailPage() {
     version: version.id, chargeId: singleFreight?.id, payer, amount: freightAmount,
     description: draft?.description ?? singleFreight?.description ?? '', source: draft?.source, feedback: draft?.feedback,
   }
+  const submitFreight = () => {
+    if (canFillFreight && draft && !saveFreight.isPending) saveFreight.mutate(draft)
+  }
+  const onFreightKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) submitFreight()
+  }
   const openFreightEditor = (selection?: FreightSelection) => {
     if (freights.length > 1) {
       document.querySelector('.quote-document-fees')?.scrollIntoView({ block: 'center' })
@@ -2047,12 +2056,13 @@ export default function QuoteDetailPage() {
                   </div>}
                   {payer && <Input aria-label={payer === 'company' ? '公司预计运费（元）' : '客户承担运费（元）'} prefix="¥" style={{ width: 128 }}
                     value={freightAmount} placeholder={payer === 'company' ? '预计运费' : '代收运费'} disabled={saveFreight.isPending}
+                    onKeyDown={onFreightKeyDown} enterKeyHint="done"
                     onChange={amount => setFreightDraft({ ...freightValues, amount })} />}
                 </>}
                 {canEstimateFreight && <button type="button" className="crm-text-action" disabled={saveFreight.isPending}
                   onClick={() => setFreightPanelVisible(true)}>运费试算</button>}
                 {canFillFreight && draft && <>
-                  <Button size="small" loading={saveFreight.isPending} onClick={() => saveFreight.mutate(draft)}>保存运费</Button>
+                  <Button size="small" loading={saveFreight.isPending} onClick={submitFreight}>保存运费</Button>
                   <button type="button" className="crm-text-action" disabled={saveFreight.isPending} onClick={() => setFreightDraft(undefined)}>取消</button>
                 </>}
                 {canFillFreight && singleFreight && !draft && <Popconfirm title="删除这条费用？" onConfirm={() => removeCharge(singleFreight)}>
@@ -2065,6 +2075,7 @@ export default function QuoteDetailPage() {
                   <small className="quote-freight-note-inline">公司预计运费未填写，利润暂未扣运费</small>}
                 {draft && <div className="quote-freight-note-inline">
                   <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
+                    onKeyDown={onFreightKeyDown} enterKeyHint="done"
                     onChange={description => setFreightDraft({ ...freightValues, description })} />
                   {draft.source && <span>{draft.source}，请核对金额和承担方</span>}
                   {version.sent_at && <span>保存后需要重新登记发送</span>}

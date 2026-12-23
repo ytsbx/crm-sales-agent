@@ -27,7 +27,8 @@ from app.modules.order.jst_order_store import JstOrder, read_page
 from app.modules.customer.model import Customer
 from app.modules.user.model import User
 from .tax import goods_tax, inclusive_price
-from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT, MANUAL_METHODS, ORDER_REFERENCE, validate_manual
+from app.modules.product.stocks import WAREHOUSES
+from .jst_quote_upload import WAREHOUSE_IDS, CARRIERS, QUICK_ACCOUNT, MANUAL_METHODS, ORDER_REFERENCE, validate_manual
 from . import service
 from .model import QuoteVersion
 
@@ -84,6 +85,7 @@ class ManualPayment(BaseModel):
 
 
 class ConfirmOrder(OrderInput):
+    wms_co_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,17}$")
     manual_payment: ManualPayment | None = None
     confirm_manual: bool = False
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -513,6 +515,7 @@ async def preview(session, user, quote_id, version_id):
             "buyer_account": customer_account(quote.customer_id), "linked_shop_ids": list(buyers), "sales_names": list(staff),
             "staff_display": {name: _staff_label(name, display) for name, (_, display) in staff.items()},
             "default_staff_name": owner_names[0] if len(owner_names) == 1 else None,
+            "warehouses": {str(k): WAREHOUSES[str(k)] for k in WAREHOUSE_IDS},
             "carriers": CARRIERS, "shops": shops, "record": record, "customer_id": quote.customer_id,
             "cancelled_order_id": cancelled_order_id,
             "fingerprint": sha256(exact_json_dumps({
@@ -640,6 +643,32 @@ def _related_orders(reservation, parent, children):
     return _matching_lines(reservation, [line for row in children for line in row["items"]], grouped=True)
 
 
+def warehouse_check(expected, rows):
+    # 拆合单按实际执行的子单逐一核对，不能仅凭原单或任一子单通过。
+    codes = {str(row.get("wms_co_id") or "") for row in rows}
+    known = sorted(c for c in codes if c.isdecimal() and int(c) > 0)
+    status = "mismatch" if any(c != expected for c in known) else (
+        "matched" if codes == {expected} else "pending")
+    return {"warehouse_status": status, "actual_warehouses": known}
+
+
+async def recheck_warehouse(record):
+    if not record.get("wms_co_id"):
+        return record
+    try:
+        page = await read_page({"so_ids": [record["so_id"]], "page_index": 1, "page_size": 20})
+    except (ValueError, OSError, TimeoutError):
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "仓库回查失败，请稍后再查，无需重新下单", 502)
+    ids = set(record.get("related_ids") or [record["order_id"]])
+    rows = [r for r in page["items"] if r["online_order_no"] == record["so_id"]
+            and r["shop_id"] == record["shop_id"]]
+    actual = [r for r in rows if r["order_id"] in ids and r.get("status") in ACTIVE_STATUSES]
+    require(not page["has_next"] and len(actual) == len(ids) and {r["order_id"] for r in actual} == ids
+            and all(r["order_id"] in ids or r["order_id"] == record["order_id"] for r in rows),
+            "聚水潭原单状态或拆合单关系有变化，请核对原单，无需重新下单")
+    return {**record, **warehouse_check(record["wms_co_id"], actual)}
+
+
 async def reconcile(session, user_id, quote_id, reservation):
     so_id = reservation["so_id"]
     try:
@@ -693,6 +722,8 @@ async def reconcile(session, user_id, quote_id, reservation):
         require(("月结（业务用）" in labels) == reservation["monthly"],
                 "原单月结标签与提交不一致，请核对聚水潭原单")
     receipt = {**reservation, "order_id": row["order_id"], "jst_status": status}
+    if reservation.get("crm_label") and "CRM" not in labels:
+        receipt["crm_label_missing"] = True
     if related:
         receipt.update(relation=status, related_ids=[r["order_id"] for r in children])
     lines = [line for r in children or [row] for line in r["items"]]
@@ -706,6 +737,8 @@ async def reconcile(session, user_id, quote_id, reservation):
         receipt["staff_verified"] = row.get("sales_staff_name") == reservation["staff_name"]
         if row.get("sales_staff_name") and not receipt["staff_verified"]:
             receipt["staff_mismatch"] = True
+    if reservation.get("wms_co_id"):
+        receipt.update(warehouse_check(reservation["wms_co_id"], children or [row]))
     if reservation.get("lc_id") and row.get("lc_id") != reservation["lc_id"]:
         receipt["carrier_mismatch"] = True
     await write_audit(session, operator_id=user_id, action=VERIFIED, business_type="quote", business_id=quote_id,
@@ -734,11 +767,14 @@ async def submit(session, user, quote_id, version_id, form):
     if data.get("cancelled_order_id"):
         so_id += f"-R{data['cancelled_order_id']}"
     stamp = datetime.now(BUSINESS_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    region = form.province + (form.city if form.city != form.province else "") + form.district
+    remark = "，".join((form.receiver_name, form.receiver_phone, region + form.address))
+    require(remark.isprintable(), "收件信息含有换行或不可见字符，请核对后再提交")
     order = dict(so_id=so_id, shop_id=int(form.shop_id), order_date=stamp, shop_modified=stamp,
                  shop_status="WAIT_BUYER_PAY",
                  receiver_name=form.receiver_name, receiver_phone=form.receiver_phone,
                  receiver_state=form.province, receiver_city=form.city, receiver_district=form.district,
-                 receiver_address=form.address, remark=f"CRM 报价 {quote_id}",
+                 receiver_address=form.address, remark=remark,
                  freight=data["freight"], pay_amount=data["pay_amount"],
                  items=[dict(**item, base_price=item["price"], shop_sku_id=item["sku_id"],
                              outer_oi_id=f"{so_id}-{n}") for n, item in enumerate(data["items"], 1)])
@@ -756,8 +792,8 @@ async def submit(session, user, quote_id, version_id, form):
         require(form.staff_name in data.get("sales_names", []), "请选择已绑定的在职业务员")
         order["creator_name"] = reservation["staff_name"] = form.staff_name
     reservation["monthly"] = form.monthly
-    if form.monthly:
-        order["labels"] = "月结（业务用）"
+    reservation["crm_label"] = True
+    order["labels"] = "CRM,月结（业务用）" if form.monthly else "CRM"
     if form.confirm_quick:
         reservation["quick"] = True
         order["shop_status"] = "WAIT_SELLER_SEND_GOODS"
@@ -798,6 +834,10 @@ async def submit(session, user, quote_id, version_id, form):
         require(form.offline_note.isprintable() and not form.offline_note.startswith("CRM报价"),
                 "线下备注请填写单行文本，不可使用系统报价标识")
         order["node"] = form.offline_note
+    if form.wms_co_id is not None:
+        require(form.wms_co_id in data.get("warehouses", {}), "请选择有效的发货仓库")
+        order["wms_co_id"] = int(form.wms_co_id)
+        reservation["wms_co_id"] = form.wms_co_id
     if form.lc_id is not None:
         require(form.lc_id in CARRIERS, "请选择有效的快递公司")
         order["lc_id"] = reservation["lc_id"] = form.lc_id

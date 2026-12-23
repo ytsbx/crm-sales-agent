@@ -198,6 +198,7 @@ def parse_page(result, page):
             **({"quick_confirmed": True} if quick else {}),
             **({"creator_name": row["creator_name"]} if row.get("creator_name") else {}),
             **({"crm_tax_note": tax_notes[0]} if len(tax_notes) == 1 and cny else {}),
+            **({"wms_co_id": str(row["wms_co_id"])} if re.fullmatch(r"[1-9][0-9]{0,17}", str(row.get("wms_co_id"))) else {}),
             **({"lc_id": row["lc_id"]} if isinstance(row.get("lc_id"), str) else {}),
             **service_link(row),
             **({"confirmed_zero_payment": True} if zero_payment else {}),

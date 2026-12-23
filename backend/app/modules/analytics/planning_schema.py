@@ -50,6 +50,7 @@ class PlanItem(BaseModel):
 class PlanSave(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=1)
+    weekly_amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
     items: list[PlanItem] = Field(max_length=50)
 
 

@@ -27,6 +27,7 @@ export interface PlanItem {
 export interface WeekPlan {
   id: number; owner_id: number; week_start: string; status: 'draft' | 'pending' | 'issued'; version: number
   items: PlanItem[]; generation_note: string | null; review_note: string | null; target_changed: boolean
+  weekly_amount?: string | null
   target_snapshot: Record<string, { target_amount: string; known_amount: string; remaining_amount: string; complete: boolean }>
   completed_count: number; history: { version: number; status: string; action: string; at: string }[]
 }
@@ -38,6 +39,7 @@ export const loadPlans = (week_start: string) => api.get<WeekPlan[]>(`${root}/we
 export const generatePlan = (data: { owner_id: number; week_start: string; expected_version?: number }) => api.post<WeekPlan>(`${root}/weeks/generate`, data)
 export const savePlan = (plan: WeekPlan, items: PlanItem[]) => api.put<WeekPlan>(`${root}/weeks/${plan.id}`, {
   expected_version: plan.version,
+  weekly_amount: plan.weekly_amount?.trim() || null,
   items: items.map(({ id, title, customer_id, quote_id, due_date, priority, action, reason }) =>
     ({ id, title, customer_id, quote_id, due_date, priority, action, reason })),
 })

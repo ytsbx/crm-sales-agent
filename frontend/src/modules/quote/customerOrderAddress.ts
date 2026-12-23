@@ -6,6 +6,8 @@ export function customerOrderAddress(value?: string | null) {
   const address = value?.trim() ?? ''
   const stored = address.match(/^(.+?) ／ (.+?) ／ (.+?) ／ (.+)$/u)
   if (stored) return { province: stored[1], city: stored[2], district: stored[3], address: stored[4] }
+  const inferred = omittedCity(address)
+  if (inferred) return inferred
   const fallback = { province: '', city: '', district: '', address }
   const region = address.match(/^(北京市|上海市|天津市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|[\u4e00-\u9fff]{2,3}省)[\s,，/]*(.+)$/u)
   if (!region) return fallback
@@ -43,13 +45,32 @@ function omittedCity(text: string) {
     const prefix = text.startsWith(province) ? province : key && text.startsWith(key) ? key : ''
     if (!prefix) continue
     const rest = text.slice(prefix.length).replace(/^[\s,，/]+/u, '')
-    const matches = Object.entries(groups as Record<string, string[]>).flatMap(([city, districts]) =>
-      districts.filter(d => d && rest.startsWith(d)).map(district => ({ city, district })))
-    if (!matches.length) return null
-    const { city, district } = matches[0]
-    if (matches.length !== 1 || /直辖县级|直辖行政/u.test(city)) return null
+    if (!rest) return null
+    const entries = Object.entries(groups as Record<string, string[]>)
+    // 明写地级市优先，避免把“衡阳”误当成“衡阳县”。
+    if (entries.some(([city]) => rest.startsWith(city))) return null
+    const matches: { city: string; district: string; length: number }[] = []
+    for (const [city, districts] of entries) {
+      for (const district of districts) {
+        if (!district || district === '市辖区') continue
+        if (rest.startsWith(district)) {
+          matches.push({ city, district, length: district.length })
+        } else if (/[市县]$/u.test(district) && district.length >= 3) {
+          const short = district.slice(0, -1)
+          if (rest.startsWith(short) && !/^[市县区旗路街巷村镇乡]/u.test(rest.slice(short.length))
+            && !entries.some(([parent]) => parent === short + '市')) {
+            matches.push({ city, district, length: short.length })
+          }
+        }
+      }
+    }
+    const full = matches.filter(m => m.length === m.district.length)
+    const candidates = full.length ? full : matches
+    if (candidates.length !== 1) return null
+    const { city, district, length } = candidates[0]
+    if (/直辖县级|直辖行政/u.test(city)) return null
     return { province, city: province.endsWith('市') ? province : city, district,
-      address: rest.slice(district.length).replace(/^[\s,，/]+/u, '') }
+      address: rest.slice(length).replace(/^[\s,，/]+/u, '') }
   }
   return null
 }
@@ -86,19 +107,21 @@ export function pastedOrderAddress(value: string) {
   const text = value.replace(/[：:]/gu, ' ').replace(/\s+/gu, ' ').trim()
   const mobile = /(?<!\d)(?:\+86[ -]?)?(1[3-9]\d{9})(?!\d)/u.exec(text)
   const cleaned = text.replace(/(?:收货人|收件人|联系人|手机号码|联系电话|手机号|手机|所在地区|收货地址|详细地址|地址)\s+/gu, ' ')
-  const withoutMobile = mobile ? cleaned.replace(mobile[0], ' ') : cleaned
+  // 地址在前时只拆分明确用逗号分隔的姓名和手机号。
+  const tail = cleaned.match(/^([^,，;；]+)[,，;；]\s*([\p{Script=Han}·]{2,5})\s*[,，;；]\s*(1[3-9]\d{8,9})$/u)
+  const withoutMobile = tail ? tail[1].trim() : mobile ? cleaned.replace(mobile[0], ' ') : cleaned
   const regionIndex = withoutMobile.search(/北京市|上海市|天津市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|(?:河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南|陕西|甘肃|青海|台湾)省/u)
   const input = withoutMobile.slice(Math.max(0, regionIndex)).trim()
   const complete = customerOrderAddress(input)
-  const delivery = omittedCity(input) ?? (complete.district && complete.address ? complete : partialAddress(input))
+  const delivery = complete.district ? complete : partialAddress(input)
   if (!delivery) return null
   const prefix = withoutMobile.slice(0, Math.max(0, regionIndex)).replace(/^[\s,，;；]+|[\s,，;；]+$/gu, '')
   const fragment = !mobile && prefix.match(/(?:^|[\s,，])(\d{3,10})$/u)
-  const name = fragment ? prefix.slice(0, fragment.index).trim() : prefix
+  const name = tail ? tail[2] : fragment ? prefix.slice(0, fragment.index).trim() : prefix
   return {
     ...delivery,
     ...(/^[\p{Script=Han}·]{2,12}$/u.test(name) ? { receiver_name: name } : {}),
-    ...(mobile ? { receiver_phone: mobile[1] } : fragment ? { receiver_phone: '' } : {}),
+    ...(mobile ? { receiver_phone: mobile[1] } : (tail || fragment) ? { receiver_phone: '' } : {}),
   }
 }
 

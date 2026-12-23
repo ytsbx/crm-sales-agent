@@ -2717,7 +2717,9 @@ async def jst_order_submission_recheck(quote_id: int, version_id: int,
     data = await jst_order_submit.preview(session, user, quote_id, version_id)
     record = data["record"]
     jst_order_submit.require(record and record["version_id"] == version_id, "这个报价版本没有待回查的订单")
-    return ok(record if record.get("order_id") else await jst_order_submit.reconcile(session, user.id, quote_id, record))
+    if record.get("order_id"):
+        return ok(await jst_order_submit.recheck_warehouse(record))
+    return ok(await jst_order_submit.reconcile(session, user.id, quote_id, record))
 
 
 @router.get("/quote-fulfillment-skus")

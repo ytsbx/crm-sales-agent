@@ -32,3 +32,20 @@ for (const text of ['湖南省 衡阳市 祁东县 测试路5号', '北京市 �
 }
 const shortRegion = {province:'湖南',city:'衡阳',district:'祁东',address:'测试路1号'}
 assert.deepEqual(customerOrderAddress(customerAddressToSave(shortRegion)),shortRegion)
+for (const phone of ['13800000000', '1380000000']) {
+  assert.deepEqual(parse('浙江省义乌市国际商贸城，张小明，' + phone), {
+    province:'浙江省', city:'金华市', district:'义乌市', address:'国际商贸城',
+    receiver_name:'张小明', receiver_phone:phone.length === 11 ? phone : '',
+  })
+}
+
+for (const text of ['浙江省义乌市', '浙江义乌市', '浙江省 义乌', '浙江义乌']) {
+  for (const address of ['', '国际商贸城']) {
+    const expected = {province:'浙江省',city:'金华市',district:'义乌市',address}
+    assert.deepEqual(parse(text + address),expected)
+    assert.deepEqual(customerOrderAddress(text + address),expected)
+  }
+}
+assert.deepEqual(parse('浙江省桐庐县测试路'),{province:'浙江省',city:'杭州市',district:'桐庐县',address:'测试路'})
+assert.deepEqual(parse('浙江省金华市义乌市国际商贸城'),parse('浙江义乌国际商贸城'))
+assert.equal(customerOrderAddress('江苏省鼓楼区测试路').city,'')
