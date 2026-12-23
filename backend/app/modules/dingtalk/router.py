@@ -151,9 +151,6 @@ async def start_inquiry_approval(
             422,
         )
 
-    previous = await oa_inquiry.latest_inquiry_row(session,inquiry_id)
-    if not previous or previous.provider == 'crm':
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "新询价请在 CRM 内提交审批，请刷新页面", 409)
     if app_settings.oa_inquiry_template_id or app_settings.oa_inquiry_template_code:
         if not oa_client.configured() or not oa_inquiry.uses_native_inquiry():
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先连接天初 OA 已发布的产品询价模板，可先保存草稿", 422)
@@ -963,7 +960,7 @@ async def _fallback_submission_options(session, applicant, inquiry, message):
                   if getattr(account, 'department_id', None) else '')
     return {
         "prefill": {"applicant_name": getattr(account, 'name', '') or '', "department": department},
-        "prefill_fields": await oa_inquiry.submission_prefill(session, inquiry),
+        "prefill_fields": await oa_inquiry.submission_prefill(session, inquiry, include_customer=False),
         "configured": False, "enabled": False, "provider": "self_oa",
         "quote_owner_required": True, "quote_owners": [], "selected_quote_owner": None,
         "image_required": False, "file_business_type": "inquiry",
@@ -1003,11 +1000,12 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
                 session, applicant, inquiry, "当前账号没有可用的天初 OA 产品询价模板，可先保存草稿；请联系管理员"))
         identity = template.get('applicant') or {}
         quote_owners = [{'user_id': p['id'], 'name': p['name']} for p in oa_inquiry.native_quoters(template)]
+        has_customer = any(f["id"] == "customer" for f in template["fields"])
         enabled = bool(quote_owners and identity.get("id") and identity.get("department_id"))
         return ok({
             **oa_client.template_metadata(template),
             "prefill": {"applicant_name": identity.get("name", ""), "department": identity.get("department_name", "")},
-            "prefill_fields": await oa_inquiry.submission_prefill(session, inquiry),
+            "prefill_fields": await oa_inquiry.submission_prefill(session, inquiry, include_customer=has_customer),
             "configured": True,
             "enabled": enabled,
             "provider": "self_oa",

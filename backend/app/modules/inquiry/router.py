@@ -46,13 +46,15 @@ async def _ctx_names(session: AsyncSession, rows: list[CustomInquiry], *, viewer
         creator_names = {uid: name for uid, name in rows_.all()}
     approved = await svc.approved_prices(session, rows)
     reviews = {v.inquiry_id: v for v in (await session.scalars(select(OaInstance).where(
-        OaInstance.provider == 'crm', OaInstance.oa_type == 'inquiry',
+        OaInstance.provider.in_(['crm','self_oa']), OaInstance.oa_type == 'inquiry',
         OaInstance.inquiry_id.in_([r.id for r in rows])).order_by(OaInstance.id))).all()} if rows else {}
     recorded = await svc.inquiry_approval_ids(session, [r.id for r in rows])
     quote_links = await svc.linked_quotes_for(session, [r.id for r in rows], viewer_id=viewer_id) if rows else {}
     return {
         r.id: {
-            "crm_review": ({"status": reviews[r.id].status, "result": reviews[r.id].result} if r.id in reviews else None),
+            "crm_review": ({"status": reviews[r.id].status, "result": reviews[r.id].result}
+                           if r.id in reviews and reviews[r.id].provider == "crm" else None),
+            "oa_review_status": (reviews[r.id].status if r.id in reviews and reviews[r.id].provider == "self_oa" else None),
             "oa_price_approved": r.id in approved,
             "has_inquiry_approval": r.id in recorded,
             "customer_name": customer_names.get(r.customer_id),
@@ -313,8 +315,8 @@ async def update_inquiry(
     if any(getattr(inquiry,k) != v for k,v in chain_data.items()):
         root = inquiry.root_id or inquiry.id
         if await session.scalar(select(OaInstance.id).join(CustomInquiry, CustomInquiry.id == OaInstance.inquiry_id).where(
-                (CustomInquiry.id == root) | (CustomInquiry.root_id == root), OaInstance.provider == 'crm',
-                OaInstance.oa_type == 'inquiry', OaInstance.status.in_(['pending','approved'])).limit(1)):
+                (CustomInquiry.id == root) | (CustomInquiry.root_id == root), OaInstance.provider.in_(['crm','self_oa']),
+                OaInstance.oa_type == 'inquiry', OaInstance.status.in_(['pending','approved','submitting','needs_review'])).limit(1)):
             raise review.conflict("已有审批记录，无法变更客户或对接信息")
     version_data = {k: v for k, v in data.items() if k not in CHAIN_FIELDS}
     extra_fields = {"oa_draft", "requested_delivery_date", "factory_price"} & version_data.keys()
@@ -441,7 +443,7 @@ async def revise_inquiry(
     )
     await session.refresh(old)
     latest = await review.latest_inquiry_row(session,old.id)
-    if latest and latest.provider == 'crm' and latest.status == 'pending':
+    if latest and latest.provider in ('crm','self_oa') and latest.status in ('pending','submitting','needs_review'):
         raise review.conflict("请在本轮审批结束后修订")
     if old.deleted_at is not None:
         # 等到锁的这段时间里，这一版可能已经被别人删了。

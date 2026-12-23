@@ -8,7 +8,7 @@
   grid-template-columns: minmax(0, 1.6fr) minmax(155px, 1fr);
   gap: 16px;
 }
-.inq-contact, .inq-product > :last-child { grid-column: 1 / -1; }
+.inq-product > :last-child { grid-column: 1 / -1; }
 .inq-routing { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 16px; }
 
 .inq-invalid > small { display: block; margin-top: 5px; color: var(--crm-error); }
@@ -61,7 +61,6 @@
 .inq-modal .semi-modal-title { flex: 1; }
 .inq-title { gap: 32px; flex-wrap: wrap; }
 .inq-identity strong { margin-left: 10px; color: #26354c; font-weight: 550; }
-.inq-contact { color: #596c87; font-size: 12px; margin-top: -8px; overflow-wrap: anywhere; }
 .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabled]) {
   background: #245bff !important; color: #fff !important; min-width: 96px; border-radius: 6px;
 }
@@ -76,11 +75,83 @@
 
 .inq-approval { border-top: 1px solid #e6ebf2; padding-top: 16px; }
 .inq-approval h3 { font-size: 15px; line-height: 18px; margin: 0 0 14px; padding-left: 9px; border-left: 3px solid var(--crm-primary); }
-.inq-history:empty { display: none; }
-.inq-history { display:grid; gap:12px; }
+.inq-supplements { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 22px; }
+.inq-supplements > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .inq-supplements { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (min-width: 681px) {
   .inq-editor > :last-child { display: flex; flex-direction: column; align-self: stretch; position: relative; }
   .inq-count { position: absolute; right: 0; top: 0; }
   .inq-drop { flex: 1; min-height: 180px; }
+}
+
+.inq-history-title { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.inq-history-title > span { color: var(--crm-text-3); font-size: 12px; font-weight: 600; }
+.inq-history-title > strong { font-size: 18px; line-height: 1.4; }
+.inq-history-heading { display: flex; align-items: baseline; gap: 8px 14px; flex-wrap: wrap; margin: 20px 0 10px; }
+.inq-history-heading h3 { margin: 0; font-size: 15px; }
+.inq-history-heading span { color: var(--crm-text-3); font-size: 12px; }
+
+.inq-discussion {
+  color: var(--crm-text-1);
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  min-width: 0;
+}
+.inq-discussion-header, .inq-discussion-message {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 16px;
+}
+.inq-discussion-header { border-bottom: 1px solid var(--crm-border); }
+.inq-discussion h3, .inq-discussion h4, .inq-discussion p { margin: 0; }
+.inq-discussion h3 { font-size: 15px; }
+.inq-discussion h4 { font-size: 13px; }
+.inq-discussion-body { padding: 16px; display: grid; gap: 16px; }
+.inq-discussion-opinion {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--crm-surface-low);
+}
+.inq-discussion-opinion p, .inq-discussion-comment p {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.inq-discussion-comment {
+  border: 1px solid var(--crm-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+.inq-discussion-comment[data-responder="true"] {
+  border-inline-start: 3px solid var(--crm-primary);
+  background: var(--crm-surface-low);
+}
+.inq-discussion-comment-header, .inq-discussion-comment-header > div, .inq-discussion-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.inq-discussion-comment-header { justify-content: space-between; }
+.inq-discussion-comment-header strong { overflow-wrap: anywhere; }
+.inq-discussion time, .inq-discussion-muted, .inq-discussion-message p, .inq-discussion-pagination span {
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+.inq-discussion-message p, .inq-discussion-comments > .inq-discussion-muted { margin-top: 6px; }
+.inq-discussion-error { color: var(--crm-error); }
+.inq-discussion-pagination { justify-content: flex-end; margin-top: 12px; }
+
+@media (max-width: 480px) {
+  .inq-discussion-header, .inq-discussion-body, .inq-discussion-message { padding: 10px; }
+  .inq-discussion-comment-header { align-items: flex-start; flex-direction: column; }
 }

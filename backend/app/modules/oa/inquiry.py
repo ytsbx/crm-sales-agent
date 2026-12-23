@@ -96,7 +96,7 @@ def native_quoters(template):
 
 NATIVE_ENTRY_FIELD_IDS = {
     "quote_scope": "quote_scope", "reply_date": "reply_date", "provide_sample": "provide_sample",
-    "customer": "customer_contact", "product_reference": "product_reference", "specification": "product_model",
+    "product_reference": "product_reference", "specification": "product_model",
     "delivery_time": "delivery_date", "notes": "special_note", "attachments": "attachments",
 }
 
@@ -124,15 +124,14 @@ async def native_submission_identity(user_id, quoter):
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请先在天初 OA 完善提报人的所属部门", 422)
     if quoter not in {person["id"] for person in native_quoters(template)}:
         raise AppError(ErrorCode.PARAM_ERROR, "请选择天初 OA 模板允许的对接报价员", 422)
-    return {**identity, **client.template_metadata(template)}
+    return {**identity, **client.template_metadata(template), "sales_fields": template["fields"]}
 
 
-def native_inquiry_fields(fields, identity, quoter, image_ids, attachment_ids):
+def native_inquiry_fields(fields, reporter_fields, quoter, image_ids, attachment_ids):
     """Translate business data using the identity returned by OA, never user-entered names."""
     return {
         **{NATIVE_FIELDS.get(key, key): value for key, value in fields.items() if key not in CRM_IDENTITY_FIELDS},
-        "reporter": identity["id"],
-        "report_department": identity["department_id"],
+        **reporter_fields,
         "quoter": quoter,
         "reference_images": image_ids,
         "attachments": attachment_ids,
@@ -198,7 +197,8 @@ async def customer_contact_text(session: AsyncSession, inquiry, *, customer=None
     contact = None
     if getattr(inquiry, "contact_id", None):
         contact = await session.get(Contact, inquiry.contact_id)
-    if contact is not None and getattr(contact, "deleted_at", None) is None:
+    if (contact is not None and getattr(contact, "deleted_at", None) is None
+            and getattr(contact, "customer_id", inquiry.customer_id) == inquiry.customer_id):
         picked = [contact]
     elif customer is not None and getattr(customer, "id", None):
         reachable = case(
@@ -226,12 +226,12 @@ async def customer_contact_text(session: AsyncSession, inquiry, *, customer=None
     return "、".join(part for part in parts if part)
 
 
-async def submission_prefill(session: AsyncSession, inquiry) -> dict[str, str]:
+async def submission_prefill(session: AsyncSession, inquiry, *, include_customer=True) -> dict[str, str]:
     """提交 OA 前的预填值：CRM 库里已有的字段不用再手打一遍（仍可在表单里改）。"""
     if inquiry is None:
         return {}
     values = {
-        "customer_contact": await customer_contact_text(session, inquiry),
+        "customer_contact": await customer_contact_text(session, inquiry) if include_customer else "",
         "product_reference": getattr(inquiry, "inquiry_no", None) or getattr(inquiry, "title", "") or "",
         "special_note": getattr(inquiry, "remark", None) or "",
     }
@@ -326,6 +326,8 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
     latest = await latest_inquiry_row(session, inquiry.id, for_update=True)
     if await review_stuck_submission(session, latest):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "上一次 OA 发起结果待核对，请先到 OA 核对", 409)
+    if latest is not None and latest.provider == "crm":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该版本已有 CRM 审批记录，请查看原审批或修订后提交新版", 409)
     if latest is not None and latest.status in {"pending", "submitting"}:
         return latest, "这条询价已有在办 OA 审批，请查看进度，不要重复发起"
     if latest is not None and latest.status == "needs_review":
@@ -374,7 +376,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
         "quote_scope": extra.get("quote_scope", ""),
         "reply_date": reply[:10] if reply else "",
         "provide_sample": extra.get("provide_sample", ""),
-        "customer_contact": extra.get("customer_contact") or await customer_contact_text(
+        "customer_contact": None if native else extra.get("customer_contact") or await customer_contact_text(
             session, inquiry, customer=customer
         ),
         "product_model": extra.get("product_model", ""),
@@ -396,11 +398,58 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
             quoter = str(UUID(quoter or ""))
         except ValueError as exc:
             raise AppError(ErrorCode.PARAM_ERROR, "请选择天初 OA 模板允许的对接报价员", 422) from exc
-        required = [(key, label) for key, label in required if key not in CRM_IDENTITY_FIELDS]
+        identity = await native_submission_identity(applicant, quoter)
+        template = {f["id"]: f for f in identity["sales_fields"]}
+        # 同一模板编码下兼容旧版和精简版。按本轮真实字段提交，不复制已删除的控件。
+        if not {"requirements", "product_name", "quantity", "reference_images", "reply_date",
+                "provide_sample", "quoter", "reporter", "report_department"} <= template.keys():
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "天初 OA 询价模板字段不完整，请联系管理员核对", 422)
+        if not inquiry.customer_id or not customer or getattr(customer, "deleted_at", None):
+            raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请关联有效客户", 422)
+        if "customer" in template:
+            contact = (extra["customer_contact"].strip() if "customer_contact" in extra
+                       else await customer_contact_text(session, inquiry, customer=customer))
+            if not contact and template["customer"].get("required"):
+                raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请填写客户名称、联系人、联系方式", 422)
+            if contact:
+                fields["customer_contact"] = contact
+        fields.pop("delivery_date", None)
+        if not template.get("product_reference", {}).get("required"):
+            fields.pop("inquiry_no", None)
+        # 表单仅一组提报资料，实际提交身份由 applicant_fields 独立校验。
+        reporter_fields = {}
+        for key, source, label, default, identifier in (
+            ("reporter", "business_reporter", "提报人", identity.get("name") or user.name, identity["id"]),
+            ("report_department", "business_department", "提报部门",
+             identity.get("department_name") or fields.get("department"), identity["department_id"]),
+        ):
+            value = extra.get(source, default or "").strip()
+            if template[key].get("type") == "text":
+                if not value:
+                    raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, f"请填写{label}", 422)
+                reporter_fields[key] = value
+            elif source in extra and value != default:
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"当前 OA 模板不支持修改{label}，请先保存草稿", 422)
+            else:
+                reporter_fields[key] = identifier
+        if "specification" in template:
+            fields.setdefault("product_model", inquiry.description or "")
+        if not template.get("quote_scope", {}).get("required"):
+            fields.pop("quote_scope", None)
+        fields = {k:v for k,v in fields.items() if NATIVE_FIELDS.get(k,k) in template}
+        required = [("quantity","数量"), ("description","产品材质及规格描述"),
+                    ("reply_date","期望回复日期"), ("provide_sample","是否提供样品")]
+        if template.get("quote_scope", {}).get("required"):
+            required.append(("quote_scope","报价员负责范围"))
+        if fields.get("provide_sample") not in ("是", "否"):
+            raise AppError(ErrorCode.PARAM_ERROR, "请选择是否提供样品", 422)
+        if "attachments" not in template and getattr(payload, "attachment_file_ids", []):
+            raise AppError(ErrorCode.PARAM_ERROR, "新版 OA 模板仅支持产品图案，请核对草稿中的旧附件", 422)
+    else:
+        identity = None
     missing = [label for key, label in required if not str(fields.get(key) or "").strip()]
     if missing:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请补齐：" + "、".join(missing), 422)
-    identity = await native_submission_identity(applicant, quoter) if native else None
     precondition = client.template_precondition(
         identity or {}, getattr(payload, "expected_template_version", None),
     )
@@ -410,17 +459,20 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
     file_ids = [str(item["id"]) for item in await _attachments(session, user, inquiry, selected_files, uploads=uploads, applicant=applicant)]
     attachment_ids = list(dict.fromkeys(image_ids + file_ids))
     if native:
-        fields = native_inquiry_fields(fields, identity, quoter, image_ids, file_ids)
+        fields = native_inquiry_fields(fields, reporter_fields, quoter, image_ids, file_ids)
+        if "attachments" not in template:
+            fields.pop("attachments", None)
     else:
         fields["DDPhotoField_1U7CNXCKQNS00"] = image_ids
         fields["attachments"] = file_ids
+    reason = f"CRM 定制询价 {inquiry.inquiry_no or inquiry.id}"
     payload_data = {
         "external_ref": external_ref,
         **precondition,
         **client.applicant_fields(applicant),
         ("template_id" if settings.oa_inquiry_template_id.strip() else "template_code"): template_id,
         "title": inquiry.title,
-        "reason": f"CRM 定制询价 {inquiry.inquiry_no or inquiry.id}",
+        "reason": reason,
         "amount": str(inquiry.target_price or 0),
         "fields": fields,
         "attachment_ids": attachment_ids,

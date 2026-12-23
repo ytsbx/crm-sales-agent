@@ -9,6 +9,7 @@ export interface InquiryOaDraft {
 }
 export interface CustomInquiryRow {
   oa_price_approved?: boolean
+  oa_review_status?: string | null
   crm_review?: {status:string;result:{reviewer?:string;comment?:string}} | null
   has_inquiry_approval?: boolean | null
   source_insight_id?: number | null

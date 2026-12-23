@@ -1,5 +1,5 @@
-"""CRM 内部询价审批。每轮独立保存，历史 OA 实例不切换提供方。"""
-from datetime import date, datetime
+"""天初 OA 询价进度及历史 CRM 审批。新单只从 OA 入口提交。"""
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -11,12 +11,11 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser, require_permission, client_ip
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
-from app.core.timebase import to_business
 from app.modules.dingtalk.model import OaInstance
 from app.modules.file.model import BusinessFile, FileRecord
 from app.modules.inquiry import service
 from app.modules.inquiry.model import CustomInquiry
-from app.modules.oa.inquiry import _department_name, latest_inquiry_row, require_submittable
+from app.modules.oa.inquiry import latest_inquiry_row
 from app.modules.user.model import User
 
 router = APIRouter()
@@ -27,25 +26,25 @@ QUOTERS = {"0603211a-0d06-460e-aa8a-bcc851ab6124": "子木",
            "cab0ecc5-508e-4e6b-9c86-e7b668f1b3d7": "宋桂香"}
 
 
-async def reviewer(session, user):
+async def oa_subject(session, user):
     account = await session.get(User, user.id)
     if not account or account.status != 'active':
         return None
     from app.core.config import settings
     subject = ((getattr(user, 'oa_identity', None) or {}).get('subject')
                if settings.identity_platform_bindings_enabled else account.oa_user_id)
-    return REVIEWERS.get(str(subject))
+    return str(subject) if subject else None
 
 
-@router.get('/inquiry-review/options')
-async def options(user: CurrentUser = Depends(require_permission('quote:view')), session=Depends(get_db)):
-    return ok(dict(configured=True, enabled=True, can_review=bool(await reviewer(session, user)),
-                   prefill=dict(applicant_name=user.name, department=await _department_name(session, user)),
-                   quote_owner_required=True, quote_owners=[dict(user_id=k, name=v) for k, v in QUOTERS.items()],
-                   file_business_type='inquiry', image_required=True,
-                   template_fields=[dict(id='reference_images', label='产品图案', type='image', max_files=9)],
-                   fields=[dict(id='quote_scope', label='报价员负责范围', type='TextField', required=True, options=[]),
-                           dict(id='provide_sample', label='是否提供样品', type='DDSelectField', required=True, options=['是','否'])]))
+async def reviewer(session, user):
+    return REVIEWERS.get(await oa_subject(session,user))
+
+
+def assigned_to(row, subject):
+    if row.provider == "crm":
+        return subject in REVIEWERS
+    return bool(subject and any(isinstance(person, dict) and person.get("id") == subject
+                for person in (row.result or {}).get("pending_assignees") or []))
 
 
 def conflict(message):
@@ -64,7 +63,7 @@ async def locked(session, user, identity):
 
 async def frozen(session, identity):
     latest = await latest_inquiry_row(session, identity)
-    return bool(latest and latest.provider == 'crm' and latest.status in ('pending', 'approved'))
+    return bool(latest and latest.provider in ('crm','self_oa') and latest.status in ('pending','approved','submitting','needs_review'))
 
 
 async def images(session, identity):
@@ -96,34 +95,9 @@ def validate(row, photo_ids):
                 quote_scope=fields['quote_scope'], provide_sample=fields['provide_sample'])
 
 
-class Submission(BaseModel):
-    expected_updated_at: datetime
-
-
 @router.post('/custom-inquiries/{identity}/review')
-async def submit(identity: int, payload: Submission, request: Request,
-                 user: CurrentUser = Depends(require_permission('quote:manage')), session=Depends(get_db)):
-    row = await locked(session, user, identity)
-    if to_business(row.updated_at or row.created_at) != to_business(payload.expected_updated_at):
-        raise conflict('询价已更新，请刷新后核对')
-    await require_submittable(session, row)
-    previous = await latest_inquiry_row(session, identity, for_update=True)
-    if previous and (previous.provider != 'crm' or previous.status != 'rejected'):
-        raise conflict('该询价已有审批，请查看审批记录')
-    snapshot = validate(row, await images(session, identity))
-    snapshot.update(applicant=user.name, department=await _department_name(session,user))
-    number = previous.submit_round + 1 if previous else 1
-    key = f'crm-inquiry-{identity}-{row.version}-{number}'
-    entry = OaInstance(customer_id=row.customer_id, inquiry_id=identity, inquiry_version=row.version,
-                       oa_type='inquiry', provider='crm', instance_id=key, idempotency_key=key,
-                       submit_round=number, status='pending', created_by=user.id, created_at=service.now(),
-                       form_snapshot=snapshot, result={'reviewers': list(REVIEWERS.values())})
-    session.add(entry)
-    await session.flush()
-    await write_audit(session,operator_id=user.id,action='submit',business_type='custom_inquiry',
-                      business_id=identity,after={'crm_review':entry.id},ip=client_ip(request))
-    await session.commit()
-    return ok({'status':'pending','instance_id':key,'status_label':'审批中'})
+async def retired_submission(identity: int, user: CurrentUser = Depends(require_permission('quote:manage'))):
+    raise conflict("询价已切换至天初 OA，请刷新后从定制需求提交")
 
 
 class Decision(BaseModel):
@@ -160,19 +134,33 @@ async def decide(identity: int, payload: Decision, request: Request,
 @router.get('/inquiry-review/list')
 async def inbox(view: Literal['pending','mine','approved','rejected'], user: CurrentUser = Depends(require_permission('quote:view')), session=Depends(get_db)):
     from app.modules.customer.model import Customer
-    allowed = await reviewer(session,user)
-    if view == 'pending' and not allowed:
+    subject = await oa_subject(session,user)
+    allowed = subject in REVIEWERS
+    if view == 'pending' and not subject:
         return ok([])
     visible = await service.apply_scope(service.not_deleted(select(CustomInquiry.id)), user, session)
     query = select(OaInstance, Customer.name).outerjoin(Customer, Customer.id == OaInstance.customer_id).where(
-        OaInstance.provider == 'crm', OaInstance.oa_type == 'inquiry',
+        OaInstance.provider.in_(['crm','self_oa']), OaInstance.oa_type == 'inquiry',
         OaInstance.inquiry_id.in_(visible))
     if view != 'mine':
         query = query.where(OaInstance.status == view)
-    if view == 'mine' or not allowed:
+    if view == 'mine' or (view != 'pending' and not allowed):
         query = query.where(OaInstance.created_by == user.id)
     records = await session.execute(query.order_by(OaInstance.id.desc()))
     return ok([dict(id=r.id, inquiry_id=r.inquiry_id, customer=customer, status=r.status,
-                    version=r.inquiry_version, details=r.form_snapshot, result=r.result,
-                    created_at=r.created_at, can_review=bool(allowed and r.status == 'pending'))
-               for r,customer in records])
+                    version=r.inquiry_version, provider=r.provider,
+                    details=r.form_snapshot if r.provider == 'crm' else oa_details(r),
+                    result=r.result if r.provider == 'crm' else {'comment': (r.result or {}).get('approval_opinion')},
+                    created_at=r.created_at, can_review=bool(r.provider == 'crm' and allowed and r.status == 'pending'))
+               for r,customer in records if view != 'pending' or assigned_to(r, subject)])
+
+def oa_details(row):
+    snapshot = row.form_snapshot or {}
+    result = row.result or {}
+    pending = [item["name"] for item in result.get("pending_assignees") or []
+               if isinstance(item, dict) and isinstance(item.get("name"), str)]
+    return dict(title=snapshot.get("product_name") or result.get("title") or "定制询价",
+                description=snapshot.get("requirements") or snapshot.get("specification"),
+                quantity=snapshot.get("quantity"), applicant=result.get("owner_name"),
+                reply_date=snapshot.get("reply_date"), provide_sample=snapshot.get("provide_sample"),
+                quote_scope=snapshot.get("quote_scope"), pending="、".join(pending))

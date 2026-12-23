@@ -1,7 +1,8 @@
+import InquiryOaDiscussion from './InquiryOaDiscussion'
 import InquiryPictures from './InquiryPictures'
 import './inquiry-editor.css'
 import { CodeButton } from '../product/ProductCode'
-import { api, ApiError } from '../../shared/api/client'
+import { ApiError } from '../../shared/api/client'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import ApplicantIdentity from '../../shared/components/ApplicantIdentity'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
@@ -53,7 +54,6 @@ import {
   getInquirySubmissionOptions,
   resolveOaInstance,
   withdrawOaInstance,
-  type InquirySubmissionOptions,
   startInquiryApproval,
   type OaApprovalInstance,
 } from '../../shared/api/dingtalk'
@@ -266,6 +266,7 @@ export default function KnowledgePage() {
         inquiry_id: inquiryFilter }),
   })
   const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['inquiry-review-list'] })
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiries'] })
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiry-summary'] })
     void queryClient.invalidateQueries({ queryKey: ['inquiry-history'] })
@@ -282,7 +283,7 @@ export default function KnowledgePage() {
       }) : await createCustomInquiry(data)
       // 创建成功即记住真实 ID；照片失败后重试只能更新这条需求，不能再创建一条。
       savedInquiry.current = row
-      setEditing({...row,has_inquiry_approval:existing?.has_inquiry_approval,crm_review:existing?.crm_review})
+      setEditing({...row,has_inquiry_approval:existing?.has_inquiry_approval,crm_review:existing?.crm_review,oa_review_status:existing?.oa_review_status})
       refresh()
       for (const photo of pendingPhotos) {
         try {
@@ -310,20 +311,15 @@ export default function KnowledgePage() {
           expected_updated_at: row.updated_at ?? row.created_at,
         })
         savedInquiry.current = row
-        setEditing(row)
+        setEditing({...row,oa_review_status:existing?.oa_review_status})
       }
-      if (saveIntent.current && !legacy) {
-        await api.post('/custom-inquiries/'+row.id+'/review',{expected_updated_at:row.updated_at ?? row.created_at})
-        Toast.success('已提交至审批中心')
-        void queryClient.invalidateQueries({queryKey:['inquiry-review-list']})
+      if (saveIntent.current) {
+        const resubmit = ['withdrawn','rejected'].includes(existing?.oa_review_status || '')
+        const result = await startInquiryApproval(row.id, resubmit, draft.quote_owner_user_id || undefined,
+          approvalFields(row), submissionOptions.data?.fields.some(f=>f.id==="attachments") ? ids : [], submissionOptions.data?.expected_template_version)
         void queryClient.invalidateQueries({queryKey:['inquiry-approvals']})
-      } else if (saveIntent.current) {
-        const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, approvalFields(row), ids)
-        if (result.status !== 'pending' || !result.instance_id) {
-          setApprovalTarget(row)
-          throw new Error(`询价已保存；天初 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交`)
-        }
-        Toast.success('已提交到天初 OA，生产部将在天初 OA 处理')
+        if (result.instance_id && ['pending','approved'].includes(result.status)) Toast.success('已提交至天初 OA')
+        else Toast.warning('询价已保存，请查看天初 OA 审批状态并核对结果')
         setApprovalTarget(row)
       }
       return row
@@ -340,7 +336,12 @@ export default function KnowledgePage() {
       setForm(EMPTY_FORM)
       refresh()
     },
-    onError: (error: Error) => { setSaveIntentState(false); Toast.error(error.message) },
+    onError: (error: Error) => {
+      setSaveIntentState(false)
+      refresh()
+      void queryClient.invalidateQueries({queryKey:['inquiry-oa-submission']})
+      Toast.error(error.message)
+    },
   })
 
   const reviseMutation = useMutation({
@@ -437,11 +438,10 @@ export default function KnowledgePage() {
       .catch((error: Error) => Toast.error(error.message))
   }
 
-  const legacy = Boolean(submitTarget || (editing?.has_inquiry_approval && !editing.crm_review))
   const submissionOptions = useQuery({
-    queryKey: [legacy ? 'inquiry-oa-submission' : 'crm-inquiry-options', submitTarget?.id ?? editing?.id ?? 'new'],
-    queryFn: () => !legacy ? api.get<InquirySubmissionOptions>("/inquiry-review/options") : getInquirySubmissionOptions(submitTarget?.id ?? editing?.id),
-    enabled: true,
+    queryKey: ['inquiry-oa-submission', submitTarget?.id ?? editing?.id ?? 'new'],
+    queryFn: () => getInquirySubmissionOptions(submitTarget?.id ?? editing?.id),
+    enabled: canManage,
   })
   const requestedQuoteOwner = submitQuoteOwner ?? submissionOptions.data?.selected_quote_owner
   const selectedAllowedQuoteOwner = submissionOptions.data?.quote_owners?.some((person) => person.user_id === requestedQuoteOwner)
@@ -453,7 +453,7 @@ export default function KnowledgePage() {
     const prefill = submissionOptions.data?.prefill_fields
     if (!prefill || !submitTarget) return
     setSubmitFields((current) => {
-      const missing = Object.entries(prefill).filter(([key, value]) => value && !current[key]?.trim())
+      const missing = Object.entries(prefill).filter(([key, value]) => key !== 'product_reference' && key !== 'customer_contact' && value && !current[key]?.trim())
       return missing.length ? { ...current, ...Object.fromEntries(missing) } : current
     })
   }, [submissionOptions.data, submitTarget])
@@ -464,7 +464,7 @@ export default function KnowledgePage() {
   })
   const submitMutation = useMutation({
     mutationFn: ({ inquiryId, quoteOwner, resubmit, fields }: { inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string> }) =>
-      startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submitAttachments),
+      startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submissionOptions.data?.fields.some(f=>f.id==="attachments") ? submitAttachments : [], submissionOptions.data?.expected_template_version),
     onSuccess: (result) => {
       if (result.status === 'pending' && result.instance_id) {
         Toast.success('询价已提交到天初 OA，后续由生产部在天初 OA 处理')
@@ -490,7 +490,8 @@ export default function KnowledgePage() {
     onError: (error: Error) => Toast.error(error.message),
   })
   const startApproval = (row: CustomInquiryRow, resubmit = false) => {
-    if (row.crm_review || !row.has_inquiry_approval) return openEdit(row)
+    if (row.crm_review) return setApprovalTarget(row)
+    if (!row.has_inquiry_approval) return openEdit(row)
     if (!resubmit && (!row.customer_id || !row.description?.trim() || !row.quantity)) {
       openEdit(row)
       return
@@ -559,6 +560,7 @@ export default function KnowledgePage() {
       // 编号是报价 / 打样明细回溯用的，一个字都不能少。
       render: (text: string, record: CustomInquiryRow) => (
         <div>
+          {record.oa_review_status && <Tag>天初 OA · {({pending:'审批中',approved:'已通过',rejected:'已拒绝',withdrawn:'已撤回',submitting:'提交中'} as Record<string,string>)[record.oa_review_status] || '待核对'}</Tag>}
           {record.crm_review && <Tag>{record.crm_review.status==='pending'?'审批中':record.crm_review.status==='approved'?'已通过':'已拒绝'}</Tag>}
           {/* 编号从第一行挪到第二行（和说明并列）：
               原来编号 + 标题挤在一行，13 位的等宽编号占掉 90px，
@@ -691,7 +693,7 @@ export default function KnowledgePage() {
         // inline-flex 且 flex-wrap: nowrap —— 挤不下时每个链接被压扁成
         // 17px 宽、100px 高（"申请打样"四个字竖着一字一行，2026-10-06 实测）。
         // 只把最常用的留在外面，其余进下拉；容器补上 flex-wrap 兜底。
-        const frozen = ['pending','approved'].includes(record.crm_review?.status || '')
+        const frozen = ['pending','approved','submitting','needs_review'].includes(record.oa_review_status || record.crm_review?.status || '')
         const moreActions: { key: string; label: string; onClick: () => void }[] = []
         if (can('sample:manage')) {
           moreActions.push({ key: 'sample', label: '申请打样', onClick: () => setSampleSourceId(record.id) })
@@ -700,7 +702,7 @@ export default function KnowledgePage() {
     // 「上传照片」和「修订」原来铺在外面，六个动作一个格塞不下，换行成两排；
     // 它们都不是常用动作，收进「更多」，外边只留 编辑 / 转报价 / 删除。
         if (canManage) {
-          if (record.crm_review?.status !== 'pending') moreActions.push({ key: 'revise', label: '修订', onClick: () => openRevise(record) })
+          if ((!frozen || record.oa_price_approved)) moreActions.push({ key: 'revise', label: '修订', onClick: () => openRevise(record) })
           if (record.linked_quotes?.length && record.has_inquiry_approval === false && !record.is_superseded && record.status !== 'archived') moreActions.push({ key: 'oa-start', label: '提交询价审批', onClick: () => startApproval(record) })
         }
         // 历次审批 + "结果不明"的人工处理入口（认领/重发/作废）
@@ -708,10 +710,10 @@ export default function KnowledgePage() {
         if ((record.version ?? 1) > 1) {
           moreActions.push({ key: 'history', label: '历史', onClick: () => setHistoryTarget(record) })
         }
-        if (canManage && record.crm_review?.status !== 'pending' && record.status !== 'developing' && record.status !== 'converted') {
+        if (canManage && (!frozen || record.oa_price_approved) && record.status !== 'developing' && record.status !== 'converted') {
           moreActions.push({ key: 'developing', label: '转开发中', onClick: () => changeStatus(record, 'developing') })
         }
-        if (canManage && record.crm_review?.status !== 'pending' && record.status !== 'archived' && !record.is_superseded) {
+        if (canManage && (!frozen || record.oa_price_approved) && record.status !== 'archived' && !record.is_superseded) {
           moreActions.push({ key: 'archived', label: '归档', onClick: () => changeStatus(record, 'archived') })
         }
         // 菜单项会因为**权限**和**单据状态**默默消失（上面那几个 if）。用户明明记得
@@ -832,11 +834,8 @@ export default function KnowledgePage() {
           </div> : target && <AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
             category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage"
             compact hint="先上传文件，再选择本次随申请提交的附件" />}
-          {editVisible && target && (submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <details>
-            <summary style={{ cursor: 'pointer', color: 'var(--crm-primary)', fontSize: 13 }}>查看或管理已上传文件</summary>
-            <div style={{ marginTop: 12 }}><AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
-              category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage" compact showUpload={false} /></div>
-          </details>}
+          {editVisible && target && (submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <div style={{ marginTop: 12 }}><AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
+              category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage" compact showUpload={false} /></div>}
           {(submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 9, fontSize: 13 }}>
               <span>本次随申请提交</span><span style={{ color: 'var(--crm-text-3)' }}>已选 {submitAttachments.length} / 10</span>
@@ -885,44 +884,89 @@ export default function KnowledgePage() {
     queryFn: () => getCustomer(customerId!),
     enabled: editVisible && !!customerId && !customerName && editing?.customer_id !== customerId,
   })
+  const linkedName = customerName || (editing?.customer_id === customerId ? editing?.customer_name : linkedCustomer.data?.name)
+  const hasCustomerField = nativeFields?.some(field => field.id === 'customer')
   const contacts = useQuery({
     queryKey: ['inquiry-customer-contacts', customerId],
     queryFn: () => listContacts(customerId!),
-    enabled: editVisible && !!customerId && !submitFields.customer_contact,
+    enabled: editVisible && !!customerId && !!hasCustomerField,
   })
-  const linkedName = customerName || (editing?.customer_id === customerId ? editing?.customer_name : linkedCustomer.data?.name)
-  const contactRows = [...(contacts.data ?? [])]
-  const assigned = contactRows.find(c => c.id === editing?.contact_id)
-  const contactText = (assigned ? [assigned] : contactRows.sort((a, b) =>
+  const rows = [...(contacts.data ?? [])]
+  const assigned = rows.find(c => c.id === editing?.contact_id)
+  const selectedContacts = assigned ? [assigned] : rows.sort((a, b) =>
     Number(!!b.mobile) - Number(!!a.mobile) || Number(b.is_primary) - Number(a.is_primary) || a.id - b.id
-  ).slice(0, 3)).map(c => [c.name, c.mobile].filter(Boolean).join(' ')).join('、')
-  const customerInfo = !customerId ? '选择客户后自动带入' : submitFields.customer_contact || contactText ||
-    (contacts.isFetching ? '正在读取客户档案' : contacts.isError ? '联系人信息暂不可用' : '客户档案暂无联系人')
-  const photoLimit = nativeFields?.find(field => field.id === 'reference_images')?.max_files ?? 9
+  ).slice(0, 3)
+  const contactText = submitTarget ? submissionOptions.data?.prefill_fields?.customer_contact || submitTarget.customer_name
+    : [linkedName, ...selectedContacts.flatMap(c => [c.name, c.mobile])].filter(Boolean).join('、')
+  const photoLimit = Math.min(9, nativeFields?.find(field => field.id === 'reference_images')?.max_files ?? 9)
   const storedPhotos = (submissionFiles.data ?? []).filter(file => file.category !== 'oa_attachment' && file.mime_type?.startsWith('image/')).length
   const photoCount = storedPhotos + pendingPhotos.length
   const identity = submissionOptions.data?.prefill
-  // OA 编号在草稿创建后生成。联系人由服务端根据本次选择的客户读取。
+  const defaults: Record<string, string> = {
+    customer_contact: contactText || '',
+    business_reporter: identity?.applicant_name || '',
+    business_department: identity?.department || '',
+  }
+  const editableValue = (key: string) => submitFields[key] ?? defaults[key]
+  const editableField = (key: string, label: string, placeholder: string) => <div>
+    <FormLabel required>{label}</FormLabel>
+    <Input aria-label={label} placeholder={placeholder} value={editableValue(key)}
+      disabled={saveMutation.isPending || submitMutation.isPending}
+      onChange={value => setSubmitFields(current => ({ ...current, [key]: value }))} />
+  </div>
+  const customerField = hasCustomerField && <div style={{ gridColumn: '1 / -1' }}>
+    {editableField('customer_contact', '客户名称、联系人、联系方式', '选择客户后自动带入，可修改')}
+    <small>随本次询价提交至 OA，修改不影响客户档案。</small>
+  </div>
+  const reporterFields = <>
+    {editableField('business_reporter', '提报人', '请输入提报人')}
+    {editableField('business_department', '提报部门', '请输入提报部门')}
+  </>
   const approvalFields = (row: CustomInquiryRow) => nativeFields ? {
-    ...submitFields,
-    product_reference: submitFields.product_reference?.trim() || row.inquiry_no || row.title,
-    product_model: submitFields.product_model?.trim() || row.description?.trim() || '',
+    ...(hasCustomerField ? { customer_contact: editableValue('customer_contact').trim() } : {}),
+    special_note: submitFields.special_note,
+    quote_scope: submitFields.quote_scope,
+    provide_sample: submitFields.provide_sample,
+    reply_date: submitFields.reply_date,
+    business_reporter: editableValue('business_reporter').trim(),
+    business_department: editableValue('business_department').trim(),
+    ...(nativeFields.some(f=>f.id==='product_reference' && f.required) ? { product_reference: row.inquiry_no || row.title } : {}),
+    ...(nativeFields.some(f=>f.id==='specification') ? { product_model: row.description?.trim() || '' } : {}),
   } : submitFields
 
-  const missingApprovalField = () => submissionOptions.data?.fields.find(field => {
+  const missingApprovalField = () => (nativeFields && [
+    ...(hasCustomerField ? [{ id: 'customer_contact', label: '客户名称、联系人、联系方式' }] : []),
+    { id: 'business_reporter', label: '提报人' },
+    { id: 'business_department', label: '提报部门' },
+  ].find(field => !editableValue(field.id).trim())) || submissionOptions.data?.fields.find(field => {
     if (!field.required) return false
     if (nativeFields && ['product_reference', 'product_model', 'customer_contact'].includes(field.id)) return false
     return field.type === 'DDAttachment' ? !submitAttachments.length && !pendingAttachments.length : !submitFields[field.id]?.trim()
   })
 
   const approvalControls = (target: CustomInquiryRow | null) => <div className="inq-routing">
+    {reporterFields}
     {renderSubmissionFields(target, 'quoter')}
-    {renderSubmissionFields(target, 'quote_scope')}
+    {submissionOptions.data?.fields.some(f=>f.id==='quote_scope' && f.required) && renderSubmissionFields(target, 'quote_scope')}
     {renderSubmissionFields(target, 'provide_sample')}
     {submissionOptions.data?.fields.filter(f => f.required && !['product_reference', 'product_model', 'customer_contact',
       'reply_date', 'quote_scope', 'provide_sample'].includes(f.id)).map(f =>
       <div key={f.id}>{renderSubmissionFields(target, f.id)}</div>)}
   </div>
+
+  const supplements = (target: CustomInquiryRow | null) => {
+    const fields = submissionOptions.data?.fields ?? []
+    const ids = ['special_note', 'attachments'].filter(id => fields.some(field => field.id === id && !field.required))
+    const oldFiles = !!submitAttachments.length && !fields.some(field => field.id === 'attachments')
+    if (!ids.length && !oldFiles) return null
+    return <section className="inq-approval">
+      <h3>补充资料（选填）</h3>
+      <div className="inq-supplements">
+        {ids.map(id => <div key={id}>{renderSubmissionFields(target, id)}</div>)}
+        {oldFiles && <div>原附件保留在 CRM，当前 OA 模板不支持普通附件。</div>}
+      </div>
+    </section>
+  }
 
   const saveForm = (submit: boolean) => {
     if (saveMutation.isPending) return
@@ -948,7 +992,7 @@ export default function KnowledgePage() {
     if (submitAttachments.length + pendingAttachments.length > 10) { Toast.warning('附件数量超过 10 个'); return }
     if (submit) {
       const options = submissionOptions.data
-      if (!options?.configured || !options.enabled) { Toast.warning('询价审批暂不可用，请先保存草稿'); return }
+      if (!options?.configured || !options.enabled || !nativeFields) { Toast.warning('询价审批暂不可用，请先保存草稿'); return }
       if (options.quote_owner_required && !selectedAllowedQuoteOwner) { Toast.warning('请选择对接报价员'); return }
       const missing = missingApprovalField()
       if (missing) { Toast.warning('请补充' + missing.label); return }
@@ -1094,11 +1138,10 @@ export default function KnowledgePage() {
           {nativeFields ? submitTarget && <>
             <div className="inq-review"><strong>{submitTarget.title} × {submitTarget.quantity_exact ?? submitTarget.quantity}</strong>
               <div>{submitTarget.description}</div></div>
+            {customerField}
             {renderSubmissionFields(submitTarget, 'reply_date')}
             {approvalControls(submitTarget)}
-            {submitFields.customer_contact && <div>客户联系信息　{submitFields.customer_contact}</div>}
-            {submitFields.special_note && renderSubmissionFields(submitTarget, 'special_note')}
-            {!!submitAttachments.length && renderSubmissionFields(submitTarget, 'attachments')}
+            {supplements(submitTarget)}
             <div><FormLabel required>产品图案</FormLabel>
               <AttachmentPanel businessType="inquiry" businessId={submitTarget.id} writePermission="quote:manage"
                 excludeCategory="oa_attachment" uploadLabel="上传图案" accept="image/jpeg,image/png" maxFiles={photoLimit} compact /></div>
@@ -1132,9 +1175,9 @@ export default function KnowledgePage() {
         footer={<div className="oa-form-actions">
           <Button className="oa-form-cancel" disabled={saveMutation.isPending} onClick={() => setEditVisible(false)}>取消</Button>
           <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending} onClick={() => saveForm(false)}>保存草稿</Button>
-          <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
+          {!editing?.crm_review && <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
             disabled={saveMutation.isPending || submissionOptions.isPending || (editing != null && submissionFiles.isFetching)}
-            onClick={() => saveForm(true)}>{legacy ? '提交至天初 OA' : '提交至审批中心'}</Button>
+            onClick={() => saveForm(true)}>{['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
         </div>}
         width={912} className="oa-form-modal inq-modal" centered
       >
@@ -1145,21 +1188,22 @@ export default function KnowledgePage() {
               {' '}<a href={`/inquiries?inquiry_id=${editing.id}`} target="_blank" rel="noreferrer">打开最新版核对</a>
             </div>
           )}
-          <div className="inq-identity">
-            <span>提报人<strong>{identity?.applicant_name || '待读取'}</strong></span>
-            <span>提报部门<strong>{identity?.department || '待读取'}</strong></span>
-            <span>询价编号<strong>{editing?.inquiry_no || '保存后生成'}</strong></span>
-          </div>
+          {editing?.inquiry_no && <div className="inq-identity">询价编号　{editing.inquiry_no}</div>}
           {editVisible && <>
           <div className="inq-editor" inert={saveMutation.isPending}>
             <div className="inq-product">
             <div className={issues.customer ? 'inq-invalid' : ''}>
-              <FormLabel required>客户</FormLabel>
+              <FormLabel required>关联客户</FormLabel>
               <RecordSearchSelect scope="inquiry-customer" enabled={editVisible}
                 disabled={saveMutation.isPending} fallbackLabel={linkedName || undefined} placeholder="搜索客户名称或编号" value={form.customer_id ?? undefined}
                 list={listCustomers} lookup={getCustomer} labelOf={customer => customer.name}
                 onChange={customer => {
-                  if (customer?.id !== form.customer_id) setSubmitFields(current => ({ ...current, customer_contact: '' }))
+                  if (customer?.id !== form.customer_id) setSubmitFields(current => {
+                    const next = { ...current }
+                    delete next.business_customer
+                    delete next.customer_contact
+                    return next
+                  })
                   setCustomerName(customer?.name || '')
                   setForm({ ...form, customer_id: customer?.id ?? null })
                   setIssues({ ...issues, customer: '' })
@@ -1176,7 +1220,7 @@ export default function KnowledgePage() {
                 }} />
               {issues.date && <small role="alert">{issues.date}</small>}
             </div>
-              <div className="inq-contact" aria-live="polite">联系人及电话　{customerInfo}</div>
+              {customerField}
               <div className={issues.title ? 'inq-invalid' : ''}>
                 <FormLabel required>产品名称</FormLabel>
                 <Input aria-label="产品名称" maxLength={200} value={form.title} placeholder="请输入产品名称"
@@ -1210,16 +1254,12 @@ export default function KnowledgePage() {
             </div>
           </div>
           <div className="inq-approval">
-            <h3>审批信息</h3>{!legacy && <div>审批人　周星聿、刘帅帅（任一人同意即可）</div>}
+            <h3>审批信息</h3><div>提报人和部门可修改，仅用于本次询价。</div>
             {nativeFields ? approvalControls(editing) : renderSubmissionFields(editing)}
             {submissionOptions.isError && <Button onClick={() => submissionOptions.refetch()}>重新加载审批信息</Button>}
             {submissionOptions.data?.message && <div role="status">{submissionOptions.data.message}</div>}
           </div>
-          {editing && nativeFields && <div className="inq-history">
-            {['product_reference','product_model','delivery_date','special_note'].filter(id => editing.extra?.oa_draft?.fields?.[id]).map(id =>
-              <div key={id}>{renderSubmissionFields(editing, id)}</div>)}
-            {!!editing.extra?.oa_draft?.attachment_file_ids?.length && renderSubmissionFields(editing, 'attachments')}
-          </div>}
+          {nativeFields && supplements(editing)}
           </>}
         </div>
       </Modal>
@@ -1320,13 +1360,19 @@ export default function KnowledgePage() {
       </Modal>
 
       <Modal
-        title={`审批记录：${approvalTarget?.title ?? ''}`}
+        title={<div className="inq-history-title">
+          <span>审批记录</span>
+          {approvalTarget?.title && <strong>{approvalTarget.title}</strong>}
+        </div>}
         visible={Boolean(approvalTarget)}
         onCancel={() => setApprovalTarget(null)}
         footer={null}
-        width={1000}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto' }}
+        width={940}
+        style={{ maxWidth: 'calc(100vw - 24px)' }}
+        bodyStyle={{ maxHeight: '72vh', overflowY: 'auto' }}
       >
+        {approvalRows[0]?.provider === 'self_oa' && approvalRows[0].instance_id &&
+          <InquiryOaDiscussion key={approvalRows[0].instance_id} approvalId={approvalRows[0].instance_id} />}
         {approvalTarget?.crm_review && <p>审批中心 · 周星聿或刘帅帅一人同意即可　{approvalTarget.crm_review.result.reviewer}　{approvalTarget.crm_review.result.comment}</p>}
         {approvalTarget && !approvalTarget.crm_review && <AutoOaSync enabled={can('quote:manage')} row={approvalRows[0]} invalidateKeys={[
           ['inquiry-approvals', approvalTarget.id], ['custom-inquiries'], ['inquiry-history', approvalTarget.id],
@@ -1334,12 +1380,12 @@ export default function KnowledgePage() {
         {approvalsQuery.isError && <div role="alert">审批记录加载失败，请核实审批状态后再提交
           <button type="button" className="crm-text-action" onClick={() => void approvalsQuery.refetch()}>重新加载</button>
         </div>}
-        {approvalRows.length > 0 && !approvalsQuery.isError && <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
-          {canManage && approvalRows.some(row => row.provider === 'self_oa' && row.instance_id) && '点击「立即同步」可查询审批进度　'}
-          展开记录可查看审批节点、意见及时间。状态不明时请先核实，避免重复提交
-        </div>}
-
+        <div className="inq-history-heading">
+          <h3>审批轮次</h3>
+          <span>展开查看过程和申请资料</span>
+        </div>
         <Table<OaApprovalInstance>
+          scroll={{ x: 680 }}
           empty={approvalsQuery.isError ? '暂时无法获取审批记录' : approvalsQuery.isLoading ? '加载中…' : '尚未提交审批'}
           columns={[
             { title: '轮次', dataIndex: 'submit_round', width: 60, render: (v: number) => v ?? 1 },
@@ -1507,6 +1553,8 @@ export default function KnowledgePage() {
                   { title: '处理意见', dataIndex: 'remark', render: (value: string) => value || '—' },
                 ]} /> : <div>审批系统 尚未返回节点或操作记录，稍后再查看；最终结果以本轮审批总状态为准</div>}
               <OaFormSnapshot result={row.result} />
+              {row.provider === 'self_oa' && row.instance_id && row.id !== approvalRows[0]?.id &&
+                <InquiryOaDiscussion key={row.instance_id} approvalId={row.instance_id} />}
             </div>
           }}
           dataSource={approvalRows}
@@ -1558,7 +1606,7 @@ export default function KnowledgePage() {
           <strong>{priceTarget?.title}</strong>
           <FormLabel required>出厂单价（元/件，不含税运）</FormLabel>
           <Input inputMode="decimal" value={factoryPrice} onChange={setFactoryPrice}
-            placeholder="按 OA 审批意见填写" />
+            placeholder="核对 OA 报价回复后填写" />
           {savePrice.error && <span role="alert">{savePrice.error.message}</span>}
         </div>
       </Modal>

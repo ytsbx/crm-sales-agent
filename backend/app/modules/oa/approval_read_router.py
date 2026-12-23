@@ -68,6 +68,21 @@ class Page(BaseModel):
 
 class Detail(Progress):
     fields: dict[str, JsonValue]
+    approval_opinion: str | None = None
+
+
+class Comment(BaseModel):
+    id: UUID
+    author: UUID
+    author_name: str
+    text: str
+    created_at: AwareDatetime
+    is_selected_responder: bool | None
+
+
+class CommentPage(BaseModel):
+    next: str | None
+    results: list[Comment]
 
 
 def query_keys(request: Request, allowed: tuple[str, ...] = ()):
@@ -178,4 +193,18 @@ async def detail(
     result = await projected(session, Detail, user, f"approvals/{approval_id}/")
     if result.id != approval_id:
         raise access.unavailable()
-    return ok(result.model_dump(mode="json"))
+    return ok(result.model_dump(mode="json", exclude_unset=True))
+
+
+@router.get("/approvals/{approval_id}/comments")
+async def comments(
+    approval_id: UUID, request: Request, user: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    page: Annotated[int, Query(ge=1, le=1000000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    query_keys(request, ("page", "page_size"))
+    result = await projected(session, CommentPage, user, f"approvals/{approval_id}/comments/",
+                             {"page": page, "page_size": page_size})
+    return ok({"has_next": result.next is not None,
+               "results": [item.model_dump(mode="json") for item in result.results]})

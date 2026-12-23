@@ -50,7 +50,7 @@ async def require_inquiry_items_approved(session, items):
                 OaInstance.oa_type == 'inquiry', OaInstance.inquiry_id == identity
             ).order_by(OaInstance.submit_round.desc(), OaInstance.id.desc()).limit(1))).scalars().first()
             if not row:
-                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先在定制需求中提交询价，经审批中心通过后再正式报价", 422)
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先在定制需求中提交询价，经天初 OA 审批通过后再正式报价", 422)
             if row and (getattr(row,"provider",None) == "crm" or row.oa_evidence or row.process_code in settings.oa_approval_evidence_templates):
                 from app.modules.inquiry.model import CustomInquiry
                 inquiry = await session.get(CustomInquiry, identity)
