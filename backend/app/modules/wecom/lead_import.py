@@ -72,7 +72,7 @@ async def _snapshot(session: AsyncSession, *, lock: bool = False):
     rows = (await session.execute(query)).scalars().all()
     users_query = select(User).order_by(User.id)
     if lock:
-        users_query = users_query.with_for_update().execution_options(populate_existing=True)
+        users_query = users_query.with_for_update().execution_options(populate_existing=True).execution_options(populate_existing=True)
     users = (await session.execute(users_query)).scalars().all()
     followers = (await session.execute(
         select(WeComFollowRelationship).where(
@@ -193,6 +193,18 @@ async def preview_lead_import(session: AsyncSession) -> dict:
     return summary
 
 
+async def auto_generate(session):
+    """Only import synced, eligible contacts. No external calls or empty job records."""
+    from app.modules.wecom.service import _lock_contact_sync
+    if not await _lock_contact_sync(session, wait=False):
+        return 0
+    summary = await preview_lead_import(session)
+    if not summary["import_leads"]:
+        return 0
+    result = await execute_lead_import(session, digest=summary["digest"], source="SYSTEM")
+    return result["import_leads"]
+
+
 async def execute_lead_import(session: AsyncSession, *, digest: str, operator_id=None, source='WEB'):
     try:
         dialect = session.get_bind().dialect.name
@@ -203,6 +215,8 @@ async def execute_lead_import(session: AsyncSession, *, digest: str, operator_id
     summary, ready, _ = _plan(await _snapshot(session, lock=True))
     if summary['digest'] != digest:
         raise AppError(ErrorCode.VERSION_CONFLICT, '企微联系人或跟进人已变化，请重新预览后确认', 409)
+    if source == "SYSTEM" and not ready:
+        return summary
     job = await start_job(session, job_type='wecom_lead_import', operator_id=operator_id)
     now = datetime.now(UTC)
     for item in ready:
@@ -243,7 +257,7 @@ async def execute_lead_import(session: AsyncSession, *, digest: str, operator_id
         row.normalize_status = NORMALIZE_LEADED
         row.normalized_by = operator_id
         row.normalized_at = now
-    finish_job(job, success=summary['import_leads'], fail=summary['held_contacts'], detail=summary)
+    finish_job(job, success=summary['import_leads'], fail=0 if source == 'SYSTEM' else summary['held_contacts'], detail=summary)
     result = {**summary, 'job_id': job.id}
     await write_audit(session, operator_id=operator_id, source=source,
                       action='wecom_import_leads', business_type='integration',

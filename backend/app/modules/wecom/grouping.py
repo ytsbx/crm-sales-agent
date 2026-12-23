@@ -122,6 +122,7 @@ async def company_groups(
     hold_reason: str | None,
     page: int,
     page_size: int,
+    exceptions_only: bool = False,
 ) -> tuple[list[dict], int]:
     """企业联系人按公司聚合；只返回被公司身份规则扣住、确实需要人工确认的组。"""
     # 公司名核对仍沿用客户导入的查重原因；逐条好友是否卡住“生成线索”
@@ -129,6 +130,10 @@ async def company_groups(
     from app.modules.wecom.customer_import import import_hold_details
 
     hold_reasons, hold_peers = await import_hold_details(session)
+    if exceptions_only:
+        from .lead_import import lead_hold_details
+        held = await lead_hold_details(session)
+        hold_reasons = {k: v for k, v in hold_reasons.items() if k in held}
     rows = (
         await session.execute(
             select(WeComExternalContact)

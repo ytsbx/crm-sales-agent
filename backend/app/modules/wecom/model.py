@@ -29,6 +29,7 @@ SYNC_JOB_TYPES = {
     "event_callback": "企微事件接收",
     "transfer": "离职继承",
     "customer_import": "客户中心导入",
+    "wecom_lead_import": "企微好友生成线索",
 }
 
 SYNC_JOB_STATUS = {

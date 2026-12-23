@@ -4,6 +4,7 @@ import type { PageResult } from '../types'
 /** 企微集成（03-API §10）。 */
 
 export interface WeComReadiness {
+  auto_leads: boolean
   configured: {
     corp_id: boolean
     agent_id: boolean
@@ -19,6 +20,8 @@ export interface WeComReadiness {
     external_contacts: number
     follow_relations: number
     /** 与预览导入同一口径：当前能自动导入的联系人数 */
+    generated_leads: number
+    hold_reasons: Record<string, number>
     importable_contacts: number
     unbound_contacts: number
     unmatched_users: number
