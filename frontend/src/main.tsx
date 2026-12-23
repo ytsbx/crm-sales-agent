@@ -101,7 +101,7 @@ void (publicPage ? Promise.resolve() : consumeOaTicket()).finally(() => {
       <QueryClientProvider client={queryClient}>
         <ConfigProvider locale={zh_CN}>
           <RouterProvider router={router} />
-          {!publicPage && <UploadDock/>}
+          {!publicPage && <UploadDock openQuote={id => void router.navigate(`/quotes/${id}`)} />}
         </ConfigProvider>
       </QueryClientProvider>
     </StrictMode>,

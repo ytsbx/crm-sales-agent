@@ -1,5 +1,7 @@
+import { OrderNumber } from '../../shared/components/OrderNumber'
 import './quote-order.css'
-import { deliveryErrors, orderErrorMessage } from './orderValidation'
+import { deliveryErrors } from './orderValidation'
+import { inFlight, startOrder, useOrderTasks, type Receipt } from './orderTasks'
 import { IconArrowRight } from '@douyinfe/semi-icons'
 import { customerAddressToSave, customerOrderAddress, pastedOrderAddress } from './customerOrderAddress'
 import { getCustomer, listContacts, updateCustomer } from '../../shared/api/customer'
@@ -17,12 +19,6 @@ const receiverFields = [
   ['province', '省'], ['city', '市'], ['district', '区县'], ['address', '详细地址'],
 ] as const
 type Receiver = Record<typeof receiverFields[number][0], string>
-type Receipt = {
-  crm_label_missing?: boolean
-  wms_co_id?: string
-  warehouse_status?: 'matched' | 'mismatch' | 'pending'
-  actual_warehouses?: string[]
-  review_status?: string; observed_order_id?: string; manual_amount?: string; manual_method?: string; so_id: string; order_id?: string; carrier_mismatch?: boolean; staff_name?: string; order_name_verified?: boolean; staff_mismatch?: boolean; staff_verified?: boolean; quick?: boolean; monthly?: boolean }
 type Preview = {
   customer_id: number
   specs?: (string | null)[]
@@ -50,6 +46,8 @@ const blankReceiver = { receiver_name: '', receiver_phone: '', province: '', cit
 
 export default function QuoteOrderButton({ quoteId, versionId, customerAddress, customerId, customerName, quoteNo, prominent = false, label = '下单' }: { prominent?: boolean; label?: string; customerId?: number | null; customerName?: string | null; quoteNo: string; customerAddress?: string | null; quoteId: number; versionId: number }) {
   const path = `/quotes/${quoteId}/versions/${versionId}/jst-order-submission`
+  const task = useOrderTasks(state => state.tasks.find(t => t.quoteId === quoteId))
+  const pending = !!task && inFlight(task)
   const [open, setOpen] = useState(false)
   const [pay, setPay] = useState(emptyPay)
   const [payment, setPayment] = useState('')
@@ -59,17 +57,17 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const [extra, setExtra] = useState({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
   const errors = deliveryErrors(extra)
   const extraInput = (key: keyof typeof extra, label: string, maxLength: number) => <label>{label}
-    <Input aria-label={label} placeholder="选填" disabled={mutation.isPending} maxLength={maxLength}
+    <Input aria-label={label} placeholder="选填" disabled={pending} maxLength={maxLength}
       validateStatus={errors[key] ? 'error' : undefined}
       aria-describedby={errors[key] ? `qo-${key}-error` : undefined}
       value={extra[key]} onChange={value => {
-        if (mutation.isError) mutation.reset()
         setExtra(prev => ({ ...prev, [key]: value }))
         setConfirmed(false)
       }} />
     {errors[key] && <small className="qo-field-error" id={`qo-${key}-error`}>{errors[key]}</small>}
   </label>
   const [warehouse, setWarehouse] = useState('')
+  const [deliveryMethod, setDeliveryMethod] = useState('')
   const [carrier, setCarrier] = useState('')
   const [selectedShop, setShop] = useState('')
   const [pastedAddress, setPastedAddress] = useState('')
@@ -179,40 +177,38 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         phoneInvalid && '请填写完整的收货手机号',
         errors.landline && '请核对固话',
         errors.receiver_zip && '请核对邮编',
+        !deliveryMethod && '请选择配送方式',
         paymentHint,
       ].filter(Boolean).join('，')
   const updatePay = (field: keyof typeof pay, value: string) => {
     setPay(current => ({ ...current, [field]: value }))
     setConfirmed(false)
   }
-  const mutation = useMutation({
-    mutationFn: () => data?.record
-      ? api.post<Receipt>(path + '/recheck', {})
-      : api.post<Receipt>(path, {
-        ...receiver, ...extra, lc_id: carrier || undefined, wms_co_id: warehouse || undefined,
-        buyer_account: account || undefined, offline_note: note.trim(),
-        shop_id: shop, fingerprint: data?.fingerprint, monthly, staff_name: salesperson || undefined,
-        confirm_unpaid: confirmed && !quick && !manual, confirm_quick: confirmed && quick,
-        confirm_manual: confirmed && manual,
-        manual_payment: manual ? { ...pay, pay_date: pay.pay_date.replace('T', ' ') + (pay.pay_date.length === 16 ? ':00' : '') } : undefined,
-      }),
-    retry: false,
-    onSettled: () => {
-      // 请求超时也可能已留下待回查的下单记录。
-      void queryClient.invalidateQueries({ queryKey: ['quote-version', versionId] })
-      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
-      void preview.refetch()
-    },
-  })
+  function submit(recheck: boolean) {
+    if (pending || saveAddress.isPending || !data || (!recheck && (submitHint || data.record))) return
+    const started = startOrder({ quoteId, versionId, quoteNo, path }, recheck ? undefined : {
+      ...receiver, ...extra, delivery_method: deliveryMethod, lc_id: carrier || undefined, wms_co_id: warehouse || undefined,
+      buyer_account: account || undefined, offline_note: note.trim(),
+      shop_id: shop, fingerprint: data?.fingerprint, monthly, staff_name: salesperson || undefined,
+      confirm_unpaid: confirmed && !quick && !manual, confirm_quick: confirmed && quick,
+      confirm_manual: confirmed && manual,
+      manual_payment: manual ? { ...pay, pay_date: pay.pay_date.replace('T', ' ') + (pay.pay_date.length === 16 ? ':00' : '') } : undefined,
+    })
+    if (started) {
+      setOpen(false)
+      setConfirmed(false)
+      warehouseQuery.reset()
+    }
+  }
   const warehouseQuery = useMutation({
     mutationFn: () => api.post<Receipt>(path + '/recheck', {}),
     retry: false,
   })
-  const receipt = warehouseQuery.data || mutation.data || data?.record
+  const receipt = warehouseQuery.data || data?.record
   const warehouseName = (code: string) => data?.warehouses?.[code] ?? `仓库编号 ${code}`
 
   function close() {
-    if (mutation.isPending || saveAddress.isPending) return
+    if (saveAddress.isPending) return
     saveAddress.reset()
     warehouseQuery.reset()
     setOpen(false)
@@ -223,37 +219,49 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     setMonthly(false)
     setWarehouse('')
     setCarrier('')
+    setDeliveryMethod('')
     setExtra({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
     setShop('')
     setReceiver({})
     setPastedAddress('')
     setAddressHint('')
     setConfirmed(false)
-    mutation.reset()
   }
 
+  function openOrder() {
+    if (task?.stage === 'unknown') {
+      startOrder(task)
+      return
+    }
+    setOpen(true)
+  }
+  const actionLabel = pending ? (task.stage === 'checking' ? '回查中' : '提交中') : task?.stage === 'unknown' ? '回查原单' : label
   return <>
     {prominent ? (
-      <button className="quote-place-order" type="button" onClick={() => setOpen(true)}>
-        <span>{label}</span>
+      <button className="quote-place-order" type="button" disabled={pending} onClick={openOrder}>
+        <span>{actionLabel}</span>
         <IconArrowRight aria-hidden="true" />
       </button>
     ) : (
-      <Button size="small" theme="borderless" onClick={() => setOpen(true)}>{label}</Button>
+      <Button size="small" theme="borderless" disabled={pending} onClick={openOrder}>{actionLabel}</Button>
     )}
     {open && <Modal visible title={receipt ? (receipt.order_id ? '聚水潭已接单' : '核对聚水潭订单') : '聚水潭下单'} onCancel={close} footer={null} width={receipt ? 'min(500px, 94vw)' : 'min(1180px, 96vw)'}
-      style={receipt ? undefined : { margin: '16px auto' }} maskClosable={!mutation.isPending}>
+      style={receipt ? undefined : { margin: '16px auto' }} maskClosable={!pending}>
       <div className="quote-order-form">
         {preview.isPending && <p role="status">正在核对报价</p>}
         {preview.error && <p role="alert">{preview.error.message}</p>}
         {receipt && <div className="qo-receipt" role="status">
           {!receipt.order_id && <div className="qo-review">
-            <strong>{mutation.isPending ? '正在查询聚水潭订单' : receipt.review_status || '订单状态待确认'}</strong>
-            <div role={mutation.error ? 'alert' : undefined}>{mutation.error?.message || (receipt.review_status ? '仅回查原单，不会重新提交' : '请按提交编号查询下单结果')}</div>
+            <strong>{pending ? '正在查询聚水潭订单' : receipt.review_status || '订单状态待确认'}</strong>
+            <div>{receipt.review_status ? '仅回查原单，不会重新提交' : '请按线上订单号查询下单结果'}</div>
           </div>}
-          <div className="qo-reference"><span>{receipt.order_id || receipt.observed_order_id ? '聚水潭单号' : '提交编号'}</span>
-            <strong>{receipt.order_id || receipt.observed_order_id || receipt.so_id}</strong>
-          </div>
+          {receipt.so_id && <div className="qo-reference"><span>线上订单号</span>
+            <strong><OrderNumber id={receipt.so_id} /></strong>
+          </div>}
+          {(receipt.order_id || receipt.observed_order_id) && <div className="qo-reference"><span>{receipt.order_id ? '聚水潭单号' : '待核实单号'}</span>
+            <strong><OrderNumber id={receipt.order_id || receipt.observed_order_id!} /></strong>
+          </div>}
+          {receipt.delivery_method && <p>配送方式 · {receipt.delivery_method}</p>}
           {receipt.order_id && receipt.manual_amount && <p>已核对{receipt.manual_method}付款 {formatMoney(receipt.manual_amount, 'CNY')}</p>}
           {receipt.order_id && receipt.quick && <p>已核对聚水潭快速支付记录</p>}
           {receipt.order_id && receipt.monthly && <p>已核对月结标签</p>}
@@ -267,7 +275,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   <strong>{receipt.warehouse_status === 'mismatch' ? '发货仓库不一致' : '发货仓库待确认'}</strong>
                   <div>所选仓库 · {warehouseName(receipt.wms_co_id)}</div>
                   <div>{warehouseQuery.data ? '本次回查' : '首次核对'} · {receipt.actual_warehouses?.map(warehouseName).join('、') || '暂未指定'}{receipt.warehouse_status === 'pending' && !!receipt.actual_warehouses?.length && '（部分未返回）'}</div>
-                  <p>请在发货前核对原单，无需重新下单。</p>
+                  <p>请在发货前核对原单，无需重新下单</p>
                   <Button size="small" loading={warehouseQuery.isPending}
                     onClick={() => warehouseQuery.mutate()}>重新核对仓库</Button>
                   {warehouseQuery.error && <p>{warehouseQuery.error.message}</p>}
@@ -277,9 +285,9 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {receipt.carrier_mismatch && <p role="alert">请在聚水潭核对实际快递公司，无需重新下单</p>}
           <div className="qo-receipt-actions">
             {!receipt.order_id && <small>仅查询原单，不会重复下单</small>}
-            <Button theme="borderless" disabled={mutation.isPending} onClick={close}>关闭</Button>
-            {!receipt.order_id && <Button theme="outline" loading={mutation.isPending} disabled={mutation.isPending}
-              onClick={() => mutation.mutate()}>回查原单</Button>}
+            <Button theme="borderless" disabled={pending} onClick={close}>关闭</Button>
+            {!receipt.order_id && <Button theme="outline" loading={pending} disabled={pending}
+              onClick={() => submit(true)}>回查原单</Button>}
           </div>
         </div>}
         {data && !receipt && <>
@@ -288,7 +296,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <div className="qo-address-paste">
                 <label htmlFor="quote-order-address-paste">粘贴收货信息</label>
                 <textarea id="quote-order-address-paste" rows={3} maxLength={400} value={pastedAddress}
-                  disabled={mutation.isPending} placeholder="可粘贴完整收货信息、姓名和手机号，或仅手机号"
+                  disabled={pending} placeholder="可粘贴完整收货信息、姓名和手机号，或仅手机号"
                   onChange={event => { setPastedAddress(event.target.value); setAddressHint('') }}
                   enterKeyHint="done"
                   onKeyDown={event => {
@@ -296,7 +304,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                     event.preventDefault()
                     event.stopPropagation()
                     const text = event.currentTarget.value
-                    if (!event.repeat && !mutation.isPending && text.trim()) applyPastedAddress(text)
+                    if (!event.repeat && !pending && text.trim()) applyPastedAddress(text)
                   }}
                   onPaste={event => {
                     const text = event.clipboardData.getData('text/plain')
@@ -305,7 +313,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                     applyPastedAddress(text.slice(0, 400))
                   }} />
                 <div>
-                  <Button size="small" theme="outline" disabled={mutation.isPending || !pastedAddress.trim()}
+                  <Button size="small" theme="outline" disabled={pending || !pastedAddress.trim()}
                     onClick={() => applyPastedAddress(pastedAddress)}>识别并填入</Button>
                   {addressHint && <small role="status">{addressHint}</small>}
                 </div>
@@ -323,10 +331,10 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                 filter={(input, option) => input.trim().toLowerCase().split(/\s+/)
                   .every(part => String(option.label ?? '').toLowerCase().includes(part))}
                 optionList={data.shops.map(({ id, name }) => ({ label: name ? `${name} · ${id}` : id, value: id }))}
-                disabled={mutation.isPending} onChange={v => { setShop(String(v ?? '')); setConfirmed(false) }} /></label>
+                disabled={pending} onChange={v => { setShop(String(v ?? '')); setConfirmed(false) }} /></label>
               <label>买家账号（客户编号）<input className="qo-fixed-buyer" aria-label="买家账号" value={account} readOnly /></label>
               <label><span>业务员{names.length > 0 && requiredMark}</span><Select aria-label="聚水潭业务员" style={{ width: '100%' }}
-                value={salesperson || undefined} disabled={mutation.isPending || !names.length}
+                value={salesperson || undefined} disabled={pending || !names.length}
                 placeholder={names.length ? '搜索姓名或聚水潭账号' : '暂无已绑定业务员'}
                 filter={(input, option) => [option.value, data.staff_display?.[String(option.value)]]
                   .some(name => String(name ?? '').toLowerCase().includes(input.trim().toLowerCase()))}
@@ -336,7 +344,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
             <div className="qo-recipient">
               <strong>收货与配送</strong>
               {people.length > 1 ? <Select aria-label="选择客户联系人" placeholder="选择客户联系人"
-                disabled={mutation.isPending} filter style={{ width: 210 }}
+                disabled={pending} filter style={{ width: 210 }}
                 optionList={people.map((p, i) => ({ value: String(i), label: [p.name, p.mobile].filter(Boolean).join(' · ') }))}
                 onChange={v => { setReceiver(x => ({ ...x, ...contactFields(people[Number(v)]) })); setConfirmed(false) }} />
                 : <small>{profile.isFetching ? '正在读取客户档案' : person || address ? '请核对档案信息' : '请填写收货信息'}</small>}
@@ -348,18 +356,17 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   validateStatus={key === 'receiver_phone' && phoneInvalid ? 'error' : undefined}
                   aria-describedby={key === 'receiver_phone' && phoneInvalid ? 'qo-receiver-phone-error' : undefined}
                   onChange={value => {
-                    if (mutation.isError) mutation.reset()
                     setConfirmed(false)
                     setReceiver(x => ({ ...x, [key]: value, ...(key === 'receiver_name' && edits.receiver_phone === undefined ? { receiver_phone: '' } : {}) }))
                   }}
-                  disabled={mutation.isPending} />
+                  disabled={pending} />
                 {key === 'receiver_phone' && phoneInvalid && (
                   <small className="qo-field-error" id="qo-receiver-phone-error">请填写完整的收货手机号</small>
                 )}
               </label>)}
               {data.warehouses && <label>发货仓库
                 <Select aria-label="发货仓库" style={{ width: '100%' }} showClear
-                  disabled={mutation.isPending} placeholder="由聚水潭分配" value={warehouse || undefined}
+                  disabled={pending} placeholder="由聚水潭分配" value={warehouse || undefined}
                   optionList={Object.entries(data.warehouses).map(([value, label]) => ({ value, label }))}
                   onChange={v => { setWarehouse(String(v ?? '')); setConfirmed(false) }} />
               </label>}
@@ -367,7 +374,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               {extraInput('receiver_zip', '邮编', 6)}
               {data.carriers && <label>快递公司
                 <Select aria-label="快递公司" style={{ width: '100%' }} showClear
-                  disabled={mutation.isPending} placeholder="未设定快递公司" value={carrier || undefined}
+                  disabled={pending} placeholder="未设定快递公司" value={carrier || undefined}
                   filter={(input, option) => input.trim().toLowerCase().split(/\s+/)
                     .every(part => (String(option.label) + ' ' + String(option.value)).toLowerCase().includes(part))}
                   optionList={[{ label: '未设定快递公司', value: '' },
@@ -382,7 +389,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                     setConfirmed(false)
                     setReceiver(x => ({ ...x, [key]: value, ...(key === 'receiver_name' && edits.receiver_phone === undefined ? { receiver_phone: '' } : {}) }))
                   }}
-                  disabled={mutation.isPending} />
+                  disabled={pending} />
               </label>)}
               {id && id === customerId && profile.data?.customer.id === id && can('customer:update') && (
                 <div className="qo-save-address">
@@ -394,25 +401,35 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                       : '仅本单使用，保存后下次自动填入'}
                   </small>
                   <Button size="small" theme="outline" loading={saveAddress.isPending}
-                    disabled={mutation.isPending || profile.isFetching || saveAddress.isPending || !addressChanged ||
+                    disabled={pending || profile.isFetching || saveAddress.isPending || !addressChanged ||
                       !draftAddress || draftAddress.length > 255}
                     onClick={() => saveAddress.mutate({ customer: id, next: draftAddress })}>
                     保存到客户档案
                   </Button>
                 </div>
               )}
+              <fieldset className="qo-delivery-method" disabled={pending}>
+                <legend>配送方式{requiredMark}</legend>
+                {['现付+送货上门', '现付自提', '到付送货上门', '到付自提'].map(method =>
+                  <label key={method}>
+                    <input type="radio" required name="delivery-method" value={method}
+                      checked={deliveryMethod === method}
+                      onChange={() => { setDeliveryMethod(method); setConfirmed(false) }} />
+                    {method}
+                  </label>)}
+              </fieldset>
               <div className="qo-messages">
               {extraInput('buyer_message', '买家留言', 150)}
               {extraInput('seller_note', '卖家备注（补充）', 150)}
               <label className="qo-note">线下备注<Input aria-label="线下备注" value={note} maxLength={150}
-              placeholder="选填" disabled={mutation.isPending} onChange={v => { setNote(v); setConfirmed(false) }} /></label>
+              placeholder="选填" disabled={pending} onChange={v => { setNote(v); setConfirmed(false) }} /></label>
               </div>
-              <small style={{ gridColumn: '1 / -1' }}>卖家备注自动带入收货人、手机和完整地址，补充内容将一并打印在发货单上。</small>
+              <small style={{ gridColumn: '1 / -1' }}>卖家备注自动带入收件人、地址、电话和配送方式，补充备注放在最后</small>
             </div>
-              {manual && <fieldset disabled={mutation.isPending} className="qo-manual-pay">
+              {manual && <fieldset disabled={pending} className="qo-manual-pay">
                 <legend>付款明细</legend>
                 <label><span>支付方式{requiredMark}</span><Select aria-label="支付方式" placeholder="请选择" style={{ width: '100%' }}
-                  disabled={mutation.isPending} value={pay.payment || undefined}
+                  disabled={pending} value={pay.payment || undefined}
                   optionList={data.manual_methods?.map(value => ({ value, label: value }))}
                   onChange={v => updatePay('payment', String(v ?? ''))} /></label>
                 <label><span>实付金额（元）{requiredMark}</span><Input aria-label="实付金额" inputMode="decimal" value={pay.amount}
@@ -428,7 +445,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
             </section>
             <aside className="qo-review">
               <h3>订单明细{data.tax_in_price && '（单价含税）'}</h3>
-              {data.tax_allocated && <small>含税单价已四舍五入，行金额按报价分摊税额，整单应付不变。</small>}
+              {data.tax_allocated && <small>含税单价已四舍五入，行金额按报价分摊税额，整单应付不变</small>}
               <div className="qo-items">
                 {data.items.map((row, i) => <div className="qo-item" key={i}>
                   <div><strong>{row.name || row.sku_id}</strong>{row.name && row.name !== row.sku_id && <small>{row.sku_id}</small>}{data.specs?.[i] && <small>{data.specs[i]}</small>}</div>
@@ -442,16 +459,16 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <div className="qo-line qo-total">聚水潭应付<strong>{formatMoney(data.pay_amount, 'CNY')}</strong></div>
               {!!data.shops.length && <div className="qo-payment">
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><strong>付款方式{requiredMark}</strong>
-                <Checkbox disabled={mutation.isPending} checked={monthly}
+                <Checkbox disabled={pending} checked={monthly}
                   onChange={e => { setMonthly(Boolean(e.target.checked)); setConfirmed(false) }}>月结（业务用）</Checkbox>
               </div>
-              <RadioGroup direction="vertical" value={payment} disabled={mutation.isPending}
+              <RadioGroup direction="vertical" value={payment} disabled={pending}
                 onChange={e => { setPayment(String(e.target.value)); setConfirmed(false) }}>
                 <Radio value="待付款">待付款</Radio>
                 <Radio disabled={!data.quick_enabled} value="快速支付">快速支付（聚水潭登记已付）</Radio>
                 {!!data.manual_methods?.length && <Radio value="手工添加支付信息">手工添加支付信息</Radio>}
               </RadioGroup>
-              {!data.quick_enabled && <small>快速支付暂未开放，请选择其他付款方式。</small>}
+              {!data.quick_enabled && <small>快速支付暂未开放，请选择其他付款方式</small>}
               {quick && !manual &&
                 <div role="status">聚水潭将登记已付 {formatMoney(data.pay_amount, 'CNY')}，订单进入待审核状态{monthly && '，月结仍以财务收款标签为准'}</div>
               }
@@ -463,15 +480,14 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {!!data.shops.length &&
             <div className="qo-actions">
               <div className="qo-submit-info">
-                {mutation.error && <div role="alert" className="qo-field-error">{orderErrorMessage(mutation.error.message)}</div>}
-                <div role="status" className="qo-submit-hint">{mutation.isPending ? '正在提交，请稍候' : submitHint}</div>
-                <small>线上单号 CRM-Q{quoteId}-V{versionId}{data.cancelled_order_id && `-R${data.cancelled_order_id}`}　下单时间按提交时生成</small>
+                <div role="status" className="qo-submit-hint">{pending ? '后台处理中' : submitHint}</div>
+                <small>提交后自动生成线上订单号，可在下单进度中复制</small>
               </div>
-              <>{payment && <Checkbox disabled={mutation.isPending || (manual && !manualReady)} checked={confirmed}
+              <>{payment && <Checkbox disabled={pending || (manual && !manualReady)} checked={confirmed}
                   onChange={e => setConfirmed(Boolean(e.target.checked))}>{manual ? '确认已收款并登记 ' + (paid ? formatMoney(pay.amount, 'CNY') : '') : quick ? '确认登记整单已付' : '确认按待付款提交'}{requiredMark}</Checkbox>}
                 <Button theme="solid" type="primary"
-                  disabled={!!submitHint || mutation.isPending}
-                  loading={mutation.isPending} onClick={() => mutation.mutate()}>提交到聚水潭</Button></>
+                  disabled={!!submitHint || pending}
+                  loading={pending} onClick={() => submit(false)}>提交到聚水潭</Button></>
             </div>
           }
         </>}

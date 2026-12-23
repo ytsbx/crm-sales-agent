@@ -9,7 +9,9 @@ from hashlib import sha256
 import json
 import os
 import re
+import secrets
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, select, text
@@ -85,6 +87,7 @@ class ManualPayment(BaseModel):
 
 
 class ConfirmOrder(OrderInput):
+    delivery_method: Literal["现付+送货上门", "现付自提", "到付送货上门", "到付自提"]
     wms_co_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,17}$")
     manual_payment: ManualPayment | None = None
     confirm_manual: bool = False
@@ -443,7 +446,7 @@ async def buyer_accounts(session, user, customer_id, shops):
     choices = {}
     for shop, account in (await session.execute(stmt.distinct().order_by(JstShipment.shop_buyer_id))).all():
         if (account.strip() == account and 0 < len(account) <= 50 and account.isprintable()
-                and "*" not in account and not account.startswith("CRM-Q")):
+                and "*" not in account and not account.startswith("CRM-Q") and not re.fullmatch(ORDER_REFERENCE, account)):
             choices.setdefault(shop, []).append(account)
     return choices
 
@@ -747,6 +750,31 @@ async def reconcile(session, user_id, quote_id, reservation):
     return receipt
 
 
+def _new_reference():
+    return f"CRM-{10_000_000 + secrets.randbelow(90_000_000)}"
+
+
+async def allocate_order_reference(session):
+    # Keep the number locked until the reservation commits, including across workers.
+    for _ in range(16):
+        ref = _new_reference()
+        if session.get_bind().dialect.name == "postgresql":
+            if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(724601, :number)"),
+                                        {"number": int(ref[4:])}):
+                continue
+        taken = await session.scalar(select(AuditLog.id).where(
+            AuditLog.business_type == "quote", AuditLog.action.in_((RESERVED, VERIFIED, REVIEW, CANCELLED)),
+            AuditLog.after_data["so_id"].as_string() == ref,
+        ).limit(1))
+        if taken is not None:
+            continue
+        if await session.scalar(select(JstOrder.order_id).where(JstOrder.online_order_no == ref).limit(1)) is not None:
+            continue
+        if await session.scalar(select(JstShipment.id).where(JstShipment.so_id == ref).limit(1)) is None:
+            return ref
+    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "暂时无法生成唯一线上订单号，请稍后重试", 422)
+
+
 async def submit(session, user, quote_id, version_id, form):
     data = await preview(session, user, quote_id, version_id)
     if data["record"]:
@@ -763,12 +791,11 @@ async def submit(session, user, quote_id, version_id, form):
         require(settings.jst_quote_quick_pay_enabled, "快速支付尚未启用")
     await require_unlinked(session, quote_id, version_id)
     require(os.access(settings.jst_quote_writer_python, os.X_OK), "聚水潭写单服务尚未就绪")
-    so_id = f"CRM-Q{quote_id}-V{version_id}"
-    if data.get("cancelled_order_id"):
-        so_id += f"-R{data['cancelled_order_id']}"
+    so_id = await allocate_order_reference(session)
     stamp = datetime.now(BUSINESS_TZ).strftime("%Y-%m-%d %H:%M:%S")
     region = form.province + (form.city if form.city != form.province else "") + form.district
-    remark = "，".join((form.receiver_name, form.receiver_phone, region + form.address))
+    remark = (f"收件人：{form.receiver_name}｜地址：{region}{form.address}｜电话：{form.receiver_phone}"
+              f"｜配送方式：{form.delivery_method}")
     require(remark.isprintable(), "收件信息含有换行或不可见字符，请核对后再提交")
     order = dict(so_id=so_id, shop_id=int(form.shop_id), order_date=stamp, shop_modified=stamp,
                  shop_status="WAIT_BUYER_PAY",
@@ -791,6 +818,7 @@ async def submit(session, user, quote_id, version_id, form):
     if form.staff_name:
         require(form.staff_name in data.get("sales_names", []), "请选择已绑定的在职业务员")
         order["creator_name"] = reservation["staff_name"] = form.staff_name
+    reservation["delivery_method"] = form.delivery_method
     reservation["monthly"] = form.monthly
     reservation["crm_label"] = True
     order["labels"] = "CRM,月结（业务用）" if form.monthly else "CRM"
@@ -829,7 +857,7 @@ async def submit(session, user, quote_id, version_id, form):
     if form.buyer_message:
         order["buyer_message"] = form.buyer_message
     if form.seller_note:
-        order["remark"] += " | " + form.seller_note
+        order["remark"] += "｜备注：" + form.seller_note
     if form.offline_note:
         require(form.offline_note.isprintable() and not form.offline_note.startswith("CRM报价"),
                 "线下备注请填写单行文本，不可使用系统报价标识")
@@ -859,11 +887,20 @@ async def verified_link(session, so_id, shop_id, order_id):
     match = re.fullmatch(ORDER_REFERENCE, str(so_id or ""))
     if not match:
         return None
-    record = await session.scalar(select(AuditLog.after_data).where(
-        AuditLog.business_type == "quote", AuditLog.business_id == int(match[1]), AuditLog.action.in_((VERIFIED, REVIEW)),
+    stmt = select(AuditLog.business_id, AuditLog.after_data).where(
+        AuditLog.business_type == "quote", AuditLog.action.in_((VERIFIED, REVIEW)),
         AuditLog.after_data["so_id"].as_string() == so_id,
-    ).order_by(AuditLog.id.desc()).limit(1))
-    if (not record or record["so_id"] != so_id or record["version_id"] != int(match[2])
+    )
+    if match[1]:
+        stmt = stmt.where(AuditLog.business_id == int(match[1]))
+    row = (await session.execute(stmt.order_by(AuditLog.id.desc()).limit(1))).first()
+    if not row:
+        return None
+    quote_id, record = row
+    if not match[1] and not await session.scalar(select(QuoteVersion.id).where(
+            QuoteVersion.id == record.get("version_id"), QuoteVersion.quote_id == quote_id)):
+        return None
+    if (record.get("so_id") != so_id or (match[2] and record.get("version_id") != int(match[2]))
             or str(record["shop_id"]) != str(shop_id) or not record.get("order_id") or str(record["order_id"]) != str(order_id)):
         return None
     customer = await session.scalar(select(Customer.id).where(

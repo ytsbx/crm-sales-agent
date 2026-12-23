@@ -1,3 +1,4 @@
+import { OrderNumber } from '../../shared/components/OrderNumber'
 import CreateQuoteDialog from './CreateQuoteDialog'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
@@ -221,7 +222,7 @@ export default function QuoteListPage() {
         const label = row.order_progress ?? (row.distribution_pricing ? '仅分销核价' : row.status === 'accepted' ? '待下单' : null)
         return label ? <div style={{ display: 'grid', justifyItems: 'center', gap: 2 }}>
           <span>{label}</span>
-          {id && (can('order:view') ? <Link to={`/orders/jst/${id}`}>{id}</Link> : <span>{id}</span>)}
+          {id && <OrderNumber id={id} linked={can('order:view')} />}
         </div> : null
       },
     }]),

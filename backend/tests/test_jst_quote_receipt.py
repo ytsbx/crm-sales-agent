@@ -143,10 +143,10 @@ async def test_cancelled_order_can_resubmit_same_version(cancellable_order, monk
     data = await jst.preview(session, user, 20, 20)
     form = jst.ConfirmOrder(shop_id="123", receiver_name="测试", receiver_phone="00000000000",
                             province="浙江", city="金华", district="义乌", address="模拟地址",
-                            confirm_unpaid=True, fingerprint=data["fingerprint"])
+                            delivery_method="现付+送货上门", confirm_unpaid=True, fingerprint=data["fingerprint"])
     for _ in range(2):
         assert (await jst.submit(session, user, 20, 20, form))["order_id"] == "56"
-    assert [order["so_id"] for order in sent] == ["CRM-Q20-V20-R55"]
+    assert [order["so_id"] for order in sent] == ["CRM-72836195"]
     assert await confirmed_order_ids(session, {20: 20}) == {20: "56"}
     assert (await jst.receipt_for_order(session, user, 55))["cancelled"]
 
@@ -213,3 +213,35 @@ async def test_progress_uses_confirmed_sku_totals_and_current_receipt(cancellabl
         db.add(AuditLog(business_type="quote", business_id=20, action=action,
                         after_data={"version_id": 20, "order_id": oid}))
         assert await progress() == (oid if action == VERIFIED else None, state)
+
+
+@pytest.mark.anyio
+async def test_order_reference_collision_and_exhaustion(local, monkeypatch):
+    from app.modules.quote import jst_order_submit as jst
+    from app.core.errors import AppError
+    db, session, _ = local
+    db.add(AuditLog(business_type="quote", business_id=999, action=jst.RESERVED,
+                    after_data={"so_id": "CRM-72836195"}))
+    db.commit()
+    with pytest.raises(AppError, match="唯一线上订单号"):
+        await jst.allocate_order_reference(session)
+    refs = iter(("CRM-72836195", "CRM-12345678"))
+    monkeypatch.setattr(jst, "_new_reference", lambda: next(refs))
+    assert await jst.allocate_order_reference(session) == "CRM-12345678"
+
+
+@pytest.mark.anyio
+async def test_order_reference_busy_and_synced_collisions(monkeypatch):
+    from app.modules.quote import jst_order_submit as jst
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    import re
+    for _ in range(20):
+        assert re.fullmatch(r"CRM-[1-9][0-9]{7}", jst._new_reference())
+    refs = iter(("CRM-10000000", "CRM-10000001", "CRM-10000002", "CRM-10000003"))
+    monkeypatch.setattr(jst, "_new_reference", lambda: next(refs))
+    session = SimpleNamespace(get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="postgresql")),
+                              scalar=AsyncMock(side_effect=[False, True, None, 55, True, None, None, 66,
+                                                            True, None, None, None]))
+    assert await jst.allocate_order_reference(session) == "CRM-10000003"
+    assert session.scalar.await_args_list[0].args[1] == {"number": 10000000}

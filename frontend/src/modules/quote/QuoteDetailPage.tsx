@@ -1,3 +1,4 @@
+import { OrderNumber } from '../../shared/components/OrderNumber'
 import { CodeButton } from '../product/ProductCode'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
@@ -1436,11 +1437,7 @@ export default function QuoteDetailPage() {
                 <>
                   <span className="quote-order-state quote-order-state--submitted">
                     <span>{detail.order_progress ?? '已下单'}</span>
-                    {can('order:view')
-                      ? <Link to={`/orders/jst/${detail.submitted_jst_order_id}`} aria-label={`查看聚水潭订单 ${detail.submitted_jst_order_id}`}>
-                        {detail.submitted_jst_order_id}
-                      </Link>
-                      : <span>{detail.submitted_jst_order_id}</span>}
+                    <OrderNumber id={detail.submitted_jst_order_id} linked={can('order:view')} />
                   </span>
                   {submittedOrder.data?.can_cancel && <JstCancelOrderButton orderId={detail.submitted_jst_order_id} />}
                 </>
@@ -1511,7 +1508,7 @@ export default function QuoteDetailPage() {
                 </>}
               </span>
               {can('order:view') && linkedOrders.data?.map(root => (
-                <Link key={root} to={`/orders/jst/${root}`}>聚水潭订单 {root}</Link>
+                <OrderNumber key={root} id={root} linked prefix="聚水潭订单 " />
               ))}
             </div>
             <div className="quote-meta-row quote-meta-terms">
@@ -1542,9 +1539,8 @@ export default function QuoteDetailPage() {
             {detailView === 'quote' && !!detail.cancelled_jst_orders?.length && (
               <div className="quote-meta-row quote-cancel-history">
                 <span className="quote-meta-label">已取消订单</span>
-                {detail.cancelled_jst_orders.map(({ order_id }) => can('order:view')
-                  ? <Link key={order_id} to={`/orders/jst/${order_id}`} aria-label={`查看已取消订单 ${order_id}`}>{order_id}</Link>
-                  : <span key={order_id}>{order_id}</span>)}
+                {detail.cancelled_jst_orders.map(({ order_id }) =>
+                  <OrderNumber key={order_id} id={order_id} linked={can('order:view')} cancelled />)}
               </div>
             )}
           </div>
@@ -2718,12 +2714,12 @@ export default function QuoteDetailPage() {
               </div>
             </div>
             <div className="form-row">
-              <label className="form-row-label">说明</label>
+              <label className="form-row-label">{chargeForm.charge_type === 'other' ? '具体费用' : '说明'}</label>
               <div className="form-row-control">
                 <Input
                   value={chargeForm.description}
                   onChange={(value) => setChargeForm({ ...chargeForm, description: value })}
-                  placeholder="例如：宁波到苏州运费"
+                  placeholder={chargeForm.charge_type === 'other' ? '请填写具体费用，如装卸费' : '例如：宁波到苏州运费'}
                   disabled={!editable && Boolean(existingFreight)}
                 />
               </div>

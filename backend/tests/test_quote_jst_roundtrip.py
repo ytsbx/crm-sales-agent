@@ -148,7 +148,7 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
     form = formal.ConfirmOrder(kind=kind, shop_id="123", receiver_name="模拟", receiver_phone="13800000000",
         province="浙江省", city="金华市", district="义乌市", address="隔离测试",
         fingerprint="0"*64 if scenario == "stale" else draft["fingerprint"],
-        confirm_unpaid=True, monthly=scenario == "monthly")
+        delivery_method="现付+送货上门", confirm_unpaid=True, monthly=scenario == "monthly")
     if scenario.startswith("warehouse_"):
         assert draft["warehouses"]["13708115"] == "金华天初仓库"
         with pytest.raises(AppError, match="发货仓库"):
@@ -183,7 +183,7 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
         assert len(reads) == 2 and len(sent) == 1
         if status == "Cancelled":
             assert checked["review_status"] == "订单已取消" and not checked.get("order_id")
-            assert await formal.verified_link(session, "CRM-Q20-V20", "123", 12345) is None
+            assert await formal.verified_link(session, "CRM-72836195", "123", 12345) is None
         else:
             assert checked["relation"] == status and checked["related_ids"]
             assert (await formal.order_progress(session, {20: 20}))[20][0] == "12345"
@@ -194,7 +194,7 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
             receipt = await formal.submit(session, ACTOR, 20, 20, form)
             assert receipt["observed_order_id"] == "12345" and not receipt.get("order_id")
             assert not await formal.confirmed_order_ids(session, {20: 20})
-            assert await formal.verified_link(session, "CRM-Q20-V20", "123", 12345) is None
+            assert await formal.verified_link(session, "CRM-72836195", "123", 12345) is None
             state = (await formal.order_progress(session, {20: 20}))[20]
             assert state == (None, receipt["review_status"] + " · 12345")
             assert "待出库" not in state[1]
@@ -217,7 +217,7 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
         else:
             with pytest.raises(AppError):
                 await formal.submit(session, ACTOR, 20, 20, form)
-            assert await formal.verified_link(session, "CRM-Q20-V20", "123", 12345) is None
+            assert await formal.verified_link(session, "CRM-72836195", "123", 12345) is None
     if scenario in ("split_ok", "merge_ok", "kit_ok"):
         from datetime import UTC, datetime
         from app.modules.shipment.model import JstShipment, JstShipmentItem

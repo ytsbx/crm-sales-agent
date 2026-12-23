@@ -13,7 +13,7 @@ ROOT = Path("/opt/jst-erp-bridge")
 SHOPS = Path("/etc/crm-jst-writer/shops")
 METHOD = "jushuitan.orders.upload"
 CANCEL_METHOD = "jushuitan.orders.cancel"
-ORDER_REFERENCE = r"CRM-Q([1-9][0-9]{0,17})-V([1-9][0-9]{0,17})(?:-R[1-9][0-9]{0,17})?"
+ORDER_REFERENCE = r"(?:CRM-[0-9]{8}|CRM-Q([1-9][0-9]{0,17})-V([1-9][0-9]{0,17})(?:-R[1-9][0-9]{0,17})?)"
 QUICK_ACCOUNT = "未知"
 # ERP 手工下单下拉，2026-12-18。未指定时省略 lc_id。
 WAREHOUSE_IDS = (13673110, 13708115)
@@ -77,7 +77,7 @@ def validate(payload, shops):
     if "shop_buyer_id" in order:
         buyer = order["shop_buyer_id"]
         if (not isinstance(buyer, str) or not buyer.strip() or len(buyer) > 50
-                or not buyer.isprintable() or buyer.startswith("CRM-Q")):
+                or not buyer.isprintable() or buyer.startswith("CRM-Q") or re.fullmatch(ORDER_REFERENCE, buyer)):
             raise ValueError("Invalid buyer")
     for field, limit in (("buyer_message", 150), ("receiver_mobile", 24), ("receiver_zip", 6)):
         if field in order and (not isinstance(order[field], str) or not order[field].strip()

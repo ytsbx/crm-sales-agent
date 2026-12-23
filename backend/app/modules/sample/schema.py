@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -40,6 +40,10 @@ SAMPLE_SITUATION_OPTIONS = (
     "客户更改",
     "其他",
 )
+
+SampleSituation = Literal[SAMPLE_SITUATION_OPTIONS] | Annotated[
+    str, Field(max_length=32, pattern=r"^其他：[^\s\p{C}][^\p{C}]*$")
+]
 
 #: 积分口径：师傅用时 1 小时 = 10 积分（钉钉表上原文）
 POINTS_PER_HOUR = 10
@@ -135,7 +139,7 @@ class SampleCreate(BaseModel):
     maker_unit: Literal[MAKER_UNIT_OPTIONS] | None = None
     sample_purpose: Literal[SAMPLE_PURPOSE_OPTIONS] | None = None
     urgency: Literal[URGENCY_OPTIONS] | None = None
-    sample_situation: Literal[SAMPLE_SITUATION_OPTIONS] | None = None
+    sample_situation: SampleSituation | None = None
     # 预计工时（小时）→ 积分由系统按 ×10 算，**不收积分入参**（不让手填，避免两人两个数）
     estimated_hours: Decimal | None = Field(
         default=None, ge=0, le=Decimal("9999"), max_digits=8, decimal_places=2
@@ -240,7 +244,7 @@ class SampleUpdate(CreateModel):
     maker_unit: Literal[MAKER_UNIT_OPTIONS] | None = None
     sample_purpose: Literal[SAMPLE_PURPOSE_OPTIONS] | None = None
     urgency: Literal[URGENCY_OPTIONS] | None = None
-    sample_situation: Literal[SAMPLE_SITUATION_OPTIONS] | None = None
+    sample_situation: SampleSituation | None = None
     # 预计工时（小时）→ 积分由系统按 ×10 算，**不收积分入参**（不让手填，避免两人两个数）
     estimated_hours: Decimal | None = Field(
         default=None, ge=0, le=Decimal("9999"), max_digits=8, decimal_places=2

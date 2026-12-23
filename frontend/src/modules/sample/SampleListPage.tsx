@@ -1,3 +1,4 @@
+import { SampleSituation } from './SampleSituation'
 import { useAuthStore } from '../../shared/store/auth'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { ProductChoice } from '../../shared/components/ProductChoice'
@@ -2080,19 +2081,8 @@ export default function SampleListPage() {
                             { value: '紧急', label: '紧急' },
                           ]}
                         />
-                        <Select
-                          style={{ width: 170 }}
-                          placeholder="样品情况"
-                          value={prodForm.sample_situation || undefined}
-                          onChange={(v) => setProdForm({ ...prodForm, sample_situation: (v as string) ?? '' })}
-                          optionList={[
-                            { value: '首次设计新品', label: '首次设计新品' },
-                            { value: '设计更改', label: '设计更改' },
-                            { value: '客户首次要求', label: '客户首次要求' },
-                            { value: '客户更改', label: '客户更改' },
-                            { value: '其他', label: '其他' },
-                          ]}
-                        />
+                        <SampleSituation value={prodForm.sample_situation}
+                          onChange={sample_situation => setProdForm({ ...prodForm, sample_situation })} />
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         <Input

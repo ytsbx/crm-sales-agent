@@ -291,7 +291,7 @@ async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None
         if link is not None:
             return link.customer_id, "drp_link"
         return None, None  # 分销商未认领，不能沿用终端买家的客户
-    if str(row.get("so_id") or "").startswith("CRM-Q"):
+    if str(row.get("so_id") or "").startswith("CRM-"):
         from app.modules.quote.jst_order_submit import verified_link
 
         receipt = await verified_link(session, row.get("so_id"), row.get("shop_id"), row.get("o_id"))

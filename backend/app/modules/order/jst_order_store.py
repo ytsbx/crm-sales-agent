@@ -238,7 +238,7 @@ async def import_shipped_orders(session, records: list[dict], *, captured_at: da
     submitted_shops = set()
     linked = {}
     for row in visible:
-        if not str(row.get("online_order_no") or "").startswith("CRM-Q") or row.get("original_order_id"):
+        if not str(row.get("online_order_no") or "").startswith("CRM-") or row.get("original_order_id"):
             continue
         from app.modules.quote.jst_order_submit import verified_link
 

@@ -187,7 +187,7 @@ def parse_page(result, page):
                             and pay.get("is_order_pay") is True and pay.get("currency") in (None, "", "CNY", "RMB")
                             and _decimal(pay.get("amount")) is not None and Decimal(str(pay["amount"])) == 0)
             if (pay.get("status") == "Confirmed" and pay.get("is_order_pay") is True
-                    and pay.get("payment") != "快速支付" and re.fullmatch(r"CRM-Q[0-9]+-V[0-9]+(?:-R[0-9]+)?", str(row.get("so_id")))):
+                    and pay.get("payment") != "快速支付" and re.fullmatch(r"(?:CRM-[0-9]{8}|CRM-Q[0-9]+-V[0-9]+(?:-R[0-9]+)?)", str(row.get("so_id")))):
                 manual_digest = payment_digest(pay)
             quick = bool(pay.get("payment") == "快速支付" and pay.get("status") == "Confirmed"
                          and pay.get("is_order_pay") is True and pay.get("outer_pay_id") == f"{row.get('so_id')}-PAY"
@@ -207,7 +207,7 @@ def parse_page(result, page):
             **split_evidence(row),
             **sales_review(row),
             **({"shop_buyer_id": row["shop_buyer_id"]} if
-               re.fullmatch(r"CRM-Q[0-9]+-V[0-9]+(?:-R[0-9]+)?", str(row.get("so_id"))) and
+               re.fullmatch(r"(?:CRM-[0-9]{8}|CRM-Q[0-9]+-V[0-9]+(?:-R[0-9]+)?)", str(row.get("so_id"))) and
                re.fullmatch(r"CRM[0-9]{6,}", str(row.get("shop_buyer_id"))) else {}),
             "order_id": order_id, "online_order_no": row.get("so_id"),
             "shop": row.get("shop_name"), "ordered_at": row.get("order_date"),

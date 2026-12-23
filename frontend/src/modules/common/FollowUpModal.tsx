@@ -3,11 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { DatePicker, Input, Modal, Select, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import { createFollowUp } from '../../shared/api/followup'
-import { otherOption } from '../../shared/components/otherOption'
 
 // 跟进方式。值是中文本身（后端 `followup_type` 是自由文本），
 // 选中「其他」后写的内容直接存回该字段。
-const TYPES = ['电话', '微信', '企业微信', '拜访', '邮件', '其他'].map((value) => ({
+const TYPES = ['电话', '微信', '企业微信', '旺旺沟通', '拜访', '邮件', '其他'].map((value) => ({
   value,
   label: value,
 }))
@@ -36,15 +35,11 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
   const submission = useRef<{ signature: string; key: string } | null>(null)
   const [taskDue, setTaskDue] = useState<Date | null>(null)
 
-  // 跟进方式的「其他」：选中后多一个输入框写具体方式（不填就保持「其他」）。
-  const typeOption = otherOption({
-    options: TYPES.map((item) => item.value),
-    value: followupType,
-    onChange: setFollowupType,
-  })
+  const [customMethod, setCustomMethod] = useState('')
 
   const reset = () => {
     setFollowupType('电话')
+    setCustomMethod('')
     setContent('')
     setFeedback('')
     setNextAction('')
@@ -56,7 +51,7 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
   const mutation = useMutation({
     mutationFn: () => {
       const payload = {
-        followup_type: followupType,
+        followup_type: followupType === '其他' ? customMethod.trim() || '其他' : followupType,
         content: content.trim(),
         customer_feedback: feedback || null,
         next_action: exemptionReason ? null : nextAction.trim(),
@@ -106,6 +101,10 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
         onClose()
       }}
       onOk={() => {
+        if (followupType === '其他' && customMethod.trim() === '系统') {
+          Toast.warning('请填写实际沟通方式，「系统」仅用于自动记录')
+          return
+        }
         if (!content.trim()) {
           Toast.warning('跟进内容必填')
           return
@@ -125,23 +124,18 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
         <section className="form-card">
           <div className="form-card-title">沟通记录</div>
           <div className="form-card-grid">
-            <div className="full">
+            <div className={followupType === '其他' ? undefined : 'full'}>
               <div className="form-field-label">跟进方式</div>
-              <Select
-                value={typeOption.selectValue}
-                onChange={typeOption.onSelect}
-                optionList={TYPES}
-                style={{ width: '100%' }}
-              />
-              {typeOption.showInput && (
-                <Input
-                  style={{ marginTop: 8 }}
-                  value={typeOption.inputValue}
-                  onChange={typeOption.onInput}
-                  placeholder="请说明是什么方式（可不填）"
-                />
-              )}
+              <Select value={followupType} onChange={v => setFollowupType(String(v))}
+                optionList={TYPES} style={{ width: '100%' }} />
             </div>
+            {followupType === '其他' && (
+              <div>
+                <div className="form-field-label">具体方式</div>
+                <Input aria-label="具体方式" autoFocus maxLength={32} value={customMethod}
+                  onChange={setCustomMethod} placeholder="如视频会议、展会面谈" />
+              </div>
+            )}
             <div className="full">
               <div className="form-field-label">跟进内容<span className="req">*</span></div>
               <TextArea

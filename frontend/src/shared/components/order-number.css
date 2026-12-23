@@ -1,0 +1,26 @@
+.crm-order-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+.crm-order-number > :first-child { user-select: text; }
+.crm-order-number > button[title] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--semi-color-primary);
+  background: transparent;
+  cursor: pointer;
+}
+.crm-order-number > button:hover, .crm-order-number > button:focus-visible {
+  background: var(--semi-color-primary-light-default);
+}

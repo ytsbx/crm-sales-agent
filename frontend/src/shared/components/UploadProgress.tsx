@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { OrderNumber } from './OrderNumber'
+import { useEffect, useState } from 'react'
+import { dismissOrder, inFlight, startOrder, useOrderTasks } from '../../modules/quote/orderTasks'
 import { create } from 'zustand'
 import { Toast } from '@douyinfe/semi-ui'
 import { currentAuthEpoch, useAuthStore } from '../store/auth'
@@ -99,19 +101,53 @@ export function uploadInBackground(file:File, url:string, form:FormData, keys:st
   pump()
 }
 
-export function UploadDock() {
+function OrderProgress({ started, message }: { started: number; message: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <div className="crm-transfer">
+    <div><strong role="status">{message}</strong><span>{Math.max(0, Math.floor((now - started) / 1000))} 秒</span></div>
+    <progress aria-label="下单进度" />
+    <span>可切换页面，请勿刷新或关闭浏览器</span>
+  </div>
+}
+
+export function UploadDock({ openQuote }: { openQuote: (id: number) => void }) {
   const tasks = useTasks(s=>s.tasks)
+  const orders = useOrderTasks(s=>s.tasks)
   const [collapsed,collapse] = useState(false)
   const failed = tasks.filter(t=>t.failure).length
-  if (!tasks.length) return null
-  return <aside className="crm-upload-dock" aria-label="上传任务">
+  const running = tasks.length - failed + orders.filter(inFlight).length
+  const attention = failed + orders.filter(t=>!inFlight(t) && t.stage !== 'confirmed').length
+  const title = !orders.length ? '上传任务' : tasks.length ? '后台任务' : '聚水潭下单'
+  const complete = orders.filter(t=>t.stage === 'confirmed').length
+  if (!tasks.length && !orders.length) return null
+  return <aside className="crm-upload-dock" aria-label={title}>
     <button type="button" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
-      <strong>上传任务 · {tasks.length-failed} 个进行中{failed>0 && ' · '+failed+' 个未完成'}</strong>
+      <strong aria-live="polite">{title}{running > 0 && ' · '+running+' 个进行中'}{attention > 0 && ' · '+attention+' 个需处理'}{complete > 0 && ' · '+complete+' 个完成'}</strong>
       <span>{collapsed?'展开':'收起'}</span>
     </button>
-    {!collapsed && <section>{tasks.map(task=><div key={task.id}>
+    {!collapsed && <section>
+      {orders.map(order => <div key={'order-' + order.quoteId} className="crm-order-task">
+        <div><button type="button" onClick={() => openQuote(order.quoteId)}>报价单 {order.quoteNo}</button>
+          {!inFlight(order) && <button type="button" onClick={() => dismissOrder(order)}>关闭</button>}
+        </div>
+        {inFlight(order) ? <OrderProgress started={order.started} message={order.message} /> :
+          <div role={order.stage === 'confirmed' ? 'status' : 'alert'}>
+            {order.onlineNo && <div><OrderNumber id={order.onlineNo} prefix="线上订单号 " /></div>}
+            {order.orderId && <strong><OrderNumber id={order.orderId} prefix="聚水潭单号 " /></strong>}
+            {order.stage === 'unknown' && <strong>结果待确认，请勿重复下单</strong>}
+            {order.stage === 'rejected' && <strong>请检查下单信息</strong>}
+            {order.message}
+            {(order.stage === 'unknown' || order.stage === 'review') &&
+              <button type="button" onClick={() => startOrder(order)}>回查原单</button>}
+          </div>}
+      </div>)}
+      {tasks.map(task=><div key={task.id}>
       <div title={task.name}>{task.name}</div>
-      {task.failure ? <div role="alert">{task.failure}，请先核对资料列表，避免重复上传。
+      {task.failure ? <div role="alert">{task.failure}，请先核对资料列表，避免重复上传
         <button type="button" onClick={()=>remove(task.id)}>关闭</button></div>
         : <UploadProgress stage={task.stage} size={task.size}/>}
     </div>)}</section>}

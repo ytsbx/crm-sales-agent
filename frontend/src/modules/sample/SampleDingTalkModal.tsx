@@ -1,3 +1,4 @@
+import { SampleSituation } from './SampleSituation'
 import './sample-request.css'
 import OaFormSnapshot from '../../shared/components/OaFormSnapshot'
 import AutoOaSync from '../../shared/components/AutoOaSync'
@@ -384,14 +385,18 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         </div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',gap:'10px 12px'}}>
           {([['sample_purpose','打样目的',['客审确认样','报价核算样','定制改款样','送检上架样']],
-             ['urgency','紧急程度',['普通','急','紧急']],
-             ['sample_situation','样品情况',['首次设计新品','设计更改','客户首次要求','客户更改','其他']]] as const).map(([key,label,options])=>
+             ['urgency','紧急程度',['普通','急','紧急']]] as const).map(([key,label,options])=>
             <Field key={key} label={label}>
               <Select style={{width:'100%'}} placeholder="请选择" value={draft.fields['_'+key]||undefined}
                 disabled={locked||mutate.isPending||createUnconfirmed}
                 optionList={options.map(value=>({value,label:value}))}
                 onChange={value=>setEdited({...draft,fields:{...draft.fields,['_'+key]:value as string}})}/>
             </Field>)}
+          <Field label="样品情况">
+            <SampleSituation value={draft.fields._sample_situation}
+              disabled={locked||mutate.isPending||createUnconfirmed}
+              onChange={value=>setEdited({...draft,fields:{...draft.fields,_sample_situation:value}})} />
+          </Field>
           {!query.data?.native_form && (() => { const raw = draft.fields['_estimated_hours'] || ''; const n = Number(raw)
             const points = raw.trim() && Number.isFinite(n) ? n * 10 : null
             return <>

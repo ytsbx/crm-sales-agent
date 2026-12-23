@@ -126,3 +126,14 @@ def test_newlines_and_spaces_are_stripped_like_before():
     )
 
     assert values['id0'] == '销售客户打样'
+
+
+def test_custom_sample_situation_preserves_other_and_column_limit():
+    from app.modules.sample.schema import SampleUpdate
+    from pydantic import ValidationError
+
+    for value in ("其他", "设计更改", "其他：重新配色", "其他：" + "甲" * 29):
+        assert SampleUpdate(sample_situation=value).sample_situation == value
+    for value in ("其他：", "其他：  ", "其他：" + "甲" * 30, "其他：首行\n换行", "未知类型"):
+        with pytest.raises(ValidationError):
+            SampleUpdate(sample_situation=value)

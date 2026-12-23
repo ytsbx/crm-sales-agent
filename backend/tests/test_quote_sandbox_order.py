@@ -51,6 +51,7 @@ def client(session, actor=ACTOR):
 
 @pytest.fixture
 def local(source_case, monkeypatch):
+    monkeypatch.setattr("app.modules.quote.jst_order_submit._new_reference", lambda: "CRM-72836195")
     db, session = source_case
     accepted(db)
     monkeypatch.setattr(sb.settings, "jst_sandbox_quote_no", "QA-20")
@@ -178,7 +179,7 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
 
     request = formal.ConfirmOrder(kind=kind, shop_id="123", receiver_name="验收",
         receiver_phone="13800000000", province="浙江", city="金华", district="义乌",
-        address="仅隔离测试", fingerprint="a" * 64, confirm_unpaid=True)
+        address="仅隔离测试", fingerprint="a" * 64, delivery_method="现付+送货上门", confirm_unpaid=True)
     draft = dict(record=None, fingerprint=request.fingerprint, freight=Decimal("2"),
                  pay_amount=Decimal("12"), customer_id=8,
                  items=[dict(sku_id="SKU-1", qty=1, price=Decimal("10"), amount=Decimal("10"))])
@@ -188,7 +189,7 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
         events[action] = after
 
     mocked_upload = AsyncMock(side_effect=AppError(ErrorCode.EXTERNAL_ERROR, "timeout", 502))
-    match = dict(status="WaitPay", shop_buyer_id="CRM000008", order_id="55", shop_id="123", online_order_no="CRM-Q7-V9", amount="12", freight="2",
+    match = dict(status="WaitPay", shop_buyer_id="CRM000008", order_id="55", shop_id="123", online_order_no="CRM-39581726", amount="12", freight="2",
                  items=[dict(sku="SKU-1", quantity="1", price="10")])
     mocked_read = AsyncMock(side_effect=[dict(items=[], has_next=False), dict(items=[dict(match, shop_buyer_id="CRM000009")], has_next=False), dict(items=[match], has_next=False)])
     monkeypatch.setattr(formal, "preview", AsyncMock(side_effect=lambda *a: {
@@ -199,7 +200,9 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
     monkeypatch.setattr(formal, "gateway", mocked_upload)
     monkeypatch.setattr(formal, "read_page", mocked_read)
     monkeypatch.setattr(formal, "write_audit", audit)
-    session = SimpleNamespace(commit=AsyncMock(), scalar=AsyncMock(return_value=None))
+    monkeypatch.setattr(formal, "_new_reference", lambda: "CRM-39581726")
+    session = SimpleNamespace(commit=AsyncMock(), scalar=AsyncMock(return_value=None),
+                              get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite")))
     user = SimpleNamespace(id=1)
 
     with pytest.raises(AppError, match="待核对"):
@@ -208,10 +211,10 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
         await formal.submit(session,user,7,9,request)
     result = await formal.submit(session,user,7,9,request)
     assert result["order_id"] == "55" and result["customer_id"] == 8
-    assert events[formal.VERIFIED]["so_id"] == "CRM-Q7-V9"
+    assert events[formal.VERIFIED]["so_id"] == "CRM-39581726"
     mocked_upload.assert_awaited_once()
     sent = mocked_upload.await_args.args[1][0]
-    assert sent["remark"] == "验收，13800000000，浙江金华义乌仅隔离测试"
+    assert sent["remark"] == "收件人：验收｜地址：浙江金华义乌仅隔离测试｜电话：13800000000｜配送方式：现付+送货上门"
     assert sent["labels"] == "CRM" and result["crm_label_missing"]
     assert sent["shop_status"] == "WAIT_BUYER_PAY" and "pay" not in sent
 
@@ -254,11 +257,11 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed, 
     monkeypatch.setattr(formal.settings, "jst_quote_write_shop_names", {"123": "验收线下店铺"})
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
     monkeypatch.setattr(formal, "read_page", AsyncMock(return_value={"items": [{
-        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
+        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-72836195", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
         "items": [{"sku": SKU, "quantity": "3", "price": "10"}],
     }], "has_next": False}))
     body = dict(kind="custom", shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
-                province="浙江省", city="金华市", district="义乌市", address="模拟地址", confirm_unpaid=True)
+                province="浙江省", city="金华市", district="义乌市", address="模拟地址", delivery_method="现付+送货上门", confirm_unpaid=True)
     async with client(session) as http:
         data = (await http.get(path)).json()["data"]
         assert data["pay_amount"] == (35 if taxed else 32)
@@ -299,12 +302,13 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed, 
         assert orders[0]["pay_amount"] == (35 if taxed else 32)
         assert orders[0]["items"][0]["amount"] == (33 if taxed else 30)
         assert (await http.post(path + "/recheck", json={})).json()["data"]["order_id"] == "55"
-        assert (await formal.verified_link(session, "CRM-Q20-V20", "123", 55))["customer_id"] == db.get(Quote, 20).customer_id
-        assert await formal.verified_link(session, "CRM-Q20-V20", "124", 55) is None
+        assert (await formal.verified_link(session, "CRM-72836195", "123", 55))["customer_id"] == db.get(Quote, 20).customer_id
+        assert await formal.verified_link(session, "CRM-72836195", "124", 55) is None
 
 
 @pytest.mark.anyio
-async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
+@pytest.mark.parametrize("delivery", ["现付+送货上门", "现付自提", "到付送货上门", "到付自提"])
+async def test_quote_customer_shop_accounts_and_note(local, monkeypatch, delivery):
     from unittest.mock import AsyncMock
     from app.modules.quote import jst_order_submit as formal
     from app.modules.shipment.model import JstShipment, JstBuyerLink, JstSalesLink
@@ -316,7 +320,7 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
     db.add(JstSalesLink(jst_name="业务甲", user_id=1))
     for i, (buyer, shop, name, owner) in enumerate([
         ("b1", "123", "甲", 1), ("b1", "123", "乙", 1), ("b1", "123", "甲", 1),
-        ("b1", "999", "丙", 1), ("b1", "123", "CRM-Q20-V20", 1),
+        ("b1", "999", "丙", 1), ("b1", "123", "CRM-72836195", 1),
         ("b1", "123", "隐藏", 2), ("b2", "123", "未绑定", 1),
     ]):
         db.add(JstShipment(io_id=i+1, shop_id=shop, buyer_id=buyer, customer_id=1,
@@ -326,7 +330,7 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
     monkeypatch.setattr(formal.settings, "jst_quote_write_shop_ids", "123")
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
     monkeypatch.setattr(formal, "read_page", AsyncMock(return_value={"items": [{
-        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
+        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-72836195", "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
         "items": [{"sku": SKU, "quantity": "3", "price": "10"}],
     }], "has_next": False}))
     path = "/quotes/20/versions/20/jst-order-submission"
@@ -337,10 +341,16 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
         assert data["buyer_account"] == "CRM000001" and data["linked_shop_ids"] == ["123"]
         body = dict(shop_id="123", receiver_name="隔离", receiver_phone="13800000000",
                     province="浙江省", city="金华市", district="义乌市", address="模拟地址",
-                    confirm_unpaid=True, fingerprint=data["fingerprint"], offline_note="预约送货",
+                    delivery_method=delivery, confirm_unpaid=True, fingerprint=data["fingerprint"], offline_note="预约送货",
                     buyer_message="下午收货", seller_note="易碎", receiver_zip="322000",
                     landline="057900000000")
         assert (await http.post(path, json=dict(body, logistics_company="测试专线"))).status_code == 422
+        for invalid in (None, "", "其他"):
+            bad_body = {**body, "delivery_method": invalid}
+            if invalid is None:
+                del bad_body["delivery_method"]
+            response = await http.post(path, json=bad_body)
+            assert response.status_code == 422 and "delivery_method" in response.text
         body["lc_id"] = "SF"
         for bad in ("CRM000002", "丙", "隐藏"):
             with pytest.raises(AppError, match="买家账号"):
@@ -356,7 +366,7 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
         assert orders[0]["receiver_phone"] == "057900000000"
         assert orders[0]["receiver_zip"] == "322000"
         assert orders[0]["buyer_message"] == "下午收货"
-        assert orders[0]["remark"] == "隔离，13800000000，浙江省金华市义乌市模拟地址 | 易碎"
+        assert orders[0]["remark"] == f"收件人：隔离｜地址：浙江省金华市义乌市模拟地址｜电话：13800000000｜配送方式：{delivery}｜备注：易碎"
         assert orders[0]["labels"] == "CRM"
         assert orders[0]["lc_id"] == "SF" and "logistics_company" not in orders[0]
         with pytest.raises(ValueError):
@@ -385,9 +395,9 @@ async def test_quote_quick_monthly_staff_replay(local, monkeypatch, quick, month
                      jst_quote_quick_pay_enabled=False).items():
         monkeypatch.setattr(formal.settings, k, v)
     monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
-    src = dict(shop_buyer_id="CRM000001", o_id=901, status="WaitConfirm", shop_id=123, so_id="CRM-Q20-V20", pay_amount=32, freight=2, creator_name="模拟业务",
+    src = dict(shop_buyer_id="CRM000001", o_id=901, status="WaitConfirm", shop_id=123, so_id="CRM-72836195", pay_amount=32, freight=2, creator_name="模拟业务",
                paid_amount=32 if quick else 0, labels="月结（业务用）" if monthly else None,
-               pays=[dict(status="Confirmed", payment="快速支付", amount=32, outer_pay_id="CRM-Q20-V20-PAY",
+               pays=[dict(status="Confirmed", payment="快速支付", amount=32, outer_pay_id="CRM-72836195-PAY",
                           is_order_pay=True)] if quick else [],
                items=[dict(sku_id=SKU, qty=3, price=10, amount=30)])
     async def read(params):
@@ -402,7 +412,7 @@ async def test_quote_quick_monthly_staff_replay(local, monkeypatch, quick, month
         body = dict(fingerprint=info["fingerprint"], shop_id="123", receiver_name="隔离",
                     receiver_phone="13800000000", province="浙江省", city="金华市", district="义乌市",
                     address="模拟", staff_name="模拟业务", monthly=monthly,
-                    confirm_unpaid=not quick, confirm_quick=quick)
+                    delivery_method="现付+送货上门", confirm_unpaid=not quick, confirm_quick=quick)
         if quick:
             with pytest.raises(AppError, match="尚未启用"):
                 await http.post(path, json=body)
@@ -546,7 +556,7 @@ async def test_manual_payment_roundtrip(local, monkeypatch, amount, method):
         assert method in info["manual_methods"]
         body = dict(shop_id="123", receiver_name="隔离", receiver_phone="13800000000",
                     province="浙江省", city="金华市", district="义乌市", address="模拟地址",
-                    confirm_unpaid=False, confirm_manual=True, fingerprint=info["fingerprint"], manual_payment=pay)
+                    delivery_method="现付+送货上门", confirm_unpaid=False, confirm_manual=True, fingerprint=info["fingerprint"], manual_payment=pay)
         for invalid in [dict(amount='33'),dict(payment='快速支付'),dict(pay_date='2099-01-01 10:00:00')]:
             with pytest.raises(AppError):
                 await http.post(path, json=dict(body, manual_payment=dict(pay, **invalid)))
@@ -621,7 +631,7 @@ async def test_distribution_pricing_blocks_order_even_after_acceptance(local, mo
                 await http.post(path, json=dict(
                     kind=kind, shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
                     province="浙江省", city="金华市", district="义乌市", address="模拟地址",
-                    confirm_unpaid=True, fingerprint="a"*64))
+                    delivery_method="现付+送货上门", confirm_unpaid=True, fingerprint="a"*64))
     upload.assert_not_called()
     assert not calls
     assert db.get(Quote, 20).status == "accepted"

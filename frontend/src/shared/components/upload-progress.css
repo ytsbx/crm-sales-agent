@@ -11,3 +11,9 @@
 .crm-upload-dock [title]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:8px}
 .crm-upload-dock [role=alert]{color:var(--semi-color-danger);overflow-wrap:anywhere}
 @media(min-width:900px){body:has(.semi-sidesheet) .crm-upload-dock{left:20px;right:auto;z-index:1100}}
+.crm-order-task > div:first-child {display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.crm-order-task button {padding:3px 0;font-size:13px}
+.crm-order-task > div:first-child button:first-child {font-weight:600}
+.crm-order-task > [role] {line-height:1.65;background:var(--semi-color-success-light-default);padding:10px 12px;border-radius:8px}
+.crm-order-task > [role=alert] {background:var(--semi-color-warning-light-default);color:var(--semi-color-text-0)}
+.crm-order-task > [role] strong,.crm-order-task > [role] button {display:block}

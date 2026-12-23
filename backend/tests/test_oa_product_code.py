@@ -181,7 +181,7 @@ async def test_two_custom_styles_sent_once(local, monkeypatch):
     monkeypatch.setattr(jst.settings, "jst_quote_write_shop_ids", "123")
     monkeypatch.setattr(jst, "gateway", upload := AsyncMock(return_value={"code": 0}))
     monkeypatch.setattr(jst, "read_page", AsyncMock(return_value={"items": [{
-        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-Q20-V20",
+        "order_id": "55", "status": "WaitPay", "shop_id": "123", "online_order_no": "CRM-72836195",
         "shop_buyer_id": "CRM000001", "amount": "32", "freight": "2",
         "items": [{"sku": "QA-1", "quantity": "2", "price": "10"},
                   {"sku": "QA-2", "quantity": "1", "price": "10"}],
@@ -196,7 +196,7 @@ async def test_two_custom_styles_sent_once(local, monkeypatch):
         data = (await http.get(path)).json()["data"]
         body = dict(kind="custom", shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
                     province="浙江省", city="金华市", district="义乌市", address="模拟地址",
-                    confirm_unpaid=True, fingerprint=data["fingerprint"])
+                    delivery_method="现付+送货上门", confirm_unpaid=True, fingerprint=data["fingerprint"])
         for _ in range(2):
             assert (await http.post(path, json=body)).json()["data"]["order_id"] == "55"
     upload.assert_awaited_once()

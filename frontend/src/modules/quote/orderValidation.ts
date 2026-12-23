@@ -13,7 +13,7 @@ export function deliveryErrors({ landline, receiver_zip }: { landline: string; r
 }
 
 const fieldHints = new Map(Object.entries({
-  landline: landlineHint, receiver_zip: zipHint, receiver_phone: '请填写完整的收货手机号',
+  delivery_method: '请选择配送方式', landline: landlineHint, receiver_zip: zipHint, receiver_phone: '请填写完整的收货手机号',
   receiver_name: '请核对收货人姓名', province: '请核对省份', city: '请核对城市',
   district: '请核对区县', address: '请核对详细地址', shop_id: '请重新选择店铺',
   wms_co_id: '请重新选择发货仓库', lc_id: '请核对快递公司', staff_name: '请核对业务员',
