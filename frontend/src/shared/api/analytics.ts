@@ -387,6 +387,7 @@ export function listAuditLogs(query: {
 
 /** 客户 / 业务员 / 单据三种粒度的毛利与新客户（只读汇总）。 */
 export interface MarginRow {
+  waiting_bill_count?: number
   product_gross?: number | null
   name: string
   sales: number | null
@@ -432,6 +433,8 @@ export interface MarginReport {
   period: { date_from: string; date_to: string }
   missing_margin_count: number
   owner_missing_margin_count?: number
+  waiting_bill_count?: number
+  owner_waiting_bill_count?: number
   missing_created_count: number
   shipment_count: number
   new_customer_count: number

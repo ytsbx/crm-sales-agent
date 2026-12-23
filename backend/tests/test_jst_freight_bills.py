@@ -214,6 +214,16 @@ async def test_scheduled_sync_to_order_detail(ledger, monkeypatch, run_day, conf
     monkeypatch.setattr(jst_freight_report,'read_report',reader)
     for _ in range(2):
         await sync_previous_month()
+    if last == date(2026, 11, 30):
+        from app.modules.order.jst_freight import sync_freight_bills
+        monkeypatch.setattr(timebase, 'today_business', lambda: date(2027, 1, 15))
+        db.query(JstFreightBill).delete()
+        db.commit()
+        def late(browser, lower, upper):
+            return [] if lower.month == 12 else reader(browser, lower, upper)
+        for _ in range(2):
+            await sync_freight_bills(late)
+        await sync_freight_bills(lambda *_: [])
     assert db.query(JstFreightBill).count()==2
     user = SimpleNamespace(id=99,data_scope='all',has=lambda p:p=='price:manage')
     detail = (await get_jst_order_detail(700,user,session))['data']
@@ -328,3 +338,28 @@ def test_freight_table_layouts(merged):
                                rows=[row] if merged or args[3] == 'body' else []))
 
     assert extract_page(run, date(2026, 11, 1), date(2026, 11, 30))[0][5] == Decimal('4.50')
+
+
+def test_bill_windows_rotate_and_clip_history():
+    from app.modules.order.jst_freight import bill_windows
+    start = date(2026, 11, 17)
+    assert not list(bill_windows(start, date(2026, 11, 25)))
+    assert list(bill_windows(start, date(2027, 1, 1))) == [
+        (date(2026, 12, 1), date(2026, 12, 31)), (start, date(2026, 11, 30))]
+    assert {list(bill_windows(start, date(2027, 2, d)))[1][0].month for d in (1, 2)} == {11, 12}
+    assert next(bill_windows(start, date(2028, 3, 1)))[1] == date(2028, 2, 29)
+
+
+@pytest.mark.anyio
+async def test_late_bill_replay(monkeypatch):
+    from app.core import timebase, config
+    from app.modules.order import jst_freight
+    monkeypatch.setattr(config.settings, 'jst_freight_start', '2026-11-01')
+    monkeypatch.setattr(timebase, 'today_business', lambda: date(2027, 1, 15))
+    calls = []
+    async def capture(lower, upper, reader):
+        calls.append((lower, upper))
+    monkeypatch.setattr(jst_freight, '_sync_window', capture)
+    await jst_freight.sync_freight_bills()
+    assert calls == [(date(2026, 12, 1), date(2026, 12, 31)),
+                     (date(2026, 11, 1), date(2026, 11, 30))]

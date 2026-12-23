@@ -182,8 +182,13 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
   const contribution = report?.contribution
   const rate = (value: string | null) => value == null ? '—' : (Number(value) * 100).toFixed(2) + '%'
   const assessment = view === 'by_owner' && report?.owner_missing_margin_count != null
+  const waitingBills = (assessment ? report?.owner_waiting_bill_count : report?.waiting_bill_count) ?? 0
+  const missingMargin = (assessment ? report?.owner_missing_margin_count : report?.missing_margin_count) ?? 0
   const amount = (value: number | string | null) => value == null
     ? <span className="margin-pending">待核实</span> : formatMoney(value, 'CNY')
+  const settledAmount = (value: number | null, row: MarginRow) =>
+    value == null && row.waiting_bill_count && row.sales != null && row.cost != null
+      ? '待对账' : amount(value)
   return (
     <ReportSection title="客户贡献与毛利" note={view === 'contribution'
       ? '按出库建单日统计，含待出库，销售净额已扣确认退款。占比以可见范围全部销售净额为基数，含未关联订单。期内复购为本期净额为正的不同订单除首单外的次数，退款率为退款额除以退款前销售额'
@@ -252,11 +257,12 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
           { title: '当前情况', dataIndex: 'detail' },
         ]} />}
       {report && view !== 'review_reasons' && view !== 'external_orders' && view !== 'contribution' && view !== 'return_differences' && <>
-        <dl className="margin-summary">
+        <dl className="margin-summary margin-summary-bills">
           <div><dt>出库单</dt><dd>{report.shipment_count.toLocaleString('zh-CN')} 张</dd></div>
           <div><dt>新客户</dt><dd>{report.new_customer_count} 家</dd></div>
           <div><dt>退款合计</dt><dd>{amount(report.refund_total)}</dd></div>
-          <div><dt>毛利待核实</dt><dd>{(assessment ? report.owner_missing_margin_count ?? report.missing_margin_count : report.missing_margin_count).toLocaleString('zh-CN')} 张</dd></div>
+          <div><dt>仅待运费对账</dt><dd>{waitingBills.toLocaleString('zh-CN')} 张</dd></div>
+          <div><dt>其他待核实</dt><dd>{Math.max(0, missingMargin - waitingBills).toLocaleString('zh-CN')} 张</dd></div>
         </dl>
         {report.missing_created_count > 0 && <p>另有 {report.missing_created_count} 张出库单缺少建单日期，暂未计入</p>}
         <div className="margin-grid">
@@ -268,10 +274,10 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
               { title: marginViews[view], dataIndex: 'name', width: 220, fixed: 'left' },
               { title: '销售额', dataIndex: 'sales', align: 'right', render: amount },
               { title: '成本', dataIndex: 'cost', align: 'right', render: amount },
-              { title: '运费', dataIndex: 'freight', align: 'right', render: amount },
+              { title: '实际运费', dataIndex: 'freight', align: 'right', render: settledAmount },
               { title: '退款', dataIndex: 'refund', align: 'right', render: amount },
               ...(assessment ? [{ title: '商品毛利', dataIndex: 'product_gross', align: 'right' as const, render: amount }] : []),
-              { title: assessment ? '考核毛利' : '毛利', dataIndex: 'gross', align: 'right', render: amount },
+              { title: assessment ? '考核毛利' : '实际毛利', dataIndex: 'gross', align: 'right', render: settledAmount },
               { title: assessment ? '考核毛利率' : '毛利率', dataIndex: 'margin_rate', align: 'right',
                 render: (rate: number | null) => rate == null ? '—' : (rate * 100).toFixed(1) + '%' },
             ]} />
@@ -376,19 +382,23 @@ function NoData() {
   return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无数据</div>
 }
 
+const ORDER_VIEWS = [
+  { id: 'exceptions', label: '订单核查' },
+  { id: 'special', label: '特殊单待核实' },
+  { id: 'fees', label: '日发快递费单' },
+] as const
+
 const ANALYTICS_VIEWS = [
   { id: 'overview', label: '经营概览' },
   { id: 'sales', label: '报价与转化' },
   { id: 'customers', label: '客户与线索' },
-  { id: 'exceptions', label: '订单核查' },
-  { id: 'special', label: '特殊单待核实' },
-  { id: 'fees', label: '日发快递费' },
+  { id: 'exceptions', label: '订单与核查' },
   { id: 'reports', label: '寄样运费' },
   { id: 'team', label: '团队概览' },
   { id: 'target', label: '目标达成' },
   { id: 'satisfaction', label: '客户满意度' },
 ] as const
-type AnalyticsView = (typeof ANALYTICS_VIEWS)[number]['id']
+type AnalyticsView = (typeof ANALYTICS_VIEWS)[number]['id'] | (typeof ORDER_VIEWS)[number]['id']
 
 const FREIGHT_REPORT_OPTIONS: { value: FreightReportKind; label: string; dateLabel: string }[] = [
   { value: 'sample_company', label: '寄样 · 公司承担', dateLabel: '寄出日期' },
@@ -493,10 +503,11 @@ export default function AnalyticsPage() {
   const {start, end} = usePeriod()
   const team = useQuery({queryKey:['dashboard-team'],queryFn:getTeamSummary,enabled:can('customer:view')})
   const specialAdmin = user?.roles?.includes('admin') && can('order:view')
-  const specials = useSpecialOrders(specialAdmin ? user?.id : undefined)
-  const views = ANALYTICS_VIEWS.filter(({ id }) => (!['special','fees','exceptions'].includes(id) || specialAdmin) && (id !== 'team' || team.data?.is_team_view) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
+  const orderView = specialAdmin ? ORDER_VIEWS.find(item => item.id === params.get('view'))?.id : undefined
+  const specials = useSpecialOrders(orderView ? user?.id : undefined)
+  const views = ANALYTICS_VIEWS.filter(({ id }) => (id !== 'exceptions' || specialAdmin) && (id !== 'team' || team.data?.is_team_view) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
   const retiredReport = params.get('view') === 'reports' && params.has('report') && params.get('report') !== 'freight'
-  const view = retiredReport ? 'overview' : views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
+  const view = retiredReport ? 'overview' : orderView ?? views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
   const selectView = (nextView: AnalyticsView) => {
     setParams((previous) => {
       const next = new URLSearchParams(previous)
@@ -523,18 +534,25 @@ export default function AnalyticsPage() {
       <PageHeader title="数据分析" subtitle="聚水潭销售业绩、报价、客户与销售目标" />
       <nav id="analytics-view-nav" className="analytics-view-nav" aria-label="数据分析主题">
         {views.map(({ id, label }) => (
-          <button key={id} type="button" aria-current={view === id ? 'page' : undefined}
+          <button key={id} type="button" aria-current={(orderView ? 'exceptions' : view) === id ? 'page' : undefined}
             onClick={() => selectView(id)}>
-            {label}{id === 'special' && specials.data && ' (' + specials.data.filter(r => r.pending).length + ')'}
+            {label}
           </button>
         ))}
       </nav>
+      {orderView && <nav className="margin-views" aria-label="订单与核查" style={{ flexWrap: 'wrap', alignSelf: 'flex-start' }}>
+        {ORDER_VIEWS.map(({ id, label }) => (
+          <button key={id} type="button" aria-pressed={orderView === id} onClick={() => selectView(id)}>
+            {label}{id === 'special' && specials.data && ' (' + specials.data.filter(r => r.pending).length + ')'}
+          </button>
+        ))}
+      </nav>}
       {view === 'satisfaction' && canViewSatisfaction && user?.id != null && (
         <SurveyResultsPanel userId={user?.id ?? 0} personal={!(user?.roles ?? []).includes('admin')} />
       )}
       {view === 'special' && specialAdmin && <SpecialOrders query={specials} />}
       {(view === 'fees' || view === 'exceptions') && specialAdmin && user && <OrderReviews key={view} kind={view} userId={user.id} />}
-      {view !== 'fees' && view !== 'exceptions' && view !== 'special' && view !== 'satisfaction' && view !== 'target' && <p className="analytics-scope-note">
+      {!orderView && view !== 'satisfaction' && view !== 'target' && <p className="analytics-scope-note">
         <span className="crm-help-label">
           统计范围：{scopeLabel}
           <HelpTip

@@ -1,5 +1,6 @@
 """Carrier bills are expenses. Never mutate the buyer freight or receivables."""
 from collections import Counter
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select, func
@@ -158,22 +159,56 @@ async def reconcile_window(session, rows, start, end, captured_at):
     return result
 
 
+BILL_DAYS = (1,2,3,4,5,6,7,8,9,10,15,25)
+
+
+def bill_windows(start, today):
+    """上月优先，按计划运行日轮查历史月。跨年或新增月份时不重置轮次。"""
+    last = today.replace(day=1) - timedelta(days=1)
+    if last < start:
+        return
+    yield max(start, last.replace(day=1)), last
+    if today.day not in BILL_DAYS:
+        return
+    older = (last.year-start.year)*12 + last.month-start.month
+    if not older:
+        return
+    # 每月增加一个历史月。模拟已排定的轮次，不依赖是否曾匹配到账单。
+    cursor = 0
+    for size in range(1, older):
+        cursor = (cursor + len(BILL_DAYS)) % size
+    offset = (cursor + BILL_DAYS.index(today.day)) % older
+    year, month = divmod(start.month-1 + offset, 12)
+    first = date(start.year+year,month+1,1)
+    stop = (first + timedelta(days=32)).replace(day=1)
+    yield max(start,first), stop-timedelta(days=1)
+
+
+async def sync_freight_bills(reader=None):
+    from app.core.config import settings
+    from app.core.timebase import today_business
+    for lower, upper in bill_windows(date.fromisoformat(settings.jst_freight_start), today_business()):
+        await _sync_window(lower, upper, reader)
+
+
 async def sync_previous_month(reader=None):
-    """The currently verified order/outbound APIs do not expose adopted carrier bills."""
+    """单月核对入口，定时采集使用 sync_freight_bills。"""
+    from app.core.config import settings
+    from app.core.timebase import today_business
+    window = next(bill_windows(date.fromisoformat(settings.jst_freight_start),today_business()),None)
+    if window:
+        await _sync_window(*window, reader)
+
+
+async def _sync_window(lower, upper, reader):
     import asyncio
     import logging
-    from datetime import UTC, date, datetime, timedelta
+    from datetime import UTC, datetime
     from app.core.config import settings
     from app.core.database import SessionLocal
-    from app.core.timebase import today_business
     if reader is None:
         from scripts.jst_freight_report import read_report as reader
 
-    today = today_business()
-    upper = today.replace(day=1) - timedelta(days=1)
-    lower = max(date.fromisoformat(settings.jst_freight_start), upper.replace(day=1))
-    if lower > upper:
-        return
     captured = datetime.now(UTC)
     response = await asyncio.to_thread(reader, settings.jst_freight_browser, lower, upper)
     rows, report = response if isinstance(response, tuple) else (response, [])

@@ -99,6 +99,39 @@ def return_detail(ships, cases):
     return f'{state}。售后登记在 {oid}，退回商品 {sku} 与 {s.o_id} 的出库明细一致'
 
 
+MANUAL = '待人工核实'
+FOLLOW = '自动跟踪'
+DONE = '已核实'
+
+
+def goods(ship):
+    totals = defaultdict(Decimal)
+    for line in (ship.raw or {}).get('items') or []:
+        sku, qty = line.get('sku_id'), number(line.get('qty'))
+        if not sku or not qty:
+            return {}
+        totals[sku] += qty
+    return dict(totals)
+
+
+def replacement_progress(ship, candidates, cases):
+    items = goods(ship)
+    if not items:
+        return None
+    case_ids = {str(c['case_id']) for _,c in cases if c.get('case_id') and c.get('status')=='Confirmed'}
+    found = []
+    for other,order in candidates:
+        if (not ship.so_id or not ship.shop_id or other.so_id!=ship.so_id or other.shop_id!=ship.shop_id
+                or not other.o_id or other.o_id==ship.o_id or not other.io_date or other.io_date<ship.io_date
+                or not cny(other,order) or other.pay_amount!=0 or goods(other)!=items):
+            continue
+        if order and (str(order.get('service_parent_id'))!=str(ship.o_id)
+                      or str(order.get('service_case_id')) not in case_ids):
+            continue
+        found.append((other,bool(order)))
+    return found[0] if len(found)==1 else None
+
+
 async def exceptions(db,start,end):
     proof = select(E.id).where(E.system_type=='jushuitan',E.currency=='CNY',
         E.object_type.in_(PROOFS),E.external_id==cast(S.o_id,String),E.external_id==E.dedupe_key).exists()
@@ -115,15 +148,32 @@ async def exceptions(db,start,end):
     for key,p in await db.execute(select(E.order_key,E.payload).where(E.system_type=='jushuitan',
             E.object_type=='order_after_sale',E.order_key.in_(list(map(str,ids))))):
         cases[int(key)].append((key,p))
-    external = defaultdict(set)
+    # Include today's pending replacement as progress, never as yesterday's sale.
+    refs = {s.so_id for s,_ in rows if tagged(s) and s.so_id}
+    replacements = defaultdict(list)
+    if refs:
+        for shipment, payload in await db.execute(select(S,O.payload).outerjoin(O,O.order_id==S.o_id)
+                .where(S.so_id.in_(refs),S.status.in_(['WaitConfirm','Confirmed']),
+                       S.order_type.contains('补发订单'))):
+            replacements[shipment.shop_id,shipment.so_id].append((shipment,payload or {}))
+    applied = set()
+    if any(other.status=='Confirmed' and order for group in replacements.values() for other,order in group):
+        from .customer_margin import financials
+        from app.modules.shipment.service import _board_amounts
+        links = {}
+        _,_,_,costs,*_ = await financials(db,[s for s,_ in rows if tagged(s)],_board_amounts,service_links=links)
+        applied = {child.id for anchor,children in links.items() if (costs.get(anchor) or 0)>0
+                   for child,_ in children}
     tracks = defaultdict(list)
     for s,p in rows:
-        if tagged(s):
-            external[int(p.get('original_order_id') or s.o_id)].add(s.o_id)
         tr = (s.raw or {}).get('l_id')
         if tr:
             tracks[s.shop_id,tr].append(s)
     bills = {bill.io_id:bill for bill in await db.scalars(select(JstFreightBill).where(JstFreightBill.o_id.in_(ids)))}
+    cancelled = defaultdict(set)
+    for oid,track in await db.execute(select(S.o_id,S.q_l_id).where(S.o_id.in_(ids),S.status=='Cancelled')):
+        if track and track not in ('0','-'):
+            cancelled[oid].add(track)
     result = {}
     for s,p in rows:
         oid = s.o_id
@@ -132,10 +182,13 @@ async def exceptions(db,start,end):
         after = [c for peer in siblings for c in cases[peer.o_id]]
         proof_row = refunds.get(oid,{})
         group = [oid]
+        status = MANUAL
+        progress = None
         if not cny(s,p):
             category,reason = '其他待核实','币种不支持'
         elif oid in samples.get(root,set()):
             group = sorted(samples[root])
+            status = DONE
             category = '寄样已核对'
             reason = f"原单 {root} 与拆单付款一致，整组已付 ¥{parents[root]['paid_amount']}，仅展示一次，不新增回款"
         elif proof_row.get('status')==REFUND:
@@ -144,19 +197,40 @@ async def exceptions(db,start,end):
         elif len(siblings)>1 and after:
             category,reason = '售后归属',return_detail(siblings,after)
             group = sorted({peer.o_id for peer in siblings})
+            if len(after)==1 and after[0][1].get('status')=='WaitConfirm':
+                status = FOLLOW
+                progress = after[0][1].get('modified_at')
         elif tagged(s):
-            group = sorted(external[root])
             category = '外部发货'
-            reason = f'原单 {root}，需核对首次发货与补发成本'
-        elif '寄样' in (s.labels or '') and '撤销发货' in (s.labels or ''):
+            reason = f'原单 {root}，未匹配到唯一补发记录，请核对首次发货成本'
+            match = replacement_progress(s,replacements[s.shop_id,s.so_id],cases[oid])
+            if match:
+                other,linked = match
+                label = '关联补发单' if linked else '同店铺、同线上单号、商品数量一致的候选补发单'
+                reason = f'原单 {root}，{label} {other.o_id}'
+                if other.status=='WaitConfirm':
+                    status = FOLLOW
+                    progress = str(to_business(other.io_date).date())
+                    reason += ' 等待出库确认'
+                elif linked and other.id in applied:
+                    status = DONE
+                    reason += ' 已出库，补发成本已归入原单'
+                else:
+                    reason += ' 已出库，仍需核实成本归属'
+        elif (cancelled[oid] and (s.raw or {}).get('l_id') not in (None,'','0','-')
+              and str(s.raw['l_id']) not in cancelled[oid]):
             from app.modules.order.jst_freight import matches
             bill = bills.get(s.io_id)
-            category = '寄样运费'
-            reason = ('当前运单已有账单，待核对商品明细' if bill and bill.amount is not None and matches(s,bill)
-                      else '撤销发货后，当前运单缺结算凭证，不沿用旧运费')
+            category = '运单已更换'
+            if bill and number(bill.amount) is not None and matches(s,bill):
+                status,reason = DONE,'当前运单已匹配结算账单，仅核实本次运费'
+            else:
+                status,reason = FOLLOW,'等待当前运单的结算账单，不沿用旧运费'
         else:
             category,reason = '其他待核实','缺少完整发货报表凭证'
-        result.setdefault((category,tuple(group)),dict(**base(s,p),orders=list(map(str,group)),category=category,reason=reason))
+        if status == FOLLOW and progress:
+            reason += f'（最近进展 {str(progress)[:10]}）'
+        result.setdefault((category,tuple(group)),dict(**base(s,p),orders=list(map(str,group)),category=category,reason=reason,status=status))
     for item in result.values():
         item['missing'] = [oid for oid in item['orders'] if int(oid) in ids]
     return list(result.values())

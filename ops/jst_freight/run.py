@@ -55,7 +55,7 @@ def read_server(_browser, start, end, *, include_report=False):
 async def main():
     os.chdir(APP)
     sys.path.insert(0, str(APP))
-    from app.modules.order.jst_freight import sync_previous_month
+    from app.modules.order.jst_freight import BILL_DAYS, sync_freight_bills
     from app.core.config import settings
     from app.core.database import engine
     from app.core.timebase import today_business
@@ -68,7 +68,7 @@ async def main():
         return
     check_night_window()
     today = today_business()
-    if today.day not in (*range(1,11),15,25):
+    if today.day not in BILL_DAYS:
         raise RuntimeError('不在运费采集日期')
     last = today.replace(day=1)-timedelta(days=1)
     try:
@@ -78,7 +78,7 @@ async def main():
             print('仅校验上月账单读取，未入库',len(rows))
         else:
             from functools import partial
-            await sync_previous_month(reader=partial(read_server, include_report=True))
+            await sync_freight_bills(reader=partial(read_server, include_report=True))
     finally:
         await engine.dispose()
 

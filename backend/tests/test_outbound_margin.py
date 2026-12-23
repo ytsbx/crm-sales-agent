@@ -51,6 +51,8 @@ async def test_supply_report_keeps_estimate_when_carrier_bill_arrives(board, mon
         view = await margin_report(session, date_from=day, date_to=day, user=user,
                                    customer_id=71, order_view=True)
         fields = view["distribution_fees"]
+        report = await margin_report(session, date_from=day, date_to=day, user=user)
+        assert report["waiting_bill_count"] == int(actual is None)
         assert Decimal(fields["extra"]["amount"]) == 6
         assert Decimal(fields["estimated"]["amount"]) == Decimal("11.694")
         assert Decimal(fields["estimated_gross"]["amount"]) == Decimal("28.306")

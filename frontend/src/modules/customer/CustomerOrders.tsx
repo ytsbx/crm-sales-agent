@@ -18,9 +18,10 @@ type PriceCheck = {
   differences: PricePair[]
 }
 type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
-type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
+type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; estimated?: Amount; estimated_gross?: Amount; batches: number }
 type Report = Figures & { no_logistics_pending?: number; provisional_freight_count?: number; kit_checks?: Pick<Summary, "name" | "code" | "price_check">[]; distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
+const freightMoney = (n?: Amount) => n == null ? '—' : '¥' + n
 const qty = (n: Amount) => n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
 const price = (n: Amount) => n == null ? '—' : formatUnitPrice(n, 'CNY')
 const unit = (p: Product) => <span className={p.price != null && p.quote != null && Number(p.price) < Number(p.quote) ? 'co-lower' : ''}>{price(p.price)}</span>
@@ -118,12 +119,12 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
         <strong>分销运费与毛利</strong>
         <div className="co-metrics">{[['extra','向客户另收运费'],['estimated','公司预估运费'],['estimated_gross','预估毛利'],['freight','账单实际运费'],['gross','实际毛利']].map(([key,label]) => {
           const stat = d.distribution_fees![key]
-          return <div key={key}>{label}<b>{money(stat.amount)}</b>
-            <small>{stat.count > 0 ? '已计 ' + stat.count + ' 单' : '暂无数据'}{stat.missing > 0 && ' · ' + stat.missing + ' 单待补'}</small>
+          return <div key={key}>{label}<b>{key === 'extra' ? money(stat.amount) : freightMoney(stat.amount)}</b>
+            <small>{stat.count > 0 ? '已计 ' + stat.count + ' 单' : '暂无数据'}{stat.missing > 0 && ' · ' + stat.missing + (key === 'freight' ? ' 单待对账' : ' 单待补')}</small>
           </div>
         })}</div>
         <small>向客户另收的运费已含在订单应付中。预估毛利扣预估运费，实际毛利按物流账单扣费。</small>
-        {!!d.no_logistics_pending && <small>有 {d.no_logistics_pending} 单标记为「无需物流」，运费和实际毛利待月底对账，商品毛利照常核算。</small>}
+        {!!d.no_logistics_pending && <small>有 {d.no_logistics_pending} 单标记为「无需物流」，运费和实际毛利待账单匹配，商品毛利照常核算。</small>}
         {!!d.provisional_freight_count && <small>其中 {d.provisional_freight_count} 单中通天猫隐私面单运费暂按 0 元预估，未计入实际毛利。</small>}
       </section>}
       {quotes && d.kit_checks?.map(kit => <div key={kit.code} className="co-row">
@@ -169,15 +170,18 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
       {!!d.orders.length && <>
       <div className="co-row" id="co-records"><strong>{d.has_distribution ? '非分销订单记录' : '订单记录'}{active && ' · '+active.name}</strong>
         {active && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}</div>
-      <Table<Order> key={period+'-'+active?.code} size="small" rowKey="id" dataSource={orders} pagination={(orders?.length ?? 0)>10 ? {pageSize:10}:false}
+      <Table<Order> scroll={{ x: 1080 }} key={period+'-'+active?.code} size="small" rowKey="id" dataSource={orders} pagination={(orders?.length ?? 0)>10 ? {pageSize:10}:false}
         columns={[
           {title:'首批建单日',dataIndex:'date'},
           {title:'原订单号',render:(_,o) => o.id.startsWith('io-') ? '出库单 '+o.id.slice(3) : <Link to={'/orders/jst/'+o.id}>{o.id}</Link>},
           {title:'产品 × 数量',render:(_,o) => o.products.filter(p=>!active || p.code===active.code).map(p=>
             <div key={p.code}>{p.name} × {qty(p.qty)}{(active || d.has_distribution) && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
           {title:'批次',dataIndex:'batches'},
-          {title:'实际运费',dataIndex:'freight',render:money,align:'right'},
-          ...figures.map(c => ({...c,title:(period ? '期间' : '订单')+c.title})),
+          {title:(period ? '期间' : '订单')+'销售净额',dataIndex:'net_sales',render:money,align:'right'},
+          {title:'预估运费',dataIndex:'estimated',render:freightMoney,align:'right'},
+          {title:'预估毛利',dataIndex:'estimated_gross',render:freightMoney,align:'right'},
+          {title:'实际运费',dataIndex:'freight',render:v => v == null ? '待对账' : freightMoney(v),align:'right'},
+          {title:(period ? '期间' : '订单')+'实际毛利',render:(_,o) => o.freight == null && o.product_gross != null ? '待对账' : freightMoney(o.gross),align:'right'},
         ]} />
       </>}
     </>}

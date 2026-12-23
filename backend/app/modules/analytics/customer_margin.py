@@ -163,7 +163,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         differences=differences if customer_id is None else None,
     )
     customers, sellers, details = {}, {}, []
-    missing = owner_missing = 0
+    missing = owner_missing = waiting = owner_waiting = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
     # 提前按客户过滤可能让第二批重复计入原单金额。
     for s in ships:
@@ -178,6 +178,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         product = report['product_gross'] if report else (
             None if None in (sales, cost) else sales - refund - cost)
         gross = None if None in (product, freight) else product - freight
+        waiting_bill = s.status == 'Confirmed' and product is not None and freight is None
+        waiting += int(waiting_bill)
         missing += int(gross is None)
         amounts = dict(sales=sales, cost=cost, freight=freight, refund=refund, gross=gross)
         if customer_id is not None:
@@ -192,7 +194,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                 details[-1]["service_estimate"] = service_estimates[s.id]
                 details[-1]["main_billed"] = s.id in billed_main
             continue
-        details.append(dict(name=str(s.io_id), count=1, **amounts))
+        details.append(dict(name=str(s.io_id), count=1, waiting_bill_count=int(waiting_bill), **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
         if diff := differences.get(s.id):
             if report:
@@ -206,6 +208,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                        else sales - refund - owner_cost - owner_fee)
         owner_missing += int(owner_gross is None)
         product_gross = product if report and not diff else (None if None in (sales, owner_cost) else sales - refund - owner_cost)
+        owner_waiting_bill = s.status == 'Confirmed' and product_gross is not None and owner_fee is None
+        owner_waiting += int(owner_waiting_bill)
         owner_amounts = dict(amounts, sales=sales, cost=owner_cost, freight=owner_fee, gross=owner_gross,
                              product_gross=product_gross)
         for table, key, label in (
@@ -217,6 +221,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                 label = "客户档案不可见"
             row = table.setdefault(key, dict(name=label or "未归属", count=0))
             row["count"] += 1
+            row["waiting_bill_count"] = row.get("waiting_bill_count", 0) + int(
+                owner_waiting_bill if table is sellers else waiting_bill)
             for field, value in (owner_amounts if table is sellers else amounts).items():
                 current = row.get(field, Decimal(0))
                 row[field] = current + value if current is not None and value is not None else None
@@ -244,11 +250,12 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         "period": period,
         "shipment_count": len(ships), "missing_margin_count": missing,
         "owner_missing_margin_count": owner_missing,
+        "waiting_bill_count": waiting, "owner_waiting_bill_count": owner_waiting,
         "missing_created_count": await _missing_board_dates(session, owners),
         "new_customer_count": len(new),
         "new_customers": [{"id": cid, "name": names[cid]} for cid in new[:20]],
         "refund_total": float(sum(refunds.values())),
         "by_customer": render(customers.values()), "by_owner": render(sellers.values()),
         "by_shipment": render(details)[:50],
-        "note": "按出库单建单日统计，含待出库。原单应付和已确认售后归首张有效单，退货冲回成本，换货和补发成本及运费计入原单。毛利＝销售－退款－商品净成本－实际账单运费。缺金额、成本或账单时对应项显示待核实。新客户按首次有效建单计算",
+        "note": "按出库单建单日统计，含待出库。原单应付和已确认售后归首张有效单，退货冲回成本，换货和补发成本及运费计入原单。毛利＝销售－退款－商品净成本－实际账单运费。已出库且只缺运费账单时显示待对账，缺销售金额或商品成本时需核实。新客户按首次有效建单计算",
     }

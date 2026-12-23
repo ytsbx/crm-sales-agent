@@ -46,9 +46,46 @@ async def test_scope_and_groups(board):
             ship.labels='特殊单'
         if i==4:
             ship.labels='寄样,撤销发货'
+    old,_=await upsert_shipment(session,dict(outbound(5,10),o_id=4,l_id='old'),now=NOW)
+    old.status='Cancelled'
     db.commit()
     window=(date(2026,11,1),date(2026,12,22))
     fees=await daily_fees(session,*window)
     assert [r['oid'] for r in fees['rows']]==['1']
     result=await exceptions(session,*window)
-    assert {r['oid']:r['category'] for r in result}=={'2':'其他待核实','4':'寄样运费'}
+    assert {r['oid']:r['category'] for r in result}=={'2':'其他待核实','4':'运单已更换'}
+
+
+def test_replacement_needs_case_for_confirmation():
+    from app.modules.analytics.order_reviews import replacement_progress
+    attrs=dict(shop_id='1',so_id='X',io_date=NOW,raw={'items':[{'sku_id':'a','qty':2}]})
+    s=NS(o_id=1,**attrs)
+    other=NS(o_id=3,pay_amount=0,**attrs)
+    cases=[('1',{'case_id':'abc','status':'Confirmed'})]
+    payload={'service_parent_id':'1','service_case_id':'abc'}
+    assert replacement_progress(s,[(other,{})],cases)==(other,False)
+    assert replacement_progress(s,[(other,payload)],cases)==(other,True)
+    assert not replacement_progress(s,[(other,payload)],[])
+    assert not replacement_progress(s,[(other,payload)]*2,cases)
+    assert not replacement_progress(s,[(other,dict(payload,service_parent_id='2'))],cases)
+    other.raw={'items':[{'sku_id':'a','qty':1}]}
+    assert not replacement_progress(s,[(other,payload)],cases)
+
+
+@pytest.mark.anyio
+async def test_replaced_tracking_only_accepts_current_bill(board):
+    from app.modules.analytics.order_reviews import DONE, FOLLOW
+    db,session=board
+    JstFreightBill.__table__.create(db.get_bind(),checkfirst=True)
+    current,_=await upsert_shipment(session,dict(outbound(8,10),l_id='current'),now=NOW)
+    old,_=await upsert_shipment(session,dict(outbound(9,10),o_id=8,l_id='old'),now=NOW)
+    old.status='Cancelled'
+    bill=JstFreightBill(io_id=current.io_id,o_id=8,shop_id=current.shop_id,tracking='old',
+        shipped_on=current.io_date.date(),amount=Decimal('3.4567'),checked_at=NOW)
+    db.add(bill)
+    db.commit()
+    window=(date(2026,11,1),date(2026,12,22))
+    assert (await exceptions(session,*window))[0]['status']==FOLLOW
+    bill.tracking='current'
+    db.commit()
+    assert (await exceptions(session,*window))[0]['status']==DONE
