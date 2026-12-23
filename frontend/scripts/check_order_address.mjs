@@ -77,3 +77,13 @@ assert.deepEqual({...base, district:'祁东县',receiver_name:'旧姓名', ...ch
   {province:'湖南省',city:'永州市',district:'',address:'光年镇',receiver_name:'迁移'})
 assert.deepEqual(parse('张三 19100001212。湖南祁东 测试路'),{...base,district:'祁东县',address:'测试路',receiver_name:'张三',receiver_phone:'19100001212'})
 assert.deepEqual(parse('湖南永州 光年镇'),{province:'湖南省',city:'永州市',district:'',address:'光年镇'})
+
+const oldDelivery = {...base, district:'祁东县', address:'光明镇', receiver_name:'千游', receiver_phone:'19100001211'}
+for (const text of ['千 19100001212', '千，19100001212', '19100001212 千', '收货人：千\n手机：191 0000 1212', '千19100001212']) {
+  assert.deepEqual({...oldDelivery, ...parse(text)}, {...oldDelivery, receiver_name:'千',receiver_phone:'19100001212'})
+}
+assert.deepEqual(parse('张三 +86 191-0000-1212'), {receiver_name:'张三',receiver_phone:'19100001212'})
+assert.deepEqual(parse('千 19100001212 湖南祁东 光明镇'), {...oldDelivery,receiver_name:'千',receiver_phone:'19100001212'})
+assert.equal(parse('千 1910000121'),null)
+assert.equal(parse('光明镇 19100001212'),null)
+assert.equal(parse('千 19100001212 13800000000'),null)
