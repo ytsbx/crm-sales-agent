@@ -1,4 +1,5 @@
 """聚水潭业务目标：建单日、已知金额与缺口分开；绝不冒充财务回款或净额。"""
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -61,6 +62,12 @@ async def _goal_amounts(session, selected, scope):
     """Read current ownership and dates every time. Reprice a whole root on any miss."""
     from app.modules.shipment.service import _board_amounts
 
+    if selected and performance_snapshot.latest_snapshot() is None:
+        # Share the startup calculation instead of running the same month twice.
+        try:
+            await asyncio.wait_for(performance_snapshot.wait_for_first_build(), timeout=9)
+        except TimeoutError:
+            pass
     snapshot = performance_snapshot.latest_snapshot()
 
     def group(row):

@@ -28,6 +28,8 @@ class Snapshot:
 _current: Snapshot | None = None
 _worker: asyncio.Task | None = None
 _ready: asyncio.Event | None = None
+_recent_ready: asyncio.Event | None = None
+_PAGE_SIZE = 12000
 
 
 def identity(row):
@@ -35,18 +37,31 @@ def identity(row):
     return row.o_id, raw.get("created"), raw.get("currency")
 
 
-async def build(session, now):
-    from app.modules.shipment.service import _board_filters, _board_date_filters, _board_amounts
-    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    end = (start + timedelta(days=32)).replace(day=1)
+async def build(session, now, *, on_recent=None):
+    month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (month + timedelta(days=32)).replace(day=1)
+    start = month
     for _ in range(5):
         start = (start - timedelta(days=1)).replace(day=1)
+    # Include yesterday even on the first of the month. Both ranges use the
+    # same repeatable-read transaction and global first-shipment anchors.
+    recent_start = min(month, now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1))
+    recent = await _range_snapshot(session, recent_start, end, now)
+    if on_recent:
+        on_recent(recent)
+    older = await _range_snapshot(session, start, recent_start, now)
+    return Snapshot(start, end, now, older.identity | recent.identity, older.net | recent.net,
+                    older.first | recent.first, older.refunds | recent.refunds)
+
+
+async def _range_snapshot(session, start, end, now):
+    from app.modules.shipment.service import _board_filters, _board_date_filters, _board_amounts
     data = Snapshot(start, end, now, {}, {}, {}, {})
     query = select(JstShipment).where(*_board_filters(None), *_board_date_filters(start, end))
     cursor = 0
     while True:
         rows = (await session.scalars(query.where(JstShipment.id > cursor)
-                                     .order_by(JstShipment.id).limit(1000))).all()
+                                     .order_by(JstShipment.id).limit(_PAGE_SIZE))).all()
         if not rows:
             return data
         net, first, refunds = await _board_amounts(session, rows)
@@ -54,8 +69,21 @@ async def build(session, now):
         data.net.update(net)
         data.first.update(first)
         data.refunds.update(refunds)
+        if len(rows) < _PAGE_SIZE:
+            return data
         cursor = rows[-1].id
+        del rows
         await asyncio.sleep(0)
+
+
+def _publish_recent(data):
+    global _current
+    # Boot only. During a scheduled refresh keep the previous complete result
+    # visible until the next complete result is ready.
+    if _current is None and _recent_ready is not None:
+        _current = data
+        _recent_ready.set()
+        log.info("近期业绩已就绪，共 %d 张出库单", len(data.identity))
 
 
 async def refresh():
@@ -65,7 +93,7 @@ async def refresh():
         await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         # One serial reader keeps this refresh out of PostgreSQL parallel shared memory.
         await session.execute(text("SET LOCAL max_parallel_workers_per_gather = 0"))
-        result = await build(session, now_business())
+        result = await build(session, now_business(), on_recent=_publish_recent)
     _current = result
     log.info("业绩统计已更新，共 %d 张出库单", len(result.identity))
 
@@ -114,6 +142,7 @@ async def run():
         except Exception:
             log.exception("业绩统计刷新失败，保留上次结果，十分钟后重试")
             _ready.set()
+            _recent_ready.set()
             await asyncio.sleep(600)
             continue
         _ready.set()
@@ -125,25 +154,31 @@ async def run():
 
 
 def start():
-    global _worker, _ready
+    global _worker, _ready, _recent_ready
     from app.core.config import settings
     if settings.scheduler_enabled and settings.jst_shipment_sync_enabled and _worker is None:
         _ready = asyncio.Event()
+        _recent_ready = asyncio.Event()
         _worker = asyncio.create_task(run())
 
 
 async def stop():
-    global _worker, _current, _ready
+    global _worker, _current, _ready, _recent_ready
     if _worker:
         _worker.cancel()
         await asyncio.gather(_worker, return_exceptions=True)
     if _ready:
         _ready.set()
-    _ready = _worker = _current = None
+    if _recent_ready:
+        _recent_ready.set()
+    _recent_ready = _ready = _worker = _current = None
 
 
-async def wait_for_first_build():
-    if _current is None and _ready is not None:
+async def wait_for_first_build(start=None, end=None):
+    if _current is None and _recent_ready is not None:
+        await _recent_ready.wait()
+    # A range aggregation must never project a partial month set as a full trend.
+    if start is not None and current(start, end) is None and _ready is not None:
         await _ready.wait()
 
 
