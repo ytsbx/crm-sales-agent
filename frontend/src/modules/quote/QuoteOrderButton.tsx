@@ -1,4 +1,5 @@
 import './quote-order.css'
+import { deliveryErrors, orderErrorMessage } from './orderValidation'
 import { IconArrowRight } from '@douyinfe/semi-icons'
 import { customerAddressToSave, customerOrderAddress, pastedOrderAddress } from './customerOrderAddress'
 import { getCustomer, listContacts, updateCustomer } from '../../shared/api/customer'
@@ -56,9 +57,17 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const [monthly, setMonthly] = useState(false)
   const [note, setNote] = useState('')
   const [extra, setExtra] = useState({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
+  const errors = deliveryErrors(extra)
   const extraInput = (key: keyof typeof extra, label: string, maxLength: number) => <label>{label}
     <Input aria-label={label} placeholder="选填" disabled={mutation.isPending} maxLength={maxLength}
-      value={extra[key]} onChange={value => { setExtra(prev => ({ ...prev, [key]: value })); setConfirmed(false) }} />
+      validateStatus={errors[key] ? 'error' : undefined}
+      aria-describedby={errors[key] ? `qo-${key}-error` : undefined}
+      value={extra[key]} onChange={value => {
+        if (mutation.isError) mutation.reset()
+        setExtra(prev => ({ ...prev, [key]: value }))
+        setConfirmed(false)
+      }} />
+    {errors[key] && <small className="qo-field-error" id={`qo-${key}-error`}>{errors[key]}</small>}
   </label>
   const [warehouse, setWarehouse] = useState('')
   const [carrier, setCarrier] = useState('')
@@ -78,10 +87,16 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     setConfirmed(false)
     const parsed = pastedOrderAddress(text)
     if (!parsed) {
-      setAddressHint('请补充省、市后再识别，原信息已保留')
+      setAddressHint(/^[+0-9（）() -]+$/.test(text.trim())
+        ? '请粘贴一个完整的11位手机号，原信息已保留'
+        : '请补充省、市后再识别，原信息已保留')
       return
     }
     setReceiver(previous => ({ ...previous, ...parsed }))
+    if (!('province' in parsed)) {
+      setAddressHint('已填入手机号，请核对收货人和地址')
+      return
+    }
     const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址', parsed.receiver_phone === '' && '完整手机号'].filter(Boolean)
     setAddressHint(missing.length
       ? `已识别${[...new Set([parsed.province, parsed.city, parsed.district])].join('')}，请补充${missing.join('、')}`
@@ -158,6 +173,8 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         names.length > 0 && !names.includes(salesperson) && '请选择业务员',
         missingFields.length > 0 && '请填写' + missingFields.join('、'),
         phoneInvalid && '请填写完整的收货手机号',
+        errors.landline && '请核对固话',
+        errors.receiver_zip && '请核对邮编',
         paymentHint,
       ].filter(Boolean).join('，')
   const updatePay = (field: keyof typeof pay, value: string) => {
@@ -267,7 +284,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <div className="qo-address-paste">
                 <label htmlFor="quote-order-address-paste">粘贴收货信息</label>
                 <textarea id="quote-order-address-paste" rows={3} maxLength={400} value={pastedAddress}
-                  disabled={mutation.isPending} placeholder="粘贴姓名、电话和完整地址，自动填入收货信息"
+                  disabled={mutation.isPending} placeholder="粘贴完整收货信息，或单独粘贴手机号"
                   onChange={event => { setPastedAddress(event.target.value); setAddressHint('') }}
                   enterKeyHint="done"
                   onKeyDown={event => {
@@ -442,7 +459,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {!!data.shops.length &&
             <div className="qo-actions">
               <div className="qo-submit-info">
-                {mutation.error && <div role="alert" className="qo-field-error">提交未确认，{mutation.error.message}</div>}
+                {mutation.error && <div role="alert" className="qo-field-error">{orderErrorMessage(mutation.error.message)}</div>}
                 <div role="status" className="qo-submit-hint">{mutation.isPending ? '正在提交，请稍候' : submitHint}</div>
                 <small>线上单号 CRM-Q{quoteId}-V{versionId}{data.cancelled_order_id && `-R${data.cancelled_order_id}`}　下单时间按提交时生成</small>
               </div>
