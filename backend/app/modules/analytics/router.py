@@ -623,3 +623,24 @@ async def customer_margin_report(
     from app.modules.analytics.customer_margin import margin_report
     return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user,
                                   customer_id=customer_id))
+
+
+@live_router.get('/special-orders')
+async def special_orders(user: CurrentUser = Depends(require_permission('order:view')),
+                         session: AsyncSession = Depends(get_db)):
+    from .special_orders import admin, listing
+    admin(user)
+    return ok(await listing(session))
+
+
+@live_router.get('/order-reviews')
+async def order_reviews(kind: Literal['fees','exceptions'],
+                        user: CurrentUser = Depends(require_permission('order:view')),
+                        session: AsyncSession = Depends(get_db)):
+    from datetime import timedelta
+    from .order_reviews import START, daily_fees, exceptions
+    from .special_orders import admin
+    admin(user)
+    end = today_business() - timedelta(days=1)
+    data = await daily_fees(session, START, end) if kind == 'fees' else dict(rows=await exceptions(session, START, end))
+    return ok(dict(start=str(START),end=str(end),**data))

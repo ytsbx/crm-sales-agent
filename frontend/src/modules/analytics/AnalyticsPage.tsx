@@ -1,3 +1,5 @@
+import { OrderReviews } from './OrderReviews'
+import { SpecialOrders, useSpecialOrders } from './SpecialOrders'
 import { ShipmentBoardCard, TeamOverview } from './SalesBoard'
 import { PeriodFilter, usePeriod } from './PeriodFilter'
 import { detailFields, downloadContribution } from './contributionCsv'
@@ -378,6 +380,9 @@ const ANALYTICS_VIEWS = [
   { id: 'overview', label: '经营概览' },
   { id: 'sales', label: '报价与转化' },
   { id: 'customers', label: '客户与线索' },
+  { id: 'exceptions', label: '订单核查' },
+  { id: 'special', label: '特殊单待核实' },
+  { id: 'fees', label: '日发快递费' },
   { id: 'reports', label: '寄样运费' },
   { id: 'team', label: '团队概览' },
   { id: 'target', label: '目标达成' },
@@ -487,7 +492,9 @@ export default function AnalyticsPage() {
   const canViewSatisfaction = user?.roles.some((role) => surveyLinkRoles.includes(role)) ?? false
   const {start, end} = usePeriod()
   const team = useQuery({queryKey:['dashboard-team'],queryFn:getTeamSummary,enabled:can('customer:view')})
-  const views = ANALYTICS_VIEWS.filter(({ id }) => (id !== 'team' || team.data?.is_team_view) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
+  const specialAdmin = user?.roles?.includes('admin') && can('order:view')
+  const specials = useSpecialOrders(specialAdmin ? user?.id : undefined)
+  const views = ANALYTICS_VIEWS.filter(({ id }) => (!['special','fees','exceptions'].includes(id) || specialAdmin) && (id !== 'team' || team.data?.is_team_view) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
   const retiredReport = params.get('view') === 'reports' && params.has('report') && params.get('report') !== 'freight'
   const view = retiredReport ? 'overview' : views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
   const selectView = (nextView: AnalyticsView) => {
@@ -518,14 +525,16 @@ export default function AnalyticsPage() {
         {views.map(({ id, label }) => (
           <button key={id} type="button" aria-current={view === id ? 'page' : undefined}
             onClick={() => selectView(id)}>
-            {label}
+            {label}{id === 'special' && specials.data && ' (' + specials.data.filter(r => r.pending).length + ')'}
           </button>
         ))}
       </nav>
       {view === 'satisfaction' && canViewSatisfaction && user?.id != null && (
         <SurveyResultsPanel userId={user?.id ?? 0} personal={!(user?.roles ?? []).includes('admin')} />
       )}
-      {view !== 'satisfaction' && view !== 'target' && <p className="analytics-scope-note">
+      {view === 'special' && specialAdmin && <SpecialOrders query={specials} />}
+      {(view === 'fees' || view === 'exceptions') && specialAdmin && user && <OrderReviews key={view} kind={view} userId={user.id} />}
+      {view !== 'fees' && view !== 'exceptions' && view !== 'special' && view !== 'satisfaction' && view !== 'target' && <p className="analytics-scope-note">
         <span className="crm-help-label">
           统计范围：{scopeLabel}
           <HelpTip
