@@ -22,7 +22,6 @@ import EChart from '../../shared/components/charts/EChart'
 import DonutLegend from '../../shared/components/charts/DonutLegend'
 import {
   asMoney,
-  asPercent,
   compactMoney,
   donutChartOption,
   lineChartOption,
@@ -149,7 +148,7 @@ function ContributionDrill({ id, start, end, close }: {
   return <Modal visible title="客户贡献明细" width="min(1180px, 96vw)" footer={null} onCancel={close}>
     {readIssue(query) ?? (detail && <>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-        <strong>{detail.customer.name} · #{id}</strong>
+        <strong>{detail.customer.name}</strong>
         <Link to={`/customers/${id}`}>客户档案 →</Link>
         <span style={{ color: 'var(--crm-text-3)' }}>{start} 至 {end} · {detail.items.length} 张出库单</span>
         {detail.items.length > 0 && <Button size="small" style={{ marginLeft: 'auto' }}
@@ -214,7 +213,7 @@ function CustomerMargin({start, end: today}: {start: string; end: string}) {
             empty="本期暂无已关联的客户订单" columns={[
               { title: '客户', dataIndex: 'name', width: 240, fixed: 'left', render: (name: string, row) =>
                 row && <button type="button" className="crm-text-action" style={{ color: 'var(--crm-primary)' }}
-                  onClick={() => setDrill({ id: row.customer_id, start, end: today })}>{name} · #{row.customer_id}</button> },
+                  onClick={() => setDrill({ id: row.customer_id, start, end: today })}>{name}</button> },
               { title: '销售净额', dataIndex: 'net_sales', align: 'right', render: amount },
               { title: '贡献占比', dataIndex: 'share', align: 'right', render: rate },
               { title: '已核毛利', dataIndex: 'gross', align: 'right', render: amount },
@@ -350,14 +349,20 @@ function StatusCounts({ title, note, data, unit, query }: {
   )
 }
 
-function ReportRows({ rows }: { rows: { label: string; detail?: string; value: string }[] }) {
+function ReportRows({ rows }: { rows: { label: string; detail: string; value: number }[] }) {
   if (!rows.length) return <NoData />
+  const max = Math.max(0, ...rows.map(row => row.value))
   return (
     <dl className="analytics-report-rows">
       {rows.map(({ label, detail, value }) => (
         <div key={label}>
           <dt>{label}{detail && <span>{detail}</span>}</dt>
-          <dd>{value}</dd>
+          <dd>
+            <span className="quote-price-track" aria-hidden="true">
+              <span style={{ width: max && value > 0 ? (value / max * 100) + '%' : 0 }} />
+            </span>
+            {asMoney(value)}
+          </dd>
         </div>
       ))}
     </dl>
@@ -375,7 +380,7 @@ const ANALYTICS_VIEWS = [
   { id: 'customers', label: '客户与线索' },
   { id: 'reports', label: '寄样运费' },
   { id: 'team', label: '团队概览' },
-  { id: 'target', label: '销售目标' },
+  { id: 'target', label: '目标达成' },
   { id: 'satisfaction', label: '客户满意度' },
 ] as const
 type AnalyticsView = (typeof ANALYTICS_VIEWS)[number]['id']
@@ -569,15 +574,13 @@ export default function AnalyticsPage() {
                 // 让价为负 = 整体报得比建议价还高，写成「-0.20%」像算错了 —— 按符号切「让价 / 加价」。
                 query: quoteQuery,
                 label: (quote?.average_discount ?? 0) >= 0 ? '平均让价幅度' : '平均加价幅度',
-                tone: 'warning',
+                tone: 'primary',
                 value: `${Math.abs((quote?.average_discount ?? 0) * 100).toFixed(2)}%`,
                 help: '让价 =（建议价 − 实际报价）÷ 建议价，按报价明细逐行平均。它反映实际让了多少，不是折扣权限',
                 hint: `平均版本数 ${quote?.average_versions ?? 0}`,
               },
               { query: pricingQuery, label: '低价审批比例',
-                tone: 'warning',
-                // 同页下方「低价审批率」是按报价明细行算的（3/44），这张卡原来用报价版本口径
-                // （12/36），两个数打架。统一按明细行 —— help 文案本来就写的"报价明细占比"。
+                tone: 'primary',
                 value: `${((pricing?.low_price_approval_rate ?? 0) * 100).toFixed(0)}%`,
                 help: '需要走审批的报价明细占比。拟报价低于授权底价或公司保护价的行，会被标成需要审批',
                 hint: `${pricing?.approval_required_count ?? 0} 条触发低价审批 / 共 ${pricing?.item_count ?? 0} 条`,
@@ -589,24 +592,18 @@ export default function AnalyticsPage() {
                 hint: lead ? `已转客户 ${lead.converted_count} / 线索 ${lead.total} 条` : undefined,
                 help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索；企业微信来源的线索不计入（企微好友是通讯录，不是市场线索，看客户中心即可）',
               },
-              { query: customerQuery, label: '近期活跃 / 长期未跟进',
-                tone: 'success',
-                value: `${customer?.active_count ?? 0} / ${customer?.dormant_count ?? 0}`,
-                help: `以最近一次跟进或业务进展为准，两者都没有时看建档日。最近 ${customer?.active_days ?? 30} 天算活跃；其余客户超过 ${customer?.dormant_days ?? 30} 天算长期未跟进`,
-              },
             ]}
           />
         </ReportSection>
         <div className="analytics-sales-breakdown">
           <ReportSection title="各客户等级的平均报价" query={pricingQuery}>
-            <ReportRows rows={(pricing?.average_quoted_price_by_level ?? []).map((row) => ({
+            <ReportRows rows={(pricing?.average_quoted_price_by_level ?? []).map(row => ({
               label: customerLevelLabel(row.level),
               detail: `${row.item_count} 条明细`,
-              value: asMoney(row.average_price),
+              value: row.average_price,
             }))} />
-            {pricing && (
+            {pricing && pricing.item_count > 0 && (
               <dl className="analytics-price-notes">
-                <div><dt>低价审批率</dt><dd>{asPercent(pricing.low_price_approval_rate)}</dd></div>
                 <div>
                   <dt>平均{pricing.average_discount_rate >= 0 ? '让价' : '加价'}</dt>
                   <dd>{Math.abs(pricing.average_discount_rate * 100).toFixed(2)}%</dd>
@@ -617,6 +614,15 @@ export default function AnalyticsPage() {
                 </div>
               </dl>
             )}
+          </ReportSection>
+          <ReportSection title="客户跟进情况" query={customerQuery}
+            note="以最近一次跟进或业务进展为准，两者都没有时看建档日">
+            {customer ? <dl className="quote-followup">
+              <div><dt>近期活跃<small>近 {customer.active_days ?? 30} 天</small></dt>
+                <dd>{customer.active_count} <small>家</small></dd></div>
+              <div><dt>长期未跟进<small>超过 {customer.dormant_days ?? 30} 天</small></dt>
+                <dd>{customer.dormant_count} <small>家</small></dd></div>
+            </dl> : <NoData />}
           </ReportSection>
         </div>
       </div>}
@@ -664,7 +670,7 @@ export default function AnalyticsPage() {
 
       {view === 'reports' && <FreightReport />}
       {view === 'team' && <TeamOverview />}
-      {view === 'target' && <SalesPlanningPage initialMonth={start.slice(0, 7)} />}
+      {view === 'target' && <SalesPlanningPage readOnly={can('task:view')} initialMonth={start.slice(0, 7)} />}
     </div>
   )
 }

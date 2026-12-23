@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Modal, Toast } from '@douyinfe/semi-ui'
 import { formatBeijingDate } from '../../shared/beijing-time'
@@ -27,21 +27,51 @@ function endOfWeek(week: string) {
 const cny = (value: string | null) => value === null ? '未设置' : formatMoney(value, 'CNY')
 const failure = (error: unknown) => Toast.error(error instanceof Error ? error.message : '操作失败，请重试')
 
-export default function SalesPlanningPage({initialMonth}: {initialMonth?: string}) {
+export function PersonalGoal() {
+  const id = useAuthStore(state => state.user?.id)
+  const month = currentDay().slice(0, 7)
+  const goals = useQuery({ queryKey: ['sales-planning', month], queryFn: () => loadGoals(month), enabled: !!id })
+  const row = goals.data?.rows.find(item => item.user_id === id)
+  if (!id || !row) return null
+  const rate = row.complete && !row.attribution_pending ? row.achievement : null
+  return <Link className="sales-personal-goal" to={'/tasks?view=goals&month=' + month}>
+    <span>我的月度目标<small>{Number(month.slice(5))} 月</small><strong>{cny(row.target_amount)}</strong></span>
+    <span>已计业绩<strong>{cny(row.known_amount)}</strong></span>
+    <span>目标差额<strong>{row.target_amount == null ? '—' : rate == null || row.remaining_amount == null ? '待核实' : cny(row.remaining_amount)}</strong></span>
+    <span className="sales-goal-rate">达成率<b>{row.target_amount == null ? '—' : rate == null ? '待核实' : (rate * 100).toFixed(1) + '%'}</b>
+      <span aria-hidden="true"><i style={{width: Math.min(100, Math.max(0, (rate ?? 0) * 100)) + '%'}} /></span>
+    </span>
+    <span>查看目标 →</span>
+  </Link>
+}
+
+export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabChange, readOnly = false}: {
+  initialMonth?: string
+  tab?: 'goals' | 'weeks'
+  onTabChange?: (tab: 'weeks') => void
+  readOnly?: boolean
+}) {
   const { can } = usePermissions()
   const me = useAuthStore(state => state.user)
   const queryClient = useQueryClient()
   const [period, setPeriod] = useState(initialMonth ?? currentDay().slice(0, 7))
-  const [week, setWeek] = useState(weekOf(currentDay()))
-  const [tab, setTab] = useState<'goals' | 'weeks'>('goals')
+  const [params, setParams] = useSearchParams()
+  const selectedDay = params.get('week') ?? ''
+  const week = weekOf(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(selectedDay) &&
+    Number.isFinite(Date.parse(selectedDay)) ? selectedDay : currentDay())
+  const setWeek = (day: string) => {
+    const next = new URLSearchParams(params)
+    next.set('week', day)
+    setParams(next, { replace: true })
+  }
   const [owner, setOwner] = useState(String(me?.id ?? ''))
   const [goal, setGoal] = useState<{ scope: string; amount: string; row?: GoalRow } | null>(null)
   const [editor, setEditor] = useState<{ plan: WeekPlan; items: PlanItem[] } | null>(null)
   const [details, setDetails] = useState<GoalRow | null>(null)
   const [review, setReview] = useState<{ plan: WeekPlan; action: 'issue' | 'return'; note: string } | null>(null)
   const goals = useQuery({ queryKey: ['sales-planning', period], queryFn: () => loadGoals(period), enabled: /^\d{4}-\d{2}$/.test(period) })
-  const plans = useQuery({ queryKey: ['sales-plans', week], queryFn: () => loadPlans(week), enabled: can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
-  const manager = goals.data?.can_manage ?? false
+  const plans = useQuery({ queryKey: ['sales-plans', week], queryFn: () => loadPlans(week), enabled: tab === 'weeks' && can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
+  const manager = !readOnly && !!goals.data?.can_manage
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['sales-planning'] }),
@@ -62,7 +92,7 @@ export default function SalesPlanningPage({initialMonth}: {initialMonth?: string
   })
   const generate = useMutation({
     mutationFn: (plan?: WeekPlan) => generatePlan({ owner_id: plan?.owner_id ?? Number(owner), week_start: week, expected_version: plan?.version }),
-    onSuccess: async result => { await refresh(); setEditor({ plan: result, items: result.items }); setTab('weeks') }, onError: failure,
+    onSuccess: async result => { await refresh(); setEditor({ plan: result, items: result.items }); onTabChange?.('weeks') }, onError: failure,
   })
   const save = useMutation({ mutationFn: async () => {
     if (!editor) throw new Error('请先打开计划')
@@ -77,17 +107,11 @@ export default function SalesPlanningPage({initialMonth}: {initialMonth?: string
       : row ? 'company' : `person:${goals.data?.people[0]?.id ?? me?.id}` })
   const detailRows = goals.data?.details.filter(item => details?.user_id == null || item.sales_owner_id === details.user_id) ?? []
   return <div className="sales-planning">
-    <div className="sales-plan-heading sales-plan-nav">
-      <div role="group" aria-label="目标与计划">
-        <button type="button" aria-pressed={tab === 'goals'} onClick={() => setTab('goals')}>月度目标</button>
-        {can('task:view') && <button type="button" aria-pressed={tab === 'weeks'} onClick={() => setTab('weeks')}>周计划</button>}
-      </div>
-      {can('task:view') && <Link to="/tasks">销售任务 →</Link>}
-    </div>
     {tab === 'goals' && <div className="sales-plan-toolbar">
       <input aria-label="目标月份" type="month" value={period} onChange={event => setPeriod(event.target.value)} />
       {goals.data && <span className="sales-plan-help">统计说明<HelpTip forLabel="目标统计说明"
         text={[goals.data.note, goals.data.customer_metrics_note].filter(Boolean).join(' ').replace(/。$/, '')} /></span>}
+      {readOnly && <Link className="sales-goals-entry" to={'/tasks?view=goals&month=' + period}>前往月度目标 →</Link>}
       {manager && <Button theme="solid" type="primary" onClick={() => openGoal()}>设置月度目标</Button>}
     </div>}
     {goals.isError && <Banner type="danger" description="目标读取失败" closeIcon={null}><Button onClick={() => void goals.refetch()}>重试</Button></Banner>}
@@ -116,8 +140,8 @@ export default function SalesPlanningPage({initialMonth}: {initialMonth?: string
                 <td><div className="sales-goal-actions">
                   {manager && <button type="button" onClick={() => openGoal(row)}>{row.target_amount === null ? '设置目标' : '修改目标'}</button>}
                   {!row.department_id && <button type="button" onClick={() => setDetails(row)}>查看明细</button>}
-                  {row.user_id && row.target_amount !== null && can('task:manage') &&
-                    <button type="button" onClick={() => { setOwner(String(row.user_id)); setTab('weeks') }}>安排周计划</button>}
+                  {onTabChange && row.user_id && row.target_amount !== null && can('task:manage') &&
+                    <button type="button" onClick={() => { setOwner(String(row.user_id)); onTabChange?.('weeks') }}>安排周计划</button>}
                 </div></td>
               </tr>
             })}</tbody>

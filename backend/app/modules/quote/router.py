@@ -187,6 +187,7 @@ async def list_quotes(
     keyword: str | None = None,
     status: str | None = None,
     scope: Literal["active", "history"] | None = None,
+    quote_type: Literal["ordinary", "distribution"] | None = None,
     opportunity_id: int | None = None,
     customer_id: int | None = None,
     owner_id: int | None = None,
@@ -214,6 +215,13 @@ async def list_quotes(
         stmt = stmt.where(~archived)
     elif scope == "history":
         stmt = stmt.where(archived)
+    if quote_type is not None:
+        distribution = select(QuoteVersion.id).where(
+            QuoteVersion.id == Quote.current_version_id,
+            QuoteVersion.quote_id == Quote.id,
+            QuoteVersion.distribution_pricing.is_(True),
+        ).exists()
+        stmt = stmt.where(distribution if quote_type == "distribution" else ~distribution)
     if opportunity_id:
         stmt = stmt.where(Quote.opportunity_id == opportunity_id)
     if customer_id:

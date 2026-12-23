@@ -20,7 +20,7 @@ from app.modules.notification.model import Notification
 from app.modules.order.jst_order_store import JstOrder
 from app.modules.quote.model import Quote
 from app.modules.settings.model import SystemSetting
-from app.modules.shipment.model import JstShipment
+from app.modules.shipment.model import JstShipment, JstShipmentItem
 from app.modules.task.model import Task
 from app.modules.user.model import Department, Permission, Role, User, role_permissions, user_roles
 from conftest import SyncSessionAsAsync, make_engine
@@ -35,7 +35,7 @@ def bench(monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings, "agent_commentary_enabled", False)
     engine = make_engine()
-    for model in (Department, User, Role, Permission, Customer, CustomerFollower, JstShipment,
+    for model in (Department, User, Role, Permission, Customer, CustomerFollower, JstShipment, JstShipmentItem,
                   JstOrder, ExternalRecord, Quote, Task, SalesWeekPlan, AuditLog, SystemSetting, Notification):
         model.__table__.create(engine, checkfirst=True)
     for table in (user_roles, role_permissions):
