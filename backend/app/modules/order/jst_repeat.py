@@ -96,16 +96,18 @@ async def order_indicators(session, user, owners, ids=None):
     grouped = (select(key.label('oid'), func.min(Batch.customer_id).label('cid'),
                       func.min(Batch.io_date).label('shipped'))
                .outerjoin_from(Batch, JstOrder, JstOrder.order_id == Batch.o_id)
+               # Check the customer before grouping. A deleted/missing customer must
+               # invalidate the entire root, not silently drop just one shipment.
+               .outerjoin(Customer, (Customer.id == Batch.customer_id) & Customer.deleted_at.is_(None))
                .where(*confirmed_outbound_filters(), key.is_not(None))
                .group_by(key)
-               .having(func.count(Batch.customer_id) == func.count(Batch.id),
+               .having(func.count(Customer.id) == func.count(Batch.id),
                        func.min(Batch.customer_id) == func.max(Batch.customer_id)))
     if owners is not None:
         grouped = grouped.having(key.in_(assigned_orders_stmt(owners)),
                                  func.min(Batch.o_id) == key, func.max(Batch.o_id) == key)
     roots = grouped.subquery()
-    visible = (select(JstOrder, roots.c.cid).join(roots, roots.c.oid == JstOrder.order_id)
-               .join(Customer, Customer.id == roots.c.cid).where(Customer.deleted_at.is_(None)))
+    visible = select(JstOrder, roots.c.cid).join(roots, roots.c.oid == JstOrder.order_id)
     targets = (visible.where(JstOrder.order_id.in_(ids)) if ids is not None else
                visible.order_by(roots.c.shipped.desc(), JstOrder.order_id.desc()).limit(100))
     rows = [(o, cid) for o, cid in (await session.execute(targets)).all()

@@ -458,3 +458,36 @@ async def test_replacement_shipments_do_not_raise_goals(bench):
     view = await goals.overview(session, users[1], "2026-12")
     assert view["supply"]["shipment_count"] == 0
     assert [item["amount"] for item in view["details"]] == ["118.00"]
+
+
+@pytest.mark.anyio
+async def test_goal_snapshot_miss_reprices_only_related_batches(bench, monkeypatch):
+    from app.modules.analytics import performance_snapshot as snap
+    from app.modules.shipment import service as shipments
+
+    db, session, users = bench
+    shipment(db, 101, oid=500)
+    shipment(db, 102, oid=600)
+    shipment(db, 103, owner=4)
+    db.commit()
+    cached = await snap.build(session, NOW)
+    shipment(db, 104, oid=500)
+    shipment(db, 105, created="2026/12/10")
+    shipment(db, 106, created="2026-11-31 11:00:00")
+    db.commit()
+    baseline = await goals.overview(session, users[2], "2026-12")
+    monkeypatch.setattr(snap, "_current", cached)
+    calculate = shipments._board_amounts
+    seen = []
+
+    async def observe(session, rows):
+        seen.extend(row.io_id for row in rows)
+        return await calculate(session, rows)
+
+    monkeypatch.setattr(shipments, "_board_amounts", observe)
+    result = await goals.overview(session, users[2], "2026-12")
+    assert sorted(seen) == [101, 104, 105]
+    assert result["rows"] == baseline["rows"]
+    assert sorted(result["details"], key=lambda d: d["io_id"]) == sorted(
+        baseline["details"], key=lambda d: d["io_id"])
+    assert result["rows"][0]["missing_date_count"] == 1

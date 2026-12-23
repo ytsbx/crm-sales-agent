@@ -2,7 +2,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.modules.analytics.performance_snapshot import amounts as snapshot_amounts
+from app.modules.analytics import performance_snapshot
+from app.modules.order.jst_order_store import JstOrder, shipment_order_key
 from sqlalchemy import or_, select
 
 from app.core.audit import write_audit
@@ -56,6 +57,31 @@ def _merge(buckets):
     return result
 
 
+async def _goal_amounts(session, selected, scope):
+    """Read current ownership and dates every time. Reprice a whole root on any miss."""
+    from app.modules.shipment.service import _board_amounts
+
+    snapshot = performance_snapshot.latest_snapshot()
+
+    def group(row):
+        return ("order", row.root) if row.root else ("shipment", row.id)
+
+    live = {group(row) for row in selected if snapshot is None or
+            snapshot.identity.get(row.id) != (row.o_id, row.q_created, row.q_currency)}
+    cached = [row for row in selected if group(row) not in live]
+    result = performance_snapshot.project_amounts(snapshot, cached) if cached else ({}, {}, {})
+    ids = [row.id for row in selected if group(row) in live]
+    if ids:
+        # Do not wait for the six-month background rebuild on a cold start.
+        rows = []
+        for start in range(0, len(ids), 10000):
+            stmt = select(JstShipment).where(JstShipment.id.in_(ids[start:start + 10000]), *_board_filters(scope))
+            rows.extend((await session.scalars(stmt)).all())
+        for target, values in zip(result, await _board_amounts(session, rows)):
+            target.update(values)
+    return result
+
+
 async def overview(session, user, period):
     period = normalize_period(period)
     scope = await owner_scope(session, user)
@@ -80,40 +106,55 @@ async def overview(session, user, period):
         elif scope is None and manager(user):
             visible_targets.append(target)
 
-    stmt = select(JstShipment).where(*_board_filters(None))
-    if scope is not None:
-        stmt = stmt.where(JstShipment.sales_owner_id.in_(scope))
-    shipments = list((await session.scalars(stmt)).all())
-    # 缺少业务员的单据可能属于任何个人。只返回全局待核状态，不泄露他人明细。
-    unresolved = list((await session.scalars(select(JstShipment.raw).where(
-        *_board_filters(None), JstShipment.sales_owner_id.is_(None),
-        or_(JstShipment.order_type.is_(None), ~JstShipment.order_type.contains(SUPPLY_KEYWORD))))).all())
-    attribution_pending = any(_dt((raw or {}).get("created")) is None
-        or to_business(_dt(raw["created"])).strftime("%Y-%m") == period for raw in unresolved)
-    # 日期缺失不能用 io_date 顶替；先保留缺口，不擅自划入某月。
-    selected = []
-    missing_dates = []
-    for shipment in shipments:
-        created = _dt((shipment.raw or {}).get("created"))
+    # Never fetch historical shipment JSON just to inspect dates. Unassigned
+    # shipments can affect the global pending flag but stay out of scoped results.
+    visible = JstShipment.sales_owner_id.in_(scope) if scope is not None else None
+    stmt = select(JstShipment.id, JstShipment.io_id, JstShipment.o_id, JstShipment.order_type,
+                  JstShipment.sales_owner_id, JstShipment.status, JstShipment.q_created,
+                  JstShipment.q_currency, shipment_order_key().label("root")).outerjoin(
+        JstOrder, JstOrder.order_id == JstShipment.o_id).where(*_board_filters(None))
+    if visible is not None:
+        stmt = stmt.where(or_(visible, JstShipment.sales_owner_id.is_(None)))
+    attribution_pending = False
+    selected, missing_dates, dates = [], [], {}
+    for shipment in await session.execute(stmt):
+        # The ERP stores canonical timestamps in local time. Retain the original
+        # parser for all alternate formats and invalid dates (counted as gaps).
+        stamp = shipment.q_created
+        if isinstance(stamp, str) and len(stamp) == 19 and stamp[10] == " " and stamp[:7] != period:
+            try:
+                parsed = datetime.fromisoformat(stamp)
+                if parsed.tzinfo is None and parsed.isoformat(" ") == stamp:
+                    continue
+            except ValueError:
+                pass
+        created = _dt(stamp)
+        if created is not None and to_business(created).strftime("%Y-%m") != period:
+            continue
+        if shipment.sales_owner_id is None:
+            if SUPPLY_KEYWORD not in (shipment.order_type or ""):
+                attribution_pending = True
+            if scope is not None:
+                continue
         if created is None:
             missing_dates.append(shipment)
-        elif to_business(created).strftime("%Y-%m") == period:
+        else:
             selected.append(shipment)
-    counted, first, deductions = await snapshot_amounts(session, selected)
+            dates[shipment.id] = created
+    counted, first, deductions = await _goal_amounts(session, selected, scope)
     offline = {}
     supply = _bucket()
     for shipment in selected + missing_dates:
         is_supply = SUPPLY_KEYWORD in (shipment.order_type or "")
         bucket = supply if is_supply else offline.setdefault(shipment.sales_owner_id, _bucket())
-        created = _dt((shipment.raw or {}).get("created"))
+        created = dates.get(shipment.id)
         if created is None:
             bucket["missing_date_count"] += 1
             continue
         bucket["shipment_count"] += 1
         if shipment.sales_owner_id is None:
             bucket["unassigned_count"] += 1
-        raw = shipment.raw or {}
-        currency_ok = str(raw.get("currency") or "").upper().strip() in ("", "CNY", "RMB")
+        currency_ok = str(shipment.q_currency or "").upper().strip() in ("", "CNY", "RMB")
         amount = counted.get(shipment.id) if currency_ok else None
         later_batch = first.get(shipment.o_id, shipment.id) != shipment.id
         if not currency_ok:

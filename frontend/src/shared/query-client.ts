@@ -14,6 +14,11 @@ for (const key of [
   queryClient.setQueryDefaults([key], { staleTime: 60_000 })
 }
 
+// 短时间切换页签复用同一账号和筛选条件的结果，写入仍主动失效。
+for (const key of ['sales-planning', 'sales-plans', 'purchase-signals', 'sku-overview']) {
+  queryClient.setQueryDefaults([key], { staleTime: 15_000 })
+}
+
 for (const key of [
   'jst-orders', 'jst-distributors', 'dashboard-trend', 'an-quotes',
   'an-customers', 'an-leads', 'an-pricing', 'analysis-board',

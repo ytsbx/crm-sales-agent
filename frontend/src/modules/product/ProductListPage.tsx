@@ -123,6 +123,7 @@ export default function ProductListPage() {
 
   const query = useQuery({
     queryKey: ['products', { available_only: true, keyword, categoryFilter, styleFilter, page, pageSize }],
+    enabled: activeTab === 'products',
     queryFn: () => listProducts({
       available_only: true,
       keyword,

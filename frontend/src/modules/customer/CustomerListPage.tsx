@@ -235,12 +235,12 @@ export default function CustomerListPage() {
   // 非企微的历史导入、联系时间未知的客户只在列表顶部汇总，不再逐行重复「待补核」；
   // 企业微信导入是同步联系人，没有历史联系时间可补；这批客户占绝大多数，
   // 逐行重复「企业微信」来源没有信息量，行内不再显示，其他来源仍保留。
-  // 单独取 total：page_size=1 不会把几千条客户拉回前端；数量跟随当前数据范围。
+  // 只统计当前可见数量，跳过客户明细、联系人和订单统计。
   const unknownContactQuery = useQuery({
     queryKey: ['customers', 'unknown-contact', { scope, isDistributor, userId: currentUser?.id }],
     queryFn: () =>
       listCustomers({
-        activity: 'unknown_contact', is_distributor: isDistributor,
+        count_only: true, activity: 'unknown_contact', is_distributor: isDistributor,
         page: 1,
         page_size: 1,
         mine: scope === 'mine' ? true : undefined,

@@ -147,6 +147,11 @@ async def wait_for_first_build():
         await _ready.wait()
 
 
+def latest_snapshot():
+    """Nonblocking access for readers able to price their own missing orders."""
+    return _current
+
+
 def current(start, end):
     data = _current
     if data and data.start <= start and end <= data.end:
