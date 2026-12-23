@@ -126,7 +126,7 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
           <div className="form-card-grid">
             <div className={followupType === '其他' ? undefined : 'full'}>
               <div className="form-field-label">跟进方式</div>
-              <Select value={followupType} onChange={v => setFollowupType(String(v))}
+              <Select value={followupType} onSelect={v => setFollowupType(String(v))}
                 optionList={TYPES} style={{ width: '100%' }} />
             </div>
             {followupType === '其他' && (
@@ -159,7 +159,7 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
               <div className="form-field-label">后续安排</div>
               <Select
                 value={exemptionReason ?? 'plan'}
-                onChange={(value) => setExemptionReason(value === 'plan' ? null : String(value))}
+                onSelect={(value) => setExemptionReason(value === 'plan' ? null : String(value))}
                 optionList={[
                   { value: 'plan', label: '安排下一次跟进' },
                   { value: 'customer_declined', label: '只记跟进：客户明确拒绝' },

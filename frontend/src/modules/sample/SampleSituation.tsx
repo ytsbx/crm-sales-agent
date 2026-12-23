@@ -9,7 +9,7 @@ export function SampleSituation({value = '', onChange, disabled}: {
   return <div style={{display: 'grid', gap: 8, minWidth: 170}}>
     <Select style={{width: '100%'}} placeholder="样品情况" disabled={disabled}
       optionList={options} value={other ? '其他' : value || undefined}
-      onChange={v => onChange(v === '其他' && other ? value : String(v ?? ''))} />
+      onSelect={v => onChange(v === '其他' && other ? value : String(v ?? ''))} />
     {other && <Input aria-label="具体样品情况" disabled={disabled} maxLength={29}
       placeholder="请填写具体样品情况" value={value.slice(3)}
       onChange={v => onChange(v.trim() ? '其他：' + v.trimStart() : '其他')} />}

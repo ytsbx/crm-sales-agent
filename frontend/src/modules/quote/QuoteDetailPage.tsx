@@ -2706,7 +2706,7 @@ export default function QuoteDetailPage() {
               <div className="form-row-control">
                 <Select
                   value={chargeForm.charge_type}
-                  onChange={(value) => {if(value==='tax'){setChargeVisible(false);setInvoiceVisible(true)}else setChargeForm({ ...chargeForm, charge_type: value as string })}}
+                  onSelect={(value) => {if(value==='tax'){setChargeVisible(false);setInvoiceVisible(true)}else setChargeForm({ ...chargeForm, charge_type: value as string })}}
                   optionList={editable ? CHARGE_TYPES.filter(item => item.value !== 'logistics') : CHARGE_TYPES.filter((item) => item.value === 'logistics')}
                   disabled={!editable}
                   style={{ width: '100%' }}
@@ -2972,7 +2972,7 @@ export default function QuoteDetailPage() {
             <div className="send-field-label">通过什么发给客户的</div>
             <Select
               value={channelOption.selectValue}
-              onChange={channelOption.onSelect}
+              onSelect={channelOption.onSelect}
               optionList={orderedChannels(currentUser?.id).map((value) => ({ value, label: value }))}
               style={{ width: '100%' }}
             />

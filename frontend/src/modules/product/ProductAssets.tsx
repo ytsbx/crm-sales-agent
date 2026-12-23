@@ -122,7 +122,7 @@ function UploadVideo({limit,close,done,productId,kinds}:{kinds:{value:string;lab
       <b>视频类型</b>
       <div className="pa-type">
         {custom===undefined ? <>
-          <Select filter value={kind} optionList={kinds} onChange={v=>{setKind(String(v)); if(v==='其他') editCustom('')}}/>
+          <Select filter value={kind} optionList={kinds} onSelect={v=>{setKind(String(v)); if(v==='其他') editCustom('')}}/>
           <Button theme="borderless" onClick={()=>editCustom('')}>＋ 自定义</Button>
         </> : <>
           <Input autoFocus maxLength={40} placeholder="输入新类型，如开箱演示" value={custom} onChange={editCustom}/>
