@@ -184,6 +184,32 @@ export default function AgentInsight({
   if (!envelope) {
     return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>{empty}</div>
   }
+  if (Array.isArray(envelope.customer_actions) && Array.isArray(envelope.insights)) {
+    const steps = envelope.customer_actions as { action: string; reason: string }[]
+    const followup = Array.isArray(envelope.suggestions)
+    const facts = (
+      <div style={{ display: 'grid', gap: 5, fontSize: 13, lineHeight: 1.6 }}>
+        {envelope.insights.map((line, i) => <div key={i}>{String(line)}</div>)}
+      </div>
+    )
+    const actions = (
+      <div style={{ padding: '12px 16px', background: 'var(--semi-color-fill-0)', borderRadius: 8 }}>
+        <strong>{followup ? '跟进建议' : '建议下一步'}</strong>
+        {steps.slice(0, followup ? steps.length : 1).map(({ action, reason }, i) => (
+          <div key={action} style={{ marginTop: 8, overflowWrap: 'anywhere' }}>
+            {followup && steps.length > 1 ? (i + 1) + '. ' : ''}{action}
+            {followup && <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>{reason}</div>}
+          </div>
+        ))}
+      </div>
+    )
+    return (
+      <div style={{ display: 'grid', gap: 12, overflowWrap: 'anywhere' }}>
+        {followup ? actions : facts}
+        {followup ? facts : actions}
+      </div>
+    )
+  }
   const summary =
     envelope.summary && typeof envelope.summary === 'object'
       ? (envelope.summary as Record<string, unknown>)

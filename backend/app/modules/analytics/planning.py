@@ -201,7 +201,8 @@ async def _candidates(session, owner, week):
             "task_id": task.id})
     if "admin" in owner.roles or owner.has("quote:view"):
         quotes = list((await session.scalars(select(Quote).where(Quote.owner_id == owner.id,
-            Quote.customer_id.in_(customer_ids), Quote.status == "sent", Quote.deleted_at.is_(None))
+            Quote.customer_id.in_(customer_ids), Quote.status == "sent", Quote.deleted_at.is_(None),
+            Quote.archived.is_not(True), (Quote.valid_until.is_(None) | (Quote.valid_until >= first_day)))
             .order_by(Quote.updated_at, Quote.id).limit(20))).all())
         for quote in quotes:
             if quote.customer_id in covered:
@@ -218,7 +219,7 @@ async def _candidates(session, owner, week):
         day = days[len(candidates) % len(days)]
         candidates.append({"candidate": f"customer:{customer.id}", "title": f"跟进客户：{customer.name}"[:200],
             "customer_id": customer.id, "quote_id": None, "action": "followup", "priority": "normal",
-            "due_date": day.isoformat(), "reason": "本人跟进客户，近期缺少联系记录；确认当前采购需求"})
+            "due_date": day.isoformat(), "reason": "近期缺少跟进记录，请先核实沟通进展，再确认采购需求"})
         if len(candidates) >= 20:
             break
     return candidates[:50]

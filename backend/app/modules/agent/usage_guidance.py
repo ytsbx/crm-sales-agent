@@ -44,16 +44,16 @@ def _can_setup_targets(user: CurrentUser) -> bool:
 
 
 def _sales_targets(user: CurrentUser, *, setup: bool) -> str:
-    path = "[数据分析 → 销售目标](/analytics?view=target)"
-    if not _can(user, "customer:view"):
-        return "CRM 的销售目标在「数据分析 → 销售目标」。当前账号缺少「查看客户」权限，无法查看目标数据。"
+    path = "[销售任务 → 月度目标](/tasks?view=goals)"
+    if not _can(user, "customer:view", "task:view"):
+        return "月度目标在「销售任务」，需要同时具备查看客户和查看任务的权限。"
     if setup and _can_setup_targets(user):
         return (f"打开{path} →「设置月度目标」，选择月份和考核对象（全公司、部门或个人），"
                 "填写聚水潭线下业务金额目标，再点「保存目标」。本月个人目标会备好周计划草稿，主管确认后才派发。")
     if not setup:
         return (
             f"打开{path}，按月查看聚水潭线下业务目标和实际完成情况。按出库单建单日归期，待出库计入、作废取消剔除，供销单列，已确认退货及仅退款扣回原销售月。"
-            "点「查看计入明细」核对数据，缺日期、金额或归属时先看待补齐提示。"
+            "点「查看明细」核对数据，缺日期、金额或归属时先看待补齐提示。"
             + ("要设置考核值，点「设置月度目标」。" if _can_setup_targets(user) else
                "设置目标由管理员或有任务管理权限的销售主管操作。")
         )
@@ -68,10 +68,21 @@ def _sales_target_purpose(user: CurrentUser) -> str:
     )
 
 
+def _weekly_plan(user: CurrentUser) -> str:
+    if not _can(user, "customer:view", "task:view"):
+        return "周计划在「销售任务」，需要同时具备查看客户和查看任务的权限。"
+    path = "[销售任务 → 周计划](/tasks?view=weeks)"
+    if not _can(user, "task:manage"):
+        return f"打开{path}查看。周目标可以单独填写，制定计划需要任务管理权限。"
+    return (f"打开{path}，选择周和员工，点「制定周计划」。周目标可单独填写，无需先设月度目标。"
+            "添加任务后点「提交主管确认」，主管确认后才派发到任务列表。已设置个人月目标时，每周一自动生成草稿。")
+
+
 def _sales_target_tasks(user: CurrentUser) -> str:
     return (
         f"{_sales_targets(user, setup=False)}\n\n"
-        "月度目标用于看考核完成情况；进入「周计划与每日待办」生成具体行动草稿，主管确认后才派发到销售任务。重复派发复用原任务，完成任务不等于增加业绩。也可手工补充行动。\n\n"
+        "月度目标用于看考核完成情况；周目标可单独填写。完成任务不会直接增加业绩。\n\n"
+        + _weekly_plan(user) + "\n\n"
         + _module_guide(
             user, "销售任务",
             "点「新建任务」，填写具体行动和截止时间，再点「创建」。例如「周五前跟进待回款订单」。",
@@ -90,6 +101,10 @@ def _module_guide(user: CurrentUser, name: str, action: str = "", required: tupl
         if name == "系统设置":
             return "个人账号资料和密码在[我的](/settings?tab=profile)；管理配置需要系统设置管理权限。"
         return f"CRM 有「{name}」。当前账号缺少该模块的查看权限，请联系管理员。"
+    if name == "企业微信" and "预览生成线索" in action:
+        from app.core.config import settings
+        if settings.scheduler_enabled:
+            return "打开[企业微信](/wecom)核对待处理原因。符合条件的好友会自动生成线索，无需人工确认。"
     if any(not _module_access(user, (rule,) if isinstance(rule, str) else rule) for rule in required):
         return f"可打开[{name}]({path})查看；当前账号缺少执行该操作的权限。"
     return f"打开[{name}]({path})。{action or description}"
@@ -219,7 +234,7 @@ def followup_usage_reply(text: str, user: CurrentUser, previous_questions: list[
         is_task = False
     elif "新建任务" in question:
         is_task = True
-    if kind == "missing_entry" and not is_task and _can(user, "customer:view") and _can_setup_targets(user):
+    if kind == "missing_entry" and not is_task and _can(user, "customer:view", "task:view") and _can_setup_targets(user):
         return (
             f"{_sales_targets(user, setup=True)}\n\n"
             "当前账号具备设置权限。如果打开这个页签后仍没有该按钮，请发页面截图，我再帮你核对。"
@@ -254,7 +269,7 @@ def quick_usage_reply(text: str, user: CurrentUser) -> str | None:
         return _overview(user)
     if usage_followup_kind(text) == "missing_entry":
         if "设置月度目标" in text:
-            if not _can(user, "customer:view") or not _can_setup_targets(user):
+            if not _can(user, "customer:view", "task:view") or not _can_setup_targets(user):
                 return _sales_targets(user, setup=True)
             return (
                 f"{_sales_targets(user, setup=True)}\n\n"
@@ -265,6 +280,9 @@ def quick_usage_reply(text: str, user: CurrentUser) -> str | None:
                 user, "销售任务", "「新建任务」在销售任务列表的操作区。如果仍找不到，请发页面截图。",
                 ("task:manage",),
             )
+    if re.search(r"周计划|周目标", text) and re.search(r"怎么|如何|在哪|需要|必须|一定|能不能|可以|先设", text):
+        if not re.search(r"多少|完成了|有几|谁的|查一下|帮我", text):
+            return _weekly_plan(user)
     if re.search(r"销售目标|月度目标", text):
         asks_for_steps = re.search(r"怎么|如何|咋|在哪|哪里|入口|从哪|哪个菜单", text)
         asks_for_value = re.search(r"多少|完成了|金额是|有几", text)

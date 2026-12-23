@@ -796,6 +796,14 @@ async def _with_commentary(topic: str, payload: dict) -> dict:
     `topic` 决定给模型的关注点（同一份数据，客户摘要和商机分析讲法不同）。
     """
     commentary, note = await build_commentary(topic, payload)
+    if topic == "customer-summary" or (
+        topic == "followup-suggestion" and payload.get("target", {}).get("type") == "customer"
+    ):
+        steps = payload.get("next_steps") or payload.get("suggestions")
+        if steps:
+            preferred = next((s for s in steps if s["action"] == commentary), steps[0])
+            payload = {**payload, "customer_actions": [preferred] + [s for s in steps if s != preferred]}
+            commentary = preferred["action"]
     return {**payload, "commentary": commentary, "commentary_note": note}
 
 
@@ -832,7 +840,7 @@ async def product_recommendation(
     user: CurrentUser = Depends(require_permission("agent:use")),
     session: AsyncSession = Depends(get_db),
 ):
-    """产品推荐（03-API §37）：复用商机模块的推荐实现。"""
+    """产品推荐（03-API §37）：仅按可见聚水潭订单推荐在售商品。"""
     _ensure_analysis_permissions(user, 'product:view')
     if payload.opportunity_id is not None:
         _ensure_analysis_permissions(user, 'opportunity:view')

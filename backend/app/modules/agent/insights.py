@@ -91,13 +91,6 @@ def _is_overdue(due_at, today) -> bool:
     return to_business(due_at).date() < today
 
 
-async def _visible_open_opportunities(
-    session: AsyncSession, user, *, customer_id: int
-) -> int | None:
-    """商机流程已停用，不再据此生成客户行动建议。"""
-    return 0
-
-
 async def _visible_open_tasks(
     session: AsyncSession,
     user,
@@ -304,215 +297,147 @@ async def receivable_risk(session: AsyncSession, user, *, order_id: int | None =
 # ---------------------------------------------------------------------------
 
 async def customer_summary(session: AsyncSession, user, *, customer_id: int) -> dict:
-    """客户摘要：基本盘 + 最近动态 + 待办，一次性给全。
-
-    与 `/customers/{id}/overview` 的区别：那个给前端拼页面（数量 + 最近几条），
-    这个给**人和模型读的摘要**（带判断性结论，比如"多久没联系了"）。
-    """
+    """同一组可核实事实供客户总结和跟进建议使用。"""
+    from app.modules.agent.customer_facts import customer_activity
     from app.modules.customer import service as customer_service
+    from app.modules.customer.levels import level_label
 
     customer = await customer_service.get_visible_customer(session, user, customer_id)
-    overview = await customer_service.customer_overview(session, user, customer_id)
-    from app.modules.customer.followers import followers_map
-
-    fmap = await followers_map(session, [customer.id])
+    channels = await customer_service.channel_flags(session, customer_id)
+    channel = "普通"
+    if channels["distribution"]:
+        channel = "普通及分销" if channels["ordinary"] else "分销"
+    level = level_label(customer.level)
+    data = await customer_activity(session, user, customer_id)
+    counts = data["counts"]
     today = today_business()
+    tasks = await _visible_open_tasks(session, user, customer_id=customer_id)
+    if tasks is None:
+        data["restricted"].append("tasks")
+    overdue = [t for t in tasks or [] if _is_overdue(t.due_at, today)]
+    counts["open_tasks"] = len(tasks) if tasks is not None else None
+    latest = next(iter(data["recent_followups"]), None)
+    last_at = latest["created_at"] if latest else None
+    days = (today - to_business(last_at).date()).days if last_at else None
+    facts = [f"{channel}客户 · {level}"]
+    if counts["orders"] is not None:
+        facts.append(f"聚水潭已关联 {counts['orders']} 笔有效订单" if counts["orders"] else "暂未关联聚水潭有效订单")
+    if data["recent_orders"]:
+        order = data["recent_orders"][0]
+        names = "、".join(order["products"])
+        facts.append(f"最近可查订单 {order['ordered_on']}" + (f" · 商品包括{names}" if names else ""))
+    quotes = data["recent_quotes"]
+    if quotes:
+        q = quotes[0]
+        status = q["status"] + ("（已归档）" if q["archived"] else "")
+        if q["status"] == "已发送" and q["valid_until"] and q["valid_until"] < today:
+            status += "，已过有效期"
+        facts.append(f"可见报价 {counts['quotes']} 份，最近一份{status}")
+    elif counts["quotes"] == 0:
+        facts.append("当前可见范围内暂无报价")
+    if latest:
+        facts.append(f"最近一次人工跟进记录在 {to_business(last_at).date()}")
+    elif counts["followups"] == 0:
+        facts.append("暂无人工跟进记录")
 
-    days_since_followup = None
-    if customer.last_followup_at:
-        days_since_followup = (datetime.now(UTC) - customer.last_followup_at).days
+    if overdue:
+        facts.append(f"有 {len(overdue)} 项可见任务逾期")
+    if data["restricted"]:
+        facts.append("分析仅覆盖当前账号有权查看的资料")
+    actions = []
 
-    # 待办与概览同一口径（第九批 §9.1；复审时补上**负责人数据范围**）：
-    # 只判 `task:view` 挡得住"没有任务模块权限的人"，挡不住"有权限、但这条待办是
-    # 别人负责的" —— 那正是复验抓到的越权（概览返回空、摘要却列出别人的待办）。
-    # 返回 None＝没有 task:view；[]＝有权限但没有你看得见的待办。两者不能混。
-    open_tasks_rows = await _visible_open_tasks(
-        session, user, customer_id=customer_id, limit=10
-    )
-    open_tasks = open_tasks_rows  # None＝无 task:view，[]＝有权限但无可见待办
+    def suggest(action, reason, priority="normal"):
+        actions.append({"action": action, "reason": reason, "priority": priority})
 
-    insights: list[str] = []
-    if days_since_followup is None:
-        insights.append("这个客户还没有任何跟进记录")
-    elif days_since_followup >= 30:
-        insights.append(f"已经 {days_since_followup} 天没有跟进，建议尽快联系")
-    elif days_since_followup >= 14:
-        insights.append(f"{days_since_followup} 天没跟进了，可以安排一次回访")
-
-    overdue_tasks = [row for row in open_tasks if _is_overdue(row.due_at, today)] if open_tasks is not None else []
-    if overdue_tasks:
-        insights.append(f"有 {len(overdue_tasks)} 个任务已逾期")
-
-    # 第九批 §9.1：概览改成逐板块判权限后，没权限的板块计数是 None
-    # （"看不到" ≠ "一条都没有"）。这里按"没有就不说"处理 ——
-    # 不能把 None 当成 0 去比大小，更不能据此编出一句结论。
-    open_opps = overview["counts"]["open_opportunities"]
-    if open_opps:
-        insights.append(f"还有 {open_opps} 个在谈商机")
-    # 金额按币种分组（第九批 §9.9）：只有一种币种时才下"累计成交多少"的结论；
-    # 多币种就并列写出来 —— 折算是业务规则，没拍板前不替它选汇率、也不加总。
-    amounts = overview["counts"]["order_amounts"] or []
-    if len(amounts) == 1:
-        single = amounts[0]
-        insights.append(
-            f"累计成交 {Decimal(single.get('amount_exact') or str(single['amount'])):.2f} {single['currency'] or '（币种待核实）'}"
-        )
-    elif amounts:
-        parts = "；".join(
-            f"{item['currency'] or '币种待核实'} {Decimal(item.get('amount_exact') or str(item['amount'])):.2f}" for item in amounts
-        )
-        insights.append(f"累计成交（分币种）：{parts}")
+    if overdue:
+        suggest("先核对逾期任务的处理进度", f"有 {len(overdue)} 项可见任务逾期", "high")
+    if latest and latest["next_action"]:
+        when = to_business(latest["planned_at"]).date() if latest["planned_at"] else None
+        suggest("核对上次约定的下一步", (f"计划于 {when} " if when else "") + latest["next_action"])
+    sent = next((q for q in quotes if q["status"] == "已发送" and not q["archived"]
+                 and (not q["valid_until"] or q["valid_until"] >= today)), None)
+    if sent:
+        suggest("确认分销含运单价和适用范围" if sent["distribution"] else "询问客户对报价的反馈",
+                f"报价 {sent['quote_no']} 已发送" + (f"，有效期至 {sent['valid_until']}" if sent["valid_until"] else ""))
+    if counts["orders"]:
+        action = "核对最近订单的交付情况，了解是否需要补货"
+        if channels["distribution"] and not channels["ordinary"]:
+            action = "核对近期分销商品和含运单价，了解补货需求"
+        suggest(action, f"客户已有 {counts['orders']} 笔关联订单")
+    if not actions:
+        if channels["distribution"] and not channels["ordinary"]:
+            suggest("核对分销商品和含运单价", "此客户已关联分销商档案")
+        elif days is not None and days >= 14:
+            suggest("核对近期沟通情况，再安排回访", f"上次登记人工跟进距今 {days} 天")
+        else:
+            suggest("核对已有沟通，再确认采购需求", "先了解当前进展，避免重复联系")
+    if counts["followups"] == 0:
+        suggest("如已沟通，补记结果和下一步", "当前暂无人工跟进记录", "low")
 
     return {
-        "customer": {
-            "id": customer.id,
-            "name": customer.name,
-            "short_name": customer.short_name,
-            "level": customer.level,
-            "region": customer.region,
-            "source": customer.source,
-            "status": customer.status,
-            "pool_status": customer.pool_status,
-            "followers": [
-                {"user_id": item["user_id"], "name": item["name"]}
-                for item in fmap.get(customer.id, [])
-            ],
-            "last_followup_at": customer.last_followup_at,
-            "days_since_followup": days_since_followup,
-        },
-        "counts": overview["counts"],
-        # 没权限、因而**没有取**的板块（第九批 §9.1）。明确列出来，
-        # 免得模型把"没给"读成"这个客户没有"。
-        "restricted": overview["restricted"],
-        "recent_opportunities": overview["opportunities"],
-        "recent_quotes": overview["quotes"],
-        "recent_orders": overview["orders"],
-        "recent_followups": overview["followups"],
-        # 没有 task:view 时给 None（"看不到" ≠ "一条都没有"）；有权限但没有可见待办时给 []
-        "open_tasks": (
-            None
-            if open_tasks_rows is None
-            else [
-                {
-                    "id": row.id,
-                    "title": row.title,
-                    "status": row.status,
-                    "priority": row.priority,
-                    "due_at": row.due_at,
-                    "overdue": _is_overdue(row.due_at, today),
-                }
-                for row in open_tasks
-            ]
-        ),
-        "insights": insights,
+        **data,
+        "customer": {"id": customer_id, "name": customer.name, "short_name": customer.short_name,
+                     "region": customer.region, "source": customer.source, "level": level,
+                     "channel": channel, "last_followup_at": last_at, "days_since_followup": days},
+        "open_tasks": None if tasks is None else [
+            {"id": t.id, "title": t.title, "due_at": t.due_at, "overdue": _is_overdue(t.due_at, today)}
+            for t in tasks[:10]
+        ],
+        "overdue_task_count": len(overdue) if tasks is not None else None,
+        "insights": facts,
+        "next_steps": actions,
         "as_of": today,
     }
 
 
-# ---------------------------------------------------------------------------
-# 跟进建议（03-API §37 POST /agent/followup-suggestion）
-# ---------------------------------------------------------------------------
-
 async def followup_suggestion(
     session: AsyncSession, user, *, customer_id: int | None = None, lead_id: int | None = None
 ) -> dict:
-    """跟进建议：基于"多久没联系 / 有没有逾期任务 / 在谈商机"给下一步动作。
-
-    建议是**规则推出来的**，不是模型编的：每一条都能指向一个具体事实
-    （"14 天没跟进"、"2 个任务逾期"），业务才敢照着做。
-    """
-    if customer_id is None and lead_id is None:
-        raise AppError(
-            ErrorCode.REQUIRED_FIELD_MISSING, "至少要提供 customer_id 或 lead_id"
-        )
+    """客户使用档案事实，线索只按可见跟进和任务给建议。"""
+    if customer_id is not None:
+        summary = await customer_summary(session, user, customer_id=customer_id)
+        customer = summary["customer"]
+        return {
+            "target": {"type": "customer", "id": customer_id, "name": customer["name"]},
+            "last_followup_at": customer["last_followup_at"],
+            "days_since_followup": customer["days_since_followup"],
+            "open_task_count": summary["counts"]["open_tasks"],
+            "overdue_task_count": summary["overdue_task_count"],
+            "suggestions": summary["next_steps"],
+            "insights": summary["insights"], "restricted": summary["restricted"],
+            "as_of": summary["as_of"],
+        }
+    if lead_id is None:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "至少要提供 customer_id 或 lead_id")
+    from app.modules.lead import service as lead_service
 
     today = today_business()
-    target: dict
-    last_followup_at = None
-    open_tasks: list[Task] = []
-    open_opportunities = 0
-
-    if customer_id is not None:
-        from app.modules.customer import service as customer_service
-
-        customer = await customer_service.get_visible_customer(session, user, customer_id)
-        last_followup_at = customer.last_followup_at
-        # 只算**自己范围内**的待办（§9.1 复审）：原来这里不按负责人过滤，
-        # 于是"14 天没跟进"的建议里会混进别人负责的逾期任务。
-        open_tasks = await _visible_open_tasks(session, user, customer_id=customer_id)
-        # ⚠️ 必须判权限 + 按数据范围收窄（与上面那行任务计数同一口径）：
-        # 原来这里是裸 count，公海客户的商机条数会漏给范围外的人。
-        open_opportunities = (
-            await _visible_open_opportunities(session, user, customer_id=customer_id) or 0
-        )
-        target = {"type": "customer", "id": customer.id, "name": customer.name}
+    lead = await lead_service.get_visible_lead(session, user, lead_id)
+    can_follow = "admin" in user.roles or user.has("followup:view")
+    last_followup_at = lead.last_followup_at if can_follow else None
+    open_tasks = await _visible_open_tasks(session, user, lead_id=lead_id)
+    target = {"type": "lead", "id": lead.id, "name": lead.name,
+              "status": lead_service.STATUS_LABEL.get(lead.status, "状态待核实")}
+    days_since = (today - to_business(last_followup_at).date()).days if last_followup_at else None
+    overdue_tasks = [t for t in open_tasks or [] if _is_overdue(t.due_at, today)]
+    suggestions = []
+    if lead.status == "converted":
+        suggestions.append({"action": "到关联客户档案核对后续进展", "reason": "线索已转客户", "priority": "normal"})
+    elif lead.status == "invalid":
+        suggestions.append({"action": "保留原记录，无需安排联系", "reason": "线索已标记无效", "priority": "low"})
     else:
-        from app.modules.lead import service as lead_service
-
-        lead = await lead_service.get_visible_lead(session, user, lead_id)
-        last_followup_at = lead.last_followup_at
-        open_tasks = await _visible_open_tasks(session, user, lead_id=lead_id)
-        target = {"type": "lead", "id": lead.id, "name": lead.name}
-
-    days_since = None
-    if last_followup_at:
-        days_since = (datetime.now(UTC) - last_followup_at).days
-    overdue_tasks = [t for t in open_tasks if _is_overdue(t.due_at, today)] if open_tasks is not None else []
-
-    suggestions: list[dict] = []
-    if days_since is None:
-        suggestions.append(
-            {
-                "action": "首次联系",
-                "reason": "还没有任何跟进记录",
-                "priority": "high",
-                "suggested_channel": "电话",
-            }
-        )
-    elif days_since >= 30:
-        suggestions.append(
-            {
-                "action": "紧急回访",
-                "reason": f"已经 {days_since} 天没有跟进",
-                "priority": "high",
-                "suggested_channel": "电话",
-            }
-        )
-    elif days_since >= 14:
-        suggestions.append(
-            {
-                "action": "安排回访",
-                "reason": f"{days_since} 天没有跟进",
-                "priority": "normal",
-                "suggested_channel": "微信",
-            }
-        )
-    if overdue_tasks:
-        suggestions.append(
-            {
-                "action": "清理逾期任务",
-                "reason": f"有 {len(overdue_tasks)} 个任务已逾期",
-                "priority": "high",
-                "task_ids": [t.id for t in overdue_tasks],
-            }
-        )
-    if open_opportunities:
-        suggestions.append(
-            {
-                "action": "推进在谈商机",
-                "reason": f"有 {open_opportunities} 个商机仍在进行中",
-                "priority": "normal",
-            }
-        )
-    if not suggestions:
-        reason = "近期跟进正常" if open_tasks is None else "近期跟进正常，没有逾期任务"
-        suggestions.append(
-            {
-                "action": "维持常规跟进",
-                "reason": reason,
-                "priority": "low",
-            }
-        )
+        if overdue_tasks:
+            suggestions.append({"action": "先核对逾期任务", "reason": f"有 {len(overdue_tasks)} 项可见任务逾期",
+                                "priority": "high", "task_ids": [t.id for t in overdue_tasks]})
+        if days_since is None:
+            suggestions.append({"action": "核实沟通进度", "reason": "暂无可见跟进时间，请先核对是否已联系",
+                                "priority": "normal"})
+        elif days_since >= 14:
+            suggestions.append({"action": "核对近期沟通情况，再安排回访",
+                                "reason": f"上次登记跟进距今 {days_since} 天",
+                                "priority": "high" if days_since >= 30 else "normal"})
+        elif not suggestions:
+            suggestions.append({"action": "核对上次约定的下一步", "reason": "近期已有跟进记录", "priority": "low"})
 
     return {
         "target": target,
@@ -813,51 +738,63 @@ async def product_recommendation(
     opportunity_id: int | None = None,
     limit: int = 5,
 ) -> dict:
-    """产品推荐（03-API §37）：直接复用商机模块的推荐实现。
-
-    **不自己再写一份**：`opp_service.recommend_products` 已经实现了
-    "该客户历史成交过的 SKU 优先、其余按公司整体成交频次补足，每条带理由"，
-    而且商机的 `/opportunities/{id}/recommend-products` 也在用它。
-    两处各写一份，早晚出现"商机页推 A、Agent 推 B"的分裂。
-
-    `customer_id` 单独给（不带商机）时，用一个临时商机对象复用同一实现 ——
-    推荐逻辑只用到 `opportunity.customer_id` 这一个字段。
-    """
-    from app.modules.opportunity import service as opp_service
-
-    if customer_id is None and opportunity_id is None:
-        raise AppError(
-            ErrorCode.REQUIRED_FIELD_MISSING, "至少要提供 customer_id 或 opportunity_id"
-        )
+    """只从可见聚水潭有效订单推荐当前可用商品，不把旧单价格当作建议价。"""
+    from sqlalchemy import func
+    from app.modules.customer import service as customer_service
+    from app.modules.agent.customer_facts import selectable_code
+    from app.modules.customer.stage import historical_orders_stmt
+    from app.modules.order.jst_order_read import assigned_orders_stmt
+    from app.modules.order.jst_order_store import shipment_order_key
+    from app.modules.product.model import Product, Sku
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
 
     if opportunity_id is not None:
-        opportunity = await opp_service.get_visible_opportunity(
-            session, user, opportunity_id
-        )
+        from app.modules.opportunity import service as opp_service
+        opportunity = await opp_service.get_visible_opportunity(session, user, opportunity_id)
         if customer_id is not None and opportunity.customer_id != customer_id:
-            raise AppError(
-                ErrorCode.PARAM_ERROR,
-                "客户与商机不匹配：该商机不属于这个客户",
-            )
-    else:
-        from app.modules.customer import service as customer_service
-
-        customer = await customer_service.get_visible_customer(
-            session, user, customer_id
-        )
-        # 推荐实现只读 customer_id，构造一个轻量对象即可，不必真建商机
-        opportunity = Opportunity(customer_id=customer.id, title="", stage_id=0)
-
-    rows = await opp_service.recommend_products(
-        session, opportunity=opportunity, limit=limit
-    )
-    return {
-        "customer_id": opportunity.customer_id,
-        "opportunity_id": opportunity_id,
-        "recommendations": rows,
-        "count": len(rows),
-        "note": (
-            "推荐依据：该客户历史成交记录优先，不足时按公司整体成交频次补足；"
-            "每条都带推荐理由。没有历史数据时返回空列表，不编造推荐。"
-        ),
-    }
+            raise AppError(ErrorCode.PARAM_ERROR, "客户与商机不匹配")
+        customer_id = opportunity.customer_id
+    if customer_id is None:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请选择客户")
+    await customer_service.get_visible_customer(session, user, customer_id)
+    result = {"customer_id": customer_id, "opportunity_id": opportunity_id, "recommendations": [],
+              "count": 0, "note": "推荐依据需要查看订单权限，当前无法按订单推荐商品。"}
+    if not ("admin" in user.roles or user.has("order:view")):
+        return result
+    owners = await scoped_owner_ids(session, user)
+    rows = result["recommendations"]
+    seen = set()
+    for ids, source, label in (([customer_id], "customer_history", "该客户"),
+                               (None, "visible_history", "当前可见范围")):
+        times = func.count(shipment_order_key().distinct())
+        stmt = (historical_orders_stmt(ids, Sku.id, times.label("times"))
+                .join(JstShipmentItem, JstShipmentItem.shipment_id == JstShipment.id)
+                .join(Sku, Sku.sku_code == JstShipmentItem.sku_id)
+                .join(Product, Product.id == Sku.product_id)
+                .where(Sku.available_for_sale(), selectable_code(session, Sku),
+                       Product.deleted_at.is_(None), Product.status == "active",
+                       JstShipmentItem.qty > 0)
+                .group_by(Sku.id).order_by(times.desc(), Sku.id))
+        if owners is not None:
+            stmt = stmt.where(JstShipment.o_id.in_(assigned_orders_stmt(owners)))
+        if seen:
+            stmt = stmt.where(Sku.id.not_in(seen))
+        ranked = stmt.limit(limit - len(rows)).subquery()
+        candidates = await session.execute(select(Sku, ranked.c.times).join(
+            ranked, ranked.c.id == Sku.id).order_by(ranked.c.times.desc(), Sku.id))
+        for sku, count in candidates:
+            if not sku.crm_code:
+                continue
+            seen.add(sku.id)
+            rows.append({"sku_id": sku.id, "sku_code": sku.crm_code, "name": sku.name,
+                         "specification": sku.specification, "unit": sku.unit, "moq": sku.moq,
+                         "order_times": count, "source": source,
+                         "reason": f"{label}有 {count} 笔聚水潭有效订单包含该商品"})
+            if len(rows) >= limit:
+                break
+        if len(rows) >= limit:
+            break
+    result["count"] = len(rows)
+    result["note"] = ("推荐依据为该客户可见的聚水潭有效订单，不足时按可见范围内的订单频次补充。"
+                      if rows else "暂无可用于推荐的可见订单商品，请先确认客户需求。")
+    return result

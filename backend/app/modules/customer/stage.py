@@ -106,6 +106,26 @@ async def stage_counts_map(
     return {cid: (v[0], v[1], v[2]) for cid, v in counts.items()}
 
 
+def historical_orders_stmt(customer_ids, *columns):
+    """客户档案与 AI 共享有效出库和原单关联条件，明细另收窄到订单权限。"""
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.service import VOID_STATUSES
+
+    cancelled = (*VOID_STATUSES, "SentCancelled")
+    status = JstOrder.payload["status"].as_string()
+    return (
+        select(*columns).select_from(JstShipment)
+        .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+        .where(
+            JstShipment.customer_id.in_(customer_ids) if customer_ids is not None else JstShipment.customer_id.is_not(None),
+            JstShipment.o_id > 0,
+            JstShipment.status.notin_(cancelled),
+            or_(status.is_(None), status.not_in(cancelled)),
+        )
+    )
+
+
 async def historical_order_counts_map(
     session: AsyncSession, customer_ids: list[int], *, since=None
 ) -> dict[int, int]:
@@ -114,24 +134,16 @@ async def historical_order_counts_map(
         return {}
     from app.modules.order.jst_order_store import JstOrder, shipment_order_key
     from app.modules.shipment.model import JstShipment
-    from app.modules.shipment.service import VOID_STATUSES
 
-    cancelled = (*VOID_STATUSES, "SentCancelled")
     key = shipment_order_key()
-    status = JstOrder.payload["status"].as_string()
-    root = aliased(JstOrder)
-    stmt = (
-        select(JstShipment.customer_id, func.count(key.distinct()))
-        .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-        .where(
-            JstShipment.customer_id.in_(customer_ids),
-            JstShipment.o_id > 0,
-            JstShipment.status.notin_(cancelled),
-            or_(status.is_(None), status.not_in(cancelled)),
-        )
-        .group_by(JstShipment.customer_id)
-    )
+    stmt = historical_orders_stmt(
+        customer_ids, JstShipment.customer_id, func.count(key.distinct())
+    ).group_by(JstShipment.customer_id)
     if since is not None:
+        from app.modules.shipment.service import VOID_STATUSES
+
+        cancelled = (*VOID_STATUSES, "SentCancelled")
+        root = aliased(JstOrder)
         root_status = root.payload["status"].as_string()
         stmt = stmt.join(root, root.order_id == key).where(
             root.ordered_at >= since, or_(root_status.is_(None), root_status.not_in(cancelled)))

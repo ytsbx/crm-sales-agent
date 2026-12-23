@@ -44,9 +44,9 @@ const RISK_TONE: Record<string, TagTone> = { L1: 'green', L2: 'orange', L3: 'red
 
 const EXAMPLES = [
   '我有哪些客户需要尽快跟进？',
-  '我有哪些报价需要继续跟进？',
+  '普通报价怎么建？',
   '帮我核价，我需要提供哪些信息？',
-  '这个月还有多少应收没回来？',
+  '分销报价在哪里建？',
 ]
 
 export default function AgentPage() {
@@ -595,8 +595,8 @@ export default function AgentPage() {
                   if (contextType === 'customer' && contextId) {
                     const who = contextCustomerName ?? '这个客户'
                     return [
-                      `${who} 现在跟进到什么阶段？`,
-                      `帮我梳理 ${who} 的应收和回款风险`,
+                      '总结这个客户的业务情况',
+                      '这个客户下一步怎么跟进？',
                       `给 ${who} 拟一份报价建议`,
                     ]
                   }
@@ -758,7 +758,7 @@ export default function AgentPage() {
           </div>
           {/* 说清楚它到底在干什么：这页最容易被误解成「能随便聊的客服机器人」。 */}
           <p className="agent-composer-hint">
-            可查询客户、报价和应收数据，修改前需确认
+            可查询客户、报价和销售任务，修改前需确认
           </p>
         </div>
       </SectionCard>
