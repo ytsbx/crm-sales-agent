@@ -1,3 +1,4 @@
+import SalesPlanningPage, { PersonalGoal } from '../analytics/SalesPlanningPage'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
@@ -87,12 +88,41 @@ function primaryTaskLink(record: Task): { label: string; to: string } | null {
     return { label: record.customer_name, to: `/customers/${record.customer_id}` }
   }
   if (record.source_business_type === 'sales_week_plan') {
-    return { label: '销售周计划', to: '/analytics?view=target' }
+    return { label: '销售周计划', to: '/tasks?view=weeks' }
   }
   return null
 }
 
 export default function TaskListPage() {
+  const { can } = usePermissions()
+  const { oaTaskId } = useParams()
+  const [params, setParams] = useSearchParams()
+  const planning = can('customer:view') && can('task:view') && !oaTaskId && !params.has('planTask')
+  const requested = params.get('view')
+  const tab = planning && (requested === 'goals' || requested === 'weeks') ? requested : 'tasks'
+  const month = params.get('month') ?? ''
+  const changeTab = (view: string) => {
+    const next = new URLSearchParams(params)
+    if (view === 'tasks') next.delete('view')
+    else next.set('view', view)
+    setParams(next)
+  }
+  return <div className="page-container">
+    <PageHeader title="销售任务" subtitle={planning ? '查看月度业绩，安排周计划，跟进销售任务' : '查看和处理销售待办'} />
+    {planning && <nav className="analytics-view-nav" aria-label="销售任务与目标">
+      {([['tasks', '任务列表'], ['weeks', '周计划'], ['goals', '月度目标']] as const).map(([key, label]) =>
+        <button type="button" key={key} aria-current={tab === key ? 'page' : undefined}
+          onClick={() => tab !== key && changeTab(key)}>{label}</button>)}
+    </nav>}
+    {tab === 'tasks' ? <>
+      {planning && params.get('handover') !== 'true' && <PersonalGoal />}
+      <TaskList />
+    </> : <SalesPlanningPage tab={tab} onTabChange={changeTab}
+      initialMonth={/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined} />}
+  </div>
+}
+
+function TaskList() {
   const queryClient = useQueryClient()
   const { can, isReviewer } = usePermissions()
   const canManage = can('task:manage')
@@ -581,12 +611,7 @@ export default function TaskListPage() {
   ]
 
   return (
-    <div className="page-container">
-      <PageHeader
-        title="销售任务"
-        subtitle="任务记录的是「接下来要做什么」，跟进记录的是「已经发生了什么」"
-      />
-
+    <>
       {/* 只有几行任务时，卡片不该被拉满整屏（详见 .card-block.auto-height） */}
       <SectionCard className={(query.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined}>
         {taskId ? <div className="toolbar">
@@ -1002,6 +1027,6 @@ export default function TaskListPage() {
           转交只改「谁来做」；这条任务原来是谁的、什么时候建的，审计里都留着
         </div>
       </Modal>
-    </div>
+    </>
   )
 }

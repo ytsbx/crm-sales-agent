@@ -35,7 +35,8 @@ const STATUS_OPTIONS = [
 const reasons = ['客户觉得价格高', '客户长期未回复', '客户暂无下单需求', '客户选择其他供应商', '其他']
 
 const QUOTE_TABS = [
-  { itemKey: 'active', tab: '报价中' },
+  { itemKey: 'ordinary', tab: '普通报价' },
+  { itemKey: 'distribution', tab: '分销报价' },
   { itemKey: 'history', tab: '已归档报价' },
 ]
 
@@ -67,7 +68,11 @@ export default function QuoteListPage() {
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [status, setStatus] = useState<string | undefined>()
-  const [listScope, setListScope] = useState<'active' | 'history'>('active')
+  const requestedTab = searchParams.get('tab')
+  const tab = requestedTab === 'distribution' || requestedTab === 'history' ? requestedTab : 'ordinary'
+  const listScope = tab === 'history' ? 'history' : 'active'
+  const [archiveType, setArchiveType] = useState<'ordinary' | 'distribution' | undefined>()
+  const quoteType = tab === 'history' ? archiveType : tab
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   /* 2026-12-08 主人："报价中心的模糊搜索做了吧" —— 后端一直是 ilike %kw% 模糊匹配，
@@ -82,7 +87,7 @@ export default function QuoteListPage() {
   }, [keywordInput])
   const [createVisible, setCreateVisible] = useState(Boolean(customerFromLink) && can('quote:manage'))
   const query = useQuery({
-    queryKey: ['quotes', { keyword, status, page, pageSize, scope: listScope }],
+    queryKey: ['quotes', { keyword, status, page, pageSize, quoteType, scope: listScope }],
     refetchInterval: query => query.state.data?.items.some(row =>
       row.submitted_jst_order_id && row.order_progress !== '已出库' && row.order_progress !== '订单已取消'
     ) ? 60000 : false,
@@ -90,12 +95,13 @@ export default function QuoteListPage() {
       keyword,
       status: listScope === 'active' ? status : undefined,
       scope: listScope,
+      quote_type: quoteType,
       page,
       page_size: pageSize,
     }),
   })
 
-  const selectionKey = JSON.stringify([userId, listScope, page, pageSize, keyword, status])
+  const selectionKey = JSON.stringify([userId, listScope, quoteType, page, pageSize, keyword, status])
   const [selection, setSelection] = useState<{key: string; ids: number[]}>()
   const select = (ids: number[]) => setSelection({key: selectionKey, ids})
   const selected = selection?.key === selectionKey
@@ -159,6 +165,8 @@ export default function QuoteListPage() {
         </div>
       ),
     },
+    ...(tab === 'history' ? [{ title: '报价类型', width: 110,
+      render: (_: unknown, row: Quote) => row.distribution_pricing ? '分销报价' : '普通报价' }] : []),
     {
       title: '客户名称', dataIndex: 'customer_name', width: 204,
       onCell: () => ({ className: 'quote-list-link-cell' }),
@@ -206,7 +214,7 @@ export default function QuoteListPage() {
         </div>
       ),
     },
-    {
+    ...(tab === 'distribution' ? [] : [{
       title: '订单进度', width: 146,
       render: (_: unknown, row: Quote) => {
         const id = row.submitted_jst_order_id
@@ -216,7 +224,7 @@ export default function QuoteListPage() {
           {id && (can('order:view') ? <Link to={`/orders/jst/${id}`}>{id}</Link> : <span>{id}</span>)}
         </div> : null
       },
-    },
+    }]),
     ...fields.map(field => ({
       title: field.title, width: field.width,
       align: 'center' as const,
@@ -246,15 +254,20 @@ export default function QuoteListPage() {
       )}
       <PageHeader
         title="报价中心"
-        subtitle="查看报价进度，或选择客户新建报价"
+        subtitle={tab === 'distribution' ? '分销报价从分销客户档案发起，单价含基础运费，仅用于核价' : tab === 'history' ? '按报价类型查找已归档的报价单' : '普通报价可包含现货和定制商品，客户接受后可下单'}
       />
 
       <SectionCard>
         <Tabs
           type="line"
-          activeKey={listScope}
+          activeKey={tab}
           onChange={(key) => {
-            setListScope(key as 'active' | 'history')
+            const next = new URLSearchParams(searchParams)
+            if (key === 'ordinary') next.delete('tab')
+            else next.set('tab', key)
+            setSearchParams(next, { replace: true })
+            setSelection(undefined)
+            setArchiveType(undefined)
             setStatus(undefined)
             setPage(1)
           }}
@@ -273,6 +286,14 @@ export default function QuoteListPage() {
             style={{ width: 220 }}
             showClear
           />
+          {tab === 'history' && <Select placeholder="全部报价类型" showClear value={archiveType}
+            style={{ width: 150 }} optionList={[
+              { value: 'ordinary', label: '普通报价' }, { value: 'distribution', label: '分销报价' },
+            ]} onChange={value => {
+              setArchiveType(value === 'ordinary' || value === 'distribution' ? value : undefined)
+              setSelection(undefined)
+              setPage(1)
+            }} />}
           {listScope === 'active' && (
             <Select
               placeholder="报价状态"
@@ -304,7 +325,9 @@ export default function QuoteListPage() {
             </Button>
           )}
           <div style={{ flex: 1 }} />
-          {can('quote:manage') && (
+          {tab === 'distribution' && canViewCustomers && can('quote:manage') &&
+            <Button theme="solid" type="primary" onClick={() => navigate('/customers?tab=distribution')}>前往分销客户报价</Button>}
+          {tab === 'ordinary' && can('quote:manage') && (
             <Button type="primary"
               theme="outline"
               onClick={() => setCreateVisible(true)}
@@ -312,7 +335,7 @@ export default function QuoteListPage() {
               新建报价
             </Button>
           )}
-          {can('quote:manage') && (
+          {tab === 'ordinary' && can('quote:manage') && (
             <Button theme="outline" onClick={() => navigate('/inquiries?new=1')}>登记定制需求</Button>
           )}
         </div>
@@ -360,7 +383,7 @@ export default function QuoteListPage() {
             </> : <div>确认删除 {action.ids.length} 份报价草稿？历史记录将保留</div>}
             {Boolean(action.skipped) && <div>其余 {action.skipped} 份报价将保留</div>}
           </div>
-        ) : '恢复到「报价中」，原报价状态保持不变。'}
+        ) : '按原类型恢复到普通报价或分销报价，原报价状态保持不变。'}
       </Modal>}
       {createVisible && <CreateQuoteDialog customerFromLink={customerFromLink} onClose={() => {
         setCreateVisible(false)

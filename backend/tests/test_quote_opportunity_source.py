@@ -348,3 +348,31 @@ async def test_archive_deletion_preserves_orders_and_checks_all_attempts(source_
     assert db.get(JstOrder, 7).quote_version_id == 20
     with pytest.raises(AppError, match="已删除"):
         await quote.archive_quotes(QuoteArchive(ids=[20], restore=True), REQUEST, admin, session)
+
+
+@pytest.mark.anyio
+async def test_quote_type_before_pagination_and_archive_filter(source_case):
+    db, session = source_case
+    db.get(Quote, 20).current_version_id = 20
+    for i in (21, 22, 23):
+        db.add(Quote(id=i, quote_no=f"QA-{i}", customer_id=1, owner_id=1, created_by=1,
+                     current_version_id=i, archived=i > 21))
+        db.flush()
+        db.add(QuoteVersion(id=i, quote_id=i, created_at=datetime.now(UTC), total_amount=0,
+                            distribution_pricing=i % 2 == 1))
+    db.commit()
+    actor = make_user(1, roles=("admin",), permissions=("quote:manage",), data_scope="all")
+
+    async def check(scope, kind, expected, keyword="QA"):
+        result = (await quote.list_quotes(scope=scope, quote_type=kind, keyword=keyword,
+                                         page=1, page_size=1, user=actor, session=session))["data"]
+        assert result["total"] == len(expected)
+        assert [row["id"] for row in result["items"]] == expected[:1]
+
+    await check("active", "ordinary", [20])
+    await check("active", "distribution", [21])
+    await check("active", "distribution", [], "QA-20")
+    await check("history", None, [23, 22])
+    await check("history", "ordinary", [22])
+    await check("history", "distribution", [23])
+    await check(None, None, [23, 22, 21, 20])
