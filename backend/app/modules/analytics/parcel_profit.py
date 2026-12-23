@@ -85,7 +85,40 @@ async def groups(session, ids):
                 yield group
 
 
-def validate(group, saved):
+async def payment_groups(session, candidates):
+    """复用回款核验。只有整组零应付寄样才允许按唯一实付子单核对净额。"""
+    from app.modules.payment.jst_exceptions import paid_sample_splits
+
+    pending = {}
+    async for group in candidates:
+        _, order, _, _ = next(iter(group.values()))
+        root = order.get('original_order_id')
+        if root and all(number(p.get('amount')) == 0 for _, p, _, _ in group.values()):
+            pending[int(root)] = group
+        else:
+            yield group, {}
+    if not pending:
+        return
+    parents = dict((await session.execute(select(O.order_id, O.payload)
+                   .where(O.order_id.in_(list(pending))))).all())
+    paid = {root for root, group in pending.items()
+            if any(p.get('paid_amount') is not None and number(p['paid_amount']) != 0
+                   for p in [parents.get(root, {}), *(r[1] for r in group.values())])}
+    confirmed = await paid_sample_splits(session, paid)
+    for root, group in pending.items():
+        if root not in parents:
+            continue
+        if root not in paid:
+            yield group, {}
+        elif confirmed.get(root) == set(group):
+            amounts = {oid: number(p.get('paid_amount')) for oid, (_, p, _, _) in group.items()}
+            if (None not in amounts.values() and sum(v > 0 for v in amounts.values()) == 1
+                    and min(amounts.values()) == 0
+                    and sum(amounts.values()) == number(parents[root].get('paid_amount'))):
+                yield group, amounts
+
+
+def validate(group, saved, payments=None):
     from .profit_source import checked
     result={}
     for oid,(ship,p,tr,changed) in group.items():
@@ -103,7 +136,11 @@ def validate(group, saved):
                 or any(number(data.get(k))!=0 for k in ('refund','preRefund','postRefund','classifiedCost','adjustment'))
                 or number(data.get('expenses')) is None or data.get('operatingProfit') is None):
             return {}
-        row=checked(ship,p,data,group_verified=True)
+        # 订单应付和出库应付保留原值，只有聚胜算收入校验使用已核实的付款分配。
+        if 'samplePaid' in data and (not payments or number(data['samplePaid']) != payments[oid]):
+            return {}
+        expected = dict(p, amount=payments[oid]) if payments else p
+        row=checked(ship,expected,data,group_verified=True)
         if not row or row['cost']<=Decimal(0):
             return {}
         if tagged(ship):
@@ -130,12 +167,12 @@ async def verified_groups(session, ships):
                       .where(E.external_id.in_(keys[pos:pos+3000]))))
     if not active:
         return {}
-    sets=[g async for g in groups(session,list(map(int,active)))]
-    keys={str(i) for g in sets for i in g}
+    sets=[pair async for pair in payment_groups(session, groups(session,list(map(int,active))))]
+    keys={str(i) for g, _ in sets for i in g}
     saved={}
     for i,shop,data,stamp in await session.execute(stmt.where(E.external_id.in_(keys))):
         saved[i,shop] = (None,None) if (i,shop) in saved else (data,stamp)
     result={}
-    for group in sets:
-        result.update(validate(group,saved))
+    for group, payments in sets:
+        result.update(validate(group,saved,payments))
     return {s.id:result[s.id] for s in ships if s.id in result}

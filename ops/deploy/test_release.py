@@ -214,6 +214,17 @@ class ReleaseTests(unittest.TestCase):
             self.apply()
         self.assertNotIn('stop', self.host.events)
 
+    def test_live_hotfix_requires_explicit_path_and_identical_package_content(self):
+        write(self.host.app, 'backend/app/main.py', 'version = "unexpected"\n')
+        with self.assertRaisesRegex(ValueError, 'differs from baseline'):
+            r.preflight(self.package, self.manifest, self.host, ['main.py'])
+        write(self.host.app, 'backend/app/main.py', 'version = "new"\n')
+        with self.assertRaisesRegex(ValueError, 'differs from baseline'):
+            r.preflight(self.package, self.manifest, self.host)
+        r.preflight(self.package, self.manifest, self.host, ['main.py'])
+        r.install(self.package, self.manifest, self.host, ['main.py'])
+        self.assertEqual((self.host.app / 'backend/app/main.py').read_text(), 'version = "new"\n')
+
     def test_unknown_frontend_hotfix_or_missing_lazy_asset_refused(self):
         for name in ('web-dist/index.html', 'web-dist/assets/old-hash.js'):
             with self.subTest(name=name):

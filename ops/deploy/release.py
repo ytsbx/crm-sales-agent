@@ -281,7 +281,17 @@ class Host:
                 raise ValueError(f'Public entry resource differs: {path}')
 
 
-def check_baseline(manifest, host):
+def expected_live_backend(manifest, preserve_live_hotfixes=()):
+    expected = manifest['baseline_app'].copy()
+    for name in preserve_live_hotfixes:
+        package_digest = manifest['files'].get('backend/app/' + name)
+        if not package_digest or package_digest == expected.get(name):
+            raise ValueError(f'Preserved hotfix is missing or unchanged in release package: {name}')
+        expected[name] = package_digest
+    return expected
+
+
+def check_baseline(manifest, host, preserve_live_hotfixes=()):
     baseline = manifest['baseline_commit']
     for name in RECORDS:
         p = host.app / name
@@ -299,7 +309,7 @@ def check_baseline(manifest, host):
                  if name.startswith('web/')}
     if app_files != manifest['baseline_app'] or 'index.html' not in web_files:
         raise ValueError('Baseline release record does not describe the expected backend/frontend')
-    if files(host.app / 'backend/app') != app_files:
+    if files(host.app / 'backend/app') != expected_live_backend(manifest, preserve_live_hotfixes):
         raise ValueError('Live backend differs from baseline; refusing unknown overwrite')
     live_web = files(host.app / 'web-dist')
     if any(live_web.get(name) != sha for name, sha in web_files.items()):
@@ -308,14 +318,14 @@ def check_baseline(manifest, host):
         raise ValueError('Live dependency/migration/config differs; separate review required')
 
 
-def preflight(package, manifest, host):
+def preflight(package, manifest, host, preserve_live_hotfixes=()):
     host.layout()
     for path in (host.app, host.app / 'backend', host.app / 'backend/app', host.app / 'web-dist'):
         if path.is_symlink() or not path.is_dir():
             raise ValueError(f'Unexpected/symlinked live path: {path}')
     if (host.root / 'backup').is_symlink():
         raise ValueError('Symlinked backup directory refused')
-    check_baseline(manifest, host)
+    check_baseline(manifest, host, preserve_live_hotfixes)
     if not host.healthy():
         raise ValueError('Backend/database unhealthy before release')
     # Budget for payload, backup and failed tree retained during rollback.
@@ -351,13 +361,14 @@ def verify_live(package, manifest, host):
     host.public(package / 'web')
 
 
-def install(package, manifest, host):
+def install(package, manifest, host, preserve_live_hotfixes=()):
     backups = host.root / 'backup'
     backups.mkdir(exist_ok=True)
     backup = Path(tempfile.mkdtemp(prefix='unified-' + manifest['commit'][:12] + '-', dir=backups))
     shutil.copytree(host.app / 'backend/app', backup / 'backend-app')
     shutil.copytree(host.app / 'web-dist', backup / 'web')
-    if files(backup / 'backend-app') != manifest['baseline_app'] or files(host.app / 'backend/app') != manifest['baseline_app']:
+    expected_backend = expected_live_backend(manifest, preserve_live_hotfixes)
+    if files(backup / 'backend-app') != expected_backend or files(host.app / 'backend/app') != expected_backend:
         raise ValueError(f'Backend changed during backup; refusing release; backup={backup}')
     if files(backup / 'web') != files(host.app / 'web-dist'):
         raise ValueError(f'Frontend changed during backup; refusing release; backup={backup}')
@@ -380,7 +391,7 @@ def install(package, manifest, host):
     staged = backup / 'new-app'
     shutil.copytree(package / 'backend/app', staged)
     # Recheck after staging, while failure can still leave the live service untouched.
-    check_baseline(manifest, host)
+    check_baseline(manifest, host, preserve_live_hotfixes)
     try:
         host.control('stop')
         os.rename(host.app / 'backend/app', backup / 'previous-app')
@@ -498,9 +509,10 @@ def deploy(args):
         manifest = verify_package(package)
         if args.apply and manifest.get('migration_change'):
             check_db_backup(args.db_backup)
-        preflight(package, manifest, host)
+        preserve_live_hotfixes = getattr(args, 'preserve_live_hotfix', ())
+        preflight(package, manifest, host, preserve_live_hotfixes)
         if args.apply:
-            install(package, manifest, host)
+            install(package, manifest, host, preserve_live_hotfixes)
         else:
             print(json.dumps({'status': 'preflight_only', 'commit': manifest['commit'],
                               'migration_change': bool(manifest.get('migration_change'))}))
@@ -525,6 +537,8 @@ def main():
     release = commands.add_parser('deploy')
     release.add_argument('--bundle', required=True)
     release.add_argument('--sha256', required=True)
+    release.add_argument('--preserve-live-hotfix', action='append', default=[], metavar='APP_RELATIVE_PATH',
+                         help='Allow a reviewed live hotfix only when the release contains identical bytes')
     release.add_argument('--apply', action='store_true', help='Actually change production and restart')
     release.add_argument('--db-backup', help='Path on this host to the database backup taken before a migration release')
     release.set_defaults(func=deploy)
