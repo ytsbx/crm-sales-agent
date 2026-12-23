@@ -30,6 +30,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
+.qo-delivery { align-items: start; }
 .qo-messages { grid-column: 1 / -1; }
 .qo-shop > label, .qo-delivery > label, .qo-messages > label {
   display: grid;

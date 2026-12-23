@@ -49,3 +49,25 @@ for (const text of ['浙江省义乌市', '浙江义乌市', '浙江省 义乌',
 assert.deepEqual(parse('浙江省桐庐县测试路'),{province:'浙江省',city:'杭州市',district:'桐庐县',address:'测试路'})
 assert.deepEqual(parse('浙江省金华市义乌市国际商贸城'),parse('浙江义乌国际商贸城'))
 assert.equal(customerOrderAddress('江苏省鼓楼区测试路').city,'')
+
+const { deliveryErrors, orderErrorMessage } = require('../src/modules/quote/orderValidation.ts')
+const both = deliveryErrors({ landline: '1', receiver_zip: '1' })
+assert.match(both.landline, /固话/)
+assert.match(both.receiver_zip, /6位数字/)
+assert.equal(orderErrorMessage('参数校验失败：landline、receiver_zip'), '未提交，' + both.landline + '；' + both.receiver_zip)
+assert.deepEqual(deliveryErrors({ landline: ' ', receiver_zip: '' }), {})
+assert.deepEqual(deliveryErrors({ landline: '(0579) 8888-8888', receiver_zip: '012345' }), {})
+assert.deepEqual(Object.keys(deliveryErrors({ landline: '123-456', receiver_zip: '' })), ['landline'])
+assert.deepEqual(Object.keys(deliveryErrors({ landline: '', receiver_zip: '12345a' })), ['receiver_zip'])
+assert.equal(orderErrorMessage('请按原编号回查'), '提交未确认，请按原编号回查')
+assert.equal(orderErrorMessage('参数校验失败：manual_payment.amount'), '未提交，请核对手工支付信息')
+
+for (const text of ['19100001212', '手机号：191 0000 1212', '+86 191-0000-1212']) {
+  assert.deepEqual(parse(text), {receiver_phone: '19100001212'})
+}
+for (const text of ['1910000121', '191000012123', '19100001212 13800000000', '191****1212']) {
+  assert.equal(parse(text), null)
+}
+for (const text of ['19100001212。湖南祁东', '19100001212， 湖南祁东', '湖南祁东。19100001212','191 0000 1212\n湖南祁东']) {
+  assert.deepEqual(parse(text), {...base, district:'祁东县', receiver_phone:'19100001212'})
+}
