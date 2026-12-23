@@ -96,7 +96,9 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     const clearPhone = changedName && !parsed.receiver_phone
     setReceiver(previous => ({ ...previous, ...parsed, ...(clearPhone ? { receiver_phone: '' } : {}) }))
     if (!('province' in parsed)) {
-      setAddressHint('已填入手机号，请核对收货人和地址')
+      setAddressHint('receiver_name' in parsed
+        ? '已填入收货人和手机号，地址未变，请核对'
+        : '已填入手机号，请核对收货人和地址')
       return
     }
     const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址', (clearPhone || parsed.receiver_phone === '') && '完整手机号'].filter(Boolean)
@@ -286,7 +288,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <div className="qo-address-paste">
                 <label htmlFor="quote-order-address-paste">粘贴收货信息</label>
                 <textarea id="quote-order-address-paste" rows={3} maxLength={400} value={pastedAddress}
-                  disabled={mutation.isPending} placeholder="粘贴完整收货信息，或单独粘贴手机号"
+                  disabled={mutation.isPending} placeholder="可粘贴完整收货信息、姓名和手机号，或仅手机号"
                   onChange={event => { setPastedAddress(event.target.value); setAddressHint('') }}
                   enterKeyHint="done"
                   onKeyDown={event => {
