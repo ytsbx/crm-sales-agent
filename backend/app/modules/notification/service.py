@@ -308,6 +308,10 @@ async def notify_approvers(
     return sent
 
 
+# 已核对的 CRM 技术值班账号。账号停用、改名或失去管理员权限时不转发给其他人。
+TECH_ACCOUNT = (5, "liutao")
+
+
 async def notify_roles(
     session: AsyncSession,
     *,
@@ -333,7 +337,13 @@ async def notify_roles(
     )
     if department_id is not None:
         stmt = stmt.where(User.department_id == department_id)
+    if type_ == "system_alert":
+        stmt = stmt.where(User.id == TECH_ACCOUNT[0], User.username == TECH_ACCOUNT[1],
+                          Role.code == "admin").distinct()
     user_ids = (await session.execute(stmt)).scalars().all()
+    if type_ == "system_alert" and not user_ids:
+        logging.getLogger(__name__).error("技术告警未投递，请核对指定账号及管理员权限")
+        return 0
     settings = await channel_settings(session)
     sent = 0
     for user_id in user_ids:

@@ -9,8 +9,8 @@ from app.core import scheduler as module
 @pytest.mark.parametrize('general,oa,expected',[
     (False,False,set()),
     (False,True,{'oa_sync','oa_template_watch'}),
-    (True,False,{'public_pool_recycle','auto_task_rules','notification_retry','notification_digest','lead_follower_deleted_friend','oa_sync','oa_template_watch'}),
-    (True,True,{'public_pool_recycle','auto_task_rules','notification_retry','notification_digest','lead_follower_deleted_friend','oa_sync','oa_template_watch'}),
+    (True,False,{'auto_task_rules','notification_retry','notification_digest','lead_follower_deleted_friend','oa_sync','oa_template_watch'}),
+    (True,True,{'auto_task_rules','notification_retry','notification_digest','lead_follower_deleted_friend','oa_sync','oa_template_watch'}),
 ])
 def test_only_requested_jobs_are_started(monkeypatch,general,oa,expected):
     fake=Mock()
@@ -22,6 +22,7 @@ def test_only_requested_jobs_are_started(monkeypatch,general,oa,expected):
     ids=[call.kwargs['id'] for call in fake.add_job.call_args_list]
     if general:
         expected = expected | {"sales_week_plan_drafts"}
+    assert 'public_pool_recycle' not in ids
     assert set(ids)==expected
     assert len(ids)==len(set(ids))
     assert fake.start.call_count==bool(expected)
