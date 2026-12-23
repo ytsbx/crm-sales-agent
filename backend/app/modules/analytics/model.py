@@ -247,3 +247,14 @@ class OperationTiming(Base, IdMixin):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class SalesPerformanceSnapshot(Base):
+    """One atomic checkpoint, including the input signatures used to price it."""
+    __tablename__ = "sales_performance_snapshot"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_sales_snapshot_singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    payload: Mapped[bytes]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
