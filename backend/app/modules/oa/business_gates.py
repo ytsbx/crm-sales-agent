@@ -49,12 +49,18 @@ async def require_inquiry_items_approved(session, items):
             row = (await session.execute(select(OaInstance).where(
                 OaInstance.oa_type == 'inquiry', OaInstance.inquiry_id == identity
             ).order_by(OaInstance.submit_round.desc(), OaInstance.id.desc()).limit(1))).scalars().first()
-            if row and (row.oa_evidence or row.process_code in settings.oa_approval_evidence_templates):
+            if not row:
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先在定制需求中提交询价，经审批中心通过后再正式报价", 422)
+            if row and (getattr(row,"provider",None) == "crm" or row.oa_evidence or row.process_code in settings.oa_approval_evidence_templates):
                 from app.modules.inquiry.model import CustomInquiry
                 inquiry = await session.get(CustomInquiry, identity)
                 if (not inquiry or inquiry.deleted_at or inquiry.superseded_at
                         or inquiry.version != row.inquiry_version):
                     raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "询价已失效，请核对最新版本", 422)
+            if row and getattr(row,"provider",None) == "crm":
+                if row.status != "approved" or not row.instance_id:
+                    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先完成 CRM 询价审批", 422)
+                continue
             if row and await verify(row, "quotation"):
                 continue
             stages = (row.result or {}).get('business_stages') if row else None

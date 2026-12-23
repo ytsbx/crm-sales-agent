@@ -1,3 +1,4 @@
+import { uploadInBackground, useUploading } from '../../shared/components/UploadProgress'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,7 @@ import {
   fetchFilePreview,
   listBusinessFiles,
   renameFile,
-  uploadFile,
+  fileForm,
   type FileRow,
 } from '../../shared/api/file'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -87,6 +88,7 @@ interface Props {
    * 表单里也经不起一张标准行高的表把弹窗顶长。
    * 只是**排版变紧**，读取、上传、改名、删除的判据一个没变。
    */
+  fileIds?: number[]
   compact?: boolean
   /**
    * 要不要显示上传入口，默认显示。
@@ -113,6 +115,7 @@ export default function AttachmentPanel({
   writePermission = 'file:manage',
   readOnly = false,
   hint,
+  fileIds,
   compact = false,
   showUpload = true,
 }: Props) {
@@ -144,7 +147,8 @@ export default function AttachmentPanel({
   // 那段灰字本身可点：点了弹一句同样的原因（看得见 + 点得动，见 shared/components/BlockedHint.tsx）
   const notifyWriteBlocked = useBlockedNotify(missingWriteReasons)
   const inputRef = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
+  const uploadGroup = [businessType,businessId,category].join(':')
+  const uploading = useUploading(uploadGroup)
 
   // 预览状态：objectUrl 用完必须 revoke，否则 blob 会一直留在内存里。
   // 文本类**不进 objectUrl**：直接在下面解成纯文本展示（见 `openPreview`）。
@@ -220,20 +224,22 @@ export default function AttachmentPanel({
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  const visibleFiles = (query.data ?? []).filter((file) => (!onlyCategory || file.category === onlyCategory || (includeUncategorizedImages && !file.category && (/^image\//.test(file.mime_type ?? '') || /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(file.file_name)))) && (!excludeCategory || file.category !== excludeCategory))
+  const visible = (files: NonNullable<typeof query.data>) => files.filter((file) => (!fileIds || fileIds.includes(file.id)) && (!onlyCategory || file.category === onlyCategory || (includeUncategorizedImages && !file.category && (/^image\//.test(file.mime_type ?? '') || /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(file.file_name)))) && (!excludeCategory || file.category !== excludeCategory))
 
-  const handleUpload = async (file: File) => {
-    if (maxFiles && visibleFiles.length >= maxFiles) { Toast.error(`最多上传${maxFiles}张产品图片，请先删除多余图片`); return }
-    setUploading(true)
-    try {
-      await uploadFile(file, { businessType, businessId, category })
-      Toast.success(`${file.name} 上传成功`)
-      void refresh()
-    } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '上传失败')
-    } finally {
-      setUploading(false)
-      if (inputRef.current) inputRef.current.value = ''
+  const visibleFiles = visible(query.data ?? [])
+  const handleUpload = (files: File[]) => {
+    if (!files.length || uploading) return
+    if (maxFiles && files.length + visibleFiles.length > maxFiles) {
+      Toast.warning('最多上传 ' + maxFiles + ' 个文件，当前还可选择 ' + Math.max(0,maxFiles-visibleFiles.length) + ' 个')
+      return
+    }
+    for (const file of files) {
+      uploadInBackground(file, '/files/upload', fileForm(file, { businessType, businessId, category }),
+        ['business-files'], uploadLabel, undefined, { group: uploadGroup,
+          beforeRetry: maxFiles ? async()=>{
+            if (visible(await listBusinessFiles(businessType,businessId)).length >= maxFiles)
+              throw new Error('已达到附件数量上限，请先核对附件列表')
+          }:undefined })
     }
   }
 
@@ -252,20 +258,23 @@ export default function AttachmentPanel({
             <input
               ref={inputRef}
               type="file"
+              multiple={maxFiles !== 1}
+              disabled={uploading || (!!maxFiles && !query.isSuccess)}
               accept={accept}
               style={{ display: 'none' }}
               onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) void handleUpload(file)
+                handleUpload(Array.from(event.target.files ?? []))
+                event.target.value = ''
               }}
             />
             <Button
               theme="outline"
               type="primary"
               loading={uploading}
+              disabled={!!maxFiles && !query.isSuccess}
               onClick={() => inputRef.current?.click()}
             >
-              {uploadLabel}
+              {uploadLabel}{maxFiles !== 1 && '（可多选）'}
             </Button>
           </>
         )}

@@ -104,7 +104,7 @@ class StartApproval(BaseModel):
 #: 没有数量的询价单。文档口径是「提交前检查审批必填项」，检查不能只长在界面上。
 #:
 #: ⚠️ 只用于**提交**，不用于保存草稿：草稿允许暂缺是同一份文档的明确要求。
-SUBMIT_REQUIRED_FIELDS = (("材质及工艺要求", "description"), ("预估订购数量", "quantity"))
+SUBMIT_REQUIRED_FIELDS = (("材质与规格描述", "description"), ("数量", "quantity"))
 
 
 def missing_submit_fields(inquiry) -> list[str]:
@@ -118,7 +118,7 @@ def missing_submit_fields(inquiry) -> list[str]:
         if value is None or (isinstance(value, str) and not value.strip()):
             missing.append(label)
     if getattr(inquiry, "customer_id", None) is None and getattr(inquiry, "opportunity_id", None) is None:
-        missing.append("客户或商机关联")
+        missing.append("客户")
     return missing
 
 
@@ -146,11 +146,14 @@ async def start_inquiry_approval(
     if missing_required:
         raise AppError(
             ErrorCode.REQUIRED_FIELD_MISSING,
-            f"提交询价审批前请先补齐：{'、'.join(missing_required)}。"
-            "生产部要按这两项报价，缺了报不出来；也可以先保存草稿。",
+            "请选择客户后再提交询价，可先保存草稿。" if missing_required == ["客户"]
+            else f"请补充{'、'.join(missing_required)}后再提交询价，可先保存草稿。",
             422,
         )
 
+    previous = await oa_inquiry.latest_inquiry_row(session,inquiry_id)
+    if not previous or previous.provider == 'crm':
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "新询价请在 CRM 内提交审批，请刷新页面", 409)
     if app_settings.oa_inquiry_template_id or app_settings.oa_inquiry_template_code:
         if not oa_client.configured() or not oa_inquiry.uses_native_inquiry():
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先连接天初 OA 已发布的产品询价模板，可先保存草稿", 422)
@@ -225,6 +228,8 @@ async def _drop_stale_reservation(
 
 
 async def ensure_oa_type_scope(session, user, row: OaInstance) -> None:
+    if getattr(row,'provider',None) == 'crm':
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请在审批中心处理定制询价", 409)
     """按 `oa_type` 用**该业务模块自己的**可见性判据守这条 OA 记录。
 
     三个类型各走各的口径，不新写规则：

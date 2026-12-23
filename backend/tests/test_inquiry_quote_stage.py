@@ -108,6 +108,9 @@ async def test_actual_quote_draft_requires_approved_oa_and_not_duplicated(case, 
     from test_batch7_cost_lifecycle import USER
     raw, session, old_quote, old_version = case
     from app.modules.opportunity.model import OpportunityItem
+    from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstShipment
+    for model in (JstBuyerLink,JstDrpLink,JstShipment):
+        model.__table__.create(raw.get_bind(),checkfirst=True)
     OpportunityItem.__table__.create(raw.get_bind(), checkfirst=True)
     CustomInquiry.__table__.create(raw.get_bind(), checkfirst=True)
     inquiry=CustomInquiry(id=42,title='定制询价',inquiry_no='TEST-XQ',

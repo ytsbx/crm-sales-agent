@@ -106,39 +106,50 @@ function AddLabel({ data, select }: { data: Catalog; select: (id: number) => voi
 }
 
 function Upload({ data, row, target, close, initial }: { data: Catalog; initial?: number; row?: Material; target?: Target; close: () => void }) {
-  const [file, pick] = useState<File>()
-  const [title, name] = useState(row?.title ?? '')
+  const [files, pick] = useState<{file: File; title: string}[]>([])
   const [category, select] = useState(row?.category ?? (initial || data.categories[0]?.id))
+  const ready = files.length > 0 && files.every(item => item.title.trim()) && !!category
   return <Modal title={row ? '上传新版本' : '上传共享资料'} visible width={530} onCancel={close}
-    okText="开始上传" okButtonProps={{ disabled: !file || !title.trim() || !category }}
+    okText="开始上传" okButtonProps={{ disabled: !ready }}
     onOk={() => {
-      if (!file) return
-      const form = new FormData()
-      form.set('file', file)
-      form.set('title', title.trim())
-      form.set('category', String(category))
-      if (row) { form.set('mid', String(row.id)); form.set('base', String(row.editions[0].version)) }
-      if (target) { form.set('product', String(target.product)); form.set('sku', String(target.sku ?? 0)) }
-      const label = target ? (target.sku ? target.skuLabel : target.styleLabel) : title.trim()
-      uploadInBackground(file,root + '/upload',form,['shared-library','product-assets'],label || title.trim())
+      if (!ready) return
+      for (const {file,title} of files) {
+        const form = new FormData()
+        form.set('file', file)
+        form.set('title', title.trim())
+        form.set('category', String(category))
+        if (row) { form.set('mid', String(row.id)); form.set('base', String(row.editions[0].version)) }
+        if (target) { form.set('product', String(target.product)); form.set('sku', String(target.sku ?? 0)) }
+        const label = target ? (target.sku ? target.skuLabel : target.styleLabel) : title.trim()
+        uploadInBackground(file,root + '/upload',form,['shared-library','product-assets'],label || title.trim())
+      }
       close()
     }}>
     <div className="lib-form">
-      <label className="lib-drop"><IconUpload size="extra-large" />{file?.name ?? '选择视频、图片、PDF、Office 文档或 ZIP'}
-        <input type="file" onChange={e => {
-          const f = e.target.files?.[0]
-          if (f && f.size > 200 * 1024**2) {
-            pick(undefined)
-            e.target.value = ''
-            Toast.error('单个文件不能超过 200 MB')
+      <label className="lib-drop"><IconUpload size="extra-large" />{row ? '选择新版文件' : '选择资料（可多选）'}
+        <input type="file" multiple={!row} onChange={e => {
+          const selected = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          if (!selected.length) return
+          const bad = selected.find(f => !f.size || f.size > 200 * 1024**2)
+          if (bad) {
+            pick([])
+            Toast.error(bad.name + ' 为空或超过 200 MB，请重新选择')
             return
           }
-          pick(f)
-          if (f && !title) name(f.name.replace(/\.[^.]+$/, '').slice(0, 160))
+          pick(selected.map(file => ({file,title:row?.title ?? file.name.replace(/\.[^.]+$/, '').slice(0,160)})))
         }} /></label>
-      <small>单个文件最大 200 MB{file && " · 已选择 " + bytes(file.size)}</small>
-      <small>上传时可切换页面，请勿刷新或关闭浏览器标签页。</small>
-      <Input prefix="资料名称" value={title} onChange={name} maxLength={160} />
+      <small>视频、图片、PDF、Office 文档或 ZIP · 单个最大 200 MB</small>
+      <div style={{maxHeight:220,overflow:'auto'}}>
+        {files.map(({file,title},i) => <div key={i}>
+          <small style={{overflowWrap:'anywhere'}}>{file.name} · {bytes(file.size)}</small>
+          <div style={{display:'flex',marginBlock:6}}>
+            <Input prefix="资料名称" value={title} onChange={value=>pick(files.map((item,n)=>i===n?{...item,title:value}:item))} maxLength={160} />
+            <Button theme="borderless" onClick={()=>pick(files.filter((_,n)=>i!==n))}>移除</Button>
+          </div>
+        </div>)}
+      </div>
+      <small>{files.length>1 && '本批资料共用下方标签和关联范围。'}上传时可切换页面，请勿刷新或关闭浏览器标签页</small>
       <div className="lib-pills">{data.categories.map(c => <button key={c.id} aria-pressed={category === c.id} onClick={() => select(c.id)}>{c.name}</button>)}<AddLabel data={data} select={select} /></div>
       {row && <p>保存后，所有关联产品和已发出的有效链接都会打开新版本。旧版保留在版本记录里。</p>}
     </div>

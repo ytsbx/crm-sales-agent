@@ -219,6 +219,12 @@ async def file_protection_label(session: AsyncSession, file_id: int) -> str | No
         await session.execute(select(BusinessFile).where(BusinessFile.file_id == file_id))
     ).scalars().all()
     for link in links:
+        if link.business_type == 'inquiry':
+            from app.modules.inquiry.review import frozen
+            from app.modules.inquiry.model import CustomInquiry
+            await session.execute(select(CustomInquiry.id).where(CustomInquiry.id == link.business_id).with_for_update())
+            if await frozen(session,link.business_id):
+                return '定制询价审批'
         label = protection_label(link.category)
         if label is not None:
             return label
@@ -299,6 +305,12 @@ async def visible_object(
                 from app.modules.inquiry import service as inquiry_service
 
                 await inquiry_service.get_visible_or_404(session, user, business_id)
+                if write:
+                    from app.modules.inquiry.review import frozen
+                    from app.modules.inquiry.model import CustomInquiry
+                    await session.execute(select(CustomInquiry.id).where(CustomInquiry.id == business_id).with_for_update())
+                    if await frozen(session,business_id):
+                        return False
             elif business_type == "sample":
                 from app.modules.sample import service as sample_service
 

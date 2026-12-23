@@ -89,28 +89,43 @@ function UploadVideo({limit,close,done,productId,kinds}:{kinds:{value:string;lab
   const [custom,editCustom] = useState<string>()
   const label = (custom ?? kind).trim()
   const invalid = !label || ['全部','全部视频类型'].includes(label)
-  const [file,pick] = useState<File>()
+  const [files,pick] = useState<File[]>([])
   const [error,setError] = useState('')
   useEffect(() => { const t=setTimeout(()=>setTerm(keyword.trim()),250); return ()=>clearTimeout(t) },[keyword])
   const query = useQuery({queryKey:['asset-skus',term,productId],queryFn:()=>listSkus({keyword:term,product_id:productId,page_size:50})})
   const options = new Map([...chosen,...(query.data?.items ?? [])].filter(s=>s.crm_code && s.sku_code).map(s=>[s.id,s]))
   function save() {
-    if (!file || !chosen.length || invalid) return
-    if (file.size>limit*1048576) { setError('视频超过 '+limit+' MB');return }
-    const form = new FormData()
-    form.append('file',file)
-    form.append('kind',label)
-    chosen.forEach(s=>form.append('sku_ids',String(s.id)))
-    uploadInBackground(file,base,form,['product-assets','business-files','sku-images'],chosen.map(s=>s.crm_code).join('、'),makeCover)
+    if (!files.length || !chosen.length || invalid) return
+    for (const file of files) {
+      const form = new FormData()
+      form.append('file',file)
+      form.append('kind',label)
+      chosen.forEach(s=>form.append('sku_ids',String(s.id)))
+      uploadInBackground(file,base,form,['product-assets','business-files','sku-images'],chosen.map(s=>s.crm_code).join('、'),makeCover)
+    }
     done()
   }
   return <Modal visible title="上传产品视频" maskClosable={false} onCancel={close}
-    okText="上传并关联" onOk={save} okButtonProps={{disabled:!file || !chosen.length || invalid}}>
+    okText="上传并关联" onOk={save} okButtonProps={{disabled:!files.length || !chosen.length || invalid}}>
     <div className="pa-form">
-      <label className="pa-drop"><IconUpload size="large"/><b>{file?.name || '选择视频文件'}</b>
-        <span>{file ? mb(file.size) : 'MP4、MOV、WebM · 最大 '+limit+' MB'}</span>
-        <input type="file" accept=".mp4,.webm,.mov" onChange={e=>{const f=e.target.files?.[0]; const large=!!f && f.size>limit*1048576; pick(large?undefined:f); setError(large?'视频超过 '+limit+' MB':''); e.target.value=''}}/>
+      <label className="pa-drop"><IconUpload size="large"/><b>{files.length ? '已选择 '+files.length+' 个视频，点击重新选择' : '选择视频（可多选）'}</b>
+        <span>MP4、MOV、WebM · 单个最大 {limit} MB</span>
+        <input type="file" multiple accept=".mp4,.webm,.mov" onChange={e=>{
+          const selected=Array.from(e.target.files ?? [])
+          e.target.value=''
+          if (!selected.length) return
+          const bad=selected.find(f=>f.size>limit*1048576 || !f.size || !/\.(mp4|webm|mov)$/i.test(f.name))
+          pick(bad ? [] : selected)
+          setError(bad ? bad.name+' 格式或大小不符合要求，请重新选择' : '')
+        }}/>
       </label>
+      {!!files.length && <div style={{maxHeight:140,overflow:'auto'}}>
+        {files.map((f,i)=><div key={i} style={{display:'flex',alignItems:'center',gap:8}}>
+          <span style={{flex:1,overflowWrap:'anywhere'}}>{f.name} · {mb(f.size)}</span>
+          <Button theme="borderless" size="small" onClick={()=>pick(files.filter((_,n)=>n!==i))}>移除</Button>
+        </div>)}
+      </div>}
+      {files.length>1 && <small>所有视频共用下方关联商品和视频类型</small>}
       <b>关联商品（可多选）</b>
       <Select multiple filter remote loading={query.isFetching} onSearch={search}
         value={chosen.map(s=>s.id)} placeholder="搜索商品编码或名称" emptyContent={query.isError?'加载失败':'未找到可用商品，请换个关键词'}

@@ -1031,6 +1031,7 @@ async def sync_pending_instances(session: AsyncSession, *, limit: int = 50, oa_i
         await session.execute(
             select(OaInstance)
             .where(OaInstance.id == oa_id if oa_id is not None else (pending | interrupted),
+                   OaInstance.provider != "crm",
                    OaInstance.instance_id.is_not(None) | interrupted,
                    OaInstance.provider == "self_oa" if app_settings.dingtalk_push_off else True)
             .order_by(OaInstance.updated_at.asc().nullsfirst(), OaInstance.id.asc())
@@ -1296,7 +1297,7 @@ def serialize(row: OaInstance) -> dict:
         "instance_id": row.instance_id,
         "status": row.status,
         "status_label": OA_STATUS_LABEL.get(row.status, row.status),
-        "sync_notice": sync_notice,
+        "sync_notice": None if provider == "crm" else sync_notice,
         # 请求号 / 轮次 / 尝试次数：7.7 要求"保留请求编号、次数与每轮历史"。
         # 轮次看 submit_round（每轮一行，历史不删），同轮内试过几次看 attempt_count。
         "request_no": row.idempotency_key,
@@ -1314,7 +1315,7 @@ def serialize(row: OaInstance) -> dict:
         "allowed_actions": [] if legacy_contract else [
             action for action in allowed_actions(row.status, row.resolve_state)
             if (provider == "self_oa" and action != "resolve_resend")
-            or (provider != "self_oa" and not app_settings.dingtalk_push_off)
+            or (provider not in ("crm", "self_oa") and not app_settings.dingtalk_push_off)
         ],
         "synced_at": row.synced_at.isoformat() if row.synced_at else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,

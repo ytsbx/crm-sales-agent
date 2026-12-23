@@ -35,7 +35,7 @@ export function listBusinessFilesBatch(businessType: string, businessIds: number
   )
 }
 
-export async function uploadFile(
+export function fileForm(
   file: File,
   target?: { businessType: string; businessId: number; category?: string },
 ) {
@@ -46,7 +46,11 @@ export async function uploadFile(
     form.append('business_id', String(target.businessId))
     if (target.category) form.append('category', target.category)
   }
-  return api.upload<FileRow>('/files/upload', form)
+  return form
+}
+
+export function uploadFile(file: File, target?: Parameters<typeof fileForm>[1]) {
+  return api.upload<FileRow>('/files/upload', fileForm(file, target))
 }
 
 export function deleteFile(fileId: number) {

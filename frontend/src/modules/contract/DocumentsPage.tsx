@@ -1,3 +1,4 @@
+import { uploadInBackground, useUploading } from '../../shared/components/UploadProgress'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
@@ -34,7 +35,7 @@ import GuardedButton from '../../shared/components/GuardedButton'
 import { blockedReasons } from '../../shared/components/blocked-hint-reasons'
 import { listCustomers } from '../../shared/api/customer'
 import { listQuoteVersions, listQuotes } from '../../shared/api/quote'
-import { downloadFile, listBusinessFiles, uploadFile } from '../../shared/api/file'
+import { downloadFile, fileForm, listBusinessFiles, uploadFile } from '../../shared/api/file'
 import { downloadContractDoc } from '../../shared/download-contract'
 import {
   uploadContractDocument, downloadContractExport,
@@ -519,7 +520,7 @@ export default function DocumentsPage() {
   const [signTarget, setSignTarget] = useState<ContractDocument | null>(null)
   const [signFileId, setSignFileId] = useState<number | null>(null)
   const [signUploading, setSignUploading] = useState(false)
-  const [signVideoUploading, setSignVideoUploading] = useState(false)
+  const signVideoUploading = useUploading('contract-video:'+signTarget?.id)
   const [signVideoCount, setSignVideoCount] = useState(0)
   const signVideoInput = useRef<HTMLInputElement>(null)
   const [signReuseWarning, setSignReuseWarning] = useState('')
@@ -548,7 +549,6 @@ export default function DocumentsPage() {
     signTargetIdRef.current = null
     selectSignFile(null)
     setSignUploading(false)
-    setSignVideoUploading(false)
     setSignTarget(null)
     if (signFileInput.current) signFileInput.current.value = ''
     if (signVideoInput.current) signVideoInput.current.value = ''
@@ -653,44 +653,27 @@ export default function DocumentsPage() {
      文件落 data/files，登记进 media_link 的 url 是内部预览地址
      `/api/v1/files/{id}/preview` —— 点「播放」时浏览器直接拉流，能拖进度条。
      上限跟后端 MAX_UPLOAD_MB 对齐；前端先挡一道，省得用户等半分钟才收到 422。 */
-  const [videoUploading, setVideoUploading] = useState(false)
+  const videoUploading = useUploading('contract-video:'+detail?.id)
   const videoInput = useRef<HTMLInputElement>(null)
   /* docId 参数化（2026-12-08）：详情页和「登记回签」弹窗都要能传签约视频，
      一套上传+登记逻辑给两处用，免得两边各写一份、以后改一处漏一处。 */
-  const uploadVideoFor = async (docId: number, file: File): Promise<boolean> => {
-    if (file.size > 500 * 1024 * 1024) {
-      Toast.warning('视频不能超过 500 MB，请压缩后再传')
-      return false
-    }
-    try {
-      const uploaded = await uploadFile(file, {
-        // 业务类型必须是 `contract`：文件模块的可见性登记表里没有 `contract_document`，
-        // 传后者会被"没登记的类型默认拒绝"直接挡成 403。
-        businessType: 'contract',
-        businessId: docId,
-        category: '签署视频',
+  const uploadVideoFor = (docId: number, files: File[]) => {
+    for (const file of files) {
+      if (file.size > 500 * 1024 * 1024) {
+        Toast.warning(file.name+' 超过 500 MB，请压缩后再上传')
+        continue
+      }
+      const form = fileForm(file,{businessType:'contract',businessId:docId,category:'签署视频'})
+      uploadInBackground(file,'/files/upload',form,['contract-detail','contract-doc-files'],'签约视频',undefined,{
+        group:'contract-video:'+docId,
+        after: async id=>{
+          await addContractMediaLink(docId,{
+            title:file.name.replace(/\.[^.]+$/, '').slice(0,60),
+            url:'/api/v1/files/'+id+'/preview',note:null,
+          })
+          if (signTargetIdRef.current===docId) setSignVideoCount(count=>count+1)
+        },
       })
-      await addContractMediaLink(docId, {
-        title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
-        url: `/api/v1/files/${uploaded.id}/preview`,
-        note: null,
-      })
-      Toast.success('视频已上传并登记')
-      return true
-    } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '上传失败')
-      return false
-    }
-  }
-  const uploadVideo = async (file: File) => {
-    if (!detail) return
-    setVideoUploading(true)
-    try {
-      await uploadVideoFor(detail.id, file)
-      await refreshDetail()
-    } finally {
-      setVideoUploading(false)
-      if (videoInput.current) videoInput.current.value = ''
     }
   }
   /* 打开视频：内部文件地址要带 token —— 浏览器直开的 `<a>`/`window.open` 塞不进
@@ -1828,23 +1811,16 @@ export default function DocumentsPage() {
                 blockedReasons={signUploading ? ['请等待签署件上传完成后再上传视频'] : []}
                 action="上传视频"
                 onClick={() => signVideoInput.current?.click()}
-              >上传签约视频</GuardedButton>
+              >上传签约视频（可多选）</GuardedButton>
               <input
-                ref={signVideoInput}
+                ref={signVideoInput} multiple
                 type="file"
                 accept="video/*"
                 style={{ display: 'none' }}
                 onChange={(event) => {
-                  const file = event.target.files?.[0]
                   const targetId = signTargetIdRef.current
-                  if (!file || !targetId) return
-                  void (async () => {
-                    setSignVideoUploading(true)
-                    const ok = await uploadVideoFor(targetId, file)
-                    setSignVideoUploading(false)
-                    if (ok) setSignVideoCount((count) => count + 1)
-                    if (signVideoInput.current) signVideoInput.current.value = ''
-                  })()
+                  if(targetId) uploadVideoFor(targetId,Array.from(event.target.files ?? []))
+                  event.target.value=''
                 }}
               />
             </div>
@@ -2069,16 +2045,16 @@ export default function DocumentsPage() {
                       <>
                         <button type="button" className="cvm-upload" disabled={videoUploading} onClick={() => videoInput.current?.click()}>
                           <IconUpload size="small" />
-                          {videoUploading ? '上传中…' : '上传视频'}
+                          {videoUploading ? '上传中…' : '上传视频（可多选）'}
                         </button>
                         <input
-                          ref={videoInput}
+                          ref={videoInput} multiple
                           type="file"
                           accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
                           style={{ display: 'none' }}
                           onChange={(e) => {
-                            const file = e.target.files?.[0]
-                            if (file) void uploadVideo(file)
+                            if(detail) uploadVideoFor(detail.id,Array.from(e.target.files ?? []))
+                            e.target.value=''
                           }}
                         />
                       </>

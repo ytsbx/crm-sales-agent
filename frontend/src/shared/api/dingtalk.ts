@@ -29,7 +29,7 @@ export interface OaApprovalInstance {
   inquiry_version: number
   oa_type: string
   /** dingtalk = 历史天初 OA 单；self_oa = 自研 OA 单 */
-  provider?: 'dingtalk' | 'self_oa'
+  provider?: 'dingtalk' | 'self_oa' | 'crm'
   instance_id?: string | null
   status: string
   status_label: string

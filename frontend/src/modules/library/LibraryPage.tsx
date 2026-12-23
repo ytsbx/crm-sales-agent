@@ -1,3 +1,4 @@
+import { uploadInBackground } from '../../shared/components/UploadProgress'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
@@ -6,10 +7,9 @@ import { useSearchParams } from 'react-router-dom'
 import { LibraryHome } from './SharedMaterials'
 import SectionCard from '../../shared/components/SectionCard'
 import HelpTip from '../../shared/components/HelpTip'
-import GuardedButton from '../../shared/components/GuardedButton'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { showDownloadResult } from '../../shared/download-feedback'
-import { downloadFile, uploadFile } from '../../shared/api/file'
+import { downloadFile, fileForm } from '../../shared/api/file'
 import {
   createLibraryMaterial,
   deleteLibraryMaterial,
@@ -32,9 +32,7 @@ function InternalMaterials() {
   const userId = useAuthStore((state) => state.user?.id)
   const canUpload = can('order:manage') && can('file:manage')
 
-  const [title, setTitle] = useState('')
-  const [file, setFile] = useState<File | null>(null)
-  const [fileId, setFileId] = useState<number | null>(null)
+  const [files, selectFiles] = useState<{file:File; title:string}[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
 
   const materialsQuery = useQuery({
@@ -43,28 +41,14 @@ function InternalMaterials() {
   })
   const linkedMaterial = materialsQuery.data?.find((row) => row.id === materialId)
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!title.trim()) throw new Error('请填写资料名称')
-      if (!file) throw new Error('请选择要上传的资料文件')
-      let uploadedId = fileId
-      if (uploadedId == null) {
-        const row = await uploadFile(file)
-        uploadedId = row.id
-        setFileId(uploadedId)
-      }
-      return createLibraryMaterial({ title: title.trim(), file_id: uploadedId })
-    },
-    onSuccess: (row) => {
-      Toast.success(`资料「${row.title}」已上传`)
-      setTitle('')
-      setFile(null)
-      setFileId(null)
-      if (fileInput.current) fileInput.current.value = ''
-      void queryClient.invalidateQueries({ queryKey: ['library-materials'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
+  function upload() {
+    for (const {file,title} of files) {
+      uploadInBackground(file,'/files/upload',fileForm(file),['library-materials'],'内部资料',undefined,{
+        after: async file_id => { await createLibraryMaterial({title:title.trim(),file_id}) },
+      })
+    }
+    selectFiles([])
+  }
 
   const deleteMutation = useMutation({
     mutationFn: deleteLibraryMaterial,
@@ -106,60 +90,24 @@ function InternalMaterials() {
           </div>
 
           {canUpload ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: 8, alignItems: 'center' }}>
-              <Input
-                value={title}
-                onChange={setTitle}
-                maxLength={128}
-                placeholder="资料名称，例如：新品销售话术培训"
-              />
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <Button disabled={saveMutation.isPending} onClick={() => fileInput.current?.click()}>
-                  选择文件
-                </Button>
-                <span
-                  title={file?.name}
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--crm-text-3)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {file ? file.name : '未选择文件'}
-                </span>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.zip"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const selected = e.target.files?.[0] || null
-                    setFile(selected)
-                    setFileId(null)
-                    if (selected && !title.trim()) {
-                      setTitle(selected.name.replace(/\.[^.]+$/, ''))
-                    }
-                  }}
-                />
+            <div>
+              <Button onClick={()=>fileInput.current?.click()}>选择文件（可多选）</Button>
+              <input ref={fileInput} type="file" multiple hidden
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.zip"
+                onChange={e=>{
+                  const added=Array.from(e.target.files ?? [],file=>({file,title:file.name.replace(/\.[^.]+$/, '').slice(0,128)}))
+                  selectFiles([...files,...added])
+                  e.target.value=''
+                }}/>
+              <div style={{maxHeight:240,overflow:'auto'}}>
+                {files.map(({file,title},i)=><div key={i} style={{display:'flex',gap:12,alignItems:'center',marginBlock:8}}>
+                  <span style={{width:'40%',overflowWrap:'anywhere'}}>{file.name}</span>
+                  <Input prefix="资料名称" value={title} maxLength={128}
+                    onChange={value=>selectFiles(files.map((item,n)=>i===n?{...item,title:value}:item))}/>
+                  <Button theme="borderless" onClick={()=>selectFiles(files.filter((_,n)=>i!==n))}>移除</Button>
+                </div>)}
               </div>
-              <GuardedButton
-                type="primary"
-                action="上传资料"
-                loading={saveMutation.isPending}
-                disabled={!title.trim() || !file || saveMutation.isPending}
-                blockedReasons={
-                  !title.trim()
-                    ? ['请先填写资料名称（选文件后会自动带出，可再改）']
-                    : !file
-                      ? ['请先点「选择文件」挑一份要上传的资料']
-                      : []
-                }
-                onClick={() => saveMutation.mutate()}
-              >
-                上传资料
-              </GuardedButton>
+              {!!files.length && <Button theme="solid" disabled={files.some(item=>!item.title.trim())} onClick={upload}>上传 {files.length} 份资料</Button>}
             </div>
           ) : (
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>

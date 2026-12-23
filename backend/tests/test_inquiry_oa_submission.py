@@ -15,6 +15,7 @@ from app.modules.user.model import User
 
 @pytest.fixture
 def setup(monkeypatch):
+    monkeypatch.setattr(routes.oa_inquiry,"latest_inquiry_row",AsyncMock(return_value=Obj(provider="self_oa")))
     inquiry=Obj(id=7,title='需要定制',description='尺寸与材质',quantity=10,target_price=20,
                 inquiry_no='INQ-TEST',version=1,customer_id=1,oa_quote_user_id=None)
     cfg={'process_code':'PROC-TEST','field_map':{'title':'title-component'},

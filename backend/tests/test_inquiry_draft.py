@@ -47,6 +47,7 @@ async def test_new_template_options_do_not_create_inquiry(monkeypatch):
 @pytest.mark.anyio
 async def test_update_draft_preserves_source_and_history_guard(monkeypatch):
     row=Obj(id=7,root_id=None,deleted_at=None,superseded_at=None,extra={'insight_id':99})
+    monkeypatch.setattr(routes.review,"frozen",AsyncMock(return_value=False))
     session=Obj(execute=AsyncMock(),refresh=AsyncMock(),flush=AsyncMock(),commit=AsyncMock())
     monkeypatch.setattr(routes.svc,'get_visible_or_404',AsyncMock(return_value=row))
     monkeypatch.setattr(routes.svc,'serialize',lambda value:{'extra':value.extra})

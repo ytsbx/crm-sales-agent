@@ -24,7 +24,11 @@ from app.modules.inquiry.schema import (
 )
 from app.modules.user.model import User
 
+from app.modules.inquiry import review
+from app.modules.dingtalk.model import OaInstance
+
 router = APIRouter(tags=["CustomInquiry"])
+router.include_router(review.router)
 
 
 async def _ctx_names(session: AsyncSession, rows: list[CustomInquiry], *, viewer_id: int) -> dict[int, dict]:
@@ -41,10 +45,14 @@ async def _ctx_names(session: AsyncSession, rows: list[CustomInquiry], *, viewer
         rows_ = await session.execute(select(User.id, User.name).where(User.id.in_(creator_ids)))
         creator_names = {uid: name for uid, name in rows_.all()}
     approved = await svc.approved_prices(session, rows)
+    reviews = {v.inquiry_id: v for v in (await session.scalars(select(OaInstance).where(
+        OaInstance.provider == 'crm', OaInstance.oa_type == 'inquiry',
+        OaInstance.inquiry_id.in_([r.id for r in rows])).order_by(OaInstance.id))).all()} if rows else {}
     recorded = await svc.inquiry_approval_ids(session, [r.id for r in rows])
     quote_links = await svc.linked_quotes_for(session, [r.id for r in rows], viewer_id=viewer_id) if rows else {}
     return {
         r.id: {
+            "crm_review": ({"status": reviews[r.id].status, "result": reviews[r.id].result} if r.id in reviews else None),
             "oa_price_approved": r.id in approved,
             "has_inquiry_approval": r.id in recorded,
             "customer_name": customer_names.get(r.customer_id),
@@ -271,6 +279,9 @@ async def update_inquiry(
     ):
         raise AppError(ErrorCode.VERSION_CONFLICT, "同事已修改这份草稿。请核对最新内容后再保存。", 409)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at", "opportunity_id"})
+    if await review.frozen(session, inquiry.id):
+        if set(data) - {"factory_price","status"} or (data.get("status") and inquiry.id not in await svc.approved_prices(session,[inquiry])):
+            raise review.conflict("审批中或已通过的询价无法修改原始资料")
     if "factory_price" in data:
         await svc.require_price_approval(session, inquiry)
     if "status" in data and data["status"] is not None:
@@ -299,6 +310,12 @@ async def update_inquiry(
     from app.modules.inquiry.model import CHAIN_FIELDS
 
     chain_data = {k: v for k, v in data.items() if k in CHAIN_FIELDS}
+    if any(getattr(inquiry,k) != v for k,v in chain_data.items()):
+        root = inquiry.root_id or inquiry.id
+        if await session.scalar(select(OaInstance.id).join(CustomInquiry, CustomInquiry.id == OaInstance.inquiry_id).where(
+                (CustomInquiry.id == root) | (CustomInquiry.root_id == root), OaInstance.provider == 'crm',
+                OaInstance.oa_type == 'inquiry', OaInstance.status.in_(['pending','approved'])).limit(1)):
+            raise review.conflict("已有审批记录，无法变更客户或对接信息")
     version_data = {k: v for k, v in data.items() if k not in CHAIN_FIELDS}
     extra_fields = {"oa_draft", "requested_delivery_date", "factory_price"} & version_data.keys()
     if extra_fields:
@@ -379,6 +396,8 @@ async def delete_inquiry(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    if await review.frozen(session, inquiry.id):
+        raise review.conflict("审批中或已通过的询价无法删除")
     inquiry.deleted_at = svc.now()
     await session.flush()
     # 删掉一版之后"当前有效版"可能换人：把整条链重新点一遍名（第十二批 12.6）。
@@ -421,6 +440,9 @@ async def revise_inquiry(
         .execution_options(populate_existing=True)
     )
     await session.refresh(old)
+    latest = await review.latest_inquiry_row(session,old.id)
+    if latest and latest.provider == 'crm' and latest.status == 'pending':
+        raise review.conflict("请在本轮审批结束后修订")
     if old.deleted_at is not None:
         # 等到锁的这段时间里，这一版可能已经被别人删了。
         raise AppError(ErrorCode.NOT_FOUND, "这一版已被删除", 404)

@@ -148,8 +148,11 @@ export function ContractOaFields({ data, docId, values, onChange, onUploadBusy, 
                 setUploading(true)
                 onUploadBusy(true)
                 try {
-                  const added = await Promise.all(files.map(file => uploadFile(file, docId ? { businessType: 'contract', businessId: docId, category: field.id } : undefined)))
-                  set(field.id, [...ids, ...added.map(row => row.id)])
+                  const results = await Promise.allSettled(files.map(file => uploadFile(file, docId ? { businessType: 'contract', businessId: docId, category: field.id } : undefined)))
+                  const added = results.flatMap(item => item.status === 'fulfilled' ? [item.value.id] : [])
+                  if (added.length) set(field.id, [...ids,...added])
+                  const failed = files.filter((_,i)=>results[i].status==='rejected')
+                  if (failed.length) Toast.error('已保留成功附件，请重新选择失败文件　'+failed.map(file=>file.name).join('、'))
                 } catch (error) { Toast.error(error instanceof Error ? error.message : '上传失败') }
                 finally { setUploading(false); onUploadBusy(false); event.target.value = '' }
               }} />

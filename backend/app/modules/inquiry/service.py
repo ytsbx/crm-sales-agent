@@ -16,14 +16,14 @@ VALID_STATUSES = set(STATUS_LABELS)
 
 
 async def approved_prices(session, rows, *, lock=False):
-    """Only a completed native OA round for this exact revision releases pricing."""
+    """Only a completed CRM or native OA round for this exact revision releases pricing."""
     from app.modules.dingtalk.model import OaInstance as OA
     current = {(row.id, row.version or 1) for row in rows
                if not row.deleted_at and not row.superseded_at}
     if not current:
         return set()
     query = select(OA.inquiry_id, OA.inquiry_version, OA.status, OA.instance_id).where(
-        OA.oa_type == "inquiry", OA.provider == "self_oa",
+        OA.oa_type == "inquiry", OA.provider.in_(["self_oa","crm"]),
         OA.inquiry_id.in_([key[0] for key in current]),
     ).order_by(OA.submit_round.desc(), OA.id.desc())
     if lock:
@@ -39,7 +39,7 @@ async def approved_prices(session, rows, *, lock=False):
 
 async def require_price_approval(session, inquiry):
     if inquiry.id not in await approved_prices(session, [inquiry], lock=True):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前版本的 OA 询价审批通过后才能填写出厂价", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前版本的询价审批通过后才能填写出厂价", 422)
 
 
 def not_deleted(stmt: Select) -> Select:
@@ -149,11 +149,13 @@ def serialize(
     creator_name: str | None = None,
     linked_quotes: list | None = None,
     oa_price_approved: bool = False,
+    crm_review: dict | None = None,
     has_inquiry_approval: bool | None = None,
 ) -> dict:
     return {
         "id": inquiry.id,
         "oa_price_approved": oa_price_approved,
+        "crm_review": crm_review,
         "has_inquiry_approval": has_inquiry_approval,
         # 需求编号：报价/打样明细上要能对回这条需求（场景09）
         "inquiry_no": inquiry.inquiry_no,

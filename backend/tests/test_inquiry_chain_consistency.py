@@ -42,6 +42,7 @@ class _Result:
 
 def _session(rows=()):
     return Obj(
+        scalar=AsyncMock(return_value=None),
         execute=AsyncMock(return_value=_Result(rows)),
         refresh=AsyncMock(),
         flush=AsyncMock(),
@@ -59,6 +60,7 @@ def _inquiry(**over):
 
 def _wire(monkeypatch, row, validated):
     """把 get_visible_or_404 / validate_links / serialize / 审计都换成替身。"""
+    monkeypatch.setattr(routes.review, "frozen", AsyncMock(return_value=False))
     monkeypatch.setattr(routes.svc, "get_visible_or_404", AsyncMock(return_value=row))
     monkeypatch.setattr(routes.svc, "validate_links", AsyncMock(return_value=validated))
     monkeypatch.setattr(routes.svc, "serialize", lambda value: {"customer_id": value.customer_id})

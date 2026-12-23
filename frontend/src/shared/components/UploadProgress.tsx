@@ -16,7 +16,7 @@ function duration(seconds:number) {
   return s < 60 ? s+' 秒' : Math.floor(s/60)+' 分'+(s%60 ? ' '+s%60+' 秒' : '')
 }
 
-type Task = { id:number; name:string; size:number; stage:Stage; failure?:string }
+type Task = { id:number; name:string; size:number; stage:Stage; failure?:string; retry?:()=>void; group?:string }
 const useTasks = create<{tasks:Task[]}>(()=>({tasks:[]}))
 let nextId = 0
 const waiting: Array<()=>Promise<void>> = []
@@ -49,51 +49,82 @@ useAuthStore.subscribe((state,previous)=>{
   }
 })
 
+export function useUploading(group:string) {
+  return useTasks(state => state.tasks.some(t => t.group === group && !t.failure))
+}
+
+type Options = {
+  group?:string
+  after?:(fileId:number)=>Promise<void>
+  check?:()=>Promise<void>
+  beforeRetry?:()=>Promise<void>
+}
+
 export function uploadInBackground(file:File, url:string, form:FormData, keys:string[], label:string,
-  getCover?: (file:File)=>Promise<Blob|null>) {
+  getCover?: (file:File)=>Promise<Blob|null>, options:Options = {}, savedId?:number) {
   const id = ++nextId
   const epoch = currentAuthEpoch()
   const controller = new AbortController()
   const active = () => !controller.signal.aborted && epoch===currentAuthEpoch()
-  const update = (stage:Stage,failure?:string) => {
-    if (active()) useTasks.setState(({tasks})=>({tasks:tasks.map(task=>task.id===id ? {...task,stage,failure} : task)}))
+  const update = (stage:Stage,failure?:string,retry?:()=>void) => {
+    if (active()) useTasks.setState(({tasks})=>({tasks:tasks.map(task=>task.id===id ? {...task,stage,failure,retry} : task)}))
   }
   const stage = {label:'等待上传'}
   const name = label+' · '+file.name
   controllers.set(id,controller)
   window.addEventListener('beforeunload',guardLeave)
-  useTasks.setState(({tasks})=>({tasks:[{id,name,size:file.size,stage},...tasks]}))
+  useTasks.setState(({tasks})=>({tasks:[{id,name,size:file.size,stage,group:options.group},...tasks]}))
   waiting.push(async()=>{
     try {
       if (!active()) return
-      update({label:getCover?'正在生成视频封面':'正在连接服务器'})
-      if (getCover) {
-        const cover = await getCover(file)
+      if (savedId == null) {
+        await options.check?.()
         if (!active()) return
-        if (cover) form.append('cover',cover,'cover.jpg')
-        update({label:'正在连接服务器'})
+        update({label:getCover?'正在生成视频封面':'正在连接服务器'})
+        if (getCover && !form.has('cover')) {
+          const cover = await getCover(file)
+          if (!active()) return
+          if (cover) form.append('cover',cover,'cover.jpg')
+          update({label:'正在连接服务器'})
+        }
+        const result = await api.post<{id:number}>(url,form,{signal:controller.signal,timeout:3600000,
+          onUploadProgress:({loaded,total,rate})=>{
+            if (!controllers.has(id)) return
+            if (total && loaded>=total) {
+              update({label:'已传输，正在保存文件和关联信息',fraction:1})
+            } else {
+              update({label:'正在上传',fraction:total?loaded/total:undefined,speed:rate,
+                remaining:total && rate?(total-loaded)/rate:undefined})
+            }
+          }})
+        if (!active()) return
+        if (options.after) savedId = result.id
       }
-      await api.post(url,form,{signal:controller.signal,timeout:3600000,
-        onUploadProgress:({loaded,total,rate})=>{
-          if (!controllers.has(id)) return
-          if (total && loaded>=total) {
-            update({label:'已传输，正在保存文件和关联信息',fraction:1})
-          } else {
-            update({label:'正在上传',fraction:total?loaded/total:undefined,speed:rate,
-              remaining:total && rate?(total-loaded)/rate:undefined})
-          }
-        }})
-      if (!active()) return
+      if (options.after && savedId != null) {
+        update({label:'正在登记关联信息',fraction:1})
+        await options.after(savedId)
+        if (!active()) return
+      }
       for(const key of keys) void queryClient.invalidateQueries({queryKey:[key]})
       Toast.success(name+' 已上传')
       remove(id)
     } catch(e) {
       if (active()) {
-        update({label:'上传未完成'},e instanceof Error?e.message:'请检查网络和资料列表')
+        update({label:'上传未完成'},e instanceof Error?e.message:'请检查网络和资料列表',()=>{
+          if (!active() || !useTasks.getState().tasks.some(task=>task.id===id)) return
+          if (options.beforeRetry && useTasks.getState().tasks.some(t=>t.group===options.group && !t.failure)) {
+            Toast.warning('请等待当前附件上传完成后重试')
+            return
+          }
+          remove(id)
+          if(options.beforeRetry) options.check = options.beforeRetry
+          uploadInBackground(file,url,form,keys,label,getCover,options,savedId)
+        })
         Toast.error(name+' 上传未完成，请查看上传任务')
       }
     } finally {
       controllers.delete(id)
+
       if (!controllers.size) window.removeEventListener('beforeunload',guardLeave)
       if (!active()) remove(id)
     }
@@ -148,6 +179,7 @@ export function UploadDock({ openQuote }: { openQuote: (id: number) => void }) {
       {tasks.map(task=><div key={task.id}>
       <div title={task.name}>{task.name}</div>
       {task.failure ? <div role="alert">{task.failure}，请先核对资料列表，避免重复上传
+        <button type="button" onClick={task.retry}>单独重试</button>
         <button type="button" onClick={()=>remove(task.id)}>关闭</button></div>
         : <UploadProgress stage={task.stage} size={task.size}/>}
     </div>)}</section>}

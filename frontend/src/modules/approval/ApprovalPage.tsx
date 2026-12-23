@@ -1,3 +1,4 @@
+import InquiryReviews from './InquiryReviews'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -30,8 +31,8 @@ const TABS = [
 ]
 
 const APPROVAL_GUIDE: Record<string, { empty: string; next: string }> = {
-  pending: { empty: '暂无待审批事项', next: '先核对单据内容，再决定通过或拒绝；报价审批还可以转交其他主管处理' },
-  mine: { empty: '暂无已提交的审批', next: '提交报价或样品审批后，可在此查看进度' },
+  pending: { empty: '暂无待审批的报价或寄样', next: '先核对单据内容，再决定通过或拒绝；报价审批还可以转交其他主管处理' },
+  mine: { empty: '暂无已提交的审批', next: '提交定制询价、报价或寄样审批后，可在此查看进度' },
   approved: { empty: '暂无已通过的审批', next: '通过后，经办人可回原单据继续办理（报价发送 / 登记寄样）' },
   rejected: { empty: '暂无已拒绝的审批', next: '打开原单据查看审批意见，按意见调整后再提交' },
 }
@@ -73,7 +74,7 @@ export default function ApprovalPage() {
       activeKey === 'mine'
         ? listApprovals({ mine: true, status: '', business_type: businessType, page, page_size: pageSize })
         : listApprovals({ status: activeKey, pending_for_me: activeKey === 'pending', business_type: businessType, page, page_size: pageSize }),
-    enabled: activeKey !== 'rules',
+    enabled: activeKey !== 'rules' && businessType !== 'inquiry',
   })
 
   // 当前审批的合格接收人列表；不借用用户管理/分配客户权限。
@@ -344,7 +345,7 @@ export default function ApprovalPage() {
     <div className="page-container">
       <PageHeader
         title="审批中心"
-        subtitle="报价、寄样等需要审批的单据都在这里统一处理；按类型分类，先核对单据再决定通过或拒绝"
+        subtitle="处理定制询价、报价和寄样申请，查看审批进度与意见"
       />
 
       {/* 待审批常常只有一两条：卡按内容收住，不拉满整屏 */}
@@ -377,7 +378,7 @@ export default function ApprovalPage() {
               }}
               optionList={[
                 { value: '', label: '全部类型' },
-                ...(can('quote:view') ? [{ value: 'quote_version', label: '报价审批' }] : []),
+                ...(can('quote:view') ? [{value:'inquiry',label:'定制询价'}, { value: 'quote_version', label: '报价审批' }] : []),
                 ...(can('sample:view') || can('sample:manage')
                   ? [{ value: 'sample_shipment', label: '寄样审批' }]
                   : []),
@@ -385,7 +386,9 @@ export default function ApprovalPage() {
             />
           </div>
         </div>
-        {activeKey === 'rules' ? (
+        {activeKey !== 'rules' && can('quote:view') && (!businessType || businessType === 'inquiry') &&
+          <InquiryReviews key={activeKey} view={activeKey} only={businessType === 'inquiry'} />}
+        {activeKey !== 'rules' && businessType === 'inquiry' ? null : activeKey === 'rules' ? (
           <div style={{ marginTop: 16 }}>
             <RulesPanel />
           </div>
@@ -419,9 +422,9 @@ export default function ApprovalPage() {
             「规则配置」页签下没有审批单列表，query 是关掉的、total 恒为 0，
             这里照样渲染就变成规则页右下角挂着「共 0 条」，而表里明明有四条
             （2026-11-20 截图）。总数交给规则表自己报。 */}
-        {activeKey !== 'rules' && ((query.data?.total ?? 0) <= pageSize) && (
+        {activeKey !== 'rules' && businessType !== 'inquiry' && !!query.data?.total && query.data.total <= pageSize && (
           <div style={{ marginTop: 10, textAlign: 'right', fontSize: 12, color: 'var(--crm-text-3)' }}>
-            共 {query.data?.total ?? 0} 条
+            报价及寄样共 {query.data?.total ?? 0} 条
           </div>
         )}
       </SectionCard>
