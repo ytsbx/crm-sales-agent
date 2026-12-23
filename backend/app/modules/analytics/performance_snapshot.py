@@ -86,7 +86,7 @@ def _publish_recent(data):
         log.info("近期业绩已就绪，共 %d 张出库单", len(data.identity))
 
 
-async def refresh():
+async def refresh() -> bool:
     global _current
     from app.core.database import SessionLocal
     from .performance_store import sync
@@ -96,9 +96,10 @@ async def refresh():
         await session.execute(text("SET LOCAL max_parallel_workers_per_gather = 0"))
         result = await sync(session, now_business(), on_recent=_publish_recent)
     if result is None:
-        return
+        return False
     _current = result
     log.info("业绩统计已更新，共 %d 张出库单", len(result.identity))
+    return True
 
 
 async def retry_missing(session, data, ids):
@@ -129,15 +130,57 @@ def reconciliation_window(now):
     return cutoff, cutoff + period
 
 
+async def report_refresh(session, started, failures):
+    """Notify once per outage. A prior failure remains visible across restarts."""
+    from app.modules.notification.service import TECH_ACCOUNT, Notification, notify_roles
+    from .model import SalesPerformanceSnapshot
+
+    previous = await session.scalar(select(Notification.title).where(
+        Notification.user_id == TECH_ACCOUNT[0], Notification.type == "system_alert",
+        Notification.business_type == "performance_sync").order_by(Notification.id.desc()).limit(1))
+    if failures:
+        full = not await session.scalar(select(SalesPerformanceSnapshot.id).where(
+            SalesPerformanceSnapshot.id == 1,
+            SalesPerformanceSnapshot.verified_at >= reconciliation_window(started)[0]))
+        if not full and failures < 3:
+            return
+        title = "业绩全量核对失败" if full else "业绩增量更新连续失败"
+        if previous == title:
+            return
+        content = "最新业绩可能有延迟，系统将在一分钟内重试。请检查后台业绩统计日志。"
+    else:
+        if not previous or not previous.endswith("失败"):
+            return
+        title = "业绩统计已恢复"
+        content = "本轮业绩统计已成功完成。"
+    await notify_roles(session, role_codes=["admin"], type_="system_alert", title=title,
+                       content=content, business_type="performance_sync")
+
+
 async def run():
+    from app.core.database import SessionLocal
+    failures = 0
+    check_recovery = True
     while True:
         started = now_business()
         try:
-            await refresh()
+            completed = await refresh()
         except Exception:
+            completed = False
+            failures += 1
+            check_recovery = True
             log.exception("业绩统计刷新失败，保留上次结果，一分钟内重试")
         _ready.set()
         _recent_ready.set()
+        if completed:
+            failures = 0
+        if failures or (completed and check_recovery):
+            try:
+                async with SessionLocal.begin() as session:
+                    await report_refresh(session, started, failures)
+                check_recovery = bool(failures)
+            except Exception:
+                log.exception("业绩通知写入失败")
         now = now_business()
         _, cutoff = reconciliation_window(started)
         await asyncio.sleep(max(1, (min(cutoff, started + timedelta(minutes=1)) - now).total_seconds()))
