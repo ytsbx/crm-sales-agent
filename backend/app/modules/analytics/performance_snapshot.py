@@ -1,4 +1,4 @@
-"""Process-local daily sales facts. Never store users' permissions or rendered responses."""
+"""Rolling sales facts with a durable checkpoint. Never store users' permissions or rendered responses."""
 import asyncio
 import logging
 from dataclasses import dataclass
@@ -89,11 +89,14 @@ def _publish_recent(data):
 async def refresh():
     global _current
     from app.core.database import SessionLocal
+    from .performance_store import sync
     async with SessionLocal() as session, session.begin():
-        await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
         # One serial reader keeps this refresh out of PostgreSQL parallel shared memory.
         await session.execute(text("SET LOCAL max_parallel_workers_per_gather = 0"))
-        result = await build(session, now_business(), on_recent=_publish_recent)
+        result = await sync(session, now_business(), on_recent=_publish_recent)
+    if result is None:
+        return
     _current = result
     log.info("业绩统计已更新，共 %d 张出库单", len(result.identity))
 
@@ -116,41 +119,20 @@ async def retry_missing(session, data, ids):
                 data.refunds[r.id] = refunds[r.id]
 
 
-async def wait_with_retries(data, target):
-    from app.core.database import SessionLocal
-    pending = [sid for sid, (oid, _, _) in data.identity.items()
-               if sid not in data.net and data.first.get(oid, sid) == sid]
-    while (delay := (target - now_business()).total_seconds()) > 0:
-        await asyncio.sleep(min(delay, 60) if pending else delay)
-        if not pending or now_business() >= target:
-            return
-        batch, pending = pending[:200], pending[200:]
-        try:
-            async with SessionLocal() as session, session.begin():
-                await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
-                await retry_missing(session, data, batch)
-        except Exception:
-            log.exception("榜单缺额复核失败，稍后重试")
-        pending.extend(sid for sid in batch if sid not in data.net)
-
-
 async def run():
-    # The 07:00 payment export has a 45 minute service limit.
     while True:
+        started = now_business()
         try:
             await refresh()
         except Exception:
-            log.exception("业绩统计刷新失败，保留上次结果，十分钟后重试")
-            _ready.set()
-            _recent_ready.set()
-            await asyncio.sleep(600)
-            continue
+            log.exception("业绩统计刷新失败，保留上次结果，一分钟内重试")
         _ready.set()
+        _recent_ready.set()
         now = now_business()
-        target = now.replace(hour=8, minute=0, second=0, microsecond=0)
-        if target <= _current.captured:
-            target += timedelta(days=1)
-        await wait_with_retries(_current, target)
+        cutoff = started.replace(hour=8, minute=0, second=0, microsecond=0)
+        if cutoff <= started:
+            cutoff += timedelta(days=1)
+        await asyncio.sleep(max(1, (min(cutoff, started + timedelta(minutes=1)) - now).total_seconds()))
 
 
 def start():
