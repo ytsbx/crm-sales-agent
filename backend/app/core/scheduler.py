@@ -307,6 +307,15 @@ def start_scheduler() -> None:
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)
         return
 
+    async def auto_wecom_leads():
+        from app.modules.wecom.lead_import import auto_generate
+        async with SessionLocal.begin() as session:
+            count = await auto_generate(session)
+        if count:
+            logger.info("企微好友自动生成 %s 条线索", count)
+
+    scheduler.add_job(auto_wecom_leads, "interval", minutes=1, id="wecom_auto_leads",
+                      name="已同步企微好友自动生成线索", max_instances=1, coalesce=True)
     from app.modules.analytics.planning_jobs import run_weekly_plans
     scheduler.add_job(run_weekly_plans, "cron", day_of_week="mon", hour=7, minute=20,
                       id="sales_week_plan_drafts", name="销售周计划草稿（待主管确认）",

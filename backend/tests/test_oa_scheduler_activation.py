@@ -21,7 +21,7 @@ def test_only_requested_jobs_are_started(monkeypatch,general,oa,expected):
     module.start_scheduler()
     ids=[call.kwargs['id'] for call in fake.add_job.call_args_list]
     if general:
-        expected = expected | {"sales_week_plan_drafts"}
+        expected = expected | {"sales_week_plan_drafts", "wecom_auto_leads"}
     assert 'public_pool_recycle' not in ids
     assert set(ids)==expected
     assert len(ids)==len(set(ids))

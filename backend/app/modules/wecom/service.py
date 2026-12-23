@@ -1017,7 +1017,7 @@ async def sync_contact_events(session: AsyncSession) -> None:
 
 async def unbound_contacts(
     session: AsyncSession, *, keyword: str | None, page: int, page_size: int,
-    hold_reason: str | None = None, viewer_id: int | None = None,
+    hold_reason: str | None = None, viewer_id: int | None = None, exceptions_only: bool = False,
 ) -> tuple[list[dict], int]:
     """待归一列表：归一状态仍为 pending 的外部联系人，按 id 倒序。
 
@@ -1046,6 +1046,8 @@ async def unbound_contacts(
             )
         )
     ids = list((await session.execute(stmt)).scalars().all())
+    if exceptions_only:
+        ids = [cid for cid in ids if cid in hold_reasons]
     if hold_reason:
         ids = [contact_id for contact_id in ids if hold_reasons.get(contact_id) == hold_reason]
     total = len(ids)
@@ -1382,6 +1384,8 @@ async def ignore_contact(
     )).scalars().first()
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "企业微信联系人不存在", 404)
+    if row.normalize_status != "pending" or row.crm_contact_id or row.crm_customer_id:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "该好友已处理，请刷新列表", 409)
     row.normalize_status = "ignored"
     row.normalized_by = user.id
     row.normalized_at = datetime.now(UTC)
@@ -2893,23 +2897,13 @@ def serialize_job(job: WeComSyncJob) -> dict:
 
 
 async def unmatched_user_impacts(session: AsyncSession) -> dict:
-    """未匹配账号对当前待确认客户的影响（只读，供页面解释 129 与 35 的差别）。"""
-    from app.modules.wecom.customer_import import (
-        HOLD_UNMAPPED_FOLLOWER,
-        _dedup_weights,
-        _plan,
-        _snapshot,
-    )
+    """与自动生成线索一致，只统计确实被账号匹配阻断的好友。"""
+    from app.modules.wecom.lead_import import HOLD_UNMAPPED, _plan, _snapshot
 
     snapshot = await _snapshot(session)
-    _rows, users, _customers, _contacts, followers, _customer_followers = snapshot
-    _summary, _ready, held_map, _peer_map = _plan(
-        snapshot, 'hold', dedup=await _dedup_weights(session)
-    )
-    blocked_ids = {
-        contact_id for contact_id, reason in held_map.items()
-        if reason == HOLD_UNMAPPED_FOLLOWER
-    }
+    _, users, followers, _ = snapshot
+    _, _, held_map = _plan(snapshot)
+    blocked_ids = {cid for cid, reason in held_map.items() if reason == HOLD_UNMAPPED}
     contacts_by_member: dict[str, set[int]] = {}
     for relation in followers:
         if relation.external_contact_id in blocked_ids:
@@ -2973,13 +2967,6 @@ async def readiness(session: AsyncSession) -> dict:
         "follow_relations": (
             await session.execute(select(func.count()).select_from(WeComFollowRelationship))
         ).scalar_one(),
-        "unbound_contacts": (
-            await session.execute(
-                select(func.count())
-                .select_from(WeComExternalContact)
-                .where(WeComExternalContact.normalize_status == "pending")
-            )
-        ).scalar_one(),
         "unmatched_users": (
             await session.execute(
                 select(func.count())
@@ -2992,10 +2979,16 @@ async def readiness(session: AsyncSession) -> dict:
     # 与「预览生成线索」同一套判定；字段名保留是为了不动旧前端与既有调用方。
     from app.modules.wecom.lead_import import preview_lead_import
 
-    counts["importable_contacts"] = (await preview_lead_import(session))["import_leads"]
+    preview = await preview_lead_import(session)
+    counts["importable_contacts"] = preview["import_leads"]
+    counts["unbound_contacts"] = preview["held_contacts"]
+    counts["hold_reasons"] = preview["held_reasons"]
+    counts["generated_leads"] = await session.scalar(select(func.count()).select_from(
+        WeComExternalContact).where(WeComExternalContact.normalize_status == "leaded"))
     from app.core.config import settings
 
     return {
+        "auto_leads": settings.scheduler_enabled,
         "configured": {
             "corp_id": bool(settings.wecom_corp_id),
             "agent_id": bool(settings.wecom_agent_id),

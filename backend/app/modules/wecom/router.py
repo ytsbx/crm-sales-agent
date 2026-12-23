@@ -419,7 +419,7 @@ async def list_unbound_contacts(
     """待归一列表（PRD §8.3 的第 1 步：待处理联系人）。"""
     items, total = await svc.unbound_contacts(
         session, keyword=keyword, page=page, page_size=page_size,
-        hold_reason=hold_reason, viewer_id=user.id,
+        hold_reason=hold_reason, viewer_id=user.id, exceptions_only=True,
     )
     return ok(page_data(items, total, page, page_size))
 
@@ -439,7 +439,7 @@ async def list_unbound_company_groups(
     原因仍留在逐条列表，不能用整组动作绕过各自的人工规则。
     """
     items, total = await group_svc.company_groups(
-        session,
+        session, exceptions_only=True,
         keyword=keyword,
         hold_reason=hold_reason,
         page=page,
