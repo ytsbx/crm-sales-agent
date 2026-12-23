@@ -71,3 +71,9 @@ for (const text of ['1910000121', '191000012123', '19100001212 13800000000', '19
 for (const text of ['19100001212。湖南祁东', '19100001212， 湖南祁东', '湖南祁东。19100001212','191 0000 1212\n湖南祁东']) {
   assert.deepEqual(parse(text), {...base, district:'祁东县', receiver_phone:'19100001212'})
 }
+
+const changed = parse('迁移 湖南永州   光年镇')
+assert.deepEqual({...base, district:'祁东县',receiver_name:'旧姓名', ...changed},
+  {province:'湖南省',city:'永州市',district:'',address:'光年镇',receiver_name:'迁移'})
+assert.deepEqual(parse('张三 19100001212。湖南祁东 测试路'),{...base,district:'祁东县',address:'测试路',receiver_name:'张三',receiver_phone:'19100001212'})
+assert.deepEqual(parse('湖南永州 光年镇'),{province:'湖南省',city:'永州市',district:'',address:'光年镇'})

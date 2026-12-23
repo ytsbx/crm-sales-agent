@@ -92,14 +92,16 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         : '请补充省、市后再识别，原信息已保留')
       return
     }
-    setReceiver(previous => ({ ...previous, ...parsed }))
+    const changedName = 'receiver_name' in parsed && parsed.receiver_name && parsed.receiver_name !== receiver.receiver_name
+    const clearPhone = changedName && !parsed.receiver_phone
+    setReceiver(previous => ({ ...previous, ...parsed, ...(clearPhone ? { receiver_phone: '' } : {}) }))
     if (!('province' in parsed)) {
       setAddressHint('已填入手机号，请核对收货人和地址')
       return
     }
-    const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址', parsed.receiver_phone === '' && '完整手机号'].filter(Boolean)
+    const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址', (clearPhone || parsed.receiver_phone === '') && '完整手机号'].filter(Boolean)
     setAddressHint(missing.length
-      ? `已识别${[...new Set([parsed.province, parsed.city, parsed.district])].join('')}，请补充${missing.join('、')}`
+      ? `已识别${[...new Set([parsed.province, parsed.city, parsed.district].filter(Boolean))].join('')}，请补充${missing.join('、')}`
       : '地址已填入，请核对收货人、手机和地址')
   }
 
