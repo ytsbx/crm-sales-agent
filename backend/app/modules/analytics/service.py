@@ -678,7 +678,7 @@ async def _performance_entries(session, start, end, owner_ids):
     from app.modules.shipment.service import _board_amounts, _board_filters, _board_date_filters
 
     from . import performance_snapshot
-    await performance_snapshot.wait_for_first_build()
+    await performance_snapshot.wait_for_first_build(start, end)
     snapshot = performance_snapshot.current(start, end)
     if snapshot is not None:
         async for entry in performance_snapshot.entries(session, snapshot, start, end, owner_ids):
@@ -703,7 +703,7 @@ async def _performance_entries(session, start, end, owner_ids):
 async def _performance_totals(session, start, end, owner_ids):
     from . import performance_snapshot
     from app.modules.shipment.service import _board_time
-    await performance_snapshot.wait_for_first_build()
+    await performance_snapshot.wait_for_first_build(start, end)
     snapshot = performance_snapshot.current(start, end)
     totals = {}
 
@@ -791,7 +791,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser, *, include
     if user.has("order:view"):
         cutoff = business_day_start(today.year, today.month, today.day)
         from . import performance_snapshot
-        await performance_snapshot.wait_for_first_build()
+        await performance_snapshot.wait_for_first_build(month_start, cutoff)
         captured = performance_snapshot.current(month_start, cutoff)
         totals = await _performance_totals(
             session, month_start, cutoff, _dash_owner_ids)

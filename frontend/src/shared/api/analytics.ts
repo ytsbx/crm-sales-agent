@@ -198,7 +198,7 @@ export function getDashboardTasks() {
 }
 
 export function getDashboardTrend(months = 6) {
-  return api.get<TrendRow[]>('/dashboard/trend', { months })
+  return api.get<TrendRow[]>('/dashboard/trend', { months }, { timeout: 60000 })
 }
 
 export function getDashboardActivities(limit = 8) {

@@ -545,3 +545,33 @@ async def test_board_reloads_full_rows_on_snapshot_identity_change(board, monkey
     frozen.net[one.id] = Decimal("9999999")
     monkeypatch.setattr(snap, "_current", frozen)
     assert await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer()) == expected
+
+
+@pytest.mark.anyio
+async def test_recent_snapshot_includes_yesterday_at_month_boundary(board, monkeypatch):
+    import asyncio
+    from app.modules.analytics import performance_snapshot as snap
+
+    db, session = board
+    older = await _seed(db, session, 801, created="2026-11-29 23:59:59")
+    yesterday = await _seed(db, session, 802, created="2026-11-30 23:59:59")
+    today = await _seed(db, session, 803, created="2026-12-01 00:00:00")
+    monkeypatch.setattr(snap, "_current", None)
+    monkeypatch.setattr(snap, "_recent_ready", asyncio.Event())
+    monkeypatch.setattr(snap, "_ready", asyncio.Event())
+    monkeypatch.setattr(snap, "_PAGE_SIZE", 1)
+    now = NOW.replace(day=1)
+    full = await snap.build(session, now, on_recent=snap._publish_recent)
+    partial = snap.latest_snapshot()
+    assert set(partial.identity) == {yesterday.id, today.id}
+    assert set(full.identity) == {older.id, yesterday.id, today.id}
+    assert snap.current(full.start, full.end) is None
+    await asyncio.wait_for(snap.wait_for_first_build(partial.start, partial.end), 1)
+    trend = asyncio.create_task(snap.wait_for_first_build(full.start, full.end))
+    await asyncio.sleep(0)
+    assert not trend.done()
+    snap._current = full
+    snap._ready.set()
+    await asyncio.wait_for(trend, 1)
+    snap._publish_recent(partial)
+    assert snap.current(full.start, full.end) is full
