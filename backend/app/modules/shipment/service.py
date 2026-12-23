@@ -2129,6 +2129,11 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
         first_shipments = {oid: first_by_root[root] for oid, root in order_keys.items() if root in first_by_root}
 
     amounts.update(await _verified_split_dues(session, rows, snapshots, first_shipments, supply))
+    from app.modules.order.zero_shop_sales import eligible_zero_shop_split, verified_zero_shop_dues
+    candidates = {r.o_id for r in rows if r.o_id in supply and r.shop_id == "0"
+                  and first_shipments.get(r.o_id) == r.id and amounts.get(r.o_id) is None
+                  and eligible_zero_shop_split(snapshots.get(r.o_id, {}))}
+    amounts.update(await verified_zero_shop_dues(session, candidates))
     from app.modules.order.jst_sales_review import apply_sales
     await apply_sales(session, snapshots, amounts)
     from app.modules.order.pending_sales import apply_pending
