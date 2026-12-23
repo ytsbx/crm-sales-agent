@@ -436,7 +436,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                       <span title={row.later_batch ? '同一订单分多次出库，货款已在第一批那张单上计入，本张不重复计' : undefined}>
                         {row.counted_amount != null ? money(row.counted_amount)
                         : row.later_batch ? '同单已计'
-                        : row.amount_basis === 'due' ? '尚未取得应付金额'
+                        : row.amount_basis === 'due' ? '应付金额待核实'
                         : row.amount_status === 'anomaly' ? '金额待核对' : '货值待核实'}</span>
                       {row.refund_deduction && Number(row.refund_deduction) > 0 && <span className="claim-queue__sub">已扣售后 {money(row.refund_deduction)}</span>}
                       {note && <span className="claim-queue__sub">{note}</span>}

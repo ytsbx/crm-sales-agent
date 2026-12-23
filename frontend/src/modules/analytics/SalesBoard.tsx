@@ -219,7 +219,7 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
                 const paid = !moneyView && isSupply && hasAmount ? `建单金额 ${rankMoney(row.goods_amount)}` : ''
                 const missingText = (moneyView || isSupply) && missing > 0
-                  ? (isSupply ? `${missing} 单尚未取得应付金额` : `${missing} 张金额未计入`) : ''
+                  ? (isSupply ? `${missing} 单应付金额待核实` : `${missing} 张金额未计入`) : ''
                 return {
                   key: row.owner_key,
                   // 未归属的供销大桶也标出由几家分销商构成，悬浮能看清单家张数。
