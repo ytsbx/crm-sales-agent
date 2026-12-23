@@ -13,7 +13,7 @@ from app.modules.shipment.model import JstShipment as S
 from app.modules.shipment.outbound_cost import closed_day, fee_codes, number, zero_cost_sale
 
 
-def checked(ship, order, p, *, returned=None, codes=()):
+def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
     if not isinstance(p, dict) or not isinstance(order, dict):
         return None
     kinds = set(str(ship.order_type).split(','))
@@ -23,7 +23,7 @@ def checked(ship, order, p, *, returned=None, codes=()):
             or p.get('oid') != str(ship.o_id) or p.get('outbound') != str(ship.io_id)
             or kinds not in ({'普通订单'}, {'普通订单', '供销Plus'})
             or kinds != set(str(p.get('type')).split(','))
-            or order.get('shop_id') != ship.shop_id or order.get('is_split')
+            or order.get('shop_id') != ship.shop_id or (order.get('is_split') and not group_verified)
             or order.get('status') in ('Cancelled', 'SentCancelled', 'Delete', 'Merged')
             or order.get('unsupported_currency') or order.get('service_case_id')
             or any(str(r.get('currency') or 'CNY').upper() not in ('CNY','RMB','人民币')
@@ -161,6 +161,9 @@ async def verified(session, ships, *, returns=None):
                 if not case or not row['refund'] or case[0] != row['refund'] or case[1] > captured:
                     continue
             results[sid] = row
+    if returns is None:
+        from .parcel_profit import verified_groups
+        results.update(await verified_groups(session,list(candidates.values())))
     return results
 
 
