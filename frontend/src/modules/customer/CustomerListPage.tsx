@@ -25,6 +25,7 @@ import { listDictionaries } from '../../shared/api/settings'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Customer } from '../../shared/types'
+import CreateQuoteDialog from '../quote/CreateQuoteDialog'
 import SectionCard from '../../shared/components/SectionCard'
 import CustomerCreateModal from './CustomerCreateModal'
 import GuardedButton from '../../shared/components/GuardedButton'
@@ -162,6 +163,9 @@ export default function CustomerListPage() {
   }
 
   const isDistributor = searchParams.get('tab') === 'distribution'
+  const canQuoteDistributor = isDistributor && can('quote:manage') && can('customer:view')
+  const [quoteTarget, setQuoteTarget] = useState<{ value: number; label: string }>()
+  useEffect(() => setQuoteTarget(undefined), [isDistributor, currentUser?.id])
   const filters = {
     is_distributor: isDistributor,
     keyword: keyword || undefined, level, activity,
@@ -520,10 +524,26 @@ export default function CustomerListPage() {
       width: compact ? 66 : 90,
       render: (v: string) => (v === 'active' ? '正常' : v),
     },
+    ...(canQuoteDistributor ? [{
+      title: '操作',
+      key: 'distribution-quote',
+      width: 106,
+      fixed: 'right' as const,
+      render: (_: unknown, record: Customer) => (
+        <Button size="small" theme="outline" type="primary"
+          onClick={() => setQuoteTarget({ value: record.id, label: record.name })}>
+          分销报价
+        </Button>
+      ),
+    }] : []),
   ]
 
   return (
     <div className="page-container">
+      {canQuoteDistributor && quoteTarget && (
+        <CreateQuoteDialog key={quoteTarget.value} fixedCustomer={quoteTarget}
+          onClose={() => setQuoteTarget(undefined)} />
+      )}
       {claimOpen && <ShipmentClaimQueue initial={{kind:'customer', channel: isDistributor ? 'supply' : 'offline'}} onClose={() => setClaimOpen(false)} />}
       <PageHeader title="客户中心" subtitle={isDistributor ? '按聚水潭分销商编号归档，同名未关联订单请核对后认领' : '管理客户档案、联系人与跟进记录'} />
 
