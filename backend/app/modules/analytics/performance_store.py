@@ -5,7 +5,7 @@ import logging
 import zlib
 from collections import defaultdict
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import select, text
@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.modules.shipment.model import JstShipment
 from app.modules.shipment.outbound_cost import fee_codes
 from .model import SalesPerformanceSnapshot as Store
-from .performance_snapshot import Snapshot, build, identity
+from .performance_snapshot import Snapshot, build, identity, reconciliation_window
 
 log = logging.getLogger("crm.scheduler")
 # Bump for changes to pricing rules or dependency keys.
@@ -23,6 +23,8 @@ _VERSION = 1
 # All ages, including void batches and orders with no shipment yet. Hash the
 # business inputs, not polling timestamps. Never store raw documents or contacts.
 _QUERIES = (
+    ("special", ("o",), """
+        SELECT id, action, business_id FROM audit_logs WHERE business_type='special_order_review'"""),
     ("s", ("o", "io", "tracking", "online"), """
         SELECT id, md5(json_build_array(raw_digest,q_created,q_currency,status,order_type,
                shop_id,shop_name,labels,drp_co_id_from,pay_amount,buyer_paid_amount,
@@ -129,8 +131,7 @@ def unpack(blob):
 
 
 def due(now, verified, data):
-    today = now.replace(hour=8, minute=0, second=0, microsecond=0)
-    cutoff = today if now >= today else today - timedelta(days=1)
+    cutoff, _ = reconciliation_window(now)
     return verified < cutoff or not data.start <= now < data.end or data.captured > now
 
 
