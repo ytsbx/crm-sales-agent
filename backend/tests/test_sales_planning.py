@@ -278,14 +278,14 @@ async def test_transferred_task_no_longer_reports_other_owners_completion(bench)
 
 
 @pytest.mark.anyio
-async def test_cross_month_requires_both_goals_and_issued_revision_preserves_tasks(bench):
+async def test_cross_month_accepts_partial_goals_and_issued_revision_preserves_tasks(bench):
     db, session, users = bench
     await goal(bench)
     week = date(2026, 12, 28)
-    with pytest.raises(AppError, match="2027-01"):
-        await draft(bench, week=week)
-    await goal(bench, period="2027-01")
     plan = await draft(bench, week=week)
+    assert set(plan.target_snapshot) == {"2026-12"}
+    await goal(bench, period="2027-01")
+    plan = await planning.generate(session, users[1], PlanGenerate(owner_id=2, week_start=week, expected_version=plan.version))
     assert set(plan.target_snapshot) == {"2026-12", "2027-01"}
     await submit_issue(bench, plan)
     old_id = plan.items[0]["task_id"]
@@ -299,10 +299,8 @@ async def test_cross_month_requires_both_goals_and_issued_revision_preserves_tas
 
 
 @pytest.mark.anyio
-async def test_no_goal_no_invented_plan_and_other_department_invisible(bench):
+async def test_other_department_invisible(bench):
     _, session, users = bench
-    with pytest.raises(AppError, match="先设置"):
-        await draft(bench)
     await goal(bench, owner=4)
     await draft(bench, owner=4)
     assert await planning.get_week(session, users[2], WEEK) == []
@@ -491,3 +489,41 @@ async def test_goal_snapshot_miss_reprices_only_related_batches(bench, monkeypat
     assert sorted(result["details"], key=lambda d: d["io_id"]) == sorted(
         baseline["details"], key=lambda d: d["io_id"])
     assert result["rows"][0]["missing_date_count"] == 1
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("amount", [None, "1020.50"])
+async def test_independent_week(bench, amount):
+    db, session, users = bench
+    plan = await draft(bench)
+    assert not plan.target_snapshot
+    await planning.save(session, users[2], plan.id, PlanSave(
+        expected_version=plan.version, weekly_amount=amount,
+        items=[PlanItem(id="manual", title="跟进客户", due_date=WEEK)]))
+    assert db.query(Task).count() == 0
+    await submit_issue(bench, plan)
+    result = await planning.serialize(session, plan)
+    assert result["weekly_amount"] == amount and result["target_snapshot"] == {}
+    assert db.query(Task).count() == 1 and db.query(SalesTarget).count() == 0
+
+
+@pytest.mark.anyio
+async def test_week_amount_survives_refresh_and_can_be_cleared(bench):
+    _, session, users = bench
+    plan = await draft(bench)
+    await planning.save(session, users[2], plan.id, PlanSave(
+        expected_version=plan.version, weekly_amount="1234.56", items=[]))
+    await goal(bench)
+    plan = await planning.generate(session, users[1], PlanGenerate(
+        owner_id=2, week_start=WEEK, expected_version=plan.version))
+    result = await planning.serialize(session, plan)
+    assert result["weekly_amount"] == "1234.56"
+    assert set(result["target_snapshot"]) == {"2026-12"}
+    await planning.save(session, users[2], plan.id, PlanSave(
+        expected_version=plan.version, weekly_amount=None, items=[]))
+    assert (await planning.serialize(session, plan))["weekly_amount"] is None
+
+
+@pytest.mark.parametrize("invalid", ["-1", "0.001", "NaN", "100000000000000"])
+def test_invalid_week_amount(invalid):
+    with pytest.raises(ValueError):
+        PlanSave(expected_version=1, items=[], weekly_amount=invalid)

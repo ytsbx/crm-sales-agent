@@ -16,7 +16,7 @@ from tests.test_quote_sandbox_order import local, source_case, accounts, ACTOR  
 @pytest.mark.anyio
 @pytest.mark.parametrize("kind", ["offline_bulk", "custom"])
 @pytest.mark.parametrize("scenario", [
-    "ordinary", "decimal", "discount", "company_freight", "monthly", "multi", "duplicate",
+    "ordinary", "warehouse_match", "warehouse_mismatch", "warehouse_missing", "decimal", "discount", "company_freight", "monthly", "multi", "duplicate",
     "wrong_buyer", "wrong_shop", "wrong_reference", "changed_quantity", "changed_sku",
     "changed_price", "changed_amount", "changed_freight", "foreign", "missing_freight",
     "later_split", "later_merge", "later_cancel", "Question", "Archive", "unknown", "Cancelled", "Delete", "SentCancelled", "Split", "Merged", "split_ok", "merge_ok",
@@ -46,6 +46,9 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
         assert params["so_ids"] == [order["so_id"]]
         lines = [dict(i) for i in reversed(order["items"])]
         row = dict(order, o_id=12345, status="WaitConfirm", currency="CNY", items=lines)
+        if scenario.startswith("warehouse_"):
+            assert order["wms_co_id"] == 13708115 and order["lc_id"] == "ZTO"
+            row["wms_co_id"] = {"warehouse_match": "13708115", "warehouse_mismatch": 13673110, "warehouse_missing": 0}[scenario]
         if scenario == "wrong_buyer":
             row["shop_buyer_id"] = "CRM000002"
         if scenario == "wrong_shop":
@@ -146,6 +149,13 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
         province="浙江省", city="金华市", district="义乌市", address="隔离测试",
         fingerprint="0"*64 if scenario == "stale" else draft["fingerprint"],
         confirm_unpaid=True, monthly=scenario == "monthly")
+    if scenario.startswith("warehouse_"):
+        assert draft["warehouses"]["13708115"] == "金华天初仓库"
+        with pytest.raises(AppError, match="发货仓库"):
+            await formal.submit(session, ACTOR, 20, 20, form.model_copy(update={"wms_co_id":"999"}))
+        assert not sent
+        form.wms_co_id = "13708115"
+        form.lc_id = "ZTO"
     if scenario == "incomplete_address":
         with pytest.raises(ValueError):
             formal.ConfirmOrder(**{**form.model_dump(), "address": " "})
@@ -188,11 +198,17 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
             state = (await formal.order_progress(session, {20: 20}))[20]
             assert state == (None, receipt["review_status"] + " · 12345")
             assert "待出库" not in state[1]
-        elif scenario in {"split_ok", "merge_ok", "kit_ok", "recover_split", "ordinary", "decimal", "discount", "company_freight", "multi", "monthly", "timeout"} or (
+        elif scenario in {"split_ok", "merge_ok", "kit_ok", "recover_split", "ordinary", "warehouse_match", "warehouse_mismatch", "warehouse_missing", "decimal", "discount", "company_freight", "multi", "monthly", "timeout"} or (
                 scenario == "delayed" and attempt == 1):
             receipt = await formal.submit(session, ACTOR, 20, 20, form)
             assert receipt["order_id"] == "12345"
             assert Decimal(receipt["pay_amount"]) == v.total_amount
+            if scenario.startswith("warehouse_"):
+                assert receipt["warehouse_status"] == {"warehouse_match":"matched", "warehouse_mismatch":"mismatch", "warehouse_missing":"pending"}[scenario]
+                assert (await formal.recheck_warehouse(receipt))["warehouse_status"] == receipt["warehouse_status"]
+                assert len(sent) == 1
+                with pytest.raises(ValueError, match="Invalid warehouse"):
+                    validate(exact_json_dumps([{**sent[0],"wms_co_id":999}]), {"123"})
             assert "review_status" not in receipt
             if scenario == "kit_ok":
                 assert receipt["fulfillment_items"] == [{"sku_id": "PART", "qty": 6}]
@@ -221,3 +237,10 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
             db.flush()
             assert "待核对" in (await formal.order_progress(session, {20: 20}))[20][1]
     assert len(sent) == (0 if scenario in {"stale", "unapproved_shop"} else 1)
+
+def test_split_warehouse_requires_every_child():
+    check = formal.warehouse_check
+    row = {"wms_co_id": "13673110"}
+    assert check("13673110", [row, row])["warehouse_status"] == "matched"
+    assert check("13673110", [row, {}])["warehouse_status"] == "pending"
+    assert check("13673110", [row, {"wms_co_id": "13708115"}])["warehouse_status"] == "mismatch"

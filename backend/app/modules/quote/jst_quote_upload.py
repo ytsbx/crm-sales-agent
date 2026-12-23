@@ -16,6 +16,7 @@ CANCEL_METHOD = "jushuitan.orders.cancel"
 ORDER_REFERENCE = r"CRM-Q([1-9][0-9]{0,17})-V([1-9][0-9]{0,17})(?:-R[1-9][0-9]{0,17})?"
 QUICK_ACCOUNT = "未知"
 # ERP 手工下单下拉，2026-12-18。未指定时省略 lc_id。
+WAREHOUSE_IDS = (13673110, 13708115)
 CARRIERS = {
     "wms": "（由仓库设定）-wms",
     "ZTO.1": "中通速递-山东", "ZTO": "中通速递-金华", "YTO": "圆通速递-金华",
@@ -61,9 +62,11 @@ def validate(payload, shops):
     if "node" in order and (not isinstance(order["node"], str)
                             or not order["node"].strip() or len(order["node"]) > 256):
         raise ValueError("Invalid tax note")
+    if "wms_co_id" in order and (type(order["wms_co_id"]) is not int or order["wms_co_id"] not in WAREHOUSE_IDS):
+        raise ValueError("Invalid warehouse")
     if "lc_id" in order and (not isinstance(order["lc_id"], str) or order["lc_id"] not in CARRIERS):
         raise ValueError("Invalid carrier")
-    if "labels" in order and order["labels"] != "月结（业务用）":
+    if "labels" in order and order["labels"] not in ("CRM", "CRM,月结（业务用）", "月结（业务用）"):
         raise ValueError("Invalid order label")
     if "creator_name" in order and (not isinstance(order["creator_name"], str)
             or not order["creator_name"].isprintable() or not order["creator_name"].strip()
@@ -82,7 +85,7 @@ def validate(payload, shops):
             raise ValueError("Invalid optional field")
     if "receiver_zip" in order and not re.fullmatch("[0-9]{6}", order["receiver_zip"]):
         raise ValueError("Invalid postal code")
-    if set(order) - {"receiver_mobile", "receiver_zip", "buyer_message", "node", "lc_id", "shop_buyer_id", "pay", "labels", "creator_name"} != ORDER_FIELDS:
+    if set(order) - {"receiver_mobile", "receiver_zip", "buyer_message", "node", "lc_id", "wms_co_id", "shop_buyer_id", "pay", "labels", "creator_name"} != ORDER_FIELDS:
         raise ValueError("Unsupported order fields")
     reference = order["so_id"]
     if (not isinstance(reference, str) or not re.fullmatch(ORDER_REFERENCE, reference)

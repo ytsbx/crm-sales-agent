@@ -16,7 +16,12 @@ const receiverFields = [
   ['province', '省'], ['city', '市'], ['district', '区县'], ['address', '详细地址'],
 ] as const
 type Receiver = Record<typeof receiverFields[number][0], string>
-type Receipt = { review_status?: string; observed_order_id?: string; manual_amount?: string; manual_method?: string; so_id: string; order_id?: string; carrier_mismatch?: boolean; staff_name?: string; order_name_verified?: boolean; staff_mismatch?: boolean; staff_verified?: boolean; quick?: boolean; monthly?: boolean }
+type Receipt = {
+  crm_label_missing?: boolean
+  wms_co_id?: string
+  warehouse_status?: 'matched' | 'mismatch' | 'pending'
+  actual_warehouses?: string[]
+  review_status?: string; observed_order_id?: string; manual_amount?: string; manual_method?: string; so_id: string; order_id?: string; carrier_mismatch?: boolean; staff_name?: string; order_name_verified?: boolean; staff_mismatch?: boolean; staff_verified?: boolean; quick?: boolean; monthly?: boolean }
 type Preview = {
   customer_id: number
   specs?: (string | null)[]
@@ -34,6 +39,7 @@ type Preview = {
   sales_names?: string[]
   staff_display?: Record<string, string>
   default_staff_name?: string | null
+  warehouses?: Record<string, string>
   carriers?: Record<string, string>
   shops: { id: string; name: string | null }[]
   record: Receipt | null
@@ -54,6 +60,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     <Input aria-label={label} placeholder="选填" disabled={mutation.isPending} maxLength={maxLength}
       value={extra[key]} onChange={value => { setExtra(prev => ({ ...prev, [key]: value })); setConfirmed(false) }} />
   </label>
+  const [warehouse, setWarehouse] = useState('')
   const [carrier, setCarrier] = useState('')
   const [selectedShop, setShop] = useState('')
   const [pastedAddress, setPastedAddress] = useState('')
@@ -161,7 +168,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     mutationFn: () => data?.record
       ? api.post<Receipt>(path + '/recheck', {})
       : api.post<Receipt>(path, {
-        ...receiver, ...extra, lc_id: carrier || undefined,
+        ...receiver, ...extra, lc_id: carrier || undefined, wms_co_id: warehouse || undefined,
         buyer_account: account || undefined, offline_note: note.trim(),
         shop_id: shop, fingerprint: data?.fingerprint, monthly, staff_name: salesperson || undefined,
         confirm_unpaid: confirmed && !quick && !manual, confirm_quick: confirmed && quick,
@@ -176,16 +183,24 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
       void preview.refetch()
     },
   })
-  const receipt = mutation.data || data?.record
+  const warehouseQuery = useMutation({
+    mutationFn: () => api.post<Receipt>(path + '/recheck', {}),
+    retry: false,
+  })
+  const receipt = warehouseQuery.data || mutation.data || data?.record
+  const warehouseName = (code: string) => data?.warehouses?.[code] ?? `仓库编号 ${code}`
+
   function close() {
     if (mutation.isPending || saveAddress.isPending) return
     saveAddress.reset()
+    warehouseQuery.reset()
     setOpen(false)
     setNote('')
     setPayment('')
     setPay(emptyPay)
     setStaff('')
     setMonthly(false)
+    setWarehouse('')
     setCarrier('')
     setExtra({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
     setShop('')
@@ -206,7 +221,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
       <Button size="small" theme="borderless" onClick={() => setOpen(true)}>{label}</Button>
     )}
     {open && <Modal visible title={receipt ? (receipt.order_id ? '聚水潭已接单' : '核对聚水潭订单') : '聚水潭下单'} onCancel={close} footer={null} width={receipt ? 'min(500px, 94vw)' : 'min(1180px, 96vw)'}
-      maskClosable={!mutation.isPending}>
+      style={receipt ? undefined : { margin: '16px auto' }} maskClosable={!mutation.isPending}>
       <div className="quote-order-form">
         {preview.isPending && <p role="status">正在核对报价</p>}
         {preview.error && <p role="alert">{preview.error.message}</p>}
@@ -224,6 +239,20 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {receipt.order_id && receipt.staff_verified && <p>聚水潭订单业务员　{receipt.staff_name}</p>}
           {receipt.staff_mismatch && <p role="alert">聚水潭返回的业务员信息不一致，请核对原单</p>}
           {receipt.order_id && receipt.order_name_verified && !receipt.staff_verified && <p>聚水潭创建人　{receipt.staff_name} · 业务员归属待确认</p>}
+          {receipt.order_id && receipt.wms_co_id && <>
+            {receipt.warehouse_status === 'matched'
+              ? <p>发货仓库已核对 · {warehouseName(receipt.wms_co_id)}</p>
+              : <div className="qo-review" role="alert">
+                  <strong>{receipt.warehouse_status === 'mismatch' ? '发货仓库不一致' : '发货仓库待确认'}</strong>
+                  <div>所选仓库 · {warehouseName(receipt.wms_co_id)}</div>
+                  <div>{warehouseQuery.data ? '本次回查' : '首次核对'} · {receipt.actual_warehouses?.map(warehouseName).join('、') || '暂未指定'}{receipt.warehouse_status === 'pending' && !!receipt.actual_warehouses?.length && '（部分未返回）'}</div>
+                  <p>请在发货前核对原单，无需重新下单。</p>
+                  <Button size="small" loading={warehouseQuery.isPending}
+                    onClick={() => warehouseQuery.mutate()}>重新核对仓库</Button>
+                  {warehouseQuery.error && <p>{warehouseQuery.error.message}</p>}
+                </div>}
+          </>}
+          {receipt.crm_label_missing && <p role="alert">聚水潭未返回 CRM 标签，请核对原单，无需重新下单</p>}
           {receipt.carrier_mismatch && <p role="alert">请在聚水潭核对实际快递公司，无需重新下单</p>}
           <div className="qo-receipt-actions">
             {!receipt.order_id && <small>仅查询原单，不会重复下单</small>}
@@ -234,6 +263,33 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
         </div>}
         {data && !receipt && <>
           <div className="qo-layout">
+            {!!data.shops.length && (
+              <div className="qo-address-paste">
+                <label htmlFor="quote-order-address-paste">粘贴收货信息</label>
+                <textarea id="quote-order-address-paste" rows={3} maxLength={400} value={pastedAddress}
+                  disabled={mutation.isPending} placeholder="粘贴姓名、电话和完整地址，自动填入收货信息"
+                  onChange={event => { setPastedAddress(event.target.value); setAddressHint('') }}
+                  enterKeyHint="done"
+                  onKeyDown={event => {
+                    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const text = event.currentTarget.value
+                    if (!event.repeat && !mutation.isPending && text.trim()) applyPastedAddress(text)
+                  }}
+                  onPaste={event => {
+                    const text = event.clipboardData.getData('text/plain')
+                    if (!text.trim()) return
+                    event.preventDefault()
+                    applyPastedAddress(text.slice(0, 400))
+                  }} />
+                <div>
+                  <Button size="small" theme="outline" disabled={mutation.isPending || !pastedAddress.trim()}
+                    onClick={() => applyPastedAddress(pastedAddress)}>识别并填入</Button>
+                  {addressHint && <small role="status">{addressHint}</small>}
+                </div>
+              </div>
+            )}
             <section className="qo-fields">
               <div className="qo-customer">
                 <strong>{profile.data?.customer.name || (id === customerId && customerName) || '报价客户'}</strong>
@@ -264,23 +320,6 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                 onChange={v => { setReceiver(x => ({ ...x, ...contactFields(people[Number(v)]) })); setConfirmed(false) }} />
                 : <small>{profile.isFetching ? '正在读取客户档案' : person || address ? '请核对档案信息' : '请填写收货信息'}</small>}
             </div>
-            <div className="qo-address-paste">
-              <label htmlFor="quote-order-address-paste">粘贴收货信息</label>
-              <textarea id="quote-order-address-paste" rows={2} maxLength={400} value={pastedAddress}
-                disabled={mutation.isPending} placeholder="收货人、手机、省市区和详细地址"
-                onChange={event => { setPastedAddress(event.target.value); setAddressHint('') }}
-                onPaste={event => {
-                  const text = event.clipboardData.getData('text/plain')
-                  if (!text.trim()) return
-                  event.preventDefault()
-                  applyPastedAddress(text.slice(0, 400))
-                }} />
-              <div>
-                <Button size="small" theme="outline" disabled={mutation.isPending || !pastedAddress.trim()}
-                  onClick={() => applyPastedAddress(pastedAddress)}>识别并填入</Button>
-                {addressHint && <small role="status">{addressHint}</small>}
-              </div>
-            </div>
             <div className="qo-delivery">
               {receiverFields.slice(0, 2).map(([key, label]) => <label key={key}>
                 <span>{label}{requiredMark}</span>
@@ -297,6 +336,14 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   <small className="qo-field-error" id="qo-receiver-phone-error">请填写完整的收货手机号</small>
                 )}
               </label>)}
+              {data.warehouses && <label>发货仓库
+                <Select aria-label="发货仓库" style={{ width: '100%' }} showClear
+                  disabled={mutation.isPending} placeholder="由聚水潭分配" value={warehouse || undefined}
+                  optionList={Object.entries(data.warehouses).map(([value, label]) => ({ value, label }))}
+                  onChange={v => { setWarehouse(String(v ?? '')); setConfirmed(false) }} />
+              </label>}
+              {extraInput('landline', '固话', 24)}
+              {extraInput('receiver_zip', '邮编', 6)}
               {data.carriers && <label>快递公司
                 <Select aria-label="快递公司" style={{ width: '100%' }} showClear
                   disabled={mutation.isPending} placeholder="未设定快递公司" value={carrier || undefined}
@@ -306,9 +353,6 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                     ...Object.entries(data.carriers).map(([value, label]) => ({ label, value }))]}
                   onChange={v => { setCarrier(String(v ?? '')); setConfirmed(false) }} />
               </label>}
-              {extraInput('landline', '固话', 24)}
-              {extraInput('receiver_zip', '邮编', 6)}
-              <span aria-hidden />
               {receiverFields.slice(2).map(([key, label]) => <label key={key} className={key === 'address' ? 'qo-address' : undefined}><span>{label}{requiredMark}
                 {key === 'address' && address?.trim() && !addressChanged && draftAddress &&
                   <small style={{ marginLeft: 8, color: 'var(--semi-color-text-2)' }}>客户档案</small>}
@@ -338,10 +382,11 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               )}
               <div className="qo-messages">
               {extraInput('buyer_message', '买家留言', 150)}
-              {extraInput('seller_note', '卖家备注', 150)}
+              {extraInput('seller_note', '卖家备注（补充）', 150)}
               <label className="qo-note">线下备注<Input aria-label="线下备注" value={note} maxLength={150}
               placeholder="选填" disabled={mutation.isPending} onChange={v => { setNote(v); setConfirmed(false) }} /></label>
               </div>
+              <small style={{ gridColumn: '1 / -1' }}>卖家备注自动带入收货人、手机和完整地址，补充内容将一并打印在发货单上。</small>
             </div>
               {manual && <fieldset disabled={mutation.isPending} className="qo-manual-pay">
                 <legend>付款明细</legend>
@@ -364,9 +409,12 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <h3>订单明细{data.tax_in_price && '（单价含税）'}</h3>
               {data.tax_allocated && <small>含税单价已四舍五入，行金额按报价分摊税额，整单应付不变。</small>}
               <div className="qo-items">
-                {data.items.map((row, i) => <div className="qo-line" key={i}>
-                  <div><strong>{row.name || row.sku_id}</strong>{row.name && row.name !== row.sku_id && <small>{row.sku_id}</small>}{data.specs?.[i] && <small>{data.specs[i]}</small>}<small>{formatUnitPrice(row.price, 'CNY')} × {row.qty}</small></div>
-                  <strong>{formatMoney(row.amount, 'CNY')}</strong>
+                {data.items.map((row, i) => <div className="qo-item" key={i}>
+                  <div><strong>{row.name || row.sku_id}</strong>{row.name && row.name !== row.sku_id && <small>{row.sku_id}</small>}{data.specs?.[i] && <small>{data.specs[i]}</small>}</div>
+                  <div className="qo-item-price">
+                    <span>{formatUnitPrice(row.price, 'CNY')} × {row.qty}</span>
+                    <strong>{formatMoney(row.amount, 'CNY')}</strong>
+                  </div>
                 </div>)}
               </div>
               <div className="qo-line">运费<span>{formatMoney(data.freight, 'CNY')}</span></div>

@@ -7,10 +7,13 @@
 }
 .qo-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 32%;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 35%);
+  grid-template-areas: "fields review" "fields paste";
+  grid-template-rows: auto 1fr;
+  gap: 16px 24px;
   align-items: start;
 }
+.qo-fields { grid-area: fields; min-width: 0; }
 .qo-layout h3 {
   font-size: 15px;
   line-height: 22px;
@@ -42,7 +45,9 @@
 }
 .qo-address { grid-column: 1 / -1; }
 .qo-review {
-  padding: 18px 20px;
+  grid-area: review;
+  border: 1px solid var(--semi-color-border);
+  padding: 16px;
   border-radius: 12px;
   background: #f5f8fc;
   min-width: 0;
@@ -56,8 +61,31 @@
   font-variant-numeric: tabular-nums;
 }
 .qo-review small { display: block; color: var(--semi-color-text-2); font-size: 13px; }
-.qo-items { max-height: 18vh; overflow: auto; }
-.qo-items .qo-line:first-child { margin-top: 0; }
+.qo-items { max-height: clamp(150px, 25vh, 300px); overflow: auto; }
+.qo-item { line-height: 1.5; }
+.qo-item + .qo-item {
+  margin-top: 10px;
+  border-top: 1px solid var(--semi-color-border);
+  padding-top: 10px;
+}
+.qo-item-price {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--semi-color-text-1);
+  font-variant-numeric: tabular-nums;
+}
+.qo-item-price strong, .qo-line > :last-child {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.qo-item-price strong { font-size: 15px; color: var(--semi-color-text-0); }
+.qo-line { flex-wrap: wrap; }
 .qo-total, .qo-payment {
   border-top: 1px solid var(--semi-color-border);
   padding-top: 12px;
@@ -79,10 +107,11 @@
   padding-top: 14px;
   z-index: 2;
 }
-@media (max-width: 1050px) {
-  .qo-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@media (max-width: 940px) {
+  .qo-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "paste" "fields" "review"; grid-template-rows: auto; gap: 16px; }
 }
 @media (max-width: 720px) {
+  .qo-actions { position: static; }
   .qo-delivery > span[aria-hidden] { display: none; }
   .qo-shop, .qo-delivery, .qo-messages { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .qo-address { grid-column: auto; }
@@ -188,10 +217,21 @@
 .qo-address-paste {
   display: grid;
   gap: 8px;
-  margin-bottom: 16px;
+  grid-area: paste;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
   font-size: 13px;
 }
+.qo-address-paste { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.qo-address-paste textarea, .qo-address-paste small { grid-column: 1 / -1; }
+.qo-address-paste > div { display: contents; }
+.qo-address-paste button { grid-area: 1 / 2; }
+.qo-address-paste > label { font-weight: 600; font-size: 15px; }
+.qo-address-paste small { color: var(--semi-color-text-1); }
 .qo-address-paste textarea {
+  line-height: 1.6;
   box-sizing: border-box;
   width: 100%;
   resize: vertical;
@@ -200,14 +240,10 @@
   background: var(--semi-color-bg-0);
   border: 1px solid var(--semi-color-border);
   border-radius: 6px;
-  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
 }
-.qo-address-paste > div {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+
 
 .qo-submit-info { flex: 1 1 290px; min-width: 0; }
 .qo-submit-hint {
@@ -236,8 +272,8 @@
 
 .qo-receipt { display: grid; gap: 16px; line-height: 1.6; padding-bottom: 4px; }
 .qo-receipt p { margin: 0; }
-.qo-review { border-radius: 8px; background: var(--semi-color-warning-light-default); padding: 14px 16px; }
-.qo-review strong { display: block; margin-bottom: 4px; font-size: 15px; }
+.qo-receipt .qo-review { border-radius: 8px; background: var(--semi-color-warning-light-default); padding: 14px 16px; }
+.qo-receipt .qo-review strong { display: block; margin-bottom: 4px; font-size: 15px; }
 .qo-reference, .qo-receipt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .qo-reference { justify-content: space-between; }
 .qo-reference strong { font-variant-numeric: tabular-nums; }

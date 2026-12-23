@@ -71,6 +71,7 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
   const [review, setReview] = useState<{ plan: WeekPlan; action: 'issue' | 'return'; note: string } | null>(null)
   const goals = useQuery({ queryKey: ['sales-planning', period, me?.id], queryFn: () => loadGoals(period), enabled: /^\d{4}-\d{2}$/.test(period) })
   const plans = useQuery({ queryKey: ['sales-plans', week, me?.id], queryFn: () => loadPlans(week), enabled: tab === 'weeks' && can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
+  const selectedPlan = plans.data?.find(plan => plan.owner_id === Number(owner))
   const manager = !readOnly && !!goals.data?.can_manage
   const refresh = async () => {
     await Promise.all([
@@ -92,10 +93,13 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
   })
   const generate = useMutation({
     mutationFn: (plan?: WeekPlan) => generatePlan({ owner_id: plan?.owner_id ?? Number(owner), week_start: week, expected_version: plan?.version }),
-    onSuccess: async result => { await refresh(); setEditor({ plan: result, items: result.items }); onTabChange?.('weeks') }, onError: failure,
+    onSuccess: async result => { await refresh(); if (result.status === 'draft') setEditor({ plan: result, items: result.items }); onTabChange?.('weeks') }, onError: failure,
   })
   const save = useMutation({ mutationFn: async () => {
     if (!editor) throw new Error('请先打开计划')
+    const amount = editor.plan.weekly_amount?.trim()
+    if (amount && !/^\d{1,14}(?:\.\d{1,2})?$/.test(amount)) throw new Error('周目标请填写非负金额，最多两位小数')
+    if (editor.items.some(item => !item.title.trim())) throw new Error('请填写任务名称或删除空白任务')
     return savePlan(editor.plan, editor.items)
   }, onSuccess: async () => { setEditor(null); await refresh(); Toast.success('草稿已保存，尚未派发') }, onError: failure })
   const action = useMutation({
@@ -140,7 +144,7 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
                 <td><div className="sales-goal-actions">
                   {manager && <button type="button" onClick={() => openGoal(row)}>{row.target_amount === null ? '设置目标' : '修改目标'}</button>}
                   {!row.department_id && <button type="button" onClick={() => setDetails(row)}>查看明细</button>}
-                  {onTabChange && row.user_id && row.target_amount !== null && can('task:manage') &&
+                  {onTabChange && row.user_id && can('task:manage') &&
                     <button type="button" onClick={() => { setOwner(String(row.user_id)); onTabChange?.('weeks') }}>安排周计划</button>}
                 </div></td>
               </tr>
@@ -161,16 +165,16 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
         <div className="sales-plan-toolbar"><label>计划所在周<input aria-label="计划所在周" type="date" value={week} onChange={event => event.target.value && setWeek(weekOf(event.target.value))} /></label>
           <span>{week} 至 {endOfWeek(week)}</span>
           <label>计划员工<select aria-label="计划员工" value={owner} onChange={event => setOwner(event.target.value)}>{goals.data.people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-          {can('task:manage') && <Button loading={generate.isPending} onClick={() => generate.mutate(undefined)}>生成本周草稿</Button>}</div>
-        <p><span className="sales-plan-basis">设置个人月目标后，每周一自动生成草稿，主管确认后派发任务</span></p>
+          {can('task:manage') && !selectedPlan && <Button theme="solid" disabled={!owner || !plans.isSuccess} loading={generate.isPending} onClick={() => generate.mutate(undefined)}>制定周计划</Button>}</div>
+        <p><span className="sales-plan-basis">周目标可单独填写。已设置个人月目标时，每周一自动生成草稿。</span></p>
         {plans.isError && <Banner type="danger" description="周计划读取失败" closeIcon={null}><Button onClick={() => void plans.refetch()}>重试</Button></Banner>}
         {plans.isPending && <p role="status">正在读取周计划…</p>}
-        {plans.data?.length === 0 && <p className="sales-plan-empty">本周暂无计划，请先设置个人月目标再生成草稿</p>}
-        {plans.data?.map(plan => <article className="sales-week-card" key={plan.id}>
+        {plans.isSuccess && !selectedPlan && <p className="sales-plan-empty">{can('task:manage') ? '所选员工本周还没有计划。点击「制定周计划」，添加任务后提交主管确认，派发后可在「任务列表」查看。' : '所选员工本周暂无计划'}</p>}
+        {plans.data?.slice().sort((a, b) => Number(b === selectedPlan) - Number(a === selectedPlan)).map(plan => <article className="sales-week-card" key={plan.id}>
           <div className="sales-plan-heading"><h3>{goals.data.people.find(person => person.id === plan.owner_id)?.name ?? `员工 ${plan.owner_id}`} · {statusLabels[plan.status]}</h3><span>第 {plan.version} 版 · 已完成 {plan.completed_count} 项</span></div>
           {plan.target_changed && <Banner type="warning" closeIcon={null} description="月目标已修改，需要更新计划依据并重新确认。原派发任务保留" />}
           <p>{plan.generation_note}</p>{plan.review_note && <p>主管意见：{plan.review_note}</p>}
-          <div className="sales-plan-snapshots">{Object.entries(plan.target_snapshot).map(([month, snapshot]) => <span key={month}>{month}：目标 {cny(snapshot.target_amount)} · 生成时已知 {cny(snapshot.known_amount)}{!snapshot.complete ? '（待补齐）' : ''}</span>)}</div>
+          <div className="sales-plan-snapshots"><span>本周销售目标 · {plan.weekly_amount ? cny(plan.weekly_amount) : '未设置'}</span>{Object.entries(plan.target_snapshot).map(([month, snapshot]) => <span key={month}>{month} 月目标 {cny(snapshot.target_amount)} · 制定时还差 {cny(snapshot.remaining_amount)}{!snapshot.complete ? '（待补齐）' : ''}</span>)}</div>
           <ol className="sales-plan-items">{plan.items.map(item => <li key={item.id}>
             <span className="sales-plan-day">{item.due_date.slice(5)}</span><div><strong>{item.title}</strong><p>{item.reason}</p></div>
             {item.restricted || item.task_status === 'unavailable' ? <span>任务不可用</span> : item.task_id
@@ -199,9 +203,11 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
         <p>原新客、老客目标保留，待历史数据核全后再启用相关达成率</p>
       </div>}
     </Modal>
-    <Modal title="编辑周计划" visible={editor !== null} onCancel={() => setEditor(null)} width={1000}
+    <Modal title={`编辑周计划 · ${goals.data?.people.find(p => p.id === editor?.plan.owner_id)?.name ?? ''} ${editor?.plan.week_start ?? ''}`} visible={editor !== null} onCancel={() => setEditor(null)} width={1000}
       confirmLoading={save.isPending} okButtonProps={{ disabled: editor?.items.some(item => item.restricted) }} onOk={() => save.mutate()} okText="保存计划" className="sales-plan-edit-modal">
-      {editor && <div className="sales-plan-form"><p>可修改任务、日期、优先级，删除建议或添加补充行动。已关联任务保留，请到销售任务调整</p>
+      {editor && <div className="sales-plan-form"><label>本周销售目标（元，选填）<input inputMode="decimal" placeholder="不填也能安排任务" value={editor.plan.weekly_amount ?? ''} onChange={event => setEditor({ ...editor, plan: { ...editor.plan, weekly_amount: event.target.value } })} /></label>
+        {Object.entries(editor.plan.target_snapshot).map(([month, snap]) => <div key={month}>{month} 月目标 {cny(snap.target_amount)} · 制定时还差 {cny(snap.remaining_amount)}{!snap.complete && '（仅供参考）'}</div>)}
+        <p>{editor.items.length ? '核对任务、日期和优先级。已派发的任务请到任务列表调整。' : '点击「添加任务」安排本周工作，至少一项任务才能提交主管确认。'}</p>
         {editor.items.map((item, index) => <div className="sales-plan-edit-row" key={item.id}>
           <label>任务<input aria-label={`任务${index + 1}`} disabled={!!item.task_id || item.restricted} value={item.title} onChange={event => setEditor({ ...editor, items: editor.items.map(i => i.id === item.id ? { ...i, title: event.target.value } : i) })} /></label>
           <label>日期<input aria-label={`日期${index + 1}`} disabled={!!item.task_id} type="date" min={editor.plan.week_start} max={endOfWeek(editor.plan.week_start)} value={item.due_date} onChange={event => setEditor({ ...editor, items: editor.items.map(i => i.id === item.id ? { ...i, due_date: event.target.value } : i) })} /></label>
@@ -209,7 +215,7 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
           <Button disabled={!!item.task_id} onClick={() => setEditor({ ...editor, items: editor.items.filter(i => i.id !== item.id) })}>删除</Button>
           <p>{item.reason || '主管补充行动'} {item.customer_id && <Link to={`/customers/${item.customer_id}`}>关联客户</Link>}</p>
         </div>)}
-        <Button disabled={editor.items.length >= 50} onClick={() => setEditor({ ...editor, items: [...editor.items, { id: crypto.randomUUID(), title: '', customer_id: null, quote_id: null, due_date: currentDay() > editor.plan.week_start ? currentDay() : editor.plan.week_start, priority: 'normal', action: 'manual', reason: '' }] })}>添加补充行动</Button>
+        <Button disabled={editor.items.length >= 50} onClick={() => setEditor({ ...editor, items: [...editor.items, { id: crypto.randomUUID(), title: '', customer_id: null, quote_id: null, due_date: currentDay() > editor.plan.week_start && currentDay() <= endOfWeek(editor.plan.week_start) ? currentDay() : editor.plan.week_start, priority: 'normal', action: 'manual', reason: '' }] })}>添加任务</Button>
       </div>}
     </Modal>
     <Modal title={review?.action === 'issue' ? '主管确认并派发' : '退回修改'} visible={review !== null} onCancel={() => setReview(null)}

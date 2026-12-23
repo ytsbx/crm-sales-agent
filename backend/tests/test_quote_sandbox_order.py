@@ -211,7 +211,8 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
     assert events[formal.VERIFIED]["so_id"] == "CRM-Q7-V9"
     mocked_upload.assert_awaited_once()
     sent = mocked_upload.await_args.args[1][0]
-    assert sent["remark"] == "CRM 报价 7"
+    assert sent["remark"] == "验收，13800000000，浙江金华义乌仅隔离测试"
+    assert sent["labels"] == "CRM" and result["crm_label_missing"]
     assert sent["shop_status"] == "WAIT_BUYER_PAY" and "pay" not in sent
 
 
@@ -355,7 +356,8 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
         assert orders[0]["receiver_phone"] == "057900000000"
         assert orders[0]["receiver_zip"] == "322000"
         assert orders[0]["buyer_message"] == "下午收货"
-        assert orders[0]["remark"] == "CRM 报价 20 | 易碎"
+        assert orders[0]["remark"] == "隔离，13800000000，浙江省金华市义乌市模拟地址 | 易碎"
+        assert orders[0]["labels"] == "CRM"
         assert orders[0]["lc_id"] == "SF" and "logistics_company" not in orders[0]
         with pytest.raises(ValueError):
             validate(exact_json_dumps([dict(orders[0], logistics_company="测试专线")]), {"123"})
@@ -433,7 +435,8 @@ async def test_quote_quick_monthly_staff_replay(local, monkeypatch, quick, month
     upload.assert_awaited_once()
     order, = upload.await_args.args[1]
     validate(exact_json_dumps([order]), {"123"})
-    assert order.get("labels") == src["labels"] and order["creator_name"] == "模拟业务"
+    assert order["labels"] == ("CRM,月结（业务用）" if monthly else "CRM")
+    assert order["creator_name"] == "模拟业务"
     assert ("pay" in order) is quick
     if quick:
         assert order["pay"]["amount"] == order["pay_amount"] == 32

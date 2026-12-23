@@ -64,13 +64,27 @@ async def _target_snapshot(session, actor, owner_id, week):
         data = await jst_goals.overview(session, actor, period)
         row = next((r for r in data["rows"] if r["user_id"] == owner_id), None)
         if row is None or row["target_amount"] is None:
-            raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, f"请先设置 {period} 的个人聚水潭业绩目标", 422)
+            continue
         result[period] = {key: row[key] for key in ("target_id", "target_amount", "updated_at", "known_amount", "complete", "remaining_amount")}
     return result
 
 
+# 周金额跟随计划版本保存在目标快照中，不参与月度目标校验。
+WEEK_AMOUNT = "_weekly_amount"
+
+
+def _monthly_targets(plan):
+    return {k: v for k, v in plan.target_snapshot.items() if k != WEEK_AMOUNT}
+
+
+def _preserve_week_amount(plan, snapshot):
+    if WEEK_AMOUNT in plan.target_snapshot:
+        snapshot[WEEK_AMOUNT] = plan.target_snapshot[WEEK_AMOUNT]
+    return snapshot
+
+
 async def targets_changed(session, plan, *, lock=False):
-    for period, snapshot in sorted(plan.target_snapshot.items()):
+    for period, snapshot in sorted(_monthly_targets(plan).items()):
         stmt = select(SalesTarget).where(SalesTarget.id == snapshot["target_id"]).execution_options(populate_existing=True)
         if lock:
             stmt = stmt.with_for_update()
@@ -132,7 +146,8 @@ async def serialize(session, plan, *, actor=None, include_history=True):
     return {"id": plan.id, "owner_id": plan.owner_id, "week_start": plan.week_start.isoformat(),
         "status": plan.status, "version": plan.version,
         "items": visible_items,
-        "target_snapshot": plan.target_snapshot, "target_changed": await targets_changed(session, plan),
+        "weekly_amount": plan.target_snapshot.get(WEEK_AMOUNT),
+        "target_snapshot": _monthly_targets(plan), "target_changed": await targets_changed(session, plan),
         "generation_note": plan.generation_note, "review_note": plan.review_note,
         "reviewed_by": plan.reviewed_by, "issued_at": plan.issued_at.isoformat() if plan.issued_at else None,
         "history": [{key: event.get(key) for key in ("version", "status", "action", "operator_id", "at")}
@@ -241,7 +256,7 @@ async def generate(session, actor, payload):
     else:
         _event(plan, actor, "regenerate")
         plan.version += 1
-    plan.items, plan.target_snapshot, plan.generation_note = items, snapshot, note
+    plan.items, plan.target_snapshot, plan.generation_note = items, _preserve_week_amount(plan, snapshot), note
     await session.flush()
     await _audit(session, actor, plan, "generate")
     return plan
@@ -275,6 +290,11 @@ async def save(session, actor, plan_id, payload):
     if any(item.get("task_id") and item["id"] not in {i.id for i in payload.items} for item in plan.items):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已关联任务不能从计划历史中删除", 409)
     _event(plan, actor, "edit")
+    if "weekly_amount" in payload.model_fields_set:
+        snapshot = _monthly_targets(plan)
+        if payload.weekly_amount is not None:
+            snapshot[WEEK_AMOUNT] = format(payload.weekly_amount, ".2f")
+        plan.target_snapshot = snapshot
     plan.items, plan.version = items, plan.version + 1
     await _audit(session, actor, plan, "edit")
     return plan
@@ -305,7 +325,7 @@ async def action(session, actor, plan_id, verb, payload):
         _event(plan, actor, verb)
         plan.status = "draft"
         # 已派发明细只读，调整版用于明确增补，不修改完成历史。
-        plan.target_snapshot = await _target_snapshot(session, actor, plan.owner_id, plan.week_start)
+        plan.target_snapshot = _preserve_week_amount(plan, await _target_snapshot(session, actor, plan.owner_id, plan.week_start))
     elif verb == "issue":
         jst_goals.require_manager(actor)
         if plan.status != "pending":

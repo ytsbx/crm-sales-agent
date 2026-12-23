@@ -75,6 +75,11 @@ export default function WorkbenchPage() {
   // 待跟进客户清单抽屉（审查指出：卡片只报数、看不到是哪几个）
   const [staleOpen, setStaleOpen] = useState(false)
   const day = formatBeijingDate(yesterday)
+  const month = formatBeijingDate(today).slice(0, 7)
+  const monthStart = `${Number(month.slice(5))}月1日`
+  const salesPeriod = !day.startsWith(month)
+    ? '本月首日，明日开始统计'
+    : day.endsWith('-01') ? monthStart : `${monthStart}–${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`
   const client = useQueryClient()
   const [stalePage, setStalePage] = useState(1)
   const [stalePageSize, setStalePageSize] = useRememberedPageSize(100)
@@ -149,13 +154,14 @@ export default function WorkbenchPage() {
   if (can('order:view')) cards.push({
     label: '本月销售业绩（截至昨日）',
     value: money(summary?.jst_month?.amount),
-    help: '统计本月1日至昨天，今日新单次日计入。按出库单建单月统计，分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
+    help: '统计本月1日至昨天，今日新单次日计入。按出库单建单月统计，分批不重复，采用核实后的调账金额，确认退款扣回原销售月。'
+      + (summary?.performance_updated_at ? `系统更新时间为 ${formatBeijingDateTime(summary.performance_updated_at)}（北京时间）。` : ''),
     hint: summary?.jst_month
       ? [`已计 ${summary.jst_month.count.toLocaleString('zh-CN')} 笔`,
-         summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : summary.performance_updated_at ? summary.performance_updated_at.slice(5,16).replace('T', ' ') + ' 更新' : '已扣售后'].join(' · ')
+         summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : '', salesPeriod].filter(Boolean).join(' · ')
       : '—',
     tone: summary?.jst_month?.missing ? 'warning' : 'primary',
-    onClick: () => navigate('/analytics?month=' + formatBeijingDate(today).slice(0, 7)),
+    onClick: () => navigate('/analytics?month=' + month),
   })
 
   return (
