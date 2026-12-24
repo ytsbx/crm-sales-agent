@@ -134,8 +134,8 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
             Toast.warning('请逐款填写含基础运费的分销单价')
             return
           }
-          if (lines.some(l => l.custom && (!l.inquiry || !l.cost.trim() || !(Number(l.cost)>=0) || !(Number(l.price)>0)))) {
-            Toast.warning('请选择已审批的定制需求，确认出厂单价并填写报价单价')
+          if (lines.some(l => l.custom && (!l.inquiry || !l.cost.trim() || !(Number(l.cost)>0) || !(Number(l.price)>0)))) {
+            Toast.warning('请选择已登记出厂价的定制需求和对应规格，并填写报价单价')
             return
           }
           if (lines.some(l => (!l.custom && !l.sku) || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
@@ -228,13 +228,13 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
                   <label>数量<Input value={line.qty} onChange={qty=>patch({qty})}/></label>
                   <label>报价单价（元）<Input value={line.price??''} onChange={price=>patch({price})}/></label>
                   <div>出厂单价（元/件）
-                    <FactoryPriceSelect prices={line.prices} cost={line.cost} spec={line.spec}
+                    <FactoryPriceSelect inquiryId={line.inquiry} prices={line.prices} cost={line.cost} spec={line.spec}
                       onChange={p=>patch({spec:p.spec,cost:p.price})}/>
                   </div>
                   <div className="quote-cost-guide">
                     {!line.inquiry ? '请先选择该客户已审批的定制需求。没有可选需求时，请先到「定制需求」完成询价审批。'
                       : line.prices.length ? (line.cost ? '已带入成本 ¥' + line.cost + ' / 件，不含税及运费。' : '请选择工厂报价，系统将带入对应成本。')
-                      : '请按 OA 核价结果填写不含税运的出厂单价。'}
+                      : '该需求尚未登记有效出厂价，请在「定制需求」登记后重新选择。'}
                   </div>
                   <LinePreview quantity={line.qty} price={line.price ?? ''} cost={can('price:manage') ? line.cost : undefined}/>
                 </> : <>

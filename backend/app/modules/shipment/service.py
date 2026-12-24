@@ -692,10 +692,10 @@ async def send_sync_failure_alert(error: BaseException, *, stage: str = "出货�
     - 独立会话：调度任务此时自己的会话可能已回滚，不能共用。
     - 这里任何异常都只记日志，绝不让"发通知失败"把调度器带崩。
     """
+    from app.modules.notification.presentation import sync_failure_message
     from app.modules.notification.service import dispatch_pending, notify_roles
 
     today = _now().astimezone(LOCAL).date()
-    detail = f"{type(error).__name__}: {error}"[:1500]
     try:
         async with SessionLocal() as session:
             sent = await notify_roles(
@@ -703,13 +703,7 @@ async def send_sync_failure_alert(error: BaseException, *, stage: str = "出货�
                 role_codes=["admin"],
                 type_="system_alert",
                 title=f"{stage}失败（{today}）",
-                content=(
-                    f"原因：{detail}\n"
-                    "补齐方式（后台补拉，不走页面）：\n"
-                    "cd /opt/crm-sales-agent/app/backend && "
-                    "PYTHONPATH=. .venv/bin/python scripts/backfill_jst_shipments.py "
-                    f"--date-from {today} --date-to {today}"
-                ),
+                content=sync_failure_message(stage),
                 business_type="jst_shipment",
             )
             await session.commit()
@@ -2217,9 +2211,11 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
         for oid, proof in proofs.items():
             if proof["status"] == REFUND:
                 counted_amounts[candidates[oid]] = Decimal("0")
+    from app.modules.analytics.special_orders import excluded_orders
+    brushes = await excluded_orders(session)
     excluded = await daily_fee_ids(session, rows)
     for row in rows:
-        if (row.id in excluded and first_shipments.get(row.o_id, row.id) == row.id
+        if ((row.id in excluded or row.o_id in brushes) and first_shipments.get(row.o_id, row.id) == row.id
                 and str((row.raw or {}).get("currency") or "").strip().upper() in ("", "CNY", "RMB")):
             counted_amounts[row.id] = Decimal(0)
             deductions.pop(row.id, None)

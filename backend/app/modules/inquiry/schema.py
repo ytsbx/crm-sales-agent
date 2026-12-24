@@ -36,7 +36,7 @@ class CustomInquiryCreate(BaseModel):
 class FactoryPrice(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     spec: str = Field(default="", max_length=200)
-    price: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    price: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
     note: str = Field(default="", max_length=500)
 
 
@@ -57,7 +57,7 @@ class CustomInquiryUpdate(PatchModel):
     oa_draft: InquiryOaDraft | None = None
     model_config = ConfigDict(extra="ignore")
 
-    factory_price: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=4)
+    factory_price: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=4)
     expected_updated_at: datetime | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
@@ -89,7 +89,7 @@ class CustomInquiryQuoteRequest(BaseModel):
     # 数量必须为正且最多三位小数。此前这个旁路没有约束，负成本会抬高
     # 虚假的利润率，非正报价会把报价版本总额做成零/负数。
     spec_snapshot: str | None = Field(default=None, max_length=200)
-    unit_cost: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    unit_cost: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
     quoted_price: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
     quantity: Decimal | None = Field(
         default=None, gt=0, max_digits=16, decimal_places=3

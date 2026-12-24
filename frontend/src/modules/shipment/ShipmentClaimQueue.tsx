@@ -10,6 +10,7 @@ import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import CustomerCreateModal from '../customer/CustomerCreateModal'
 import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
+import { claimMessage, refreshClaimViews } from './claim-result'
 import './shipment-claim-queue.css'
 import { listCustomers } from '../../shared/api/customer'
 import { useCustomerClaim } from './CustomerClaimPreview'
@@ -220,7 +221,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             await api.post(`/shipments/claim-queue/${sid}`, { kind, customer_id: null, sales_owner_id: claimOwner })
             done += 1
           } catch {
-            skipped += 1 // 别人刚认领或状态变了：跳过，不打断整批
+            skipped += 1 // 包括超时和权限变化，不能据此认定他人已认领
           }
         }
         return { done, backfilled: res.backfilled, skipped, customerId: row.customer_id ?? customer }
@@ -238,32 +239,19 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       return { done, backfilled, skipped: 0, customerId: customer }
     },
     onSuccess: ({ done, backfilled, skipped, customerId }, row) => {
-      const skippedText = skipped ? `，${skipped} 张已被别人认领` : ''
-      Toast.success(backfilled
-        ? `已认领 ${done} 张，同时关联同买家/分销商历史单 ${backfilled} 张${skippedText}`
-        : `已认领 ${done} 张${skippedText}`)
+      const message = claimMessage(done, backfilled, skipped)
+      if (skipped) Toast.warning(message)
+      else Toast.success(message)
       const orderFilter = done === 1 && !backfilled && row.o_id ? `&jst_order=${row.o_id}` : ''
       setClaimResultLink(customerId && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
-      void queryClient.invalidateQueries({ queryKey: ['purchase-signals'] })
-      void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
-      void queryClient.invalidateQueries({ queryKey: ['shipment-related'] })
-      for (const key of ['jst-orders', 'jst-distributors', 'jst-receivables', 'analysis-board', 'customers']) {
-        void queryClient.invalidateQueries({ queryKey: [key] })
-      }
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      void queryClient.invalidateQueries({ queryKey: ['customer'] })
-      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => {
       if (kind === 'owner' && needsCustomer) void preview.refresh()
       Toast.error(error.message)
-      void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      void queryClient.invalidateQueries({ queryKey: ['customer'] })
-      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
+    onSettled: () => refreshClaimViews(queryClient),
   })
   // 改挂客户 / 取消客户归属：只动这一张单，后端不回填历史单
   const rebind = useMutation({
@@ -272,14 +260,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     onSuccess: () => {
       Toast.success('客户归属已更新')
       setTarget(null)
-      void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
-      for (const key of ['jst-orders', 'jst-distributors', 'jst-receivables', 'analysis-board', 'customers']) {
-        void queryClient.invalidateQueries({ queryKey: [key] })
-      }
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      void queryClient.invalidateQueries({ queryKey: ['customer'] })
-      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
+    onSettled: () => refreshClaimViews(queryClient),
     onError: (error: Error) => Toast.error(error.message),
   })
   const total = queue.data?.total ?? 0

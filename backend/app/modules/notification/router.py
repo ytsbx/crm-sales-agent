@@ -15,6 +15,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data, paginate
 from app.core.timebase import business_day_start
 from app.modules.notification.visibility import process_notification_filter
+from app.modules.notification.presentation import notification_text
 from app.modules.notification.model import (
     CHANNEL_LABEL,
     LEVEL_LABEL,
@@ -64,11 +65,12 @@ def redispatch_hint(wecom_error: str | None) -> str | None:
 
 
 def serialize(row: Notification) -> dict:
+    title, content = notification_text(row)
     return {
         "id": row.id,
         "type": row.type,
-        "title": row.title,
-        "content": row.content,
+        "title": title,
+        "content": content,
         "business_type": row.business_type,
         "business_id": row.business_id,
         # 分级（验收 24）：站内始终逐条可查，level 决定的是"怎么推给对方"

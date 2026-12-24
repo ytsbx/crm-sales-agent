@@ -17,7 +17,7 @@ from tests.test_oa_sample_inquiry_flow import _engine
 
 
 @pytest.mark.parametrize("prices", [
-    [], None, [{"price": "-1"}], [{"price": "0.00001"}],
+    [], None, [{"price":"0"}], [{"price": "-1"}], [{"price": "0.00001"}],
     [{"price": 5}, {"price": 8}], [{"price": 1, "spec": " A "}, {"price": 2, "spec": "a"}],
     [{"price": 5, "currency": "USD"}],
 ])
@@ -66,3 +66,23 @@ async def test_price_selection_and_revision(monkeypatch):
         item = await build("加大",52)
         assert (item.spec_snapshot,item.cost_snapshot,item.profit_snapshot) == ("加大",52,28)
         assert not item.remark
+        await quotes._check_registered_costs(db, [item])
+        item.cost_snapshot = Decimal(0)
+        with pytest.raises(AppError, match="重新选择"):
+            await quotes._check_registered_costs(db, [item])
+        row.extra = {}
+        for cost in (0, 30):
+            with pytest.raises(AppError, match="登记出厂价"):
+                await build(None, cost)
+        row.extra = {"factory_price": "0"}
+        with pytest.raises(AppError, match="大于 0"):
+            await build(None, 0)
+        row.extra = {"factory_price": "36"}
+        with pytest.raises(AppError, match="重新选择"):
+            await build(None, 35)
+        assert (await build(None, 36)).cost_snapshot == 36
+
+
+def test_zero_legacy_registration_rejected():
+    with pytest.raises(ValidationError):
+        CustomInquiryUpdate(factory_price="0.0000")

@@ -38,6 +38,7 @@ export default function FactoryPriceDialog({ row, onClose, onSaved }: {
         if (lines.length > 1 && (!key || specs.has(key))) throw new Error('第 ' + (i+1) + ' 行请填写不同的规格名称')
         specs.add(key)
         if (!/^\d{1,12}(\.\d{1,4})?$/.test(price.trim())) throw new Error('第 ' + (i+1) + ' 行请填写有效单价，最多 12 位整数、4 位小数')
+        if (!(Number(price) > 0)) throw new Error('第 ' + (i+1) + ' 行出厂价必须大于 0 元')
         return {spec: spec.trim(), price: price.trim(), note: note.trim()}
       })
       return updateCustomInquiry(row.id, {factory_prices: prices, expected_updated_at: row.updated_at ?? row.created_at})

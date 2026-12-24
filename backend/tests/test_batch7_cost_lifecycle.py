@@ -36,8 +36,9 @@ USER = make_user(1, permissions=("quote:manage", "quote:view", "price:manage"), 
 
 @pytest.fixture
 def case():
+    from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstShipment
     engine = make_engine()
-    for model in (AuditLog, Product, Sku, SkuFieldAuthority, SkuMasterVersion,
+    for model in (JstBuyerLink, JstDrpLink, JstShipment, AuditLog, Product, Sku, SkuFieldAuthority, SkuMasterVersion,
                   ProductCost, PriceRule, CustomerPriceRule, PricePermission, SystemSetting,
                   NumberingRule, NumberSequence, Role, QuoteItem, QuoteCharge, ApprovalDefinition, ApprovalInstance, ApprovalRecord, ApprovalRule):
         model.__table__.create(engine, checkfirst=True)

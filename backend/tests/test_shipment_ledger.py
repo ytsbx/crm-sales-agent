@@ -1035,11 +1035,12 @@ async def test_customer_claim_preview_and_confirmation(ledger):
 
 
 @pytest.mark.anyio
-async def test_partner_archive_by_number(ledger):
+@pytest.mark.parametrize("same_name", [True, False])
+async def test_partner_archive_by_number(ledger, same_name):
     from app.modules.shipment.drp_archive import archive_partners
     db, session = ledger
     for key in ('A', 'B', 'C'):
-        db.add(JstDrpPartner(drp_co_id=key, name='同名商家'))
+        db.add(JstDrpPartner(drp_co_id=key, name='同名商家' if same_name else f'商家{key}'))
     db.add(Customer(id=55, name='原客户'))
     db.add(JstDrpLink(drp_co_id='C', customer_id=55, confirmed_by=None))
     db.commit()
@@ -1047,29 +1048,38 @@ async def test_partner_archive_by_number(ledger):
         await svc.upsert_shipment(session, row(i, order_type='供销Plus', drp_co_id_from=key), now=NOW)
     partner_ids = set('ABC')
     first = await archive_partners(session, partner_ids=partner_ids, include_history=True)
-    assert first == dict(created=2, linked=1, skipped=0, archived=2)
+    # 同名的第二个编号应留给人工认领，不新建、不合并。
+    skipped = int(same_name)
+    assert first == dict(created=2-skipped, linked=1, skipped=skipped, archived=2)
     assert await archive_partners(session, partner_ids=partner_ids, include_history=True) == dict(
-        created=0, linked=3, skipped=0, archived=0)
+        created=0, linked=3-skipped, skipped=skipped, archived=0)
     db.expire_all()
     links = {r.drp_co_id: r.customer_id for r in db.scalars(select(JstDrpLink))}
-    assert links['C'] == 55 and len(set(links.values())) == 3
+    assert ('B' in links) == (not same_name)
+    assert links['C'] == 55 and len(set(links.values())) == 3-skipped
     assert db.get(Customer, links['A']).pool_status == 'public'
     new, _ = await svc.upsert_shipment(session, row(4, order_type='供销Plus', drp_co_id_from='A'), now=NOW)
     assert new.customer_id == links['A']
 
 
 @pytest.mark.anyio
-async def test_partner_sync_does_not_assign_salesman_or_merge_by_name(ledger):
+@pytest.mark.parametrize("same_name", [True, False])
+async def test_partner_sync_does_not_assign_salesman_or_merge_by_name(ledger, same_name):
     db, session = ledger
     db.add(Customer(id=55, name='同名客户'))
     db.commit()
 
     async def reader():
-        partner = dict(drp_co_id='A', name='同名客户', salesman='张三')
+        partner = dict(drp_co_id='A', name='同名客户' if same_name else '新客户', salesman='张三')
         return [partner, partner, dict(drp_co_id='B', name='甲'), dict(drp_co_id='B', name='乙')]
 
     await svc.sync_drp_partners(session, reader=reader)
     await svc.sync_drp_partners(session, reader=reader)
+    if same_name:
+        assert db.scalars(select(JstDrpLink)).all() == []
+        assert db.scalars(select(Customer.id)).all() == [55]
+        assert db.get(Customer, 55).owner_id is None
+        return
     link = db.scalars(select(JstDrpLink)).one()
     assert link.drp_co_id == 'A' and link.customer_id != 55
     customer = db.get(Customer, link.customer_id)

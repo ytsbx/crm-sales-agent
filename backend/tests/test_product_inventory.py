@@ -113,3 +113,36 @@ async def test_inventory_queue_retries_same_page(inventory_db, monkeypatch):
     await run_stock_sync(sessions=sessions, reader=reader)
     assert calls == [('13673110', 1)] * 3 + [('13708115', 1)]
     assert len(db.scalars(select(SkuWarehouseStock)).all()) == 2
+
+
+@pytest.mark.anyio
+async def test_stock_failure_messages_are_per_warehouse(inventory_db):
+    from app.modules.notification.model import Notification
+    from app.modules.settings.model import SystemSetting
+    from app.modules.user.model import Role, User, user_roles
+
+    db, session = inventory_db
+    for table in (Role.__table__, User.__table__, user_roles, Notification.__table__, SystemSetting.__table__):
+        table.create(db.get_bind(), checkfirst=True)
+    db.add(Role(id=1, code="admin", name="管理员", status="active"))
+    db.add(User(id=5, username="liutao", name="测试", status="active", password_hash="x"))
+    db.flush()
+    db.execute(user_roles.insert().values(user_id=5, role_id=1))
+    await jst_sync.apply_records(session, [record()])
+    await session.commit()
+
+    @asynccontextmanager
+    async def sessions():
+        yield session
+
+    async def read(codes, warehouse, page):
+        if warehouse == "13673110" and attempt < 4:
+            raise ValueError("模拟仓库异常")
+        return {"records": [], "has_next": False}
+
+    for attempt, expected in enumerate([0, 0, 1, 1, 2, 2]):
+        await run_stock_sync(sessions=sessions, reader=read)
+        messages = db.scalars(select(Notification).where(Notification.type == "system_alert")).all()
+        assert len(messages) == expected
+        assert all(n.user_id == 5 and "山东" in n.title for n in messages)
+    assert messages[-1].title.endswith("已恢复")

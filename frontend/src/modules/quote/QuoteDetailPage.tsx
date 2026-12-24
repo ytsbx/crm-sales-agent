@@ -435,7 +435,7 @@ export default function QuoteDetailPage() {
           const price = row.quoted_price.trim() || undefined
           if (version?.distribution_pricing && !price) throw new Error(`请填写第 ${index + 1} 行含运单价`)
           if (row.mode === 'custom') {
-            if (!row.unit_cost.trim()) throw new Error('请确认第 ' + (index + 1) + ' 行工厂报价')
+            if (!(Number(row.unit_cost) > 0)) throw new Error('第 ' + (index + 1) + ' 行请选择已登记的出厂价')
             return {
               spec_snapshot: row.spec || undefined,
               inquiry_id: row.inquiry_id,

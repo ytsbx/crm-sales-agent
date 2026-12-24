@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy import delete, select
 
+from app.modules.product.sync_alerts import report_sync
 from app.core.audit import write_audit
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -725,6 +726,7 @@ async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None
     if reader is None:
         async def reader(begin, end, page):
             return await read_page(begin, end, page, kind=kind)
+    label = '聚水潭普通商品' if kind == 'sku' else '聚水潭组合商品'
     clock = now or datetime.now(LOCAL)
     if clock.tzinfo is None:
         clock = clock.replace(tzinfo=LOCAL)
@@ -756,7 +758,7 @@ async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None
                 else:
                     cursor.watermark, cursor.page_no, cursor.page_token = end.strftime(FORMAT), 1, None
                 cursor.records_collected += len(data['records'])
-                cursor.last_error, cursor.retry_count = None, 0
+                cursor.last_error = None
                 if counts['created'] or counts['updated']:
                     await write_audit(session, operator_id=None, action='sku_master_ingest', business_type='product',
                                       business_id=None, after=counts, source='INTEGRATION')
@@ -770,6 +772,8 @@ async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None
         async with sessions() as session:
             cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=LEASE)
             cursor.status, cursor.lease_expires_at, cursor.last_finished_at = 'idle', None, datetime.now(UTC)
+            if totals['pages'] and not cursor.page_token and cursor.watermark == until.strftime(FORMAT):
+                await report_sync(session, cursor, label)
             await session.commit()
     except BaseException as error:
         async with sessions() as session:
@@ -778,7 +782,7 @@ async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None
                                           .with_for_update().execution_options(populate_existing=True))
             if cursor is not None and cursor.last_batch_id == token:
                 cursor.status, cursor.lease_expires_at = 'failed', None
-                cursor.retry_count += 1
+                await report_sync(session, cursor, label)
                 cursor.last_error = str(error) if isinstance(error, ValueError) else '同步中断，本页进度保留，下次重试'
                 await session.commit()
         raise

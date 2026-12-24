@@ -124,7 +124,7 @@ async def test_old_quote_can_supply_sample_without_legacy_permission(case):
 @pytest.mark.anyio
 async def test_inquiry_with_old_link_creates_customer_quote_without_rewriting_history(case):
     raw, session, _, _ = case
-    inquiry = CustomInquiry(id=41, inquiry_no='CLEAN-41', title='定制需求', customer_id=1,
+    inquiry = CustomInquiry(id=41, inquiry_no='CLEAN-41', extra={'factory_price':'3'}, title='定制需求', customer_id=1,
         opportunity_id=1, quantity=10, created_by=1, version=1, status='open')
     raw.add(inquiry); raw.flush()
     approve_inquiry(raw, inquiry)
@@ -213,7 +213,7 @@ async def test_custom_style_prices_are_independent(case):
         (41, '100#', '36', '45', '0.20'),
         (42, '140#', '50.60', '65', '0.221538'),
     ]:
-        inquiry = CustomInquiry(id=key, inquiry_no=f'STYLE-{key}', title=style,
+        inquiry = CustomInquiry(id=key, inquiry_no=f'STYLE-{key}', extra={'factory_price':cost}, title=style,
             customer_id=1, quantity=100, created_by=1, version=1, status='open')
         raw.add(inquiry)
         raw.flush()

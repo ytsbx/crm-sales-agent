@@ -124,6 +124,11 @@ async def test_actual_quote_draft_requires_approved_oa_and_not_duplicated(case, 
     raw.add(OaInstance(id=1,provider='self_oa',inquiry_id=42,inquiry_version=1,
         idempotency_key='test',instance_id='test',status='approved',created_at=datetime.now(UTC)))
     raw.flush()
+    with pytest.raises(AppError, match='登记出厂价'):
+        await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
+            unit_cost=Decimal('5'),quoted_price=Decimal('10'))
+    inquiry.extra = {"factory_price": "5"}
+    raw.flush()
     result=await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
         unit_cost=Decimal('5'),quoted_price=Decimal('10'))
     assert result['quote'].status=='draft'

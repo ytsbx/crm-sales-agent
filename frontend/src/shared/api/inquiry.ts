@@ -6,8 +6,8 @@ export type FactoryPrice = { spec: string; price: string; note: string }
 
 export function factoryPrices(row?: CustomInquiryRow | null): FactoryPrice[] {
   const extra = row?.extra
-  if (extra?.factory_prices?.length) return extra.factory_prices
-  return extra?.factory_price != null ? [{ spec: '', price: String(extra.factory_price), note: '' }] : []
+  if (extra?.factory_prices?.length) return extra.factory_prices.filter(p => Number(p.price) > 0)
+  return extra?.factory_price != null && Number(extra.factory_price) > 0 ? [{ spec: '', price: String(extra.factory_price), note: '' }] : []
 }
 
 export interface InquiryOaDraft {

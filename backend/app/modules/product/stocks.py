@@ -5,6 +5,7 @@ from decimal import Decimal,InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
+from app.modules.product.sync_alerts import report_sync
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.erp.collection import get_or_create_cursor,_claim_cursor,_lock_owned_cursor
@@ -148,6 +149,9 @@ async def run_stock_sync(*,sessions=SessionLocal,reader=read_stock_page):
         try:
             async with sessions() as s:
                 cursor=await get_or_create_cursor(s,system_type='JST',shop_id=warehouse,object_type='product_stock')
+                # 旧版库存的 idle 游标可能保留历史累计重试次数。
+                if cursor.status == 'idle':
+                    cursor.retry_count = 0
                 token=await _claim_cursor(s,cursor,now=datetime.now(UTC),lease_seconds=120)
                 cursor_id=cursor.id
                 ids=(await s.execute(select(Sku.id,Sku.sku_code).join(Product,Product.id==Sku.product_id).where(
@@ -196,6 +200,8 @@ async def run_stock_sync(*,sessions=SessionLocal,reader=read_stock_page):
             async with sessions() as s:
                 cursor=await _lock_owned_cursor(s,cursor_id,token,lease_seconds=120)
                 cursor.status='idle';cursor.lease_expires_at=None;cursor.last_error=None;cursor.last_finished_at=datetime.now(UTC)
+                if ids:
+                    await report_sync(s, cursor, WAREHOUSES[warehouse] + '库存')
                 await s.commit()
         except Exception as error:
             reason = str(error) if isinstance(error, StockReadError) else type(error).__name__
@@ -206,5 +212,6 @@ async def run_stock_sync(*,sessions=SessionLocal,reader=read_stock_page):
                     try:
                         cursor=await _lock_owned_cursor(s,cursor_id,token,lease_seconds=120)
                         cursor.status='failed';cursor.last_error='库存同步失败，上次库存保留';cursor.lease_expires_at=None
+                        await report_sync(s, cursor, WAREHOUSES[warehouse] + '库存')
                         await s.commit()
                     except Exception:await s.rollback()

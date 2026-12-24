@@ -1215,6 +1215,41 @@ async def close_superseded_approvals(session: AsyncSession, *, quote: Quote,
                                  "new_version_id": new_version.id, "reason": reason})
 
 
+def _registered_spec(inquiry, spec_snapshot, unit_cost):
+    """报价、编辑与旧稿送审均按询价登记的单价校验，不重写历史成本。"""
+    extra = inquiry.extra or {}
+    prices = extra.get("factory_prices") or []
+    if not prices and extra.get("factory_price") is not None:
+        prices = [{"spec": "", "price": extra["factory_price"]}]
+    if not prices:
+        raise AppError(ErrorCode.PARAM_ERROR, "请先在「定制需求」登记出厂价，再创建报价", 422)
+    if len(prices) == 1 and not spec_snapshot:
+        spec_snapshot = prices[0]["spec"] or None
+    selected = next((p for p in prices if p["spec"] == spec_snapshot or
+                     (len(prices) == 1 and not p["spec"])), None)
+    if not selected or unit_cost is None or Decimal(selected["price"]) != Decimal(str(unit_cost)):
+        raise AppError(ErrorCode.PARAM_ERROR, "请核对工厂报价，重新选择对应规格和出厂单价", 422)
+    if Decimal(selected["price"]) <= 0:
+        raise AppError(ErrorCode.PARAM_ERROR, "请先在「定制需求」登记大于 0 元的出厂价", 422)
+
+    return spec_snapshot
+
+
+async def _check_registered_costs(session, items):
+    from app.modules.inquiry.model import CustomInquiry
+
+    custom = [item for item in items if item.inquiry_id]
+    if not custom:
+        return
+    rows = await session.scalars(select(CustomInquiry).where(
+        CustomInquiry.id.in_({item.inquiry_id for item in custom}), CustomInquiry.deleted_at.is_(None)))
+    inquiries = {row.id: row for row in rows}
+    for item in custom:
+        if item.inquiry_id not in inquiries:
+            raise AppError(ErrorCode.PARAM_ERROR, "关联询价不存在，请重新选择定制需求", 422)
+        _registered_spec(inquiries[item.inquiry_id], item.spec_snapshot, item.cost_snapshot)
+
+
 async def _build_custom_item_snapshot(
     session: AsyncSession,
     *,
@@ -1302,20 +1337,7 @@ async def _build_custom_item_snapshot(
         )
     from app.modules.inquiry.service import require_price_approval
     await require_price_approval(session, inquiry)
-    prices = (inquiry.extra or {}).get("factory_prices") or []
-    if prices:
-        if len(prices) == 1 and not spec_snapshot:
-            spec_snapshot = prices[0]["spec"] or None
-        selected = next((p for p in prices if p["spec"] == spec_snapshot or
-                         (len(prices) == 1 and not p["spec"])), None)
-        if not selected or unit_cost is None or Decimal(selected["price"]) != Decimal(str(unit_cost)):
-            raise AppError(ErrorCode.PARAM_ERROR, "请核对工厂报价，重新选择对应规格和出厂单价", 422)
-    if unit_cost is None:
-        raise AppError(
-            ErrorCode.PARAM_ERROR,
-            f"定制项「{inquiry.title}」请填写出厂单价（人民币）",
-            422,
-        )
+    spec_snapshot = _registered_spec(inquiry, spec_snapshot, unit_cost)
 
     # 该函数也会被报价模块内部路径直接调用，不能只依赖 HTTP schema。
     # 负成本会制造虚假高毛利，非正报价会把版本总额做成零/负数；
@@ -2373,6 +2395,7 @@ async def submit_for_approval(
     if not items:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "报价单没有任何明细，不能提交")
     await ensure_items_cost_complete(session, version_id=version.id)
+    await _check_registered_costs(session, items)
     # ⚠️ **运费闸提前到提交审批**（主人 2026-10-12 拍板，方案 A）。
     #
     # 从前这里对运费零要求，而「附加费用」入口在版本锁死之后一律拒绝 ——

@@ -540,3 +540,33 @@ async def test_weekly_quote_suggestion_requires_active_quote_at_start(bench, arc
     db.commit()
     rows = await planning._candidates(session, users[2], WEEK)
     assert any(row.get("quote_id") == 12 for row in rows) is eligible
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", ["WaitConfirm", "Confirmed"])
+async def test_claim_moves_offline_amount_once_on_next_goal_read(bench, status):
+    from app.modules.shipment.router import QueueClaim, claim_queue_shipment
+
+    db, session, users = bench
+    row = shipment(db, 1001, owner=None, amount="123.45", status=status)
+    row.customer_id = 10
+    db.commit()
+
+    async def totals():
+        data = await goals.overview(session, users[1], "2026-12")
+        amounts = {item["user_id"]: item["known_amount"] for item in data["rows"]}
+        return amounts[None], amounts[2], (data["unassigned"] or {}).get("known_amount", "0.00")
+
+    assert await totals() == ("123.45", "0.00", "123.45")
+    def actor(uid):
+        return CurrentUser(db.get(User, uid), {"order:view", "customer:update"}, [], "self")
+
+    body = QueueClaim(kind="owner")
+    await claim_queue_shipment(row.id, body, user=actor(2), session=session)
+    assert await totals() == ("123.45", "123.45", "0.00")
+    for uid in (2, 4):
+        with pytest.raises(AppError) as error:
+            await claim_queue_shipment(row.id, body, user=actor(uid), session=session)
+        assert error.value.http_status in (403, 409)
+    assert row.sales_owner_id == 2
+    assert await totals() == ("123.45", "123.45", "0.00")

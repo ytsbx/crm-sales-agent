@@ -290,8 +290,8 @@ async def update_inquiry(
         await svc.require_price_approval(session, inquiry)
         if "factory_price" in data and (inquiry.extra or {}).get("factory_prices"):
             raise review.conflict("工厂报价已更新，请刷新页面后编辑明细")
+        await svc.lock_quote_source(session, inquiry, viewer_id=user.id)
         if payload.factory_prices:
-            await svc.lock_quote_source(session, inquiry, viewer_id=user.id)
             data["factory_prices"] = [
                 {"spec": p.spec, "price": format(p.price, "f"), "note": p.note}
                 for p in payload.factory_prices

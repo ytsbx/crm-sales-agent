@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.notification.presentation import notification_text
 from app.modules.notification.model import (
     RETIRED_TYPES,
     CHANNEL_BOTH,
@@ -608,10 +609,11 @@ async def dispatch_pending(
                 skipped += 1
                 continue
             try:
+                title, content = notification_text(row)
                 await client.send_text_card(
                     to_user=user.wecom_userid,
-                    title=row.title,
-                    description=(row.content or row.title)[:120],
+                    title=title,
+                    description=(content or title)[:120],
                 )
             except (WeComNotConfigured, WeComError) as error:
                 _mark_failed(row, safe_error_text(error), policy, now)
@@ -650,7 +652,7 @@ def build_digest(rows: list[Notification], *, max_items: int = 20) -> tuple[str,
     不必为了测分组去搭一个假的企微客户端。
     """
     shown = rows[:max_items]
-    lines = [f"• {row.title}" for row in shown]
+    lines = [f"• {notification_text(row)[0]}" for row in shown]
     if len(rows) > max_items:
         lines.append(f"…另有 {len(rows) - max_items} 条，请到系统通知中心查看")
     return f"业务日报（{len(rows)} 条）", "\n".join(lines)
