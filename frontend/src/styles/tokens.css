@@ -15,8 +15,8 @@
   --crm-primary: #215ce5;
   --crm-primary-hover: #1b50cd;
   --crm-primary-active: #1745b3;
-  --crm-primary-soft: #e9f0fd;
-  --crm-primary-softer: #f5f8ff;
+  --crm-primary-soft: #e6eefc;
+  --crm-primary-softer: #f1f6ff;
   --crm-primary-border: #b3c8f4;
   --crm-logo-blue: #3980f9;
   --crm-secondary: #6c51d8;
@@ -44,28 +44,28 @@
   /* ── 中性色（纯白底 + 细灰线） ──────────────────────────── */
   --crm-bg: #ffffff;
   --crm-surface: #ffffff;
-  --crm-surface-low: #f7f8fa;
-  --crm-surface-mid: #f0f2f5;
-  --crm-surface-high: #e8ebf0;
-  --crm-surface-highest: #e0e4ea;
+  --crm-surface-low: #f5f7fa;
+  --crm-surface-mid: #eaeef4;
+  --crm-surface-high: #e0e5ee;
+  --crm-surface-highest: #d7dde8;
   --crm-surface-2: var(--crm-surface-low);
   --crm-surface-muted: var(--crm-surface-low);
   --crm-surface-subtle: #fafbfc;
-  --crm-card-border: #e6e9ef;   /* 卡片/浮层边框 */
-  --crm-border: #edeff3;        /* 极细分隔线 */
-  --crm-divider: #e6e9ef;       /* 结构分隔：侧栏右边、页签栏底 */
-  --crm-hairline: #f0f1f4;      /* 顶栏底边、表格行分隔 */
-  --crm-outline: #dcdfe6;       /* 输入框/按钮描边 */
-  --crm-outline-strong: #c2c8d3;
+  --crm-card-border: #e1e5ec;   /* 卡片/浮层边框 */
+  --crm-border: #e9ecf2;        /* 极细分隔线 */
+  --crm-divider: #e1e5ec;       /* 结构分隔：侧栏右边、页签栏底 */
+  --crm-hairline: #eceff4;      /* 顶栏底边、表格行分隔 */
+  --crm-outline: #d1d7e0;       /* 输入框/按钮描边 */
+  --crm-outline-strong: #aeb7c6;
   --crm-hint: var(--crm-surface-low);
   --crm-fill-quiet: var(--crm-surface-low);
 
-  --crm-text: #1f2329;
+  --crm-text: #151a23;
   --crm-text-1: var(--crm-text);
-  --crm-text-2: #4e5969;
+  --crm-text-2: #3b4455;
   --crm-text-secondary: var(--crm-text-2);
-  --crm-text-3: #86909c;
-  --crm-text-4: #a9aeb8;
+  --crm-text-3: #6a7385;
+  --crm-text-4: #98a0af;
 
   /* ── 圆角 ───────────────────────────────────────────────── */
   --crm-radius: 10px;      /* 卡片、弹窗 */
@@ -87,12 +87,12 @@
   --crm-space-6: 32px;
 
   /* ── 字号 ───────────────────────────────────────────────── */
-  --crm-font-page: 20px;
+  --crm-font-page: 22px;
   --crm-font-detail: 18px;
   --crm-font-card: 15px;
-  --crm-font-body: 13px;
-  --crm-font-note: 12px;
-  --crm-font-kpi: 26px;
+  --crm-font-body: 14px;
+  --crm-font-note: 12.5px;
+  --crm-font-kpi: 30px;
 
   /* ── 动效 ───────────────────────────────────────────────── */
   --crm-dur-fast: 120ms;

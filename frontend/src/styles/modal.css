@@ -129,10 +129,10 @@
   line-height: 1.65;
 }
 .crm-confirm-body .crm-confirm-risk {
-  color: var(--crm-warning);
+  color: var(--crm-error);
 }
 .crm-confirm-body .crm-confirm-risk strong {
-  color: var(--crm-warning);
+  color: var(--crm-error);
 }
 .crm-confirm-body > :last-child {
   margin-bottom: 0;

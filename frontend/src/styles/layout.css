@@ -16,12 +16,12 @@
 
 /* ── 顶部通栏 ─────────────────────────────────────────────────────── */
 .app-topbar {
-  height: 48px;
+  height: 52px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 16px;
+  padding: 0 18px;
   background: var(--crm-surface);
   border-bottom: 1px solid var(--crm-hairline);
 }
@@ -34,8 +34,8 @@
 }
 
 .topbar-logo {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   flex-shrink: 0;
   background: var(--crm-logo-blue);
@@ -47,16 +47,16 @@
 }
 
 .topbar-brand-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.3px;
   color: var(--crm-text);
   white-space: nowrap;
 }
 
 .topbar-brand-sub {
-  margin-top: 2px;
-  font-size: 10px;
+  margin-top: 1px;
+  font-size: 10.5px;
   font-weight: 400;
   color: var(--crm-text-3);
   white-space: nowrap;
@@ -99,12 +99,13 @@
   border-radius: var(--crm-radius-sm);
   background: transparent;
   color: var(--crm-text-3);
-  font-size: 13px;
+  font-size: 14px;
+  background: var(--crm-surface-low);
   transition: background-color 0.15s ease;
 }
 .global-search:hover,
 .global-search:focus-within {
-  background: var(--crm-surface-low);
+  background: #edf1f7;
 }
 .global-search > svg {
   flex-shrink: 0;
@@ -119,11 +120,12 @@
   align-items: center;
   height: 20px;
   padding: 0 6px;
-  border: 1px solid #e3e5ea;
+  border: 1px solid #d7dde7;
   border-radius: 4px;
   background: var(--crm-surface);
-  color: var(--crm-text-3);
+  color: var(--crm-text-2);
   font-family: inherit;
+  font-weight: 500;
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
@@ -144,7 +146,8 @@
   border-radius: var(--crm-radius-sm);
   background: transparent;
   color: var(--crm-text-2);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
@@ -168,7 +171,8 @@
   border-radius: var(--crm-radius-sm);
   background: transparent;
   color: var(--crm-text-2);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -221,7 +225,7 @@
   background: var(--crm-surface-low);
 }
 .header-user-meta > div:first-child {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--crm-text);
 }
@@ -272,12 +276,12 @@
   padding: 10px 16px 6px 14px;
   border: 0;
   background: transparent;
-  color: #9aa0ab;
+  color: #8a93a3;
   font-family: inherit;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 18px;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.4px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -298,31 +302,31 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
+  height: 36px;
   margin: 1px 8px;
   padding: 0 10px 0 14px;
-  border-radius: var(--crm-radius-xs);
+  border-radius: 7px;
   color: var(--crm-text-2);
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .nav-link:hover {
-  background: var(--crm-surface-low);
+  background: #f2f5fa;
   color: var(--crm-text);
   transform: none;
 }
 .nav-link.active {
-  background: transparent;
+  background: #edf3fe;
   color: var(--crm-primary);
   font-weight: 600;
   box-shadow: none;
 }
 .nav-link.active:hover {
-  background: var(--crm-surface-low);
+  background: #e5eefe;
   color: var(--crm-primary);
 }
 /* 选中项左侧 3px 主色竖条（参考稿） */
@@ -332,7 +336,7 @@
   left: 0;
   top: 50%;
   width: 3px;
-  height: 16px;
+  height: 18px;
   border-radius: 2px;
   background: var(--crm-primary);
   transform: translateY(-50%);
@@ -409,8 +413,8 @@
   display: flex;
   gap: 2px;
   align-items: center;
-  padding: 0 16px;
-  height: 34px;
+  padding: 0 18px;
+  height: 36px;
   background: var(--crm-surface);
   border-bottom: 1px solid var(--crm-divider);
   overflow-x: auto;
@@ -429,8 +433,8 @@
   max-width: 220px;
   height: 100%;
   border-radius: 0;
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 14px;
+  font-weight: 500;
   color: var(--crm-text-2);
   background: transparent;
   white-space: nowrap;
@@ -442,7 +446,7 @@
   background: transparent;
 }
 .tab-chip.detail {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--crm-text-2);
 }
 .tab-chip.active {

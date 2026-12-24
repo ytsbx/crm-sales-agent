@@ -64,11 +64,11 @@ const CUSTOMER_EXPORT_PERMISSION_REASON =
 // 六阶段文字色（参考稿：阶段用纯色文字表达，不再加圆点/色块）
 const STAGE_TEXT_COLOR: Record<string, string> = {
   understanding: 'var(--crm-text-2)',
-  quote: '#b5650d',
-  sample: 'var(--crm-purple)',
-  first_order: 'var(--crm-success)',
-  repeat: 'var(--crm-teal)',
-  stable: 'var(--crm-primary)',
+  quote: '#6944d8',
+  sample: '#0b7f90',
+  first_order: '#0e8a56',
+  repeat: '#1c55dc',
+  stable: '#c12b67',
 }
 
 export default function CustomerListPage() {
