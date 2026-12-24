@@ -416,7 +416,7 @@ export default function ProductSalesCard({
           </div>
         ) : (
           <div className="product-sales-edit-footer">
-            <Button onClick={() => setEditing(false)}>取消</Button>
+            <Button type="tertiary" onClick={() => setEditing(false)}>取消</Button>
             <Button theme="solid" type="primary" loading={save.isPending} onClick={() => save.mutate()}>保存</Button>
           </div>
         )}

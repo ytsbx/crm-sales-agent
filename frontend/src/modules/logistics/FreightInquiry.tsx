@@ -166,7 +166,7 @@ export default function FreightInquiry(p: Props) {
       </> : history.isPending && <p className="freight-hint">正在查询…</p>}
     {draft && <Modal visible title="录入物流询价" width="min(460px, 94vw)"
       onCancel={()=>{if(!busy.current)setDraft(null)}} footer={<>
-        <Button disabled={pending} theme="borderless" onClick={()=>setDraft(null)}>取消</Button>
+        <Button disabled={pending} type="tertiary" onClick={()=>setDraft(null)}>取消</Button>
         <Button loading={pending} theme="solid" onClick={()=>void submit()}>保存询价</Button>
       </>}>
       {quick && <strong>{quick.product}</strong>}

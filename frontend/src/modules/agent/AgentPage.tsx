@@ -395,9 +395,7 @@ export default function AgentPage() {
           >
             {action.risk_level === 'L3' ? '确认并转审批' : '确认执行'}
           </Button>
-          <Button size="small" onClick={() => rejectMutation.mutate(action.id)}>
-            取消
-          </Button>
+          <Button type="tertiary" size="small" onClick={() => rejectMutation.mutate(action.id)}>取消</Button>
         </div>
       ) : (
         <div

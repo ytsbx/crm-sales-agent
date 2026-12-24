@@ -2131,7 +2131,7 @@ export default function SampleListPage() {
                         >
                           保存
                         </Button>
-                        <Button onClick={() => setProdEditing(false)}>取消</Button>
+                        <Button type="tertiary" onClick={() => setProdEditing(false)}>取消</Button>
                       </div>
                     </div>
                   ) : hasProdInfo ? (

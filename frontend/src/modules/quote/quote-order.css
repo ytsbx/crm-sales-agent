@@ -50,7 +50,7 @@
   border: 1px solid var(--semi-color-border);
   padding: 16px;
   border-radius: 12px;
-  background: #f5f8fc;
+  background: var(--crm-surface, #fff);
   min-width: 0;
 }
 .qo-line {

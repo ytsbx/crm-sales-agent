@@ -99,7 +99,7 @@ export default function PersonalAccountPanel({ onClose }: { onClose: () => void 
           : '修改成功后需要重新登录'}
       </div>
       <div className="settings-account-actions">
-        <Button htmlType="button" theme="borderless" onClick={cancel} disabled={mutation.isPending}>取消</Button>
+        <Button htmlType="button" type="tertiary" onClick={cancel} disabled={mutation.isPending}>取消</Button>
         <Button type="primary" htmlType="submit" theme="outline" loading={mutation.isPending} disabled={!canSave}>
           保存修改
         </Button>

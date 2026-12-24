@@ -821,7 +821,7 @@ export default function CasesPage() {
                 )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <Button onClick={() => setEditVisible(false)}>取消</Button>
+              <Button type="tertiary" onClick={() => setEditVisible(false)}>取消</Button>
               <Button
                 type="primary"
                 theme="outline"

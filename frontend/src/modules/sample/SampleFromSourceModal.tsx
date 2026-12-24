@@ -85,7 +85,7 @@ export default function SampleFromSourceModal({ source, onClose }: { source: Sam
     onCancel={close}
     footer={
       <div className="workflow-modal-actions">
-        <Button disabled={mutation.isPending} onClick={close}>取消</Button>
+        <Button type="tertiary" disabled={mutation.isPending} onClick={close}>取消</Button>
         <GuardedButton type="primary" theme="solid" loading={mutation.isPending}
           disabled={okBlocked} blockedReasons={query.isPending ? ['正在读取来源资料'] : query.error ? [query.error.message] : blockedReasons}
           onClick={() => {

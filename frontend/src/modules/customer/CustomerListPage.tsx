@@ -810,7 +810,7 @@ export default function CustomerListPage() {
         onCancel={() => setExportModalOpen(false)}
         footer={
           <div className="workflow-modal-actions">
-            <Button onClick={() => setExportModalOpen(false)}>取消</Button>
+            <Button type="tertiary" onClick={() => setExportModalOpen(false)}>取消</Button>
             <GuardedButton type="primary" theme="solid" loading={exporting}
               disabled={exportBlockedReasons.length > 0} blockedReasons={exportBlockedReasons}
               onClick={() => void handleExport()}

@@ -786,7 +786,7 @@ export default function ProductInsightsPage() {
         title={`审核历史：${historyTarget?.title ?? ''}`}
         visible={Boolean(historyTarget)}
         onCancel={() => setHistoryTarget(null)}
-        footer={<Button onClick={() => setHistoryTarget(null)}>关闭</Button>}
+        footer={<Button type="tertiary" onClick={() => setHistoryTarget(null)}>关闭</Button>}
         width={680}
       >
         {roundsQuery.isLoading && (

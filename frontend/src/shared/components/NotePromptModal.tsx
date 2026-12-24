@@ -80,7 +80,7 @@ export function useNotePrompt() {
       onCancel={() => settle(null)}
       footer={
         <>
-          <Button onClick={() => settle(null)}>取消</Button>
+          <Button type="tertiary" onClick={() => settle(null)}>取消</Button>
           <Button
             type={tone === 'danger' ? 'danger' : 'primary'}
             theme="solid"

@@ -2740,7 +2740,7 @@ export default function CustomerDetailPage() {
         title="跟进人"
         visible={followersVisible}
         onCancel={() => setFollowersVisible(false)}
-        footer={<Button onClick={() => setFollowersVisible(false)}>关闭</Button>}
+        footer={<Button type="tertiary" onClick={() => setFollowersVisible(false)}>关闭</Button>}
         width={520}
         style={{ maxWidth: 'calc(100vw - 24px)' }}
       >

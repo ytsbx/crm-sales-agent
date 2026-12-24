@@ -1501,7 +1501,7 @@ export default function QuoteDetailPage() {
                     onChange={e => setExpiry({id:version.id, date:e.target.value})} />
                   <Button size="small" loading={saveExpiry.isPending} disabled={!expiry.date}
                     onClick={() => saveExpiry.mutate(expiry)}>保存</Button>
-                  <Button size="small" disabled={saveExpiry.isPending} onClick={() => setExpiry(null)}>取消</Button>
+                  <Button type="tertiary" size="small" disabled={saveExpiry.isPending} onClick={() => setExpiry(null)}>取消</Button>
                 </> : <>
                   <span>{quote.valid_until ?? '—'}</span>
                   {canManage && editable && <button type="button" className="quote-payment-terms-edit" aria-label="修改有效期"
@@ -2891,7 +2891,7 @@ export default function QuoteDetailPage() {
         onCancel={() => { if (!acceptMutation.isPending) setFeedbackVisible(false) }}
         footer={(
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button onClick={() => setFeedbackVisible(false)} disabled={acceptMutation.isPending}>取消</Button>
+            <Button type="tertiary" onClick={() => setFeedbackVisible(false)} disabled={acceptMutation.isPending}>取消</Button>
             <Button type="danger" theme="outline" disabled={acceptMutation.isPending} onClick={() => {
               setFeedbackVisible(false)
               setDeclineVisible(true)

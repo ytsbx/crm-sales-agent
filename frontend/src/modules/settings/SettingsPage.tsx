@@ -440,9 +440,7 @@ function SettingValueField({
       )} loading={status === 'saving'} onClick={() => void commit(text)}>
         保存
       </Button>
-      <Button size="small" theme="borderless" disabled={status === 'saving'} onClick={cancel}>
-        取消
-      </Button>
+      <Button size="small" type="tertiary" disabled={status === 'saving'} onClick={cancel}>取消</Button>
       {status === 'error' && <span className="setting-save-state is-error">未保存，请核对后重试</span>}
     </div>
   )

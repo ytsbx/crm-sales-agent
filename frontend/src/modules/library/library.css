@@ -1,4 +1,4 @@
-.lib-home,.lib-public article {background:white;border:1px solid #dce5f2;border-radius:16px;padding:24px;color:#182941;box-shadow:0 6px 24px #24385b08}
+.lib-home,.lib-public article {background:white;border:1px solid var(--crm-border,#e1e5ec);border-radius:12px;padding:24px;color:#151a23;box-shadow:none}
 .lib-home h2,.lib-public h1 {margin:0;font-size:22px;line-height:1.4;letter-spacing:.02em}
 .lib-line,.lib-actions,.lib-pills,.lib-home nav,.lib-public header {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .lib-line>:first-child,.lib-tools small,.lib-public header>div {margin-right:auto}
@@ -13,7 +13,7 @@
 .lib-pills button[aria-pressed=true] {font-weight:600}
 .lib-tools {margin-bottom:16px}
 .lib-tools .semi-input-wrapper {max-width:min(390px,100%);margin-right:2px}
-.lib-tools .lib-pills {gap:2px;padding:3px;background:#f4f7fb;border-radius:9px}
+.lib-tools .lib-pills {gap:2px;padding:3px;background:#f5f6f8;border-radius:9px}
 .lib-tools .lib-pills button[aria-pressed=true] {background:white;box-shadow:0 1px 4px #283c5e1c}
 .lib-home small,.lib-product small,.lib-public small,.lib-form small,.lib-form p {color:#667891;font-size:13px;line-height:1.65}
 .lib-grid {display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,295px),1fr));margin-top:22px}
@@ -24,9 +24,9 @@
 .lib-open strong {display:block;color:#172942;font-size:16px;margin:4px 0}
 .lib-open:hover strong {color:#245bdb}
 .lib-open>div+div {padding:12px 6px}
-.lib-cover {display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(120deg,#e9f6f6,#f3fafb);height:134px;color:#207a83;border-radius:8px;letter-spacing:.07em}
-.lib-cover.pdf {background:linear-gradient(115deg,#fff0eb,#fff8f5);color:#c34c36}
-.lib-cover.movie {background:linear-gradient(115deg,#e5edff,#f2f6ff);color:#3463ce}
+.lib-cover {display:flex;align-items:center;justify-content:center;gap:10px;background:#f5f6f8;height:134px;color:#4e5969;border-radius:8px;letter-spacing:.07em}
+.lib-cover.pdf {background:#f5f6f8;color:#4e5969}
+.lib-cover.movie {background:#f5f6f8;color:#4e5969}
 .lib-cover img {width:100%;height:100%;object-fit:contain}
 .lib-actions {border-top:1px solid #edf1f7;padding-top:8px;gap:2px;justify-content:space-between}
 .lib-actions+.lib-actions {padding-top:4px;border:0}
@@ -36,9 +36,10 @@
 .as-list .lib-open {flex:1;display:flex;align-items:center;min-width:min(300px,100%)}
 .as-list .lib-cover {width:86px;height:68px;flex-shrink:0;font-size:12px;gap:4px}
 .as-list .lib-actions {padding:0;border:0}
-.lib-empty,.lib-drop {display:flex;align-items:center;justify-content:center;gap:12px;flex-direction:column;padding:52px 18px;background:#f7faff;border-radius:12px;color:#607492;text-align:center;margin-top:18px}
+.lib-empty,.lib-drop {display:flex;align-items:center;justify-content:center;gap:12px;flex-direction:column;padding:52px 18px;background:#f8f9fb;border-radius:12px;color:#5b6575;text-align:center;margin-top:18px}
 .lib-form {display:grid;gap:16px;padding:4px 0}
-.lib-drop {margin:0;padding:28px;border:1px dashed #9cb9f1;color:#2555c8;cursor:pointer;position:relative;overflow-wrap:anywhere}
+.lib-drop {margin:0;padding:28px;border:1px dashed #c5ccd8;color:#3b4455;cursor:pointer;position:relative;overflow-wrap:anywhere}
+.lib-drop svg {color:#215ce5}
 .lib-drop input {opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
 .lib-drop:focus-within {outline:2px solid #245bdb}
 .lib-scroll {max-height:40vh;overflow:auto}
@@ -51,7 +52,7 @@
 .lib-product {min-width:0;container-type:inline-size}
 .lib-docs {--category:clamp(100px,18%,176px);font-size:14px;line-height:1.5}
 .lib-docs-head,.lib-doc-group,.lib-ref {display:grid;gap:12px;align-items:center;padding:0 10px}
-.lib-docs-head {grid-template-columns:var(--category) minmax(0,1fr) 390px;background:#f4f7fc;color:#536783;font-size:13px;padding-block:8px}
+.lib-docs-head {grid-template-columns:var(--category) minmax(0,1fr) 390px;background:#f5f6f8;color:#3b4455;font-weight:600;font-size:13px;padding-block:8px}
 .lib-docs-head span:last-child {text-align:center}
 .lib-doc-group {grid-template-columns:var(--category) minmax(0,1fr);border-bottom:1px solid #e7edf6}
 .lib-doc-group>strong {font-weight:500;color:#364e70;overflow-wrap:anywhere}
@@ -73,7 +74,7 @@
   .lib-doc-actions {display:none}
 }
 
-.lib-public {background:#f1f5fb;min-height:100dvh;overflow:auto;padding:clamp(10px,4vw,48px);box-sizing:border-box}
+.lib-public {background:#f5f6f8;min-height:100dvh;overflow:auto;padding:clamp(10px,4vw,48px);box-sizing:border-box}
 .lib-public article {max-width:980px;margin:auto}
 .lib-public header {padding-bottom:22px}
 .lib-public header a {background:#215de3;color:white;border-radius:9px;padding:11px 18px;display:inline-flex;gap:8px;align-items:center;text-decoration:none;font-weight:600}
@@ -98,6 +99,6 @@
 
 .lib-picker-tabs {max-height:112px;overflow:auto}
 .lib-picker-tabs button {padding:6px 10px;overflow-wrap:anywhere}
-.lib-picker .lib-picker-heading {display:block;background:#f4f7fc;padding:7px 10px;color:#49617e;border-radius:6px;font-size:13px}
+.lib-picker .lib-picker-heading {display:block;background:#f5f6f8;padding:7px 10px;color:#3b4455;border-radius:6px;font-size:13px;font-weight:600}
 .lib-picker .lib-picker-file {display:grid;flex:1;min-width:0;gap:3px;overflow-wrap:anywhere}
 .lib-picker .lib-empty {margin:0;padding:26px 12px;font-size:13px}

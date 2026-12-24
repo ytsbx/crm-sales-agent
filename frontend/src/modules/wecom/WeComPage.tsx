@@ -1658,7 +1658,7 @@ export default function WeComPage() {
         footer={
           transferStage === 'form' ? (
             <>
-              <Button theme="borderless" disabled={transferBusy} onClick={resetTransfer}>取消</Button>
+              <Button type="tertiary" disabled={transferBusy} onClick={resetTransfer}>取消</Button>
               <Button type="primary"
                 theme="outline"
                 loading={previewMutation.isPending}
@@ -1685,7 +1685,7 @@ export default function WeComPage() {
             </>
           ) : (
             <>
-              <Button theme="borderless" disabled={transferBusy} onClick={resetTransfer}>关闭</Button>
+              <Button type="tertiary" disabled={transferBusy} onClick={resetTransfer}>关闭</Button>
               {canExecuteTransfer && readiness?.transfer_enabled && transferPendingQuery.isSuccess && transferOpenTotal > 0 && (
                 <Button type="primary"
                   theme="outline"

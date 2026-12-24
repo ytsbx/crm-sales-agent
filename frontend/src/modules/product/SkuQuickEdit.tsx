@@ -135,7 +135,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
           {hint && <div className="sku-edit-product">{hint}</div>}
           {error && <div role="alert">{error}</div>}
           <div className="sku-edit-actions">
-            <Button type="tertiary" theme="borderless" disabled={busy} onClick={cancel}>取消</Button>
+            <Button type="tertiary" disabled={busy} onClick={cancel}>取消</Button>
             <Button theme="solid" loading={busy} onClick={() => void save()}>保存</Button>
           </div>
         </div>

@@ -1196,12 +1196,15 @@ const ITEM_HEAD: CSSProperties = {
   gridTemplateColumns: ITEM_COLUMNS,
   gap: 8,
   alignItems: 'center',
-  fontSize: 12,
-  color: 'var(--crm-text-3)',
-  padding: '8px 10px',
+  // 与其他表格表头统一：近黑 700 13.5px、纯白底、只留一条底线（2026-12-24）
+  fontSize: 13.5,
+  fontWeight: 700,
+  color: '#0b1017',
+  padding: '11px 10px',
   whiteSpace: 'nowrap',
-  background: 'var(--crm-fill-quiet, #f7f8fa)',
-  borderRadius: 8,
+  background: 'var(--crm-surface, #fff)',
+  borderBottom: '1px solid #d5dbe4',
+  borderRadius: 0,
 }
 
 const ITEM_ROW: CSSProperties = {

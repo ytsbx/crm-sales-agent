@@ -5938,23 +5938,14 @@ table:not(.semi-table) td.cell-right {
    3) 跟进记录「方式」按电话/微信/拜访/邮件给底色。
    浓度都控制在 6%~12%，保证还是原来的浅色风格。
    ============================================================ */
+/* 详情页头部：按纯白简洁风格去掉顶部三色渐变条和淡蓝渐变底，和其他页头一致 */
 .detail-header-card {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--crm-primary) 5%, #ffffff) 0%,
-      #ffffff 46%
-    );
+  background: transparent;
 }
 .detail-header-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--crm-primary) 0%, #2ea6d6 42%, #7431d3 100%);
-  opacity: 0.55;
+  display: none;
 }
 
 /* 语义色只用于标签前的圆点与一圈很淡的光晕（2026-12-03 重做）：

@@ -868,7 +868,7 @@ export default function LeadListPage() {
         onCancel={() => { if (!assignMutation.isPending) setAssignTarget(null) }}
         footer={
           <div className="workflow-modal-actions">
-            <Button disabled={assignMutation.isPending} onClick={() => setAssignTarget(null)}>取消</Button>
+            <Button type="tertiary" disabled={assignMutation.isPending} onClick={() => setAssignTarget(null)}>取消</Button>
             <GuardedButton
               theme="outline"
               disabled={Boolean(assignBlocked)}

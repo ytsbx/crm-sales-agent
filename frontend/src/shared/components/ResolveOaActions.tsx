@@ -142,14 +142,12 @@ export function AdoptOaInstanceModal({
       }}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <Button
+          <Button type="tertiary"
             onClick={() => {
               setInstanceId('')
               onClose()
             }}
-          >
-            取消
-          </Button>
+          >取消</Button>
           {/* 空单号不发请求：后端也会拦，但让用户点一个必然失败的按钮没意义 */}
           <Button type="primary"
             theme="outline"

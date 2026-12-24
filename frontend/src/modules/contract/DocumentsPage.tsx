@@ -1741,7 +1741,7 @@ export default function DocumentsPage() {
         onCancel={() => { if (!signMutation.isPending) closeSignModal() }}
         footer={
           <div className="workflow-modal-actions">
-            <Button onClick={() => { if (!signMutation.isPending) closeSignModal() }}>取消</Button>
+            <Button type="tertiary" onClick={() => { if (!signMutation.isPending) closeSignModal() }}>取消</Button>
             <GuardedButton type="primary" theme="solid" loading={signMutation.isPending}
               disabled={!signFileId || signUploading || Boolean(signReuseWarning && !signReuseReason.trim())}
               blockedReasons={signBlockedReasons} onClick={() => signMutation.mutate()}

@@ -126,7 +126,7 @@ function CodeDialog({inquiry,recordId,line,close}:{inquiry:number;recordId?:numb
     queryFn:()=>api.get<Options>(url+'/options'),retry:false,gcTime:0,refetchOnWindowFocus:false})
   return <Modal visible className="pc-modal" width="min(960px,95vw)" title={line?'关联聚水潭商品':'商品编码申请'} maskClosable={false}
     onCancel={()=>{if(!busy)close()}} footer={editing && options.data ? <>
-      <Button theme="borderless" disabled={busy} onClick={close}>取消</Button>
+      <Button type="tertiary" disabled={busy} onClick={close}>取消</Button>
       <Button loading={busy} htmlType="submit" form={formId}>提交天初 OA 审批</Button>
     </> : null}>
     <div className="pc-panel">
