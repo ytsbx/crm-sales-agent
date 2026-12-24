@@ -217,3 +217,77 @@
   border-color: var(--crm-outline-strong) !important;
   color: var(--crm-text) !important;
 }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   v2 纯白简洁：弹窗内部去卡片化 + 令牌归位
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* 重新锚定成中性灰阶（旧版这里是偏墨蓝的色值；--crm-text 沿用全局） */
+.semi-modal .semi-modal-content {
+  --crm-text-2: #4e5969;
+  --crm-text-3: #86909c;
+  --crm-border: #edeff3;
+  --crm-warning: #a8641a;
+  --crm-warning-soft: #fff6ec;
+}
+
+/* 弹窗里的实心主按钮不要蓝色弥散投影 */
+.semi-modal .semi-button-primary {
+  box-shadow: none !important;
+}
+
+/* 弹窗标题下的一句说明 */
+.modal-desc {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--crm-text-3);
+}
+
+/* 旧「浅蓝分组卡片」表单：收平成白底 + 细线分区（只是外观，DOM 不动） */
+.form-cards {
+  display: flex !important;
+  flex-direction: column;
+  gap: 14px;
+  grid-template-columns: none !important;
+}
+.form-card {
+  background: transparent !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+.form-card + .form-card {
+  border-top: 1px solid var(--crm-hairline);
+  padding-top: 12px !important;
+}
+.form-card-title {
+  margin-bottom: 10px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--crm-text) !important;
+}
+.form-card-title::before {
+  display: none !important;
+}
+.form-field-label {
+  font-size: 12.5px;
+  color: var(--crm-text-2);
+}
+
+/* 旧自定义弹窗头（.modal-head 图标块）：未迁移的页面先按纯文字标题显示 */
+.modal-head-icon {
+  display: none !important;
+}
+.modal-head {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--crm-text);
+}
+.modal-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--crm-text-3);
+}

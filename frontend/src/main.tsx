@@ -11,15 +11,16 @@ import '@douyinfe/semi-ui/react19-adapter'
 // 注意：Semi 的 package.json exports 没有导出 dist 目录，
 // 用裸包名引 CSS 会被 Vite 拒绝，所以这里直接指到 node_modules 里的文件。
 import '../node_modules/@douyinfe/semi-ui/dist/css/semi.min.css'
-// 新的设计系统（统一 Semi Design 视觉；按顺序加载，越靠后优先级越高）
+// 旧页面/模块样式：仍在逐模块清理
+import './index.css'
+// 新的设计系统（纯白简洁的 Semi Design 视觉）
+// 必须排在 index.css 之后：同优先级下后加载的新样式才能压住旧全局规则
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/semi-overrides.css'
 import './styles/layout.css'
 import './styles/shared.css'
 import './styles/modal.css'
-// 旧页面/模块样式：逐模块重构中逐步清空（新样式必须排在它之后加载）
-import './index.css'
 import './shared/styles/motion.css'
 import './shared/styles/select-focus-guard.css'
 

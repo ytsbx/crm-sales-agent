@@ -175,41 +175,39 @@
   white-space: nowrap;
 }
 
-/* ── 帮助提示（? 小圆点 + Semi Popover） ──────────────────────────── */
+/* ── 帮助提示（? 小圆点 + Semi Popover）：参考稿里的表头小图标，低对比 ── */
 .crm-help-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 .crm-help-tip {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   padding: 0;
-  border: 1px solid #c9d0db;
+  border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #98a1b0;
+  color: var(--crm-text-4);
   font-family: inherit;
   font-weight: 600;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
   cursor: help;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: color 0.12s ease;
 }
 .crm-help-tip--metric {
-  width: 15px;
-  height: 15px;
-  border-color: #c9d0db;
-  color: #98a1b0;
+  width: 14px;
+  height: 14px;
+  color: var(--crm-text-4);
 }
 .crm-help-tip:hover,
 .crm-help-tip:focus-visible,
 .crm-help-tip[aria-expanded='true'] {
-  background: var(--crm-primary-soft);
-  border-color: var(--crm-primary);
+  background: transparent;
   color: var(--crm-primary);
 }
 .crm-help-tip-content {

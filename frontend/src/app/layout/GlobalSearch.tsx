@@ -109,6 +109,19 @@ export default function GlobalSearch() {
     if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
   }, [activeId])
 
+  // ⌘K / Ctrl+K 聚焦全局搜索（顶栏搜索框右侧的快捷键提示）
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [])
+
   return (
     <div
       style={{ position: 'relative' }}
@@ -149,9 +162,10 @@ export default function GlobalSearch() {
             syncPanel()
           }}
           onKeyDown={onKeyDown}
-          placeholder="搜索客户、报价、订单、联系人…"
+          placeholder="搜索客户、报价、订单"
           style={{
             flex: 1,
+            minWidth: 0,
             border: 'none',
             outline: 'none',
             background: 'transparent',
@@ -159,6 +173,7 @@ export default function GlobalSearch() {
             color: 'var(--crm-text)',
           }}
         />
+        <kbd className="global-search-kbd" aria-hidden="true">⌘ K</kbd>
       </div>
 
       {open && term && (

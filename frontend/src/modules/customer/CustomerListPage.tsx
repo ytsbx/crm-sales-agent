@@ -8,7 +8,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Banner, Button, Input, Modal, Select, Table, Tabs, Toast, TextArea } from '@douyinfe/semi-ui'
+import { Banner, Button, Input, Modal, Pagination, Select, Table, Tabs, Toast, TextArea } from '@douyinfe/semi-ui'
+import { IconDownload, IconLink, IconPlus, IconRefresh, IconSearch } from '@douyinfe/semi-icons'
+import './customer-list.css'
 
 import {
   batchTagCustomers,
@@ -59,16 +61,14 @@ const CUSTOMER_EXPORT_PURPOSES: Array<{ value: CustomerExportPurpose; label: str
 const CUSTOMER_EXPORT_PERMISSION_REASON =
   '导出需要单独授权，请联系管理员开通「客户导出」权限'
 
-// 领导六阶段（自动推导，非人工填写）：了解 → 报价 → 打样 → 首单 → 返单 → 稳定复购
-// 阶段原本每个占一个彩色块，一列扫过去像彩灯；改成小圆点 + 文字：
-// 颜色还在（阶段越靠后越"熟"），但不再是一排色块抢眼。
-const STAGE_DOT: Record<string, string> = {
-  understanding: '#9aa0ab',
-  quote: '#1f4fa8',
-  sample: '#aa3866',
-  first_order: '#0891b2',
-  repeat: '#7431d3',
-  stable: '#00b42a',
+// 六阶段文字色（参考稿：阶段用纯色文字表达，不再加圆点/色块）
+const STAGE_TEXT_COLOR: Record<string, string> = {
+  understanding: 'var(--crm-text-2)',
+  quote: '#b5650d',
+  sample: 'var(--crm-purple)',
+  first_order: 'var(--crm-success)',
+  repeat: 'var(--crm-teal)',
+  stable: 'var(--crm-primary)',
 }
 
 export default function CustomerListPage() {
@@ -150,18 +150,6 @@ export default function CustomerListPage() {
     queryFn: () => listTags(false),
     enabled: batchTagOpen,
   })
-  // 六个阶段各一种色相 —— 颜色只落在数字上，标签仍是灰字：
-  // 一排数字能一眼区分「哪个阶段人多」，又不会像色块墙那样抢走整行注意力。
-  // 色值取自设计稿状态色板（与 StatusDot 同源），保证和列表里的小圆点一致。
-  const STAGE_COLOR: Record<string, string> = {
-    understanding: '#727687', // 了解：中性灰，还没开始动作
-    quote: '#1f6fe0',         // 报价：蓝
-    sample: STAGE_DOT.sample, // 打样：玫红
-    first_order: '#0d9488',   // 首单：青
-    repeat: '#65a30d',        // 返单：绿
-    stable: '#7a4fd3',        // 稳定复购：紫（周期最长的阶段）
-  }
-
   const isDistributor = searchParams.get('tab') === 'distribution'
   const canQuoteDistributor = isDistributor && can('quote:manage') && can('customer:view')
   const [quoteTarget, setQuoteTarget] = useState<{ value: number; label: string }>()
@@ -298,7 +286,7 @@ export default function CustomerListPage() {
       <span
         style={{
           fontWeight: count > 0 ? 600 : 400,
-          color: count > 0 ? 'var(--crm-primary)' : 'var(--crm-text-3)',
+          color: count > 0 ? 'var(--crm-text)' : 'var(--crm-text-3)',
         }}
       >
         {count}
@@ -323,10 +311,7 @@ export default function CustomerListPage() {
     {
       title: '客户名称',
       dataIndex: 'name',
-      // 列表其它列都是居中；客户名称也跟着居中，表头和数据才不会左右错位。
-      // 用 `cell-center` 专用类，避免被全局左对齐/其它样式覆盖。
-      align: 'center' as const,
-      className: 'cell-center',
+      align: 'left' as const,
       // 两行：上面公司名，下面「地区 · 来源 · 活跃状态」。
       // 那三列各自只有几个字却各占 90-120px，合到名字下面能省掉三列，
       // 顺带把横向滚动条也去掉（14 列 → 10 列）。
@@ -341,10 +326,10 @@ export default function CustomerListPage() {
         // 只能把「重名」摆出来，让本人回企微补一个能区分的备注（2026-12-04）
         const duplicate = record.display_name_duplicate_count ?? 0
         return (
-        <div style={{ width: '100%', textAlign: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 0 }}>
+        <div style={{ width: '100%', minWidth: 0, textAlign: 'left' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 4, minWidth: 0 }}>
             <button type="button" className="crm-text-action"
-              style={{ color: 'var(--crm-primary)', display: 'inline-block', maxWidth: '100%', minWidth: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              style={{ color: 'var(--crm-primary)', display: 'inline-block', maxWidth: '100%', minWidth: 0, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 400 }}
               onClick={() => navigate(`/customers/${record.id}`)}
               title={shown}
             >
@@ -365,7 +350,7 @@ export default function CustomerListPage() {
           </div>
           <div
             title={[record.region, activityLabel(record), compact ? (record.pool_status === 'public' ? '公海' : `跟进人 ${record.follower_count ?? 0}`) : ''].filter(Boolean).join(' · ')}
-            style={{ marginTop: 2, color: 'var(--crm-text-3)', fontSize: 12, fontWeight: 500, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            style={{ marginTop: 2, color: 'var(--crm-text-3)', fontSize: 12, fontWeight: 400, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
           >
             {compact ? `${customerLevelLabel(record.level)} · ` : ''}
             {[record.region, activityLabel(record)]
@@ -423,16 +408,7 @@ export default function CustomerListPage() {
       width: compact ? 96 : 70,
       render: (_: unknown, record: Customer) =>
         record.stage ? (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                flexShrink: 0,
-                background: STAGE_DOT[record.stage] ?? '#9aa0ab',
-              }}
-            />
+          <span style={{ color: STAGE_TEXT_COLOR[record.stage] ?? 'var(--crm-text-2)' }}>
             {record.stage_label ?? record.stage}
           </span>
         ) : (
@@ -451,6 +427,7 @@ export default function CustomerListPage() {
             </span>
           ),
           dataIndex: 'recent_order_count',
+          align: 'center' as const,
           width: 90,
           render: (value: number | undefined) => countCell(value),
         }]),
@@ -462,6 +439,7 @@ export default function CustomerListPage() {
         </span>
       ),
       dataIndex: 'historical_order_count',
+      align: 'center' as const,
       width: compact ? 96 : 105,
       render: (value: number | undefined, record: Customer) =>
         compact ? (
@@ -510,6 +488,7 @@ export default function CustomerListPage() {
       : [{
           title: '跟进人',
           dataIndex: 'follower_count',
+          align: 'center' as const,
           width: 130,
           render: (_v: unknown, record: Customer) => {
             if (record.pool_status === 'public') return '公海'
@@ -521,12 +500,14 @@ export default function CustomerListPage() {
     {
       title: '状态',
       dataIndex: 'status',
+      align: 'center' as const,
       width: compact ? 66 : 90,
       render: (v: string) => (v === 'active' ? '正常' : v),
     },
     ...(canQuoteDistributor ? [{
       title: '操作',
       key: 'distribution-quote',
+      align: 'center' as const,
       width: 106,
       fixed: 'right' as const,
       render: (_: unknown, record: Customer) => (
@@ -545,24 +526,89 @@ export default function CustomerListPage() {
           onClose={() => setQuoteTarget(undefined)} />
       )}
       {claimOpen && <ShipmentClaimQueue initial={{kind:'customer', channel: isDistributor ? 'supply' : 'offline'}} onClose={() => setClaimOpen(false)} />}
-      <PageHeader title="客户中心" subtitle={isDistributor ? '按聚水潭分销商编号归档，同名未关联订单请核对后认领' : '管理客户档案、联系人与跟进记录'} />
+      <PageHeader
+        title="客户中心"
+        subtitle={isDistributor ? '按聚水潭分销商编号归档，同名未关联订单请核对后认领' : '管理客户档案、联系人与跟进记录'}
+        extra={
+          <>
+            {can('order:view') && (can('customer:update') || can('customer:assign')) && (
+              <Button theme="borderless" icon={<IconLink />} onClick={() => setClaimOpen(true)}>
+                {isDistributor ? '认领分销订单' : '关联历史订单'}
+              </Button>
+            )}
+            {/* 导出独立授权；提示统一由 GuardedButton 渲染，整行显示在按钮下方。 */}
+            <GuardedButton
+              theme="borderless"
+              icon={<IconDownload />}
+              disabled={!canExport}
+              blockedReasons={[CUSTOMER_EXPORT_PERMISSION_REASON]}
+              action="导出"
+              onClick={() => setExportModalOpen(true)}
+            >
+              导出
+            </GuardedButton>
+            {!isDistributor && (
+              <Button type="primary" theme="solid" icon={<IconPlus />} onClick={() => setModalVisible(true)}>
+                新建客户
+              </Button>
+            )}
+          </>
+        }
+      />
 
       <SectionCard>
-        <Tabs type="line" activeKey={isDistributor ? 'distribution' : 'ordinary'}
-          tabList={[{ tab: '普通客户', itemKey: 'ordinary' }, { tab: '分销客户', itemKey: 'distribution' }]}
-          onChange={key => {
-            setPage(1)
-            setSelectedIds([])
-            setSelectedNames({})
-            setSearchParams(previous => {
-              const next = new URLSearchParams(previous)
-              if (key === 'distribution') next.set('tab', key)
-              else next.delete('tab')
-              return next
-            })
-          }}
-        />
-        <div className="customer-list-body" style={{ marginTop: 16 }}>
+        <div className="customer-tabs-row">
+          <Tabs type="line" activeKey={isDistributor ? 'distribution' : 'ordinary'}
+            tabList={[{ tab: '普通客户', itemKey: 'ordinary' }, { tab: '分销客户', itemKey: 'distribution' }]}
+            onChange={key => {
+              setPage(1)
+              setSelectedIds([])
+              setSelectedNames({})
+              setSearchParams(previous => {
+                const next = new URLSearchParams(previous)
+                if (key === 'distribution') next.set('tab', key)
+                else next.delete('tab')
+                return next
+              })
+            }}
+          />
+          <div className="customer-tabs-tools">
+            <Input
+              prefix={<IconSearch />}
+              placeholder="搜索客户名称 / 简称 / 店铺名 / 联系人 / 联系方式"
+              value={keywordInput}
+              onChange={setKeywordInput}
+              onEnterPress={handleSearch}
+              style={{ width: 280 }}
+              showClear
+            />
+            <Select
+              borderless
+              placeholder="客户等级"
+              value={level}
+              onChange={(value) => {
+                setLevel(value as string | undefined)
+                setPage(1)
+              }}
+              optionList={levelOptions}
+              style={{ width: 104 }}
+              showClear
+            />
+            <Select
+              borderless
+              value={scope}
+              onChange={(value) => {
+                setScope(value as Scope)
+                setPage(1)
+              }}
+              optionList={SCOPE_OPTIONS}
+              style={{ width: 104 }}
+            />
+            {/* 查询统一空心蓝边（主人 2026-12-08：不要实心、不用图标）；输入即查后它是立即查一次的兜底 */}
+            <Button type="primary" theme="outline" onClick={handleSearch}>查询</Button>
+          </div>
+        </div>
+        <div className="customer-list-body">
         {unknownContactCount > 0 && (
           <div
             style={{
@@ -571,9 +617,10 @@ export default function CustomerListPage() {
               gap: 8,
               flexWrap: 'wrap',
               marginBottom: 10,
-              padding: '8px 10px',
-              background: 'var(--crm-surface-high)',
-              borderRadius: 4,
+              padding: '8px 12px',
+              background: 'var(--crm-surface-low)',
+              border: '1px solid var(--crm-hairline)',
+              borderRadius: 6,
               fontSize: 13,
               lineHeight: 1.6,
               color: 'var(--crm-text-2)',
@@ -596,78 +643,35 @@ export default function CustomerListPage() {
             </button>
           </div>
         )}
-        <div className="toolbar customer-list-toolbar customer-channel-tools">
-          <Input
-            placeholder="搜索客户名称 / 简称 / 店铺名 / 联系人 / 联系方式"
-            value={keywordInput}
-            onChange={setKeywordInput}
-            onEnterPress={handleSearch}
-            style={{ width: 'min(100%, 320px)' }}
-            showClear
-          />
-          <Select
-            placeholder="客户等级"
-            value={level}
-            onChange={(value) => {
-              setLevel(value as string | undefined)
-              setPage(1)
-            }}
-            optionList={levelOptions}
-            style={{ width: 140 }}
-            showClear
-          />
-          <Select
-            value={scope}
-            onChange={(value) => {
-              setScope(value as Scope)
-              setPage(1)
-            }}
-            optionList={SCOPE_OPTIONS}
-            style={{ width: 140 }}
-          />
-          {/* 查询统一空心蓝边（主人 2026-12-08：不要实心、不用图标）；输入即查后它是立即查一次的兜底 */}
-          <Button type="primary" theme="outline" onClick={handleSearch}>查询</Button>
-          <div style={{ flex: 1 }} />
-          {can('order:view') && (can('customer:update') || can('customer:assign')) &&
-            <Button onClick={() => setClaimOpen(true)}>{isDistributor ? '认领分销订单' : '关联历史订单'}</Button>}
-          {/* 导出独立授权；提示统一由 GuardedButton 渲染，整行显示在按钮下方。 */}
-          <GuardedButton
-            type="tertiary"
-            disabled={!canExport}
-            blockedReasons={[CUSTOMER_EXPORT_PERMISSION_REASON]}
-            action="导出"
-            onClick={() => setExportModalOpen(true)}
-          >
-            导出
-          </GuardedButton>
-          {!isDistributor && <Button type="primary"
-            theme="solid"
-            onClick={() => setModalVisible(true)}
-          >
-            新建客户
-          </Button>}
-        </div>
-
         {activity === 'unknown_contact' && (
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
             仅显示非企微来源、联系时间未知且无跟进或业务进展的历史导入客户，补录跟进或导入联系日期后自动移出
           </div>
         )}
 
-        <div role="group" aria-label="客户业务筛选"
-          style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-          <span style={{ color: 'var(--crm-text-2)', marginRight: 6 }}>客户记录 <HelpTip forLabel="客户记录" text="同一客户可出现在多项中，全部按客户去重。报价含可见草稿，打样含寄样。近365天有效订单达到1、2、3单，分别计入首单、返单、稳定复购。了解表示暂无上述记录。" /></span>
-          <Button size="small" theme={!stage ? 'solid' : 'borderless'} aria-pressed={!stage}
-            onClick={() => selectStage()}>
-            全部 {stageDistQuery.data?.[0]?.total}
+        <div className="customer-chips-row" role="group" aria-label="客户业务筛选">
+          <span className="customer-chips-label">
+            客户记录
+            <HelpTip forLabel="客户记录" text="同一客户可出现在多项中，全部按客户去重。报价含可见草稿，打样含寄样。近365天有效订单达到1、2、3单，分别计入首单、返单、稳定复购。了解表示暂无上述记录。" />
+          </span>
+          <Button
+            size="small"
+            className={`stage-chip stage-chip--all${!stage ? ' is-active' : ''}`}
+            aria-pressed={!stage}
+            onClick={() => selectStage()}
+          >
+            全部 <span className="stage-chip-count">{stageDistQuery.data?.[0]?.total ?? 0}</span>
           </Button>
           {stageDistQuery.data?.map(item => (
-            <Button key={item.stage} size="small" theme={stage === item.stage ? 'solid' : 'light'}
-              aria-pressed={stage === item.stage} onClick={() => selectStage(item.stage)}>
+            <Button
+              key={item.stage}
+              size="small"
+              className={`stage-chip stage-chip--${item.stage}${stage === item.stage ? ' is-active' : ''}`}
+              aria-pressed={stage === item.stage}
+              onClick={() => selectStage(item.stage)}
+            >
               {item.label}
-              <strong style={{ marginLeft: 6, color: stage === item.stage ? 'inherit' : STAGE_COLOR[item.stage] }}>
-                {item.count}
-              </strong>
+              <span className="stage-chip-count">{item.count}</span>
             </Button>
           ))}
           {stageDistQuery.isError && (
@@ -675,6 +679,14 @@ export default function CustomerListPage() {
               重新加载客户统计
             </Button>
           )}
+          <div style={{ flex: 1 }} />
+          <Button
+            theme="borderless"
+            icon={<IconRefresh />}
+            aria-label="刷新客户列表"
+            title="刷新"
+            onClick={refreshList}
+          />
         </div>
 
         {batchReceipt && (
@@ -693,9 +705,10 @@ export default function CustomerListPage() {
           <div
             className="toolbar"
             style={{
-              background: 'var(--crm-primary-soft)',
+              background: 'var(--crm-primary-softer)',
+              border: '1px solid var(--crm-primary-soft)',
               padding: '8px 12px',
-              borderRadius: 4,
+              borderRadius: 6,
               alignItems: 'center',
             }}
           >
@@ -731,7 +744,7 @@ export default function CustomerListPage() {
 
         <Table<Customer>
           rowClassName={(row?: Customer) => (row && row.id === flashCustomerId ? 'flash-updated' : '')}
-          className="table-center customers-table"
+          className="customers-table"
           columns={columns}
           dataSource={query.data?.items ?? []}
           loading={query.isLoading}
@@ -753,19 +766,33 @@ export default function CustomerListPage() {
               setSelectedIds(ids)
             },
           } : undefined}
-          pagination={{
-            currentPage: page,
-            pageSize,
-            total: query.data?.total ?? 0,
-            showSizeChanger: true,
-            pageSizeOpts: [10, 20, 50, 100],
-            onPageChange: (nextPage: number) => setPage(nextPage),
-            onPageSizeChange: (nextSize: number) => {
-              setPageSize(nextSize)
-              setPage(1)
-            },
-          }}
+          pagination={false}
         />
+        {(query.data?.total ?? 0) > 0 && (
+          <div className="crm-table-pager">
+            <span className="crm-table-pager-total">
+              第 {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, query.data?.total ?? 0)} 条，共 {query.data?.total ?? 0} 条
+            </span>
+            <div className="crm-table-pager-right">
+              <Pagination
+                currentPage={page}
+                pageSize={pageSize}
+                total={query.data?.total ?? 0}
+                onPageChange={(nextPage: number) => setPage(nextPage)}
+              />
+              <Select
+                size="small"
+                borderless
+                value={pageSize}
+                optionList={[10, 20, 50, 100].map((size) => ({ value: size, label: `${size} 条 / 页` }))}
+                onChange={(value) => {
+                  setPageSize(value as number)
+                  setPage(1)
+                }}
+              />
+            </div>
+          </div>
+        )}
         </div>
       </SectionCard>
 

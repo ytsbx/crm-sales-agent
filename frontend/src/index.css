@@ -1461,7 +1461,7 @@ button.notice-item-main {
 }
 .products-table .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell:first-child,
 .products-table .semi-table-tbody > .semi-table-row.semi-table-row-selected:hover > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 0 #2f6df6;
+  box-shadow: inset 2px 0 0 0 var(--crm-primary);
 }
 .products-table .semi-table-tbody > .semi-table-row:last-child > .semi-table-row-cell {
   border-bottom: 0 !important;
@@ -2993,26 +2993,6 @@ button.notice-item-main {
   text-align: center;
 }
 
-/* 表格内容统一居中（2026-10-06 主人要求：全站表格一律居中，不留特例）。
-   为什么要 !important：Semi 只在列上单独声明 align 时才给单元格写内联的
-   对齐样式，全项目 80 张表里只有 8 个列写过（报价试算 7 列右对齐、洞察
-   1 列居中）。内联样式优先级高于普通类规则，只有作者声明带 !important
-   才压得住，否则会出现"数据居中了、表头还靠右"的错位。
-   数据格子的规则打在内层 .semi-table-row-cell 上：它自身的声明优先于
-   从 td 继承来的值，所以 td 上的内联对齐同样被盖住。 */
-.semi-table-thead > .semi-table-row > .semi-table-row-head,
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell {
-  text-align: center !important;
-}
-
-/* 操作列：有 7 处把按钮包在横向排列的容器里（BizDocPanel、OrderListPage、
-   AttachmentPanel、LeadListPage、TaskListPage、RulesPanel、ApprovalPage）。
-   这种容器的内容位置由 justify-content 说了算，text-align 管不到它，
-   要单独把里面的按钮拉到中间，否则全表都居中了、只有操作列还贴在左边。 */
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell > div[style*="display: flex"],
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell > div[style*="display:flex"] {
-  justify-content: center;
-}
 
 /* 工作台「成员明细」是一张手写的原生表格（不走上面的表格组件），
    自带左对齐/右对齐的内联样式，上面几条选择器都盖不到它。
@@ -4612,7 +4592,7 @@ table:not(.semi-table) td {
   margin-bottom: var(--crm-space-3);
   border-radius: 14px;
   background: linear-gradient(135deg, rgba(47, 109, 246, .14), rgba(107, 92, 231, .09));
-  color: #2f6df6;
+  color: var(--crm-primary);
   font-size: 24px;
   box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
 }
@@ -5093,7 +5073,7 @@ table:not(.semi-table) td {
   background: #94a3b8;
 }
 .crm-batch-priority.is-high { background: #e5484d; }
-.crm-batch-priority.is-normal { background: #2f6df6; }
+.crm-batch-priority.is-normal { background: var(--crm-primary); }
 .crm-batch-priority.is-low { background: #cbd5e1; }
 .crm-batch-row-name {
   font-size: 13.5px;
@@ -5973,13 +5953,13 @@ table:not(.semi-table) td.cell-right {
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
-  background: linear-gradient(90deg, #2f6df6 0%, #2ea6d6 42%, #7431d3 100%);
+  background: linear-gradient(90deg, var(--crm-primary) 0%, #2ea6d6 42%, #7431d3 100%);
   opacity: 0.55;
 }
 
 /* 语义色只用于标签前的圆点与一圈很淡的光晕（2026-12-03 重做）：
    同一排五个数字，颜色太多会互相抢；一个点足够"认得出这是哪一类"。 */
-.cust-pano-tile.tone-primary   { --tile-accent: #2f6df6; --tile-wash: #eaf1fe; }
+.cust-pano-tile.tone-primary   { --tile-accent: var(--crm-primary); --tile-wash: #eaf1fe; }
 .cust-pano-tile.tone-secondary { --tile-accent: #7431d3; --tile-wash: #f1e9fd; }
 .cust-pano-tile.tone-caution   { --tile-accent: var(--crm-warning); --tile-wash: var(--crm-warning-bg); }
 .cust-pano-tile.tone-success   { --tile-accent: #00b42a; --tile-wash: #e9f9ed; }
@@ -8054,7 +8034,7 @@ table:not(.semi-table) td.cell-right {
   right: 0;
   top: 0;
   height: 3px;
-  background: linear-gradient(90deg, #2f6df6 0%, #6b5ce7 48%, #12b5a0 100%);
+  background: linear-gradient(90deg, var(--crm-primary) 0%, #6b5ce7 48%, #12b5a0 100%);
 }
 .semi-modal-title {
   font-size: 17px !important;
@@ -8067,7 +8047,7 @@ table:not(.semi-table) td.cell-right {
 }
 .form-block-title > span {
   background: rgba(47, 109, 246, .09);
-  color: #2f6df6;
+  color: var(--crm-primary);
   padding: 2px 9px;
   border-radius: 999px;
   font-size: 11.5px;
@@ -8094,7 +8074,7 @@ table:not(.semi-table) td.cell-right {
   border-radius: 9px;
   display: grid;
   place-items: center;
-  color: #2f6df6;
+  color: var(--crm-primary);
   background: linear-gradient(135deg, rgba(47, 109, 246, .16), rgba(107, 92, 231, .10));
   box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
 }
@@ -8202,7 +8182,7 @@ table:not(.semi-table) td.cell-right {
   width: 3px;
   height: 14px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #2f6df6, #6b8cf7);
+  background: linear-gradient(180deg, var(--crm-primary), #6b8cf7);
 }
 .form-card-grid {
   display: grid;
@@ -8308,7 +8288,7 @@ table:not(.semi-table) td.cell-right {
   background: #f2f6ff;
 }
 .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 0 #2f6df6;
+  box-shadow: inset 2px 0 0 0 var(--crm-primary);
 }
 /* 2) 选中行：明确的一层蓝，和 hover 区分开 */
 .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell,
@@ -8316,7 +8296,7 @@ table:not(.semi-table) td.cell-right {
   background: #eaf1ff !important;
 }
 .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 0 #2f6df6;
+  box-shadow: inset 2px 0 0 0 var(--crm-primary);
 }
 /* 3) 行内操作：描边小按钮 → 文字按钮（悬停才出浅底），一排动作不再像四个框 */
 .semi-table-tbody .semi-button {
@@ -8329,7 +8309,7 @@ table:not(.semi-table) td.cell-right {
 .semi-table-tbody .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning) {
   border-color: transparent !important;
   background: transparent !important;
-  color: #2f6df6;
+  color: var(--crm-primary);
 }
 .semi-table-tbody .semi-button:not(.semi-button-primary):not(.semi-button-danger):hover {
   background: rgba(47, 109, 246, .08) !important;
@@ -8351,7 +8331,7 @@ table:not(.semi-table) td.cell-right {
 }
 /* 加载：Semi 的转圈默认是灰的，换成主色，和按钮/进度一致 */
 .semi-spin-children > .semi-spin {
-  color: #2f6df6;
+  color: var(--crm-primary);
 }
 
 /* 详情页顶部的一排按钮：现在全是同款描边（"记录跟进 / 去核价 / 推进阶段 / 新建任务"
@@ -8398,18 +8378,18 @@ table:not(.semi-table) td.cell-right {
 .quote-actions .semi-button-solid {
   background: #fff !important;
   border: 1px solid rgba(47, 109, 246, .5) !important;
-  color: #2f6df6 !important;
+  color: var(--crm-primary) !important;
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(47, 109, 246, .12);
 }
 .quote-actions .semi-button-solid:hover {
   background: #f3f7ff !important;
-  border-color: #2f6df6 !important;
+  border-color: var(--crm-primary) !important;
 }
 .quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):not(.semi-button-disabled) {
   background: transparent !important;
   border-color: transparent !important;
-  color: #2f6df6;
+  color: var(--crm-primary);
   padding-left: 8px;
   padding-right: 8px;
 }
@@ -8448,62 +8428,13 @@ table:not(.semi-table) td.cell-right {
   color: var(--crm-text-2, #4e5969);
 }
 
-/* ─────────────── 全站主按钮：不要"蓝色整块填充"（2026-11-19 主人）
-   「我并不喜欢蓝色全底的这种，有这种的都要改」。
-   凡是 .semi-button-primary.semi-button-solid（真·实心蓝）统一成
-   「白底 + 主色描边 + 主色文字 + 一道极轻投影」：
-   仍然是页面上唯一"有形"的按钮，但不再是一整块蓝。
-   —— 这条放在最后，优先级压过前面所有给 solid 加底的规则。 */
-.semi-button-primary.semi-button-solid {
-  background: #fff !important;
-  background-image: none !important;
-  color: #2f6df6 !important;
-  border: 1px solid rgba(47, 109, 246, .5) !important;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-  transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
-}
-.semi-button-primary.semi-button-solid:hover {
-  background: #f3f7ff !important;
-  border-color: #2f6df6 !important;
-  box-shadow: 0 2px 6px -2px rgba(47, 109, 246, .22) !important;
-}
-.semi-button-primary.semi-button-solid:active {
-  background: #eaf1ff !important;
-  transform: none !important;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-}
-/* 弹窗底部的确定按钮跟着同一条规则走（它也是 solid primary） */
-.semi-modal-footer .semi-button-primary.semi-button-solid {
-  color: #2f6df6 !important;
-  border-width: 1.5px !important;
-  font-weight: 700;
-}
-
-/* type="tertiary" 的本质是"文字按钮"：Semi 默认再叠一层 theme=light，于是每个
-   文字按钮都带一块浅灰底（下载模板 / 导出 / 批量导入 三个看着像小卡片）。
-   全站抹掉这层底 —— 文字按钮就该只有字，悬停才浮一层浅主色。 */
-.semi-button-tertiary.semi-button-light,
-.semi-button-tertiary.semi-button-borderless {
-  background: transparent !important;
-  border-color: transparent !important;
-  color: var(--crm-primary) !important;
-  box-shadow: none !important;
-  padding-left: 8px;
-  padding-right: 8px;
-}
-.semi-button-tertiary.semi-button-light:hover,
-.semi-button-tertiary.semi-button-borderless:hover {
-  background: rgba(47, 109, 246, .08) !important;
-}
-
 /* ─────────────── 表格里的"名称链接"（2026-11-19 二稿）───────────────
    一稿把它改成深色，结果整张表"一片黑"，看不出哪些名字能点进去。
    二稿：能跳转的仍是主色，但**去掉粗体**（一稿前的"蓝字海"主要怪 600 字重），
    再压到 13px 的常规字重；不能跳转的普通文本保持深色。于是：
    蓝 = 可点，黑 = 纯信息；悬停才出现下划线。 */
 .semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action) {
-  color: #2c62d9 !important;
+  color: var(--crm-primary) !important;
   font-weight: 400;
   text-decoration: none;
   transition: color .14s ease;
@@ -8525,7 +8456,7 @@ table:not(.semi-table) td.cell-right {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
-  color: #2f6df6;
+  color: var(--crm-primary);
   padding-left: 6px;
   padding-right: 6px;
 }
@@ -8842,7 +8773,7 @@ table:not(.semi-table) td.cell-right {
 }
 
 /* ─────────────── 表格里的小红字（2026-11-20）───────────────
-   上面 `.semi-table-row-cell a { color:#2c62d9 !important }` 把「能跳转的蓝」定死了，
+   上面 `.semi-table-row-cell a { color:var(--crm-primary) !important }` 把「能跳转的蓝」定死了，
    代价是**危险动作也被染成蓝**：定制需求的「删除」本来写了
    `style={{ color:'var(--crm-error)' }}`，inline style 撞不过 !important，
    整张表里 20 多个红字删除全成了普通蓝链接 —— 主人一眼看不出哪个会删数据。
@@ -8858,40 +8789,6 @@ table:not(.semi-table) td.cell-right {
 .semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action)[style*="#ff4d4f"]:hover {
   color: var(--crm-error) !important;
   text-decoration: underline;
-}
-
-/* ─────────────── 浅蓝底药丸：一次收干净（2026-11-20 主人）
-   Semi 的 Button 不写 theme 时默认是 light —— 浅蓝底 + 蓝字的"药丸"。
-   全站还有几十处是 <Button onClick={...}>查询</Button> 这种写法
-   （产品列表的「查询」、产品详情的「编辑资料」、样品抽屉的「重新读取…」…），
-   它们一直是浅蓝底，跟"白底描边主按钮"的语言对不上，也正是主人说的
-   「我并不喜欢蓝色全底的这种，有这种的都要改」。
-   之前那条规则只认 solid，漏了 light，这里补齐：统一成白底 + 描边 + 主色字。
-   danger / default / tertiary / borderless 都不在这一条里，不受影响。 */
-.semi-button-primary.semi-button-light {
-  background: #fff !important;
-  background-image: none !important;
-  color: #2f6df6 !important;
-  border: 1px solid rgba(47, 109, 246, .5) !important;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-  transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
-}
-.semi-button-primary.semi-button-light:hover {
-  background: #f3f7ff !important;
-  border-color: #2f6df6 !important;
-  box-shadow: 0 2px 6px -2px rgba(47, 109, 246, .22) !important;
-}
-.semi-button-primary.semi-button-light:active {
-  background: #eaf1ff !important;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-}
-.semi-button-primary.semi-button-light.semi-button-disabled,
-.semi-button-primary.semi-button-light:disabled {
-  background: #f5f6f8 !important;
-  color: #a9b1bd !important;
-  border-color: #e3e6eb !important;
-  box-shadow: none !important;
 }
 
 /* ─────────────── 核价页：上下堆叠，别再挤成一根窄竖条（2026-11-20 主人）
@@ -9684,7 +9581,7 @@ table:not(.semi-table) td.cell-right {
   border: 1px solid rgba(47, 109, 246, .16);
   border-radius: 6px;
   background: #edf4ff;
-  color: #2f6df6;
+  color: var(--crm-primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   font-weight: 600;
@@ -10141,138 +10038,6 @@ table:not(.semi-table) td.cell-right {
     padding-top: 10px !important;
   }
 }
-
-/* ============================================================
-   全站动效增强（2026-12-02）
-   ------------------------------------------------------------
-   目标不是让每个元素都动，而是让「切换 / 指向 / 点击」有连续感：
-   1) 页面切换和页头入场；
-   2) 卡片、按钮、菜单、页签的悬浮反馈；
-   3) 输入框的轻微聚光；
-   4) 表格行悬停的左侧标记。
-   所有位移都很小，且不改变布局尺寸；系统开启「减少动效」时统一关闭。
-   ============================================================ */
-
-/* 页面切换：比原来的 4px 多抬一点，页头稍晚出现，先看到标题再看到内容。 */
-@keyframes crm-page-in-soft {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes crm-header-in-soft {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.page-container {
-  animation: crm-page-in-soft 260ms var(--crm-ease) both;
-}
-.page-header {
-  animation: crm-header-in-soft 300ms var(--crm-ease) both;
-}
-
-/* 卡片：不整块位移（里面有输入框，移动会让正在输入的内容跟着晃），
-   只用阴影和顶部一条极淡的蓝线提示「光标在这张卡上」。 */
-.card-block {
-  position: relative;
-  border-color: transparent;
-  transition:
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    border-color var(--crm-dur-fast) var(--crm-ease);
-}
-.page-container > .card-block:hover {
-  border-color: color-mix(in srgb, var(--crm-primary) 10%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--crm-primary) 18%, transparent),
-    0 2px 4px rgba(16, 24, 40, 0.05),
-    0 22px 42px -24px rgba(16, 24, 40, 0.24);
-}
-/* 详情页头卡本身已经有 3px 渐变线，不再叠第二道顶部高光。 */
-.card-block.detail-header-card:hover {
-  box-shadow: var(--crm-shadow-lg);
-}
-
-/* 指标卡已有上抬；悬停时把顶部色带提亮一档，颜色比阴影更早被眼睛看到。 */
-.kpi-card {
-  transition:
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-base) var(--crm-ease),
-    border-top-color var(--crm-dur-fast) var(--crm-ease);
-}
-.kpi-card:hover {
-  border-top-color: color-mix(in srgb, var(--kpi-accent) 68%, #fff);
-}
-
-/* 按钮：悬停抬起 1px，按下回弹并轻微收一下。
-   这是「按得到」的反馈，不是装饰；禁用态、加载态不参与。 */
-.semi-button:not(.semi-button-disabled):not(.semi-button-loading) {
-  transition:
-    background-color var(--crm-dur-fast) var(--crm-ease),
-    border-color var(--crm-dur-fast) var(--crm-ease),
-    color var(--crm-dur-fast) var(--crm-ease),
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-fast) var(--crm-ease);
-}
-.semi-button:not(.semi-button-disabled):not(.semi-button-loading):hover {
-  transform: translateY(-1px);
-}
-.semi-button:not(.semi-button-disabled):not(.semi-button-loading):active {
-  transform: translateY(0) scale(0.985);
-}
-
-/* 输入框 / 下拉：悬停时边框偏蓝一点，外圈一层很淡的聚光。
-   焦点态仍由 Semi 自己处理，不抢焦点样式。 */
-.semi-input-wrapper,
-.semi-select {
-  transition:
-    border-color var(--crm-dur-fast) var(--crm-ease),
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    background-color var(--crm-dur-fast) var(--crm-ease);
-}
-.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled),
-.semi-select:hover:not(.semi-select-disabled) {
-  border-color: color-mix(in srgb, var(--crm-primary) 32%, var(--crm-border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--crm-primary) 6%, transparent);
-}
-
-/* 无障碍兜底：系统的「减少动态效果」优先级最高。 */
-@media (prefers-reduced-motion: reduce) {
-  .page-container,
-  .page-header,
-  .card-block,
-  .tab-chip {
-    animation: none !important;
-  }
-  .semi-button,
-  .semi-input-wrapper,
-  .semi-select,
-  .nav-link,
-  .nav-link::before,
-  .nav-link .nav-icon,
-  .tab-chip,
-  .tab-chip:hover,
-  .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
-    transition: none !important;
-  }
-  .semi-button:hover,
-  .semi-button:active,
-  .tab-chip:hover,
-  .detail-jump a:hover,
-  .nav-link:hover .nav-icon {
-    transform: none !important;
-  }
-}
-
 /* ============================================================
    报价总额组成浮层（2026-12-02）
    ------------------------------------------------------------

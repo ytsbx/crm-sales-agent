@@ -24,6 +24,7 @@ export default function PageHeader({
       <div className="page-header-title">
         <div className="page-header-copy">
           <h2 className="page-title">{title}</h2>
+          {subtitle && <span className="page-header-divider" aria-hidden="true" />}
           {subtitle && <p className="page-subtitle">{subtitle}</p>}
         </div>
       </div>

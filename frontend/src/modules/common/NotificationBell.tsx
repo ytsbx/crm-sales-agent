@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, DatePicker, Popconfirm, Popover, Tag, Toast } from '@douyinfe/semi-ui'
-import { IconCalendar } from '@douyinfe/semi-icons'
+import { IconBell, IconCalendar } from '@douyinfe/semi-icons'
 
 
 import {
@@ -423,6 +423,7 @@ export default function NotificationBell() {
         type="button"
         aria-label={countQuery.isError ? '通知，未读数暂不可用' : count ? `通知，${count} 条未读` : '通知'}
       >
+        <IconBell />
         <span>通知</span>
         {/* 未读数走行内小圆点：跟着文字排队，不会像绝对定位的角标那样压住「通知」。
             为 0 时整个不渲染，没消息就别摆个 0 在那儿占地方。 */}

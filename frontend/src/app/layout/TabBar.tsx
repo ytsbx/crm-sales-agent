@@ -68,7 +68,6 @@ export default function TabBar() {
             title={tab.kind === 'detail' ? `详情页：${tab.label}` : tab.label}
             onClick={() => handleActivate(tab)}
           >
-            {tab.kind === 'detail' && <span className="tab-kind">详情</span>}
             <span className="tab-label">{tab.label}</span>
           </button>
           {tabs.length > 1 && (
