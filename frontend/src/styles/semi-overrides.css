@@ -337,9 +337,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 表头：白底、深字、1px 细底线（没有灰底条） */
+/* 表头：纯白底、深字、1px 细底线（不要淡蓝灰底条，2026-12-24 用户再次指出） */
 .semi-table-thead > .semi-table-row > .semi-table-row-head {
-  background-color: #f5f7fb !important;
+  background-color: var(--crm-surface) !important;
   color: var(--crm-text);
   font-size: 13px;
   font-weight: 600;
@@ -358,7 +358,7 @@
 }
 .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-row-head-clickSort:hover {
   background-image: none;
-  background-color: var(--crm-surface-low) !important;
+  background-color: #f7f8fa !important;
 }
 .semi-table-thead > .semi-table-row > .semi-table-row-head .semi-table-column-sorter,
 .semi-table-thead > .semi-table-row > .semi-table-row-head .semi-table-column-filter {
@@ -379,7 +379,7 @@
   background: transparent;
 }
 .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
-  background: #f5f8fd;
+  background: #f7f8fa;
 }
 .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell,
 .semi-table-tbody > .semi-table-row.semi-table-row-selected:hover > .semi-table-row-cell {
@@ -438,7 +438,7 @@
 /* 固定列跟随当前行底色 */
 .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-left,
 .semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-right {
-  background-color: #f5f7fb !important;
+  background-color: var(--crm-surface) !important;
 }
 .semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-cell-fixed-left,
 .semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-cell-fixed-right {

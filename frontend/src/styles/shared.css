@@ -64,7 +64,7 @@
 .kpi-card:hover {
   box-shadow: none;
   transform: none;
-  background: #fafbfe;
+  background: #fbfbfc;
 }
 /* 旧版四条语义色带取消（参考稿的指标卡是纯白分栏） */
 .kpi-card.tone-primary,
