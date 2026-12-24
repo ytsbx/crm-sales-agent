@@ -1,3 +1,5 @@
+import InquiryTimeline from './InquiryTimeline'
+import type { OaApprovalInstance } from '../../shared/api/dingtalk'
 import { IconRefresh } from '@douyinfe/semi-icons'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -13,17 +15,17 @@ type ApprovalComment = {
   is_selected_responder: boolean | null
 }
 
-export default function InquiryOaDiscussion({ approvalId }: { approvalId: string }) {
+export default function InquiryOaDiscussion({ approvalId, row, commentsOnly }: { commentsOnly?: boolean; approvalId: string; row: OaApprovalInstance }) {
   const [page, setPage] = useState(1)
   const path = '/oa/approval-read/approvals/' + encodeURIComponent(approvalId)
   const detail = useQuery({
-    queryKey: ['inquiry-oa-opinion', approvalId],
-    queryFn: () => api.get<{ approval_opinion?: string | null }>(path),
+    queryKey: ['inquiry-oa-opinion', approvalId, row.status],
+    queryFn: () => api.get<{ approval_opinion?: string | null; submitted_at?: string; status?: string }>(path),
     retry: false,
     gcTime: 0,
   })
   const comments = useQuery({
-    queryKey: ['inquiry-oa-comments', approvalId, page],
+    queryKey: ['inquiry-oa-comments', approvalId, row.status, page],
     queryFn: () => api.get<{ has_next: boolean; results: ApprovalComment[] }>(path + '/comments', { page }),
     enabled: detail.isSuccess,
     retry: false,
@@ -69,33 +71,31 @@ export default function InquiryOaDiscussion({ approvalId }: { approvalId: string
 
   const busy = detail.isFetching || comments.isFetching
   return <section className="inq-discussion" aria-label="OA 审批意见与报价评论" aria-busy={busy}>
+    {!commentsOnly && <InquiryTimeline row={row} detail={error ? undefined : detail.data} />}
     <header className="inq-discussion-header">
-      <h3>OA 审批意见与报价评论</h3>
+      <h3>{commentsOnly ? 'OA 原始报价与讨论' : '报价与讨论'}</h3>
       <Button size="small" theme="borderless" icon={<IconRefresh />} loading={busy} onClick={() => void refresh()}>刷新</Button>
     </header>
     {needsAuthorization ? (
       <div className="inq-discussion-message">
-        <div><strong>查看审批意见和报价评论</strong><p>使用本人绑定的天初 OA 账号授权，完成后自动加载，无需退出 CRM。</p></div>
+        <div><strong>授权查看审批意见和评论</strong><p>使用本人绑定的天初 OA 账号授权，完成后自动加载，无需退出 CRM。</p></div>
         <Button theme="solid" size="small" loading={authorize.isPending} onClick={() => void openAuthorization()}>使用 OA 授权</Button>
       </div>
     ) : (
       <div className="inq-discussion-body">
         {error && <p className="inq-discussion-error" role="alert">{error.message}</p>}
-        {detail.isPending && <p className="inq-discussion-muted" role="status">正在读取 OA 审批意见…</p>}
-        {!error && detail.data?.approval_opinion !== undefined && <div className="inq-discussion-opinion">
-          <h4>审批意见</h4>
-          <p>{detail.data.approval_opinion || '暂无审批意见'}</p>
-        </div>}
+        {detail.isPending && <p className="inq-discussion-muted" role="status">正在读取审批意见和评论…</p>}
         {!error && detail.isSuccess && <div className="inq-discussion-comments">
-          <h4>报价及讨论</h4>
+
           {comments.isPending && <p className="inq-discussion-muted" role="status">正在加载评论…</p>}
           {comments.data?.results.length === 0 && <p className="inq-discussion-muted">{page === 1 ? '暂无 OA 评论' : '本页暂无评论'}</p>}
           {comments.data?.results.map(comment => <article key={comment.id} className="inq-discussion-comment"
             data-responder={comment.is_selected_responder === true}>
+            <span className="inq-avatar" aria-hidden="true">{Array.from(comment.author_name.trim())[0] || '人'}</span>
             <div className="inq-discussion-comment-header">
               <div>
                 <strong>{comment.author_name}</strong>
-                {comment.is_selected_responder && <Tag size="small" color="blue">本单报价员</Tag>}
+                {comment.is_selected_responder && <Tag size="small" color="blue">报价员</Tag>}
               </div>
               <time dateTime={comment.created_at}>{formatBeijingTime(comment.created_at)}</time>
             </div>

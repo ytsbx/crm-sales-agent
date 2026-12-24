@@ -46,3 +46,48 @@
   gap: 6px 12px;
   margin-top: 8px;
 }
+
+.sample-inquiry-modal .semi-modal-content > :is(.semi-modal-header, .semi-modal-footer) {
+  margin-inline: 0 !important;
+  padding-inline: var(--oa-form-gutter) !important;
+}
+.sample-inquiry-modal .semi-modal-body { padding-inline: var(--oa-form-gutter) !important; }
+.sample-inquiry-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #f6f8fb;
+  color: var(--crm-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sample-inquiry-heading strong { color: var(--crm-text); font-size: 15px; margin-right: auto; }
+.sample-inquiry-product, .sample-inquiry-inputs, .sample-inquiry-modal .sample-request-grid-native {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  align-items: start;
+}
+.sample-inquiry-product { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+.sample-inquiry-product .inq-thumbs[data-count="1"] { min-height: 152px; }
+.sample-inquiry-product .inq-thumbs[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sample-inquiry-product .inq-drop { min-height: 160px; }
+.sample-inquiry-product .sample-request-hint { margin-top: 6px; }
+.sample-inquiry-modal .sample-request-grid-native { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sample-inquiry-modal .sample-request-grid-native > * { min-width: 0; }
+@media (max-width: 740px) {
+  .sample-inquiry-product, .sample-inquiry-modal .sample-request-grid-native { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .sample-inquiry-inputs { grid-template-columns: minmax(0, 1fr); }
+}
+.sample-inquiry-product .inq-count { position: static; }
+.sample-inquiry-modal .semi-modal-content { padding: 0; background: #fff; }
+.sample-inquiry-modal .semi-modal-body { margin: 0; padding-block: 16px; }
+.sample-inquiry-modal .sample-request-file-actions { margin-top: 0; }
+@media (min-width: 741px) {
+  .sample-inquiry-modal .sample-request-grid-native > div:has(.oa-form-upload) { grid-column: span 2 !important; }
+}

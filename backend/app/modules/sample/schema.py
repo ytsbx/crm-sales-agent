@@ -204,6 +204,7 @@ class SampleSourceItem(BaseModel):
 
 
 class SampleFromSource(SampleSource):
+    inquiry_image_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list, max_length=9)
     use_dingtalk: bool = False
     #: 负责人：不填 = 创建人自己（多跟进人下不再继承来源负责人）
     owner_id: int | None = None
@@ -213,6 +214,10 @@ class SampleFromSource(SampleSource):
 
     @model_validator(mode='after')
     def unique_items(self):
+        if self.inquiry_image_ids and not self.inquiry_id:
+            raise ValueError('请从对应的询价版本选择产品图案')
+        if self.inquiry_id and any(item.quantity % 1 for item in self.items):
+            raise ValueError('打样数量须为正整数')
         if len({item.source_item_id for item in self.items}) != len(self.items):
             raise ValueError('同一来源明细不能重复选择')
         return self

@@ -317,10 +317,12 @@ async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('samp
         select(FileRecord, BusinessFile.category).join(
             BusinessFile, BusinessFile.file_id == FileRecord.id
         ).where(BusinessFile.business_type == 'sample', BusinessFile.business_id == sample.id,
-                BusinessFile.category == 'sample_details').order_by(FileRecord.id)
+                BusinessFile.category.in_(['sample_details', 'sample_reference'])).order_by(FileRecord.id)
     )).all()
     return ok({**options,'item_count':item_count,'draft':{**meta,'fields':draft_fields},
-               'detail_files':[{'id':row[0].id,'file_name':row[0].file_name} for row in detail_files],
+               'detail_files':[{'id':row[0].id,'file_name':row[0].file_name,
+                                **({'reference': True} if row[1] == 'sample_reference' else {})}
+                               for row in detail_files],
                'candidates':candidates,'records':records})
 
 

@@ -21,7 +21,7 @@
 .quote-row-mode button[aria-pressed=true]{background:var(--semi-color-primary-light-default);color:var(--semi-color-primary);font-weight:600}
 .quote-new-line>div:first-child{min-width:0}
 
-.quote-new-line.is-custom { grid-template-columns: minmax(0, 1fr) 80px 140px 150px auto; }
+.quote-new-line.is-custom { grid-template-columns: minmax(0, 1fr) 76px 118px 195px auto; }
 .quote-new-line.is-custom > .quote-new-remove { grid-area: 1 / 5; }
 .quote-line-preview, .quote-cost-guide, .quote-cost-alert { grid-column: 1 / -1; font-size: 13px; line-height: 1.6; }
 .quote-cost-guide { color: var(--crm-text-3); margin-bottom: 0; }

@@ -2,6 +2,14 @@ import { api } from './client'
 import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
+export type FactoryPrice = { spec: string; price: string; note: string }
+
+export function factoryPrices(row?: CustomInquiryRow | null): FactoryPrice[] {
+  const extra = row?.extra
+  if (extra?.factory_prices?.length) return extra.factory_prices
+  return extra?.factory_price != null ? [{ spec: '', price: String(extra.factory_price), note: '' }] : []
+}
+
 export interface InquiryOaDraft {
   fields: Record<string, string>
   quote_owner_user_id?: string | null
@@ -14,7 +22,7 @@ export interface CustomInquiryRow {
   has_inquiry_approval?: boolean | null
   source_insight_id?: number | null
   id: number
-  extra?: { factory_price?: string | null; oa_draft?: InquiryOaDraft | null; [key: string]: unknown } | null
+  extra?: { factory_prices?: FactoryPrice[]; factory_price?: string | null; oa_draft?: InquiryOaDraft | null; [key: string]: unknown } | null
   /** 需求编号（场景09）：报价/打样明细引用它溯源，同一条需求的各版本共用一个号 */
   inquiry_no?: string | null
   title: string
@@ -95,7 +103,7 @@ export function createCustomInquiry(payload: CustomInquiryPayload) {
   return createWithRetry<CustomInquiryRow>('/custom-inquiries', payload)
 }
 
-export function updateCustomInquiry(id: number, payload: Partial<CustomInquiryPayload> & { expected_updated_at?: string; factory_price?: string }) {
+export function updateCustomInquiry(id: number, payload: Partial<CustomInquiryPayload> & { expected_updated_at?: string; factory_price?: string; factory_prices?: FactoryPrice[] }) {
   return api.patch<CustomInquiryRow>(`/custom-inquiries/${id}`, payload)
 }
 
@@ -107,6 +115,9 @@ export function reviseCustomInquiry(
   id: number,
   payload: {
     revision_note?: string | null
+    expected_updated_at?: string
+    retained_image_ids?: number[]
+    oa_draft?: InquiryOaDraft
     title?: string
     description?: string | null
     quantity?: number | string | null
@@ -130,6 +141,7 @@ export function customInquiryHistory(id: number) {
 export function createQuoteFromInquiry(
   id: number,
   payload: {
+    spec_snapshot?: string
     unit_cost: number | string
     quoted_price: number | string
     quantity?: number | string | null

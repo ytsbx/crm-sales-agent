@@ -11439,7 +11439,7 @@ table:not(.semi-table) td.cell-right {
   align-items: start;
 }
 .qie-grid.is-custom {
-  grid-template-columns: 112px minmax(0, 1fr) 100px 112px 112px;
+  grid-template-columns: 112px minmax(0, 1fr) 84px 112px 188px;
 }
 .qie-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .qie-field-label {

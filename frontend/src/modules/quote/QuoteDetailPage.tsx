@@ -1,3 +1,5 @@
+import FactoryPriceSelect from './FactoryPriceSelect'
+import { factoryPrices, type FactoryPrice } from '../../shared/api/inquiry'
 import { OrderNumber } from '../../shared/components/OrderNumber'
 import { CodeButton } from '../product/ProductCode'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
@@ -179,6 +181,8 @@ type ItemDraftRow = {
   quantity: string
   quoted_price: string
   price_edited?: boolean
+  prices?: FactoryPrice[]
+  spec?: string
   unit_cost: string
   remark: string
 }
@@ -413,6 +417,7 @@ export default function QuoteDetailPage() {
       quantity: item.quantity_exact ?? String(item.quantity ?? ''),
       quoted_price: item.quoted_price_exact ?? String(item.quoted_price ?? ''),
       // 定制件的成本快照就是当初人工填的出厂单价，回填出来方便改
+      spec: item.specification ?? undefined,
       unit_cost: item.is_custom ? String(item.cost_snapshot_exact ?? item.cost_snapshot ?? '') : '',
       remark: item.remark ?? '',
     }))
@@ -430,11 +435,13 @@ export default function QuoteDetailPage() {
           const price = row.quoted_price.trim() || undefined
           if (version?.distribution_pricing && !price) throw new Error(`请填写第 ${index + 1} 行含运单价`)
           if (row.mode === 'custom') {
+            if (!row.unit_cost.trim()) throw new Error('请确认第 ' + (index + 1) + ' 行工厂报价')
             return {
+              spec_snapshot: row.spec || undefined,
               inquiry_id: row.inquiry_id,
               quantity,
               quoted_price: price,
-              unit_cost: row.unit_cost.trim() === '' ? null : row.unit_cost.trim(),
+              unit_cost: row.unit_cost.trim(),
               remark: row.remark.trim() || null,
             }
           }
@@ -2540,6 +2547,10 @@ export default function QuoteDetailPage() {
                           mode: value as ItemDraftRow['mode'],
                           sku_id: undefined,
                           inquiry_id: undefined,
+                          spec: undefined,
+                          prices: undefined,
+                          unit_cost: '',
+                          quoted_price: '',
                         })
                       }
                       optionList={[
@@ -2561,7 +2572,11 @@ export default function QuoteDetailPage() {
                         labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
                         accept={inquiryAccepted}
                         onChange={(item) => {
-                          if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, unit_cost: item?.extra?.factory_price ?? '', quoted_price: '' })
+                          if (item?.id !== row.inquiry_id) {
+                            const prices = factoryPrices(item)
+                            const single = prices.length === 1 ? prices[0] : undefined
+                            patchRow(index, { inquiry_id: item?.id, prices, spec:single?.spec, unit_cost: single?.price ?? '', quoted_price: '' })
+                          }
                         }}
                         style={{ width: '100%' }}
                       />
@@ -2613,11 +2628,8 @@ export default function QuoteDetailPage() {
                   )}
                   {row.mode === 'custom' && (
                     <ItemField label="出厂单价（元，必填）" className="qie-field-cost">
-                      <Input
-                        placeholder="不含税运" inputMode="decimal"
-                        value={row.unit_cost}
-                        onChange={(value) => patchRow(index, { unit_cost: value })}
-                      />
+                      <FactoryPriceSelect inquiryId={row.inquiry_id} prices={row.prices} cost={row.unit_cost} spec={row.spec}
+                        onChange={p=>patchRow(index,{spec:p.spec,unit_cost:p.price})}/>
                     </ItemField>
                   )}
                   <ItemField label="备注" className="qie-field-remark">

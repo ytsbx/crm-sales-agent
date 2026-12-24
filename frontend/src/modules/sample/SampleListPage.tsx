@@ -30,6 +30,7 @@ import {
   Popconfirm,
   Select,
   Table,
+  Tabs,
   Tag,
   TextArea,
   Toast,
@@ -98,7 +99,10 @@ const STATUS_COLOR: Record<string, TagTone> = {
  * 用一个一眼认得出的哨兵值，别拿 `'deleted'` 冒充状态 —— 那会和真状态混起来。
  */
 const DELETED_STATUS_OPTION = '__deleted__'
-const ARCHIVED_STATUS_OPTION = '__archived__'
+const SAMPLE_TABS = [
+  { itemKey: 'active', tab: '样品管理' },
+  { itemKey: 'history', tab: '已归档样品' },
+]
 /** 「寄样待审批」也不是状态值：选中时按 `ship_approval_status=pending` 筛。 */
 const SHIP_PENDING_STATUS_OPTION = '__ship_pending__'
 
@@ -109,8 +113,6 @@ const STATUS_OPTIONS = [
   { value: 'shipped', label: '已寄样' },
   { value: 'signed', label: '已签收' },
   { value: 'terminated', label: '已终止' },
-  { value: ARCHIVED_STATUS_OPTION, label: '已归档样品' },
-  { value: DELETED_STATUS_OPTION, label: '已删除' },
 ]
 
 /**
@@ -468,14 +470,15 @@ export default function SampleListPage() {
   const [confirmRemark, setConfirmRemark] = useState('')
 
   // 选了「已删除」就换一套参数：走 `include_deleted`，而不是拿它当状态传给后端
-  const deletedOnly = status === DELETED_STATUS_OPTION
-  const archivedOnly = status === ARCHIVED_STATUS_OPTION
+  const archivedOnly = searchParams.get('tab') === 'history'
+  const tabSuffix = archivedOnly ? '?tab=history' : ''
+  const deletedOnly = !archivedOnly && status === DELETED_STATUS_OPTION
   const shipPendingOnly = status === SHIP_PENDING_STATUS_OPTION
   const query = useQuery({
-    queryKey: ['samples', { status, keyword, page, pageSize }],
+    queryKey: ['samples', { archivedOnly, status, keyword, page, pageSize }],
     queryFn: () =>
       listSamples({
-        status: deletedOnly || archivedOnly || shipPendingOnly ? undefined : status,
+        status: deletedOnly || shipPendingOnly ? undefined : status,
         archived: deletedOnly ? undefined : archivedOnly,
         include_deleted: deletedOnly || undefined,
         ship_approval_status: shipPendingOnly ? 'pending' : undefined,
@@ -498,7 +501,7 @@ export default function SampleListPage() {
     setConfirmRemark('')
   }, [detailId])
 
-  const closeDetail = () => navigate('/samples')
+  const closeDetail = () => navigate(`/samples${tabSuffix}`)
 
   // 详情优先复用列表数据里的完整对象（列表已返回 items/shipments），避免多打一次接口；
   // 深链打开的那条如果不在当前列表页，再用 getSample 补一次。
@@ -1127,7 +1130,7 @@ export default function SampleListPage() {
             <Button
               theme="borderless"
               size="small"
-              onClick={() => navigate(`/samples/${record.id}`)}
+              onClick={() => navigate(`/samples/${record.id}${tabSuffix}`)}
             >
               详情
             </Button>
@@ -1278,7 +1281,20 @@ export default function SampleListPage() {
           !query.isLoading && (query.data?.items?.length ?? 0) === 0 ? { flex: '0 0 auto' } : undefined
         }
       >
-        <div className="toolbar">
+        <Tabs
+          type="line"
+          activeKey={archivedOnly ? 'history' : 'active'}
+          tabList={SAMPLE_TABS}
+          onChange={(key) => {
+            const next = new URLSearchParams(searchParams)
+            if (key === 'history') next.set('tab', key)
+            else next.delete('tab')
+            setSearchParams(next, { replace: true })
+            setStatus(undefined)
+            setPage(1)
+          }}
+        />
+        <div className="toolbar" style={{ marginTop: 16 }}>
           <Input
             style={{ width: 220 }}
             placeholder="搜索客户"
@@ -1291,14 +1307,15 @@ export default function SampleListPage() {
             placeholder="全部状态"
             showClear
             value={status}
-            onChange={(value) => setStatus(value as string | undefined)}
-            optionList={isReviewer
-              ? [
-                  ...STATUS_OPTIONS.slice(0, -1),
-                  { value: SHIP_PENDING_STATUS_OPTION, label: '寄样待审批' },
-                  STATUS_OPTIONS[STATUS_OPTIONS.length - 1],
-                ]
-              : STATUS_OPTIONS}
+            onChange={(value) => {
+              setStatus(value as string | undefined)
+              setPage(1)
+            }}
+            optionList={archivedOnly ? STATUS_OPTIONS : [
+              ...STATUS_OPTIONS,
+              ...(isReviewer ? [{ value: SHIP_PENDING_STATUS_OPTION, label: '寄样待审批' }] : []),
+              { value: DELETED_STATUS_OPTION, label: '已删除' },
+            ]}
           />
         </div>
 

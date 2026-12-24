@@ -22,6 +22,8 @@
 
 import re
 from decimal import Decimal
+
+from app.modules.inquiry.schema import InquiryQuantity
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -187,9 +189,7 @@ class InsightConvert(BaseModel):
     customer_id: int | None = None
     opportunity_id: int | None = None
     contact_id: int | None = None
-    quantity: Decimal | None = Field(
-        default=None, gt=0, max_digits=16, decimal_places=3
-    )
+    quantity: InquiryQuantity | None = None
     target_price: Decimal | None = Field(
         default=None, ge=0, max_digits=16, decimal_places=2
     )

@@ -1,3 +1,5 @@
+import FactoryPriceSelect from './FactoryPriceSelect'
+import { factoryPrices, type FactoryPrice } from '../../shared/api/inquiry'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
 import './quote-new.css'
@@ -16,7 +18,7 @@ import { createQuote } from '../../shared/api/quote'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { optionMatcher, optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
-const blankLine = () => ({ custom:false, inquiry:undefined as number|undefined, cost:'', sku: undefined as number | undefined, qty: '1', price: undefined as string | undefined })
+const blankLine = () => ({ custom:false, prices:[] as FactoryPrice[], spec:'', inquiry:undefined as number|undefined, cost:'', sku: undefined as number | undefined, qty: '1', price: undefined as string | undefined })
 
 type Props = {
   onClose: () => void
@@ -74,7 +76,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
         customer_id: customerId,
         owner_id: quoteOwnerId,
         stock_lines: lines.map(line => line.custom
-          ? {inquiry_id:line.inquiry!, quantity:line.qty.trim(), quoted_price:line.price!.trim(), unit_cost:line.cost.trim()}
+          ? {inquiry_id:line.inquiry!, quantity:line.qty.trim(), quoted_price:line.price!.trim(), unit_cost:line.cost.trim(), spec_snapshot:line.spec || undefined}
           : ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
         distribution_pricing: distributionPricing,
         valid_until: validUntil || undefined,
@@ -133,7 +135,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
             return
           }
           if (lines.some(l => l.custom && (!l.inquiry || !l.cost.trim() || !(Number(l.cost)>=0) || !(Number(l.price)>0)))) {
-            Toast.warning('请选择已审批的定制需求，填写出厂单价和报价单价')
+            Toast.warning('请选择已审批的定制需求，确认出厂单价并填写报价单价')
             return
           }
           if (lines.some(l => (!l.custom && !l.sku) || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
@@ -216,15 +218,23 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
                       value={line.inquiry} list={input=>listCustomInquiries({...input,customer_id:quoteCustomer!.value})}
                       labelOf={item=>(item.inquiry_no || item.id)+' · '+item.title}
                       accept={row=>row.oa_price_approved===true && !row.linked_quotes?.length && !row.is_superseded && row.status!=='archived'}
-                      onChange={item=>patch({inquiry:item?.id,cost:item?.extra?.factory_price??'',price:undefined})}
+                      onChange={item=>{
+                        const prices = factoryPrices(item)
+                        const single = prices.length === 1 ? prices[0] : undefined
+                        patch({inquiry:item?.id, prices, spec:single?.spec ?? '', cost:single?.price ?? '', price:undefined})
+                      }}
                       style={{width:'100%'}}/>
                   </div>
                   <label>数量<Input value={line.qty} onChange={qty=>patch({qty})}/></label>
                   <label>报价单价（元）<Input value={line.price??''} onChange={price=>patch({price})}/></label>
-                  <label>出厂单价（元/件）<Input placeholder="按核价结果填写" value={line.cost} onChange={cost=>patch({cost})}/></label>
+                  <div>出厂单价（元/件）
+                    <FactoryPriceSelect prices={line.prices} cost={line.cost} spec={line.spec}
+                      onChange={p=>patch({spec:p.spec,cost:p.price})}/>
+                  </div>
                   <div className="quote-cost-guide">
                     {!line.inquiry ? '请先选择该客户已审批的定制需求。没有可选需求时，请先到「定制需求」完成询价审批。'
-                      : '出厂单价是内部成本，不含税和运费。请按 OA 核价结果核对或填写。'}
+                      : line.prices.length ? (line.cost ? '已带入成本 ¥' + line.cost + ' / 件，不含税及运费。' : '请选择工厂报价，系统将带入对应成本。')
+                      : '请按 OA 核价结果填写不含税运的出厂单价。'}
                   </div>
                   <LinePreview quantity={line.qty} price={line.price ?? ''} cost={can('price:manage') ? line.cost : undefined}/>
                 </> : <>

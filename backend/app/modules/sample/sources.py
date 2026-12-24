@@ -10,6 +10,7 @@ from app.core.errors import AppError, ErrorCode
 from app.modules.customer import service as customer_service
 from app.modules.inquiry import service as inquiry_service
 from app.modules.inquiry.model import CustomInquiry
+from app.modules.file.model import BusinessFile, FileRecord
 from app.modules.quote import service as quote_service
 from app.modules.sample import service
 from app.modules.sample.model import SampleItem, SampleRequest
@@ -73,6 +74,8 @@ async def create_from_source(session, user, payload, *, ip=None):
     key = str(payload.request_key)
     content = payload.model_dump(mode='json', exclude={'request_key'})
     if not content.get('use_dingtalk'):content.pop('use_dingtalk',None)  # 兼容旧请求摘要。
+    if not content.get('inquiry_image_ids'):
+        content.pop('inquiry_image_ids', None)  # 保持旧版幂等摘要
     digest = hashlib.sha256(json.dumps(content,
                             sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     # 同 key 串行化；不用外部锁，事务失败时一并释放。
@@ -106,12 +109,28 @@ async def create_from_source(session, user, payload, *, ip=None):
         raise AppError(ErrorCode.PARAM_ERROR, f"负责人「{owner.name}」已停用", 422)
     if any(row.source_item_id not in available for row in payload.items):
         raise AppError(ErrorCode.PARAM_ERROR, '所选明细不属于该来源版本', 422)
+    images = sorted(set(payload.inquiry_image_ids))
+    if images:
+        if not user.has('file:view') or not user.has('file:manage'):
+            raise AppError(ErrorCode.FORBIDDEN, '带入产品图案需要文件查看和管理权限', 403)
+        linked = (await session.execute(
+            select(FileRecord.id).join(BusinessFile, BusinessFile.file_id == FileRecord.id)
+            .where(BusinessFile.business_type == 'inquiry', BusinessFile.business_id == payload.inquiry_id,
+                   BusinessFile.category.is_distinct_from('oa_attachment'), FileRecord.id.in_(images),
+                   FileRecord.mime_type.in_(['image/jpeg', 'image/png']))
+            .order_by(FileRecord.id).with_for_update()
+        )).scalars().all()
+        if set(images) != set(linked):
+            raise AppError(ErrorCode.PARAM_ERROR, '原询价图案已变更或格式不支持，请重新打开申请核对', 422)
     sample = SampleRequest(customer_id=source['customer_id'], opportunity_id=source['opportunity_id'],
                            contact_id=source['contact_id'], owner_id=owner_id,
                            status='pending', requested_at=service.now(), created_at=service.now(), remark=payload.remark, source_context={**source['source'], 'dingtalk_oa': {'mode': 'standalone', 'fields': {}}},
                            request_key=key, request_hash=digest, created_by=user.id)
     session.add(sample)
     await session.flush()
+    for file_id in images:
+        session.add(BusinessFile(business_type='sample', business_id=sample.id,
+                                 file_id=file_id, category='sample_reference'))
     for selected in payload.items:
         original = available[selected.source_item_id]
         session.add(SampleItem(sample_request_id=sample.id, sku_id=original['sku_id'],

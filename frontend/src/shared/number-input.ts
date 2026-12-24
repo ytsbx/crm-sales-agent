@@ -175,3 +175,17 @@ export function formatQuantityText(value: string | number | null | undefined): s
   const tail = fraction?.replace(/0+$/, '')
   return BigInt(whole).toLocaleString('zh-CN') + (tail ? `.${tail}` : '')
 }
+
+/** 定制询价按件填写。历史小数直接展示，不取整。 */
+export function inquiryPieceInput(value: string | number | null | undefined): string {
+  return String(value ?? '').replace(/\.0+$/, '')
+}
+
+export function optionalInquiryPieces(raw: string): string | null {
+  const value = raw.trim()
+  if (!value) return null
+  if (!/^\d+$/.test(value) || !/[1-9]/.test(value) || value.replace(/^0+/, '').length > 13) {
+    throw new Error('订购数量须为正整数，最多 13 位')
+  }
+  return value.replace(/^0+/, '')
+}

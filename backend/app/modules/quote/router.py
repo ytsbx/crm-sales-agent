@@ -400,7 +400,7 @@ async def create_quote(
                 session, version=version, sku_id=sku_id, quantity=line.quantity,
                 inquiry_id=line.inquiry_id if custom else None, unit_cost=line.unit_cost if custom else None,
                 customer_id=quote.customer_id, quoted_price=line.quoted_price, logistics_cost=None,
-                opportunity_item_id=None, spec_snapshot=None, remark=None,
+                opportunity_item_id=None, spec_snapshot=line.spec_snapshot if custom else None, remark=None,
                 role_codes=user.roles, unconfirmed_out=unconfirmed_master,
             )
             session.add(item)

@@ -290,7 +290,7 @@ async def test_new_quote_mixed_lines(source_case):
         CustomInquiryCreate(title="定制外箱", customer_id=1), REQUEST, ACTOR, session))["data"]
     lines = [dict(sku_id=1, quantity=3, quoted_price="12"),
              dict(inquiry_id=row["id"], quantity=2, unit_cost="5", quoted_price="10")]
-    for distribution, message in [(True, "分销报价"), (False, "OA 询价")]:
+    for distribution, message in [(True, "分销报价"), (False, "当前版本的询价审批通过后才能填写出厂价")]:
         with pytest.raises(AppError, match=message):
             await quote.create_quote(QuoteCreate(customer_id=1, stock_lines=lines,
                                      distribution_pricing=distribution), REQUEST, ACTOR, session)
@@ -299,11 +299,24 @@ async def test_new_quote_mixed_lines(source_case):
                       inquiry_id=row["id"], inquiry_version=1, instance_id="test-approved",
                       idempotency_key="mixed", created_at=datetime.now(UTC)))
     db.commit()
+    from app.modules.inquiry.schema import CustomInquiryUpdate
+    await inquiry_router.update_inquiry(row["id"], CustomInquiryUpdate(factory_prices=[
+        {"spec":"标准", "price":"4"}, {"spec":"加大", "price":"5"},
+    ]), REQUEST, ACTOR, session)
+    lines[1]["spec_snapshot"] = "加大"
     result = (await quote.create_quote(QuoteCreate(customer_id=1, stock_lines=lines),
                                        REQUEST, ACTOR, session))["data"]
     items = await quotes.version_items(session, result["version_id"])
+    assert (items[1].spec_snapshot, items[1].cost_snapshot) == ("加大", Decimal("5"))
     assert [(i.sku_id, i.inquiry_id, i.quoted_price) for i in items] == [
         (1, None, Decimal("12")), (None, row["id"], Decimal("10"))]
+    lines[1].update(spec_snapshot="标准", unit_cost="4")
+    await quote.set_items(result["version_id"], [QuoteItemInput(**line) for line in lines],
+                          REQUEST, ACTOR, session)
+    updated = await quotes.version_items(session, result["version_id"])
+    assert (updated[1].spec_snapshot, updated[1].cost_snapshot, updated[1].profit_snapshot) == (
+        "标准", Decimal("4"), Decimal("6"))
+
 
 
 @pytest.mark.anyio

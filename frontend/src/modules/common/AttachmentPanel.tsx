@@ -7,6 +7,7 @@ import { Button, Input, Modal, Popconfirm, Table, Tag, Toast } from '@douyinfe/s
 
 import {
   deleteFile,
+  unlinkBusinessFile,
   downloadFile,
   fetchFilePreview,
   listBusinessFiles,
@@ -97,6 +98,7 @@ interface Props {
    * 后者只需要看列表、删错传的，不该再摆一个上传按钮把人绕回去。
    * 关掉时只是不显示按钮和文件选择框，列表与操作照旧。
    */
+  unlinkOnly?: boolean
   showUpload?: boolean
 }
 
@@ -117,6 +119,7 @@ export default function AttachmentPanel({
   hint,
   fileIds,
   compact = false,
+  unlinkOnly = false,
   showUpload = true,
 }: Props) {
   const queryClient = useQueryClient()
@@ -199,6 +202,15 @@ export default function AttachmentPanel({
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['business-files', businessType, businessId] })
+
+  const unlinkMutation = useMutation({
+    mutationFn: unlinkBusinessFile,
+    onSuccess: () => {
+      Toast.success('已从当前版本移除')
+      void refresh()
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
 
   const deleteMutation = useMutation({
     mutationFn: (fileId: number) => deleteFile(fileId),
@@ -398,7 +410,7 @@ export default function AttachmentPanel({
                 >
                   下载
                 </button>
-                {!readOnly && can('file:manage') && (
+                {!unlinkOnly && !readOnly && can('file:manage') && (
                   <button type="button" className="crm-text-action"
                     style={{ color: 'var(--crm-primary)' }}
                     onClick={() => {
@@ -409,7 +421,13 @@ export default function AttachmentPanel({
                     改名
                   </button>
                 )}
-                {!readOnly && can('file:manage') && (
+                {unlinkOnly && canWrite && record.business_file_id && (
+                  <Popconfirm title="从当前版本移除此文件？" description="其他版本中的文件将保留"
+                    onConfirm={() => unlinkMutation.mutate(record.business_file_id!)}>
+                    <button type="button" className="crm-text-action" disabled={unlinkMutation.isPending}>移除</button>
+                  </Popconfirm>
+                )}
+                {!unlinkOnly && !readOnly && can('file:manage') && (
                   <Popconfirm
                     title="删除后不可恢复，确认？"
                     // 后端还有三道保护会拒绝（合同原件、别处还在引用、一个文件挂了多个

@@ -14,6 +14,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data, paginate
 from app.core.timebase import to_business
 from app.modules.customer.model import Customer
+from app.modules.file.model import BusinessFile, FileRecord
 from app.modules.inquiry import service as svc
 from app.modules.inquiry.model import CustomInquiry
 from app.modules.inquiry.schema import (
@@ -212,6 +213,7 @@ async def create_quote_from_inquiry(
         quoted_price=payload.quoted_price,
         quantity=payload.quantity,
         item_name=payload.item_name,
+        spec_snapshot=payload.spec_snapshot,
         valid_until=payload.valid_until,
     )
     quote, version, item = created["quote"], created["version"], created["item"]
@@ -282,10 +284,18 @@ async def update_inquiry(
         raise AppError(ErrorCode.VERSION_CONFLICT, "同事已修改这份草稿。请核对最新内容后再保存。", 409)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at", "opportunity_id"})
     if await review.frozen(session, inquiry.id):
-        if set(data) - {"factory_price","status"} or (data.get("status") and inquiry.id not in await svc.approved_prices(session,[inquiry])):
+        if set(data) - {"factory_price", "factory_prices", "status"} or (data.get("status") and inquiry.id not in await svc.approved_prices(session,[inquiry])):
             raise review.conflict("审批中或已通过的询价无法修改原始资料")
-    if "factory_price" in data:
+    if {"factory_price", "factory_prices"} & data.keys():
         await svc.require_price_approval(session, inquiry)
+        if "factory_price" in data and (inquiry.extra or {}).get("factory_prices"):
+            raise review.conflict("工厂报价已更新，请刷新页面后编辑明细")
+        if payload.factory_prices:
+            await svc.lock_quote_source(session, inquiry, viewer_id=user.id)
+            data["factory_prices"] = [
+                {"spec": p.spec, "price": format(p.price, "f"), "note": p.note}
+                for p in payload.factory_prices
+            ]
     if "status" in data and data["status"] is not None:
         svc.ensure_status(data["status"])
     # 改归属同样要过数据范围：不然先把需求建在自己客户上、再 PATCH 客户/商机编号，
@@ -319,9 +329,13 @@ async def update_inquiry(
                 OaInstance.oa_type == 'inquiry', OaInstance.status.in_(['pending','approved','submitting','needs_review'])).limit(1)):
             raise review.conflict("已有审批记录，无法变更客户或对接信息")
     version_data = {k: v for k, v in data.items() if k not in CHAIN_FIELDS}
-    extra_fields = {"oa_draft", "requested_delivery_date", "factory_price"} & version_data.keys()
+    extra_fields = {"oa_draft", "requested_delivery_date", "factory_price", "factory_prices"} & version_data.keys()
     if extra_fields:
         extra = {**(inquiry.extra or {})}
+        if prices := version_data.get("factory_prices"):
+            extra.pop("factory_price", None)
+            if len(prices) == 1:
+                extra["factory_price"] = prices[0]["price"]
         for field in extra_fields:
             value = version_data.pop(field)
             if field == "requested_delivery_date" and value is not None:
@@ -488,16 +502,43 @@ async def revise_inquiry(
         # 补号时把首版一起补上：否则首版停在 NULL，同一 root 会出现"两条各一套编号"。
         old.inquiry_no = chain_no
 
+    quantity = payload.quantity if payload.quantity is not None else old.quantity
+    if quantity is not None and (quantity <= 0 or quantity % 1):
+        raise AppError(ErrorCode.PARAM_ERROR, "原询价数量不是正整数，请填写新版订购件数", 400)
+    await svc.get_visible_or_404(session, user, inquiry_id)
+    if payload.expected_updated_at and to_business(payload.expected_updated_at) != to_business(old.updated_at or old.created_at):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "原询价已更新，请重新打开修订窗口", 409)
+    extra = {k: v for k, v in (old.extra or {}).items() if k not in {"factory_price", "factory_prices"}}
+    if payload.oa_draft is not None:
+        extra["oa_draft"] = payload.oa_draft.model_dump()
+
+    # 只从原版取文件。锁住原件与关联，新版独立挂载，取消修订无需清理临时文件。
+    file_type = "inquiry"
+    links = (await session.execute(
+        select(BusinessFile, FileRecord.mime_type)
+        .join(FileRecord, BusinessFile.file_id == FileRecord.id)
+        .where(BusinessFile.business_type == file_type, BusinessFile.business_id == old.id)
+        .order_by(FileRecord.id).with_for_update()
+    )).all()
+    images = {link.file_id for link, mime in links
+              if link.category != "oa_attachment" and (mime or "").startswith("image/")}
+    attachments = {link.file_id for link, _ in links if link.category == "oa_attachment"}
+    retained = images if payload.retained_image_ids is None else set(payload.retained_image_ids)
+    selected = set((extra.get("oa_draft") or {}).get("attachment_file_ids") or [])
+    if not retained <= images or not selected <= attachments:
+        raise review.conflict("原询价的图片或附件已变更，请重新核对")
+    if (images or attachments) and not (user.has("file:view") and user.has("file:manage")):
+        raise AppError(ErrorCode.DATA_SCOPE_DENIED, "修订含图片或附件的询价需要文件查看和管理权限", 403)
     new_version = CustomInquiry(
         inquiry_no=chain_no,
         title=payload.title or old.title,
-        description=payload.description if payload.description is not None else old.description,
+        description=payload.description if "description" in payload.model_fields_set else old.description,
         customer_id=old.customer_id,
         contact_id=old.contact_id,
         opportunity_id=None,
         oa_quote_user_id=old.oa_quote_user_id,
         oa_quote_user_name=old.oa_quote_user_name,
-        quantity=payload.quantity if payload.quantity is not None else old.quantity,
+        quantity=quantity,
         target_price=(
             payload.target_price if payload.target_price is not None else old.target_price
         ),
@@ -510,7 +551,7 @@ async def revise_inquiry(
         # `extra` 里存的是结构化来源（insight_id / insight_source /
         # insight_target_customer）。不复制的话，修订后的版本看不出它是从哪条
         # 洞察转来的，而"这条需求怎么来的"正是内部开发需求唯一的价值锚点。
-        extra={k: v for k, v in (old.extra or {}).items() if k != "factory_price"} or None,
+        extra=extra or None,
         # `source_insight_id` **刻意不复制**：它在迁移 a3f7c1e5b9d2 里带
         # 部分唯一索引（一个洞察只能转出一条需求），复制过来会直接撞唯一约束。
         # 它属于**链级**属性，留在链条首版上；回链要显示时通过 `extra.insight_id`
@@ -532,6 +573,12 @@ async def revise_inquiry(
     )
     session.add(new_version)
     await session.flush()
+    for link, _ in links:
+        if link.category == "oa_attachment" or link.file_id in retained:
+            session.add(BusinessFile(
+                business_type=file_type, business_id=new_version.id, file_id=link.file_id,
+                category=link.category, remark=link.remark,
+            ))
     # 旧版打上"已被新版取代"。历史版本永不覆盖，但要能一眼看出哪版是旧的。
     old.superseded_at = svc.now()
     await write_audit(

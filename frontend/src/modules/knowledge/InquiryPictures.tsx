@@ -1,27 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { fetchFilePreview, type FileRow } from "../../shared/api/file"
+import { useEffect, useRef, useState } from 'react'
 import { Modal, Toast } from '@douyinfe/semi-ui'
 import { IconClose } from '@douyinfe/semi-icons'
 
-function Picture({ file, remove, disabled }: { file: File; remove: () => void; disabled: boolean }) {
+export function Picture({ file, remove, disabled }: { file: File | FileRow; remove?: () => void; disabled?: boolean }) {
   const [preview, setPreview] = useState(false)
-  const showImage = useCallback((image: HTMLImageElement | null) => {
-    if (!image) return
-    const url = URL.createObjectURL(file)
-    image.src = url
-    return () => URL.revokeObjectURL(url)
+  const name = file instanceof File ? file.name : file.file_name
+  const [image, setImage] = useState<{ file: File | FileRow; src: string }>()
+  const src = image?.file === file ? image.src : undefined
+  useEffect(() => {
+    let active = true
+    let url: string | undefined
+    const load = async () => {
+      const blob = file instanceof File ? file : (await fetchFilePreview(file.id)).blob
+      if (active) {
+        url = URL.createObjectURL(blob)
+        setImage({file, src: url})
+      }
+    }
+    void load().catch(() => { if (active) setImage({file, src: ''}) })
+    return () => {
+      active = false
+      if (url) URL.revokeObjectURL(url)
+    }
   }, [file])
   return <div className="inq-thumb">
-    <button type="button" onClick={() => setPreview(true)} aria-label={'预览' + file.name}>
-      <img ref={showImage} alt={file.name} />
+    <button type="button" disabled={!src} onClick={() => setPreview(true)} aria-label={'预览' + name}>
+      {src ? <img src={src} alt={name} /> : <small>{src === '' ? '预览失败 · ' + name : '加载中…'}</small>}
     </button>
-    <button type="button" className="inq-remove" disabled={disabled} onClick={remove} aria-label={'移除' + file.name}><IconClose /></button>
+    {remove && <button type="button" className="inq-remove" disabled={disabled} onClick={remove} aria-label={'移除' + name}><IconClose /></button>}
     <Modal title="产品图案" visible={preview} onCancel={() => setPreview(false)} footer={null} width={720}>
-      {preview && <img ref={showImage} style={{width:'100%', maxHeight:'70vh', objectFit:'contain'}} alt={file.name} />}
+      {preview && src && <img src={src} style={{width:'100%', maxHeight:'70vh', objectFit:'contain'}} alt={name} />}
     </Modal>
   </div>
 }
 
-export default function InquiryPictures({files, change, total, limit, busy, allowed}: {
+export default function InquiryPictures({files, change, total, limit, busy, allowed, retained = [], onExclude}: {
+  retained?: FileRow[]; onExclude?: (id: number) => void
   files: File[]; change: (files: File[]) => void; total: number; limit: number; busy: boolean; allowed: boolean
 }) {
   const picker = useRef<HTMLInputElement>(null)
@@ -52,7 +67,9 @@ export default function InquiryPictures({files, change, total, limit, busy, allo
     onDrop={e => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files) }}>
     <input ref={picker} type="file" hidden accept="image/jpeg,image/png" multiple disabled={disabled}
       onChange={e => { if (e.target.files) add(e.target.files); e.target.value = '' }} />
-    {!!files.length && <div className="inq-thumbs" data-count={files.length}>
+    {files.length + retained.length > 0 && <div className="inq-thumbs" data-count={files.length + retained.length}>
+      {retained.map(file => <Picture key={'saved-' + file.id} file={file} disabled={disabled}
+        remove={() => onExclude?.(file.id)} />)}
       {files.map((file, index) => <Picture key={index} file={file} disabled={busy}
         remove={() => change(files.filter((_, i) => i !== index))} />)}
     </div>}

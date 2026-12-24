@@ -29,10 +29,11 @@ import {
 
 import type { FileItem } from '@douyinfe/semi-ui/lib/es/upload/interface'
 import { listBusinessFiles, uploadFile } from '../../shared/api/file'
-import { approvalProgress, formatApprovalTime, formatApprovalEventTime } from './approval-progress'
+import { formatApprovalTime } from './approval-progress'
+import InquiryTimeline from './InquiryTimeline'
 import AttachmentPanel from '../common/AttachmentPanel'
-import SampleFromSourceModal from '../sample/SampleFromSourceModal'
-import { optionalQuantityText, parseOptionalDecimal, requiredDecimalOrThrow } from '../../shared/number-input'
+import InquirySampleModal from '../sample/InquirySampleModal'
+import { inquiryPieceInput, optionalInquiryPieces, parseOptionalDecimal } from '../../shared/number-input'
 import { usePermissions } from '../../shared/hooks/permissions'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
@@ -48,6 +49,7 @@ import {
   customInquiryHistory,
   reviseCustomInquiry,
   type CustomInquiryPayload,
+  factoryPrices,
   type CustomInquiryRow,
 } from '../../shared/api/inquiry'
 import { getCustomer, listContacts, listCustomers } from '../../shared/api/customer'
@@ -60,6 +62,7 @@ import {
   type OaApprovalInstance,
 } from '../../shared/api/dingtalk'
 import { newRequestKey } from '../../shared/api/requestKey'
+import FactoryPriceDialog from './FactoryPriceDialog'
 import FormLabel from '../../shared/components/FormLabel'
 import OaFormSnapshot from '../../shared/components/OaFormSnapshot'
 import SyncOaButton from '../../shared/components/SyncOaButton'
@@ -178,14 +181,9 @@ export default function KnowledgePage() {
   const saveIntent = useRef(false)
   const [saveIntentState, setSaveIntentState] = useState(false)
   const savedInquiry = useRef<CustomInquiryRow | null>(null)
-  // 修订（§3.3）：客户改了要求 → 新增一版并留说明，旧版保留
-  const [reviseTarget, setReviseTarget] = useState<CustomInquiryRow | null>(null)
-  const [reviseForm, setReviseForm] = useState({
-    revision_note: '',
-    description: '',
-    quantity: '',
-    target_price: '',
-  })
+  const [revising, setRevising] = useState(false)
+  const [revisionNote, setRevisionNote] = useState('')
+  const [excludedImages, setExcludedImages] = useState<number[]>([])
   const [historyTarget, setHistoryTarget] = useState<CustomInquiryRow | null>(null)
   // 天初 OA 审批记录：查看历次提交；"结果不明"的单子在这里转人工处理
   const [expandedApproval, setExpandedApproval] = useState<number | null>(null)
@@ -195,7 +193,7 @@ export default function KnowledgePage() {
   /** 当前这次人工核定的请求键：打开对话框时生成，成功后清掉（重试复用同一个） */
   const resolveKeyRef = useRef<string | null>(null)
   const [priceTarget, setPriceTarget] = useState<CustomInquiryRow | null>(null)
-  const [factoryPrice, setFactoryPrice] = useState('')
+
   const historyQuery = useQuery({
     queryKey: ['inquiry-history', historyTarget?.id],
     queryFn: () => customInquiryHistory(historyTarget!.id),
@@ -245,18 +243,6 @@ export default function KnowledgePage() {
     0,
   )
 
-  const savePrice = useMutation({
-    mutationFn: () => updateCustomInquiry(priceTarget!.id, {
-      factory_price: String(requiredDecimalOrThrow(factoryPrice, '出厂单价')),
-      expected_updated_at: priceTarget!.updated_at ?? priceTarget!.created_at,
-    }),
-    onSuccess: () => {
-      setPriceTarget(null)
-      refresh()
-      Toast.success('出厂单价已保存')
-    },
-  })
-
   const summaryQuery = useQuery({
     queryKey: ['custom-inquiry-summary'],
     queryFn: () => customInquiryStatusSummary(),
@@ -277,15 +263,36 @@ export default function KnowledgePage() {
 
   const saveMutation = useMutation({
     mutationFn: async (payload: CustomInquiryPayload) => {
-      const existing = editing ?? savedInquiry.current
-      const draft = { fields: submitFields, quote_owner_user_id: selectedAllowedQuoteOwner ?? null, attachment_file_ids: submitAttachments }
+      const existing = revising ? null : editing ?? savedInquiry.current
+      const attachmentIds = existing && submissionFiles.isSuccess
+        ? submitAttachments.filter(id => submissionFiles.data.some(file => file.id === id))
+        : submitAttachments
+      const draft = {
+        fields: nativeFields ? {
+          ...submitFields,
+          business_reporter: editableValue('business_reporter'),
+          business_department: editableValue('business_department'),
+          ...(hasCustomerField && contactText && !loadingContacts ? { customer_contact: contactText } : {}),
+        } : submitFields,
+        quote_owner_user_id: selectedAllowedQuoteOwner ?? submitQuoteOwner ?? null,
+        attachment_file_ids: attachmentIds,
+      }
       const data = { ...payload, oa_draft: draft }
-      let row = existing ? await updateCustomInquiry(existing.id, {
+      let row = revising && editing ? await reviseCustomInquiry(editing.id, {
+        title: payload.title, description: payload.description, quantity: payload.quantity,
+        revision_note: revisionNote.trim() || null,
+        expected_updated_at: editing.updated_at ?? editing.created_at,
+        retained_image_ids: storedImages.map(file => file.id),
+        oa_draft: draft,
+      }) : existing ? await updateCustomInquiry(existing.id, {
         ...data,
         expected_updated_at: existing.updated_at ?? existing.created_at,
       }) : await createCustomInquiry(data)
       // 创建成功即记住真实 ID；照片失败后重试只能更新这条需求，不能再创建一条。
       savedInquiry.current = row
+      if (revising) setForm(current => ({ ...current, status: row.status }))
+      setRevising(false)
+      setExcludedImages([])
       setEditing({...row,has_inquiry_approval:existing?.has_inquiry_approval,crm_review:existing?.crm_review,oa_review_status:existing?.oa_review_status})
       refresh()
       for (const photo of pendingPhotos) {
@@ -297,7 +304,7 @@ export default function KnowledgePage() {
         setPendingPhotos((current) => current.slice(1))
         void queryClient.invalidateQueries({ queryKey: ['business-files', 'inquiry', row.id] })
       }
-      const ids = [...submitAttachments]
+      const ids = [...attachmentIds]
       for (const file of pendingAttachments) {
         if (!file.fileInstance) throw new Error('附件内容已失效，请重新选择')
         const uploaded = await uploadFile(file.fileInstance, { businessType: 'inquiry', businessId: row.id, category: 'oa_attachment' }).catch((error: Error) => {
@@ -347,36 +354,6 @@ export default function KnowledgePage() {
     },
   })
 
-  const reviseMutation = useMutation({
-    mutationFn: () => {
-      const quantity = optionalQuantityText(reviseForm.quantity)
-      const targetPrice = parseOptionalDecimal(reviseForm.target_price)
-      if (Number.isNaN(targetPrice)) throw new Error('目标价只能填数字')
-      return reviseCustomInquiry(reviseTarget!.id, {
-        revision_note: reviseForm.revision_note || null,
-        description: reviseForm.description || null,
-        quantity,
-        target_price: targetPrice,
-      })
-    },
-    onSuccess: (row) => {
-      Toast.success(`已生成 v${row.version ?? ''}，旧版保留`)
-      setReviseTarget(null)
-      refresh()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
-  const openRevise = (row: CustomInquiryRow) => {
-    setReviseTarget(row)
-    setReviseForm({
-      revision_note: '',
-      description: row.description ?? '',
-      quantity: String(row.quantity_exact ?? row.quantity ?? ''),
-      target_price: String(row.target_price_exact ?? row.target_price ?? ''),
-    })
-  }
-
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteCustomInquiry(id),
     onSuccess: () => {
@@ -387,6 +364,8 @@ export default function KnowledgePage() {
   })
 
   const openCreate = () => {
+    setRevising(false)
+    setExcludedImages([])
     setIssues({})
     setCustomerName('')
     saveMutation.reset()
@@ -411,7 +390,12 @@ export default function KnowledgePage() {
     }, { replace: true })
   }, [searchParams, setSearchParams])
 
-  const openEdit = (row: CustomInquiryRow) => {
+  const openRevise = (row: CustomInquiryRow) => openEdit(row, true)
+
+  const openEdit = (row: CustomInquiryRow, revision = false) => {
+    setRevising(revision)
+    setRevisionNote('')
+    setExcludedImages([])
     setIssues({})
     setCustomerName('')
     saveMutation.reset()
@@ -427,7 +411,7 @@ export default function KnowledgePage() {
       description: row.description ?? '',
       requested_delivery_date: row.requested_delivery_date ?? '',
       customer_id: row.customer_id ?? undefined,
-      quantity: String(row.quantity_exact ?? row.quantity ?? ''),
+      quantity: inquiryPieceInput(row.quantity_exact ?? row.quantity),
       target_price: String(row.target_price_exact ?? row.target_price ?? ''),
       remark: row.remark ?? '',
       status: row.status,
@@ -499,6 +483,7 @@ export default function KnowledgePage() {
       openEdit(row)
       return
     }
+    setRevising(false)
     setSubmitResubmit(resubmit)
     setSubmitFields(row.extra?.oa_draft?.fields ?? {})
     setSubmitAttachments(row.extra?.oa_draft?.attachment_file_ids ?? [])
@@ -511,8 +496,6 @@ export default function KnowledgePage() {
       if (row.has_inquiry_approval === false) return startApproval(row)
       return setApprovalTarget(row)
     }
-    savePrice.reset()
-    setFactoryPrice(row.extra?.factory_price ?? '')
     setPriceTarget(row)
   }
   const actionLabel = (row: CustomInquiryRow) => {
@@ -520,7 +503,7 @@ export default function KnowledgePage() {
     if (row.is_superseded) return '查看新版'
     if (row.status === 'archived') return '修订后报价'
     if (!row.oa_price_approved) return row.has_inquiry_approval === false ? '提交审批' : '查看审批'
-    return row.extra?.factory_price ? '去报价' : '登记出厂价'
+    return factoryPrices(row).length ? '去报价' : '登记工厂报价'
   }
 
   const openQuote = (row: CustomInquiryRow) => {
@@ -542,7 +525,7 @@ export default function KnowledgePage() {
       if (row.has_inquiry_approval === false) return startApproval(row)
       return setApprovalTarget(row)
     }
-    if (!row.extra?.factory_price) return registerPrice(row)
+    if (!factoryPrices(row).length) return registerPrice(row)
     if (!row.customer_id) {
       Toast.warning('请先关联客户')
       openEdit(row)
@@ -705,7 +688,7 @@ export default function KnowledgePage() {
     // 「上传照片」和「修订」原来铺在外面，六个动作一个格塞不下，换行成两排；
     // 它们都不是常用动作，收进「更多」，外边只留 编辑 / 转报价 / 删除。
         if (canManage) {
-          if ((!frozen || record.oa_price_approved)) moreActions.push({ key: 'revise', label: '修订', onClick: () => openRevise(record) })
+          if (!record.is_superseded && (!frozen || record.oa_price_approved)) moreActions.push({ key: 'revise', label: '修订询价', onClick: () => openRevise(record) })
           if (record.linked_quotes?.length && record.has_inquiry_approval === false && !record.is_superseded && record.status !== 'archived') moreActions.push({ key: 'oa-start', label: '提交询价审批', onClick: () => startApproval(record) })
         }
         // 历次审批 + "结果不明"的人工处理入口（认领/重发/作废）
@@ -719,22 +702,17 @@ export default function KnowledgePage() {
         if (canManage && (!frozen || record.oa_price_approved) && record.status !== 'archived' && !record.is_superseded) {
           moreActions.push({ key: 'archived', label: '归档', onClick: () => changeStatus(record, 'archived') })
         }
-        // 菜单项会因为**权限**和**单据状态**默默消失（上面那几个 if）。用户明明记得
-        // 这里有「申请打样」，换个人或换个状态就没了，界面上一个字都不说 —— 主人
-        // 2026-10-12：「点又点不了，又不给提示为什么点不了，类似的情况都要修」。
-        // 所以把"缺的这一项为什么缺"写进菜单末尾（灰色小字、不可点，见下面渲染）。
-        // ⚠️ 只是解释：上面哪些项出现、哪些不出现的判据一个字没动。
-        const statusLabel = STATUS_OPTIONS.find((item) => item.value === record.status)?.label ?? record.status
+        // 在菜单末尾说明操作受限的原因。
         const moreMissing: string[] = []
-        if (!can('sample:manage')) moreMissing.push('缺少「打样管理」权限，不能申请打样')
-        if (!((record.version ?? 1) > 1)) moreMissing.push('这一条还是第 1 版，修订过之后才会有「历史」')
-        if (record.status === 'developing') moreMissing.push(`当前状态是「${statusLabel}」，无需再次转为开发中`)
-        if (record.status === 'converted') moreMissing.push(`当前状态是「${statusLabel}」，不能转开发中`)
-        if (record.status === 'archived') moreMissing.push(`当前状态是「${statusLabel}」，不能再归档`)
+        if (!can('sample:manage')) moreMissing.push('申请打样需具备「打样管理」权限')
+        if (!((record.version ?? 1) > 1)) moreMissing.push('当前为初版，暂无历史版本')
+        if (record.status === 'developing') moreMissing.push(`询价已进入开发阶段`)
+        if (record.status === 'converted') moreMissing.push(`询价已转出，无法转为开发中`)
+        if (record.status === 'archived') moreMissing.push(`询价已归档`)
         if (record.source_insight_id != null && record.status !== 'archived') {
           moreMissing.push(record.is_superseded
-            ? '这是新品洞察转出的原询价，请在最新版本归档'
-            : '这是新品洞察转出的原询价，请用「归档」结束处理')
+            ? '请在最新版本中归档该询价'
+            : '源自新品洞察的询价可通过归档结束处理')
         }
   return (
           <span
@@ -747,9 +725,9 @@ export default function KnowledgePage() {
           >
             {canManage && <CodeButton inquiry={record.id} label="商品编码"/>}
             {canManage && !frozen && <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>}
-            {canManage && record.oa_price_approved && !record.is_superseded && record.status !== 'archived' && !record.linked_quotes?.length && record.extra?.factory_price && (
+            {canManage && record.oa_price_approved && !record.is_superseded && record.status !== 'archived' && !record.linked_quotes?.length && factoryPrices(record).length > 0 && (
               <button type="button" className="crm-text-action" onClick={() => registerPrice(record)}>
-                出厂价 ¥{record.extra.factory_price}
+                {factoryPrices(record).length === 1 ? '出厂价 ¥' + factoryPrices(record)[0].price : '工厂报价 · ' + factoryPrices(record).length + ' 档'}
               </button>
             )}
             {(record.linked_quotes?.length || record.is_superseded || can('quote:manage')) ? (
@@ -834,11 +812,11 @@ export default function KnowledgePage() {
               <Button disabled={saveMutation.isPending || !can('file:manage')}>＋ 选择附件</Button>
             </Upload>
             {!can('file:manage') && <p className="oa-form-hint">暂无上传权限，请联系管理员开通文件管理权限</p>}
-          </div> : target && <AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
+          </div> : target && <AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id} unlinkOnly={(target.version ?? 1) > 1}
             category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage"
             compact hint="先上传文件，再选择本次随申请提交的附件" />}
-          {editVisible && target && (submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <div style={{ marginTop: 12 }}><AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
-              category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage" compact showUpload={false} /></div>}
+          {editVisible && target && (submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <div style={{ marginTop: 12 }}><AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id} unlinkOnly={(target.version ?? 1) > 1}
+              category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage" readOnly={revising} compact showUpload={false} /></div>}
           {(submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 9, fontSize: 13 }}>
               <span>本次随申请提交</span><span style={{ color: 'var(--crm-text-3)' }}>已选 {submitAttachments.length} / 10</span>
@@ -901,7 +879,7 @@ export default function KnowledgePage() {
     Number(!!b.mobile) - Number(!!a.mobile) || Number(b.is_primary) - Number(a.is_primary) || a.id - b.id
   ).slice(0, 3)
   const customerLabel = linkedName?.trim() || ''
-  const prefilledContact = submitTarget && !selectedContacts.length
+  const prefilledContact = (submitTarget || revising) && !selectedContacts.length
     ? submissionOptions.data?.prefill_fields?.customer_contact : undefined
   const contactRows = inquiryContacts(customerLabel, prefilledContact && !submitFields.customer_contact
     ? { customer_contact: prefilledContact } : submitFields, selectedContacts.map(c =>
@@ -909,7 +887,10 @@ export default function KnowledgePage() {
   const contactText = customerLabel ? oaContact(customerLabel, contactRows) : ''
   const loadingContacts = hasCustomerField && !!customerId && contacts.isPending && !submitFields.customer_contact
   const photoLimit = Math.min(9, nativeFields?.find(field => field.id === 'reference_images')?.max_files ?? 9)
-  const storedPhotos = (submissionFiles.data ?? []).filter(file => file.category !== 'oa_attachment' && file.mime_type?.startsWith('image/')).length
+  const storedImages = (submissionFiles.data ?? []).filter(file => file.category !== 'oa_attachment' &&
+    file.mime_type?.startsWith('image/') && (!revising || !excludedImages.includes(file.id)))
+  const storedPhotos = storedImages.length
+  const revisionLoading = revising && can('file:view') && (submissionFiles.isFetching || !submissionFiles.isSuccess)
   const photoCount = storedPhotos + pendingPhotos.length
   const identity = submissionOptions.data?.prefill
   const defaults: Record<string, string> = {
@@ -974,23 +955,23 @@ export default function KnowledgePage() {
       <h3>补充资料（选填）</h3>
       <div className="inq-supplements">
         {ids.map(id => <div key={id}>{renderSubmissionFields(target, id)}</div>)}
-        {oldFiles && <div>原附件保留在 CRM，当前 OA 模板不支持普通附件。</div>}
+        {oldFiles && <div>原附件保留在 CRM，当前 OA 模板不支持普通附件</div>}
       </div>
     </section>
   }
 
   const saveForm = (submit: boolean) => {
-    if (saveMutation.isPending) return
+    if (saveMutation.isPending || revisionLoading) return
     const errors: Record<string, string> = {}
-    if (submit && !form.customer_id) errors.customer = '请选择客户'
+    if (submit && !form.customer_id) errors.customer = revising ? '原询价未关联客户，请保存新版草稿后编辑关联客户' : '请选择客户'
     if (submit && !submitFields.reply_date) errors.date = '请选择期望回复日期'
     if (!form.title.trim()) errors.title = '请输入产品名称'
     let quantity: string | null = null
     try {
-      quantity = optionalQuantityText(form.quantity)
-      if (submit && !quantity) errors.quantity = '请输入数量'
+      quantity = optionalInquiryPieces(form.quantity)
+      if ((submit || (revising && editing?.quantity != null)) && !quantity) errors.quantity = '请输入数量'
     } catch {
-      errors.quantity = '请输入正数，整数最多 13 位，小数最多 3 位'
+      errors.quantity = '订购数量须为正整数，最多 13 位'
     }
     if (submit && !form.description.trim()) errors.description = '请填写产品材质与规格'
     if (submit && !photoCount) errors.photos = '请上传产品图案'
@@ -1128,27 +1109,14 @@ export default function KnowledgePage() {
     return buttons
   }
 
-  const renderApprovalDetails = (row: OaApprovalInstance) => {
-    const progress = approvalProgress(row.result)
-    return <div className="inq-round-details">
-      <div style={{ marginBottom: 10 }}>最近同步　{row.synced_at ? formatApprovalTime(row.synced_at) : '尚未同步'}
-      </div>
-      {progress.length ? <Table dataSource={progress.map((entry, index) => ({ ...entry, key: index }))}
-        rowKey="key" pagination={false} scroll={{ x: 650 }} columns={[
-          { title: '类别', dataIndex: 'kind', width: 80, render: (kind: string) => kind === 'task' ? '节点' : '操作记录' },
-          { title: '处理人', dataIndex: 'person', width: 160 },
-          { title: '节点 / 操作', dataIndex: 'node', width: 150 },
-          { title: '状态 / 结果', dataIndex: 'status', width: 130 },
-          { title: '发生时间', dataIndex: 'time', width: 180, render: (value: string | null) => {
-            return formatApprovalEventTime(value).replace('尚未返回', '未返回')
-          } },
-          { title: '处理意见', dataIndex: 'remark', render: (value: string) => value || '—' },
-        ]} /> : <div>暂无审批过程记录</div>}
+  const renderApprovalDetails = (row: OaApprovalInstance) => (
+    <div className="inq-round-details">
+      {row.provider === 'self_oa' && row.instance_id
+        ? <InquiryOaDiscussion key={row.instance_id} approvalId={row.instance_id} row={row} />
+        : <InquiryTimeline row={row} />}
       <OaFormSnapshot result={row.result} />
-      {row.provider === 'self_oa' && row.instance_id && row.id !== approvalRows[0]?.id &&
-        <InquiryOaDiscussion key={row.instance_id} approvalId={row.instance_id} />}
     </div>
-  }
+  )
 
   return (
     <div className="page-container">
@@ -1241,12 +1209,12 @@ export default function KnowledgePage() {
         />
       </SectionCard>
 
-      {sampleSourceId != null && <SampleFromSourceModal source={{ inquiry_id: sampleSourceId }} onClose={() => setSampleSourceId(null)} />}
+      {sampleSourceId != null && <InquirySampleModal inquiryId={sampleSourceId} onClose={() => setSampleSourceId(null)} />}
       <Modal title="询价照片与附件" visible={Boolean(photoTarget)} width={720}
         bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
         onCancel={() => setPhotoTarget(null)} footer={<Button onClick={() => setPhotoTarget(null)}>完成</Button>}>
         <div style={{ marginBottom: 12 }}>{photoTarget?.title}：上传的图片将用于询价审批</div>
-        {photoTarget && <AttachmentPanel businessType="inquiry" businessId={photoTarget.id} writePermission="quote:manage" excludeCategory="oa_attachment" uploadLabel="上传照片" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" />}
+        {photoTarget && <AttachmentPanel businessType="inquiry" businessId={photoTarget.id} unlinkOnly={(photoTarget.version ?? 1) > 1} writePermission="quote:manage" excludeCategory="oa_attachment" uploadLabel="上传照片" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" />}
       </Modal>
       <Modal
         title="提交询价到天初 OA"
@@ -1280,13 +1248,13 @@ export default function KnowledgePage() {
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}
           {nativeFields ? submitTarget && <>
-            <div className="inq-review"><strong>{submitTarget.title} × {submitTarget.quantity_exact ?? submitTarget.quantity}</strong>
+            <div className="inq-review"><strong>{submitTarget.title} × {inquiryPieceInput(submitTarget.quantity_exact ?? submitTarget.quantity)}</strong>
               <div>{submitTarget.description}</div></div>
             {renderSubmissionFields(submitTarget, 'reply_date')}
             {approvalControls(submitTarget)}
             {supplements(submitTarget)}
             <div><FormLabel required>产品图案</FormLabel>
-              <AttachmentPanel businessType="inquiry" businessId={submitTarget.id} writePermission="quote:manage"
+              <AttachmentPanel businessType="inquiry" businessId={submitTarget.id} unlinkOnly={(submitTarget.version ?? 1) > 1} writePermission="quote:manage"
                 excludeCategory="oa_attachment" uploadLabel="上传图案" accept="image/jpeg,image/png" maxFiles={photoLimit} compact /></div>
           </> : <>
             <ApplicantIdentity prefill={submissionOptions.data?.prefill} />
@@ -1300,7 +1268,7 @@ export default function KnowledgePage() {
             {submitTarget && submissionOptions.data && <div>
               <FormLabel required={submissionOptions.data.image_required}>产品参考图片</FormLabel>
               <div style={{ marginBottom: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>上传真实产品参考图片后再提交；审批结果可在「审批记录」查看，可点击「立即同步」查询最新结果</div>
-              <AttachmentPanel businessType={submissionOptions.data.file_business_type} businessId={submitTarget.id}
+              <AttachmentPanel businessType={submissionOptions.data.file_business_type} businessId={submitTarget.id} unlinkOnly={(submitTarget.version ?? 1) > 1}
                 writePermission="quote:manage" excludeCategory="oa_attachment" uploadLabel="上传照片" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" />
             </div>}
             {renderSubmissionFields(submitTarget)}
@@ -1311,16 +1279,17 @@ export default function KnowledgePage() {
 
       <Modal
         title={<div className="inq-title">
-          <span>{editing ? '编辑定制询价' : '新建定制询价'}</span>
+          <span>{revising ? '修订定制询价' : editing ? '编辑定制询价' : '新建定制询价'}</span>
         </div>}
         visible={editVisible}
+        maskClosable={false}
         onCancel={() => { if (!saveMutation.isPending) setEditVisible(false) }}
         footer={<div className="oa-form-actions">
           <Button className="oa-form-cancel" disabled={saveMutation.isPending} onClick={() => setEditVisible(false)}>取消</Button>
-          <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending} onClick={() => saveForm(false)}>保存草稿</Button>
-          {!editing?.crm_review && <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
-            disabled={saveMutation.isPending || submissionOptions.isPending || (editing != null && submissionFiles.isFetching)}
-            onClick={() => saveForm(true)}>{['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
+          <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending || revisionLoading} onClick={() => saveForm(false)}>{revising ? '保存新版草稿' : '保存草稿'}</Button>
+          {(revising || !editing?.crm_review) && <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
+            disabled={saveMutation.isPending || revisionLoading || submissionOptions.isPending || (editing != null && submissionFiles.isFetching)}
+            onClick={() => saveForm(true)}>{revising ? '提交新版至天初 OA' : ['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
         </div>}
         width={912} className="oa-form-modal inq-modal" centered
       >
@@ -1331,7 +1300,12 @@ export default function KnowledgePage() {
               {' '}<a href={`/inquiries?inquiry_id=${editing.id}`} target="_blank" rel="noreferrer">打开最新版核对</a>
             </div>
           )}
-          {editing?.inquiry_no && <div className="inq-identity">询价编号　{editing.inquiry_no}</div>}
+          {revising && editing ? <div className="inq-revision-bar">
+            <div><strong>{editing.inquiry_no} · V{editing.version ?? 1}</strong>
+              <span>原版及审批记录保留，新版需重新审批</span></div>
+            <Input aria-label="修订说明" maxLength={255} value={revisionNote}
+              placeholder="修订说明（选填）" onChange={setRevisionNote} />
+          </div> : editing?.inquiry_no && <div className="inq-identity">询价编号　{editing.inquiry_no}</div>}
           {editVisible && <>
           <div className="inq-editor" inert={saveMutation.isPending}>
             <div className="inq-product">
@@ -1339,7 +1313,7 @@ export default function KnowledgePage() {
                 <div className={issues.customer ? 'inq-invalid' : ''}>
                   <FormLabel required>关联客户</FormLabel>
                   <RecordSearchSelect scope="inquiry-customer" enabled={editVisible}
-                    disabled={saveMutation.isPending} fallbackLabel={linkedName || undefined} placeholder="搜索客户名称或编号" value={form.customer_id ?? undefined}
+                    disabled={saveMutation.isPending || revising} fallbackLabel={linkedName || undefined} placeholder="搜索客户名称或编号" value={form.customer_id ?? undefined}
                     list={listCustomers} lookup={getCustomer} labelOf={customer => customer.name}
                     onChange={customer => {
                       if (customer?.id !== form.customer_id) setSubmitFields(current => {
@@ -1375,7 +1349,7 @@ export default function KnowledgePage() {
               </div>
               <div className={issues.quantity ? 'inq-invalid' : ''}>
                 <FormLabel required>数量</FormLabel>
-                <Input inputMode="decimal" aria-label="数量" value={form.quantity} placeholder="订购数量"
+                <Input inputMode="numeric" aria-label="数量" value={form.quantity} placeholder="订购件数"
                   onChange={quantity => { setForm({ ...form, quantity }); setIssues({ ...issues, quantity: '' }) }} />
                 {issues.quantity && <small role="alert">{issues.quantity}</small>}
               </div>
@@ -1390,72 +1364,27 @@ export default function KnowledgePage() {
             <div className={issues.photos ? 'inq-invalid' : ''}>
               <span className="inq-count">{photoCount} / {photoLimit}</span>
               <FormLabel required>产品图案</FormLabel>
-              <InquiryPictures files={pendingPhotos} change={files => { setPendingPhotos(files); setIssues({ ...issues, photos: '' }) }}
+              <InquiryPictures retained={revising ? storedImages : []}
+                onExclude={id => setExcludedImages(ids => [...ids, id])}
+                files={pendingPhotos} change={files => { setPendingPhotos(files); setIssues({ ...issues, photos: '' }) }}
                 total={photoCount} limit={photoLimit} busy={saveMutation.isPending || submissionFiles.isFetching}
                 allowed={can('file:manage') && canManage} />
               {issues.photos && <small role="alert">{issues.photos}</small>}
               {editing && submissionFiles.isError && <Button onClick={() => submissionFiles.refetch()}>重新加载图片</Button>}
-              {editing && storedPhotos > 0 && <AttachmentPanel businessType="inquiry" businessId={editing.id}
+              {revising && excludedImages.length > 0 && <Button size="small" theme="borderless"
+                onClick={() => setExcludedImages([])}>恢复已移除的原图（{excludedImages.length}）</Button>}
+              {!revising && editing && storedPhotos > 0 && <AttachmentPanel businessType="inquiry" businessId={editing.id} unlinkOnly={(editing.version ?? 1) > 1}
                 writePermission="quote:manage" excludeCategory="oa_attachment" showUpload={false} compact />}
             </div>
           </div>
           <div className="inq-approval">
-            <h3>审批信息</h3><div>提报人和部门可修改，仅用于本次询价。</div>
+            <h3>审批信息</h3><div>提报人和部门可修改，仅用于本次询价</div>
             {nativeFields ? approvalControls(editing) : renderSubmissionFields(editing)}
             {submissionOptions.isError && <Button onClick={() => submissionOptions.refetch()}>重新加载审批信息</Button>}
             {submissionOptions.data?.message && <div role="status">{submissionOptions.data.message}</div>}
           </div>
           {nativeFields && supplements(editing)}
           </>}
-        </div>
-      </Modal>
-
-      <Modal
-        width={520}
-        title={`修订：${reviseTarget?.title ?? ''}`}
-        visible={Boolean(reviseTarget)}
-        onCancel={() => setReviseTarget(null)}
-        onOk={() => reviseMutation.mutate()}
-        confirmLoading={reviseMutation.isPending}
-        okText="生成新版"
-        cancelText="取消"
-      >
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            修订会新增一版（旧版原样保留，可在「历史」里对照），新一版回到「待评估」
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>本次改了什么（建议填，方便回看）</div>
-            <Input
-              placeholder="如：客户把烫金改成 UV，数量降到 800"
-              value={reviseForm.revision_note}
-              onChange={(v) => setReviseForm({ ...reviseForm, revision_note: v })}
-            />
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>需求描述</div>
-            <TextArea
-              rows={3}
-              value={reviseForm.description}
-              onChange={(v) => setReviseForm({ ...reviseForm, description: v })}
-            />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 10 }}>
-            <div>
-              <div style={{ marginBottom: 4 }}>数量</div>
-              <Input
-                value={reviseForm.quantity}
-                onChange={(v) => setReviseForm({ ...reviseForm, quantity: v })}
-              />
-            </div>
-            <div>
-              <div style={{ marginBottom: 4 }}>目标价</div>
-              <Input
-                value={reviseForm.target_price}
-                onChange={(v) => setReviseForm({ ...reviseForm, target_price: v })}
-              />
-            </div>
-          </div>
         </div>
       </Modal>
 
@@ -1507,7 +1436,7 @@ export default function KnowledgePage() {
 
       <Modal
         title={<div className="inq-history-title">
-          <span>审批记录</span>
+          <span>审批记录{approvalTarget?.inquiry_no && ` · ${approvalTarget.inquiry_no}`}</span>
           {approvalTarget?.title && <strong>{approvalTarget.title}</strong>}
         </div>}
         visible={Boolean(approvalTarget)}
@@ -1520,25 +1449,21 @@ export default function KnowledgePage() {
         style={{ maxWidth: 'calc(100vw - 24px)' }}
         bodyStyle={{ maxHeight: '72vh', overflowY: 'auto' }}
       >
-        {approvalRows[0]?.provider === 'self_oa' && approvalRows[0].instance_id &&
-          <InquiryOaDiscussion key={approvalRows[0].instance_id} approvalId={approvalRows[0].instance_id} />}
-        {approvalTarget?.crm_review && <p>审批中心 · 周星聿或刘帅帅一人同意即可　{approvalTarget.crm_review.result.reviewer}　{approvalTarget.crm_review.result.comment}</p>}
+        {approvalTarget?.crm_review?.status === 'pending' && <p>审批中心 · 周星聿或刘帅帅一人同意即可</p>}
         {approvalTarget && !approvalTarget.crm_review && <AutoOaSync enabled={can('quote:manage')} row={approvalRows[0]} invalidateKeys={[
           ['inquiry-approvals', approvalTarget.id], ['custom-inquiries'], ['inquiry-history', approvalTarget.id],
         ]} />}
         {approvalsQuery.isError && <div role="alert">审批记录加载失败，请核实审批状态后再提交
           <button type="button" className="crm-text-action" onClick={() => void approvalsQuery.refetch()}>重新加载</button>
         </div>}
-        <div className="inq-history-heading">
-          <h3>审批轮次</h3>
-          {!!approvalRows.length && <span>{approvalRows.length} 轮</span>}
-        </div>
+
         {approvalsQuery.isLoading && <p className="inq-history-empty" role="status">正在读取审批记录…</p>}
         {!approvalsQuery.isLoading && !approvalsQuery.isError && approvalRows.length === 0 &&
           <p className="inq-history-empty">尚未提交审批</p>}
         <ol className="inq-history-rounds">
-          {approvalRows.map(row => {
-            const expanded = expandedApproval === row.id
+          {approvalRows.map((row, index) => {
+            const multiple = approvalRows.length > 1
+            const expanded = !multiple || (expandedApproval === null ? index === 0 : expandedApproval === row.id)
             const actions = renderApprovalActions(row)
             const tone = row.status === 'approved' ? 'green' : row.status === 'rejected' ? 'red'
               : row.status === 'needs_review' ? 'orange' : 'grey'
@@ -1546,21 +1471,21 @@ export default function KnowledgePage() {
               <div className="inq-round-summary">
                 <div className="inq-round-meta">
                   <div className="inq-round-title">
-                    <strong>第 {row.submit_round ?? 1} 轮</strong>
+                    <strong>{multiple ? `第 ${row.submit_round ?? 1} 轮` : '审批进度'}</strong>
                     <Tag size="small" color={tone}>{row.status_label}</Tag>
                   </div>
                   {row.resolve_state === 'processing' && <span>核定处理中</span>}
-                  {row.provider === 'crm' && row.result?.reviewer != null && <span>{String(row.result.reviewer)}　{String(row.result.comment || '')}</span>}
+                  {row.synced_at && row.provider !== 'crm' && <span>最近同步 {formatApprovalTime(row.synced_at)}</span>}
                   {!row.instance_id && row.provider !== 'crm' && <span>{row.status === 'needs_review' ? '待核对是否创建审批' : '尚未生成审批单'}</span>}
                   {row.error && <span role="alert">{row.error}</span>}
                   {row.result?.withdraw_snapshot_pending === true && <span>已撤回，最终审批过程同步中</span>}
                 </div>
                 <div className="inq-round-actions">
                   {actions}
-                  <button type="button" className="inq-round-toggle" aria-expanded={expanded} aria-controls={`inq-round-${row.id}`}
-                    onClick={() => setExpandedApproval(expanded ? null : row.id)}>
+                  {multiple && <button type="button" className="inq-round-toggle" aria-expanded={expanded} aria-controls={`inq-round-${row.id}`}
+                    onClick={() => setExpandedApproval(expanded ? -1 : row.id)}>
                     {expanded ? '收起详情' : '查看详情'}
-                  </button>
+                  </button>}
                 </div>
               </div>
               <div id={`inq-round-${row.id}`} hidden={!expanded}>{expanded && renderApprovalDetails(row)}</div>
@@ -1604,17 +1529,7 @@ export default function KnowledgePage() {
         </div>
       </Modal>
 
-      <Modal title="登记出厂价" visible={Boolean(priceTarget)} width={440}
-        onCancel={() => setPriceTarget(null)} cancelText="取消" okText="保存"
-        onOk={() => savePrice.mutate()} confirmLoading={savePrice.isPending}>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <strong>{priceTarget?.title}</strong>
-          <FormLabel required>出厂单价（元/件，不含税运）</FormLabel>
-          <Input inputMode="decimal" value={factoryPrice} onChange={setFactoryPrice}
-            placeholder="核对 OA 报价回复后填写" />
-          {savePrice.error && <span role="alert">{savePrice.error.message}</span>}
-        </div>
-      </Modal>
+      {priceTarget && <FactoryPriceDialog row={priceTarget} onClose={() => setPriceTarget(null)} onSaved={refresh} />}
     </div>
   )
 }

@@ -950,3 +950,39 @@ def test_attachment_only_sampling_result_notifies_submitter_once(decision, label
             sample.made_at = datetime.now(UTC)
             assert service.serialize_request(sample)["status_label"] == "打样完成"
             assert raw.query(ApprovalInstance).count() == 0
+
+
+@pytest.mark.anyio
+async def test_revision_preserves_original_files_and_saves_new_template():
+    engine = _engine()
+    with Session(engine) as raw:
+        old = CustomInquiry(id=1, title="原图样", inquiry_no="XQ-1", created_by=101,
+                            extra={"factory_price": "8", "oa_draft": {"fields": {"special_note": "旧"}}})
+        raw.add(old)
+        for i in range(1, 5):
+            raw.add(FileRecord(id=i, object_key=str(i), file_name=f"{i}.png", mime_type="image/png"))
+            raw.add(BusinessFile(file_id=i, business_id=99 if i == 4 else 1, business_type="inquiry",
+                                 category="oa_attachment" if i == 3 else None))
+        raw.commit()
+        user = make_user(101, permissions=("file:view", "file:manage", "quote:manage"))
+        async def revise(ids):
+            return await inquiry_router.revise_inquiry(
+                1, CustomInquiryRevise(title="新图样", quantity=128, description="蓝色",
+                    retained_image_ids=ids, revision_note="更换图案",
+                    oa_draft={"fields": {"reply_date": "2027-01-02", "special_note": "新"},
+                              "attachment_file_ids": [3]}),
+                Request({"type": "http", "headers": []}), user, SyncSessionAsAsync(raw))
+        for invalid in ([4], [3]):
+            with pytest.raises(AppError):
+                await revise(invalid)
+            raw.rollback()
+        result = await revise([2])
+        new = raw.get(CustomInquiry, result["data"]["id"])
+        assert new.title == "新图样" and new.quantity == 128 and new.status == "open"
+        assert new.extra["oa_draft"]["fields"]["special_note"] == "新"
+        assert "factory_price" not in new.extra and old.extra["factory_price"] == "8"
+        assert old.extra["oa_draft"]["fields"]["special_note"] == "旧"
+        def files(row):
+            return set(raw.scalars(select(BusinessFile.file_id).where(BusinessFile.business_id == row.id)))
+        assert files(old) == {1, 2, 3} and files(new) == {2, 3}
+    engine.dispose()

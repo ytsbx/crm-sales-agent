@@ -129,6 +129,10 @@ async def _selected_detail_files(session: AsyncSession, user, sample: SampleRequ
     by_id = {row.id: row for row in rows}
     if set(by_id) != set(ids):
         raise AppError(ErrorCode.PARAM_ERROR, "所选样品明细表不属于当前打样单，请重新选择", 422)
+    if (sample.source_context or {}).get("type") == "inquiry" and not any(
+        row.file_name.lower().endswith((".xls", ".xlsx")) for row in rows
+    ):
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请上传 Excel 样品明细表，产品图案不能替代明细表", 422)
     if applicant is None:
         applicant = await client.resolve_applicant(user)
     upload = uploads.stage if uploads is not None else client.upload_file

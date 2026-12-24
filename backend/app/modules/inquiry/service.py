@@ -308,6 +308,7 @@ async def create_quote_from_inquiry(
     quoted_price,
     quantity=None,
     item_name: str | None = None,
+    spec_snapshot: str | None = None,
     valid_until=None,
 ) -> dict:
     """按需求版本创建定制报价，保留已有来源及询价审批。"""
@@ -344,7 +345,7 @@ async def create_quote_from_inquiry(
         quoted_price=quoted_price,
         logistics_cost=None,
         opportunity_item_id=None,
-        spec_snapshot=None,
+        spec_snapshot=spec_snapshot,
         remark=inquiry.description,
         role_codes=list(user.roles),
         inquiry_id=inquiry.id,

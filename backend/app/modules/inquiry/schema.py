@@ -1,9 +1,14 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 from app.core.patch_schema import PatchModel
 
+
+
+# 库列仍为 numeric(16,3)，历史小数只读保留。新录入按件，最多 13 位整数。
+InquiryQuantity = Annotated[Decimal, Field(gt=0, lt=10**13, decimal_places=0)]
 
 
 class InquiryOaDraft(BaseModel):
@@ -23,20 +28,32 @@ class CustomInquiryCreate(BaseModel):
     customer_id: int | None = None
     contact_id: int | None = None
     opportunity_id: None = None
-    # 数值约束（审查 C3-05）：**与库列精度对齐**
-    #   quantity     numeric(16,3) → 必须 > 0、最多 3 位小数
-    #   target_price numeric(16,2) → 必须 >= 0、最多 2 位小数
-    #
-    # 改之前这一组毫无约束，实测：数量 -2 / 目标价 -10 都 200 并落库；
-    # 数量 **0.0001 会被静默存成 0.000**（正数变成零，比接受负数更阴 ——
-    # 报价/下单拿到 0 数量会算出 0 金额）；1.23456 被静默改成 1.235。
-    # 留空仍是"尚未确定"，语义不变（None 放行）。
-    quantity: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=3)
+    quantity: InquiryQuantity | None = None
     target_price: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
     remark: str | None = None
 
 
+class FactoryPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    spec: str = Field(default="", max_length=200)
+    price: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    note: str = Field(default="", max_length=500)
+
+
 class CustomInquiryUpdate(PatchModel):
+    factory_prices: list[FactoryPrice] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def validate_prices(self):
+        if "factory_prices" in self.model_fields_set:
+            if not self.factory_prices or "factory_price" in self.model_fields_set:
+                raise ValueError("请仅提交工厂报价明细")
+            specs = {p.spec.casefold() for p in self.factory_prices}
+            if len(self.factory_prices) > 1 and ("" in specs or len(specs) != len(self.factory_prices)):
+                raise ValueError("多档报价请填写不同的规格名称")
+        return self
+
+
     oa_draft: InquiryOaDraft | None = None
     model_config = ConfigDict(extra="ignore")
 
@@ -47,15 +64,7 @@ class CustomInquiryUpdate(PatchModel):
     requested_delivery_date: date | None = None
     customer_id: int | None = None
     contact_id: int | None = None
-    # 数值约束（审查 C3-05）：**与库列精度对齐**
-    #   quantity     numeric(16,3) → 必须 > 0、最多 3 位小数
-    #   target_price numeric(16,2) → 必须 >= 0、最多 2 位小数
-    #
-    # 改之前这一组毫无约束，实测：数量 -2 / 目标价 -10 都 200 并落库；
-    # 数量 **0.0001 会被静默存成 0.000**（正数变成零，比接受负数更阴 ——
-    # 报价/下单拿到 0 数量会算出 0 金额）；1.23456 被静默改成 1.235。
-    # 留空仍是"尚未确定"，语义不变（None 放行）。
-    quantity: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=3)
+    quantity: InquiryQuantity | None = None
     target_price: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
     status: str | None = None
     remark: str | None = None
@@ -79,6 +88,7 @@ class CustomInquiryQuoteRequest(BaseModel):
     # 与普通报价明细保持同一套库列精度与边界：成本非负、报价必须为正，
     # 数量必须为正且最多三位小数。此前这个旁路没有约束，负成本会抬高
     # 虚假的利润率，非正报价会把报价版本总额做成零/负数。
+    spec_snapshot: str | None = Field(default=None, max_length=200)
     unit_cost: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
     quoted_price: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
     quantity: Decimal | None = Field(
@@ -93,17 +103,12 @@ class CustomInquiryRevise(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    expected_updated_at: datetime | None = None
+    oa_draft: InquiryOaDraft | None = None
+    retained_image_ids: list[PositiveInt] | None = None
     revision_note: str | None = Field(default=None, max_length=255)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
-    # 数值约束（审查 C3-05）：**与库列精度对齐**
-    #   quantity     numeric(16,3) → 必须 > 0、最多 3 位小数
-    #   target_price numeric(16,2) → 必须 >= 0、最多 2 位小数
-    #
-    # 改之前这一组毫无约束，实测：数量 -2 / 目标价 -10 都 200 并落库；
-    # 数量 **0.0001 会被静默存成 0.000**（正数变成零，比接受负数更阴 ——
-    # 报价/下单拿到 0 数量会算出 0 金额）；1.23456 被静默改成 1.235。
-    # 留空仍是"尚未确定"，语义不变（None 放行）。
-    quantity: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=3)
+    quantity: InquiryQuantity | None = None
     target_price: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
     remark: str | None = None

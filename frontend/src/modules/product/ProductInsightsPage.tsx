@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Select, Table, Tag, Toast, TextArea } from '@douyinfe/semi-ui'
-import { parseOptionalDecimal } from '../../shared/number-input'
+import { optionalInquiryPieces, parseOptionalDecimal } from '../../shared/number-input'
 import { usePermissions } from '../../shared/hooks/permissions'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -256,12 +256,7 @@ export default function ProductInsightsPage() {
     mutationFn: () =>
       convertProductInsight(convertTarget!.id, {
         customer_id: convertCustomerId ?? null,
-        // 同上：字母会被静默变成 null，转需求后数量为空
-        quantity: (() => {
-          const v = parseOptionalDecimal(convertForm.quantity)
-          if (typeof v === 'number' && Number.isNaN(v)) throw new Error('数量只能填数字')
-          return v
-        })(),
+        quantity: optionalInquiryPieces(convertForm.quantity),
         target_price: (() => {
           const v = parseOptionalDecimal(convertForm.target_price)
           if (typeof v === 'number' && Number.isNaN(v)) throw new Error('目标价只能填数字')
@@ -727,7 +722,7 @@ export default function ProductInsightsPage() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 10 }}>
             <Input
-              placeholder="数量（可留空）"
+              inputMode="numeric" placeholder="订购数量（件，可留空）"
               value={convertForm.quantity}
               onChange={(v) => setConvertForm({ ...convertForm, quantity: v })}
             />

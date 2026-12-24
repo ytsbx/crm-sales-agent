@@ -1302,6 +1302,14 @@ async def _build_custom_item_snapshot(
         )
     from app.modules.inquiry.service import require_price_approval
     await require_price_approval(session, inquiry)
+    prices = (inquiry.extra or {}).get("factory_prices") or []
+    if prices:
+        if len(prices) == 1 and not spec_snapshot:
+            spec_snapshot = prices[0]["spec"] or None
+        selected = next((p for p in prices if p["spec"] == spec_snapshot or
+                         (len(prices) == 1 and not p["spec"])), None)
+        if not selected or unit_cost is None or Decimal(selected["price"]) != Decimal(str(unit_cost)):
+            raise AppError(ErrorCode.PARAM_ERROR, "请核对工厂报价，重新选择对应规格和出厂单价", 422)
     if unit_cost is None:
         raise AppError(
             ErrorCode.PARAM_ERROR,

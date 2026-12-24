@@ -12,6 +12,7 @@ import { ApiError, api } from '../../shared/api/client'
 import { createSample, exportSampleApplicationForm, exportSampleApplicationTemplate } from '../../shared/api/sample'
 import { uploadFile } from '../../shared/api/file'
 import { type OaApprovalInstance, withdrawOaInstance } from '../../shared/api/dingtalk'
+import { createWithRetry, hasPendingCreate } from '../../shared/api/create-with-retry'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { AdoptOaInstanceModal, ResolveOaActions } from '../../shared/components/ResolveOaActions'
 import { approvalProgress, formatApprovalTime, formatApprovalEventTime } from '../knowledge/approval-progress'
@@ -28,7 +29,7 @@ interface Options {
   template_error?: string
   prefill?: { applicant_name: string; department: string }
   fields: Array<{id:string;label:string;type:string;required:boolean;system:boolean;options:string[];format?:string;hint?:string;help_text?:string}>
-  detail_files?: Array<{ id: number; file_name: string }>
+  detail_files?: Array<{ id: number; file_name: string; reference?: boolean }>
   draft: Partial<Draft> & { requires_self_oa?: boolean }; candidates: Array<{id:number;label:string}>; records: OaApprovalInstance[]
 }
 const time = formatApprovalTime
@@ -67,6 +68,13 @@ function Field({label,children,span,required,hint}:{label:string;children:ReactN
   </div>
 }
 interface NewSampleForm {
+  inquiry?: {
+    id: number
+    note: string
+    retainedIds: number[]
+    photos: File[]
+    setPhotos: (update: (files: File[]) => File[]) => void
+  }
   title: ReactNode
   children: ReactNode
   buildPayload: () => Record<string, unknown>
@@ -118,15 +126,26 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
   // 天初的「样品明细明细表」是附件：经办人自己填好上传，不再从 CRM 明细生成。
   const [detailFiles,setDetailFiles]=useState<FileItem[]>([])
   const [selectedDetailFileIds,setSelectedDetailFileIds]=useState<number[]>([])
-  const draft=edited ?? {mode:'standalone' as const,fields:query.data?.draft.fields ?? {}, sample_detail_file_ids:query.data?.draft.sample_detail_file_ids ?? [], resubmit:query.data?.draft.resubmit ?? false}
+  const inquiry = creation?.inquiry
+  const [noteEdited, setNoteEdited] = useState(false)
+  const [addedImageIds, setAddedImageIds] = useState<number[]>([])
+  const baseDraft = edited ?? {mode:'standalone' as const,fields:query.data?.draft.fields ?? {}, sample_detail_file_ids:query.data?.draft.sample_detail_file_ids ?? [], resubmit:query.data?.draft.resubmit ?? false}
+  const draft = inquiry && !sampleId && !noteEdited
+    ? { ...baseDraft, fields: { ...baseDraft.fields, sample_note: inquiry.note } }
+    : baseDraft
+  const referenceIds = inquiry ? [...inquiry.retainedIds, ...addedImageIds] : []
+  const references = query.data?.detail_files?.filter(file => file.reference) ?? []
+  const detailOptions = query.data?.detail_files?.filter(file => !file.reference) ?? []
+  const initializedFiles = useRef<number | undefined>(undefined)
   useEffect(() => {
-    if (creation) return
+    if (creation || !query.data || initializedFiles.current === sampleId) return
+    initializedFiles.current = sampleId
     const saved = query.data?.draft?.sample_detail_file_ids
     const existing = query.data?.detail_files ?? []
     const available = new Set(existing.map((file) => file.id))
     if (saved?.length) setSelectedDetailFileIds(saved.filter((id) => available.has(id)))
     else if (existing.length) setSelectedDetailFileIds(existing.map((file) => file.id))
-  }, [creation, query.data?.detail_files, query.data?.draft?.sample_detail_file_ids])
+  }, [creation, sampleId, query.data])
   const submitted=Boolean(query.data?.draft.submitted) && !edited?.resubmit
   const requiresSelfOa = query.data?.draft.requires_self_oa
   const hasForm = Boolean(query.data?.configured && (!creation || query.data.native_form))
@@ -180,6 +199,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
     mutationFn:async(send:boolean)=>{
       const expectedTemplateVersion = viewedTemplate.current
         ? viewedTemplate.current.version : query.data?.expected_template_version
+      const sourcePayload = inquiry && !sampleId && !createPayload.current ? creation.buildPayload() : null
       if (send) {
         if (!canSubmitToOa || !query.data) throw new Error(query.data?.template_error || '暂不能发起天初 OA 打样，可先保存草稿')
         // 通用必填先按顺序挡（**排除积分那一格**：页面上没有它的输入框）。
@@ -199,18 +219,23 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         setHoursMissing(false)
       }
       // 天初的样品明细表是附件：先把手选的文件传到 CRM，再把文件 id 交给提交接口。
-      const fileCount = selectedDetailFileIds.length + detailFiles.length
-      if (fileCount > 10) throw new Error('样品明细表最多 10 个文件')
-      if (send && !fileCount) throw new Error('请上传样品明细表（天初 OA 审批要求附件）')
+      const fileCount = selectedDetailFileIds.length + detailFiles.length + referenceIds.length + (inquiry?.photos.length ?? 0)
+      if (fileCount > 10) throw new Error('样品明细表和产品图案合计最多 10 个文件')
+      if (inquiry && detailFiles.some(file => !/\.xlsx?$/i.test(file.name || ''))) throw new Error('样品明细表须为 XLS 或 XLSX 文件')
+      if (send && !detailFiles.length && !selectedDetailFileIds.some(id => detailOptions.some(file => file.id === id))) {
+        throw new Error('请上传 Excel 样品明细表，产品图案不能替代明细表')
+      }
 
       let targetId = sampleId
       if (!targetId && creation) {
         if (!createPayload.current) {
           requestKey.current ??= newRequestKey()
-          createPayload.current = { ...creation.buildPayload(), request_key: requestKey.current }
+          createPayload.current = sourcePayload ?? { ...creation.buildPayload(), request_key: requestKey.current }
         }
         try {
-          const created = await createSample(createPayload.current)
+          const created = inquiry
+            ? await createWithRetry<{id: number}>('/samples/from-source', createPayload.current, 'inquiry:' + inquiry.id)
+            : await createSample(createPayload.current)
           targetId = created.id
           setCreatedId(targetId)
           setEdited(draft)
@@ -218,7 +243,8 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
           setCreateUnconfirmed(false)
           void client.invalidateQueries({ queryKey: ['samples'] })
         } catch (error) {
-          if (error instanceof ApiError && error.status && error.status < 500 && error.status !== 408) {
+          if (inquiry ? !hasPendingCreate('/samples/from-source', 'inquiry:' + inquiry.id)
+            : error instanceof ApiError && error.status && error.status < 500 && error.status !== 408) {
             createPayload.current = null
             setCreateUnconfirmed(false)
             throw error
@@ -229,6 +255,15 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
       }
       if (!targetId) throw new Error('请先创建打样草稿')
       const detailIds=[...selectedDetailFileIds]
+      const imageIds = [...referenceIds]
+      if (inquiry) {
+        for (const photo of inquiry.photos) {
+          const uploaded = await uploadFile(photo, {businessType:'sample', businessId:targetId, category:'sample_reference'})
+          imageIds.push(uploaded.id)
+          setAddedImageIds(ids => [...ids, uploaded.id])
+          inquiry.setPhotos(files => files.slice(1))
+        }
+      }
       for(const file of detailFiles){
         if(!file.fileInstance)throw new Error(`文件「${file.name}」内容已失效，请重新选择`)
         const uploaded=await uploadFile(file.fileInstance,{businessType:'sample',businessId:targetId,category:'sample_details'})
@@ -236,7 +271,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         setSelectedDetailFileIds([...detailIds])
         setDetailFiles(current => current.filter(item => item.uid !== file.uid))
       }
-      const payload={...draft, sample_detail_file_ids: detailIds}
+      const payload={...draft, sample_detail_file_ids: [...detailIds, ...imageIds]}
       if (send) return api.post<OaApprovalInstance | null>(`/samples/${targetId}/dingtalk-submit`, {
         ...payload, expected_template_version: expectedTemplateVersion,
       })
@@ -277,7 +312,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
   })
   const oaFields = hasForm ? (query.data?.fields.filter(field => query.data?.native_form || (!field.system && field.label !== '本次打样积分')) ?? []) : []
   return <Modal
-    visible title={creation?.title ?? "天初 OA 打样流程"} width={720} className="oa-form-modal" centered
+    visible title={creation?.title ?? "天初 OA 打样流程"} width={inquiry ? 920 : 720} className={inquiry ? 'oa-form-modal sample-inquiry-modal' : 'oa-form-modal'} centered
     onCancel={()=>{if(canClose)onClose()}} maskClosable={canClose && !creation}
     footer={<>
       {creation && formError && <p className="oa-form-error" role="alert">{formError}</p>}
@@ -287,14 +322,14 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
       {submitted && approval?.allowed_actions?.includes('resubmit') && <Button disabled={mutate.isPending} onClick={()=>setEdited({...draft,resubmit:true})}>修改后重新提交</Button>}
       {submitted && draft.mode==='standalone' && approval?.provider==='self_oa' && approval.status==='pending' && approval.instance_id &&
         <Button type="danger" disabled={mutate.isPending||withdraw.isPending} onClick={()=>Modal.confirm({title:'撤回天初 OA 打样审批？',content:'只对仍在审批中的天初 OA 流程生效',onOk:()=>withdraw.mutate(approval.id)})}>撤回天初 OA 审批</Button>}
-      {!legacyInquiry && !submitted&&<Button theme={creation ? 'outline' : undefined} disabled={(!query.data && !creation) || (Boolean(sampleId) && query.isPending)} loading={mutate.isPending} onClick={()=>save(false)}>保存草稿</Button>}
+      {!legacyInquiry && !submitted&&<Button theme={creation ? 'outline' : undefined} disabled={mutate.isPending || (!query.data && !creation) || (Boolean(sampleId) && query.isPending)} loading={mutate.isPending} onClick={()=>save(false)}>保存草稿</Button>}
       {!legacyInquiry && (!submitted||approval?.allowed_actions?.includes('retry'))&&<Button theme="solid" className="oa-form-primary"
         disabled={!canSubmitToOa || mutate.isPending}
         loading={mutate.isPending} onClick={()=>save(true)}>
         {submitted?(retryable?'重新提交':'重试原申请'):creation?'提交天初 OA 审批':'提交打样到天初 OA'}
       </Button>}
     </div></>}>
-    {creation && <fieldset className="sample-request-fields" disabled={Boolean(sampleId) || mutate.isPending || createUnconfirmed}>
+    {creation && <fieldset inert={Boolean(sampleId) || mutate.isPending || createUnconfirmed} className="sample-request-fields" disabled={Boolean(sampleId) || mutate.isPending || createUnconfirmed}>
       {creation.children}
     </fieldset>}
     {!creation && formError && <p role="alert" style={{color:'var(--crm-error)'}}>{formError}</p>}
@@ -337,22 +372,25 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         {!creation && <h3 className="oa-form-section-title">天初 OA 审批资料</h3>}
         <div className={query.data?.native_form ? 'sample-request-grid sample-request-grid-native' : 'sample-request-grid'}>
           {oaFields.map(field =>
-            <Field key={field.id} span={!['DDSelectField','DDDateField','NumberField'].includes(field.type)}
-              label={field.label} required={field.required} hint={field.help_text}>
+            <Field key={field.id} span={!['DDSelectField','DDDateField','NumberField'].includes(field.type) && !(inquiry && field.system && ['applicant_name','department','serial'].includes(field.id))}
+              label={field.id === 'sample_items' ? '样品明细表' : field.label} required={field.required} hint={field.help_text}>
               {field.type==='description' ? <p className="sample-request-hint" style={{whiteSpace:'pre-line'}}>{field.hint}</p>
               :field.type==='serial' ? <Input readOnly placeholder={submitted ? "编号可在天初 OA 查看" : "由天初 OA 自动编号"}/>
               :field.id==='applicant_name' || field.id==='department' ? <Input readOnly aria-label={field.label}
                 placeholder="暂未读取到天初 OA 资料" value={query.data?.prefill?.[field.id] ?? ''}/>
               :field.id==='sample_items' ? <div style={{display:'grid',gap:8}}>
-                {(query.data?.detail_files?.length ?? 0) > 0 && <Select multiple style={{width:'100%'}}
+                {!inquiry && references.length > 0 && <div className="sample-request-hint">
+                  产品图案 · {references.filter(file => selectedDetailFileIds.includes(file.id)).map(file => file.file_name).join('、') || '未选择'}
+                </div>}
+                {(inquiry ? detailOptions : query.data?.detail_files ?? []).length > 0 && <Select multiple style={{width:'100%'}}
                   placeholder="选择已上传的样品明细表"
                   value={selectedDetailFileIds} disabled={locked||mutate.isPending||createUnconfirmed}
-                  optionList={(query.data?.detail_files ?? []).map(file=>({value:file.id,label:file.file_name}))}
+                  optionList={(inquiry ? detailOptions : query.data?.detail_files ?? []).map(file=>({value:file.id,label:file.file_name}))}
                   onChange={value=>setSelectedDetailFileIds(value as number[])}/>}
                 {!locked && <div className="oa-form-upload">
-                  <p className="sample-request-hint">单独发起天初 OA 审批时，请按模板填写 Excel 明细表，并选择随审批提交的文件</p>
+                  <p className="sample-request-hint">请填写并上传 Excel 明细表，提交审批时将一并发送所选资料</p>
                   <div className="sample-request-file-actions">
-                  <Upload action="" uploadTrigger="custom" multiple fileList={detailFiles}
+                  <Upload action="" uploadTrigger="custom" accept={inquiry ? ".xlsx,.xls" : undefined} multiple fileList={detailFiles}
                     disabled={mutate.isPending||createUnconfirmed}
                     onChange={({fileList})=>setDetailFiles(fileList)}>
                     <Button disabled={mutate.isPending||createUnconfirmed}>选择 Excel 文件</Button>
@@ -369,7 +407,10 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
               :field.type==='NumberField'?<Input inputMode='decimal' placeholder={field.hint} style={{width:'100%'}} value={draft.fields[field.id]||''} disabled={locked||mutate.isPending||createUnconfirmed} onChange={value=>setEdited({...draft,fields:{...draft.fields,[field.id]:value}})}/>
               :<TextArea rows={3} aria-label={field.label}
                 placeholder={field.id === 'sample_note' ? '说明打样目的、规格或特殊工艺要求' : undefined}
-                value={draft.fields[field.id]||''} disabled={locked||mutate.isPending||createUnconfirmed} onChange={value=>setEdited({...draft,fields:{...draft.fields,[field.id]:value}})}/>}
+                value={draft.fields[field.id]||''} disabled={locked||mutate.isPending||createUnconfirmed} onChange={value=>{
+                  if (field.id === 'sample_note') setNoteEdited(true)
+                  setEdited({...draft,fields:{...draft.fields,[field.id]:value}})
+                }}/> }
             </Field>)}
         </div>
         {hasForm && !creation && query.data && !query.data.native_form && (<>

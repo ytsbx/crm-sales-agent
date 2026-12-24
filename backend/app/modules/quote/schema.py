@@ -21,6 +21,7 @@ class CustomQuoteLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
     inquiry_id: int = Field(gt=0)
     quantity: Decimal = Field(gt=0, max_digits=16, decimal_places=3)
+    spec_snapshot: str | None = Field(default=None, max_length=200)
     unit_cost: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
     quoted_price: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
 
