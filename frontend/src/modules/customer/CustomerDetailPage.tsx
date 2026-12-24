@@ -124,13 +124,14 @@ function Field({
   // 全铺出来既让人以为资料残缺，也把真有内容的字段淹掉了。
   // 只有名称/类型/国家这类**总该有值**的字段才不加这个开关。
   if (hideIfEmpty && (value == null || value === '' || value === '-')) return null
+  const isEmpty = value === '未填写' || value === '-'
   return (
-    <div className={className} style={style}>
-      <div style={{ color: 'var(--crm-text-3)', fontSize: 13, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{value}</div>
-      {hint && (
-        <div style={{ color: 'var(--crm-error)', fontSize: 12, marginTop: 4 }}>{hint}</div>
-      )}
+    <div className={className ? `customer-field ${className}` : 'customer-field'} style={style}>
+      <span className="customer-field__label">{label}</span>
+      <span className={isEmpty ? 'customer-field__value is-muted' : 'customer-field__value'}>
+        {value}
+        {hint && <span className="customer-field__hint">{hint}</span>}
+      </span>
     </div>
   )
 }
@@ -1197,7 +1198,7 @@ export default function CustomerDetailPage() {
               )}
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
               <Field
-                className="customer-field-wide"
+                className="customer-field-full"
                 label="详细地址"
                 value={customer.address ?? '-'}
                 hideIfEmpty
@@ -1223,7 +1224,6 @@ export default function CustomerDetailPage() {
                 }
               />
               <Field
-                className="customer-field-wide"
                 label="约定下次跟进"
                 hideIfEmpty
                 value={
@@ -1248,10 +1248,9 @@ export default function CustomerDetailPage() {
                 value={customer.remark?.trim() || '未填写'}
               />
               <div style={{ gridColumn: '1 / -1' }}>
-                <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 6 }}>
-                  客户标签
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 22 }}>
+                  <span className="customer-field__label">客户标签</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', flex: 1, minWidth: 0 }}>
                   {(customer.tags ?? []).length === 0 && (
                     <span style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无标签</span>
                   )}
@@ -1280,6 +1279,7 @@ export default function CustomerDetailPage() {
                       + 添加标签
                     </Button>
                   )}
+                  </div>
                 </div>
               </div>
 
@@ -1287,9 +1287,9 @@ export default function CustomerDetailPage() {
                   3 份报价、2 张订单 —— 全藏在别的页签里，一进详情看不出它走到哪一步，
                   卡片又矮，页面下半截空着一大片（2026-11-17 主人选了"把空白换成信息"）。
                   四个数字各自可点，点一下直接跳到对应页签。 */}
-              <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 14 }}>
+              <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 16, marginTop: 2 }}>
                 <div className="customer-info-head">
-                  <span className="customer-info-icon" style={{ background: '#eaf1fe', color: '#2f6df6' }}>
+                  <span className="customer-info-icon" style={{ color: '#215ce5' }}>
                     <IconHistogram size="small" />
                   </span>
                   业务全景
@@ -1297,7 +1297,7 @@ export default function CustomerDetailPage() {
                     点数字直接跳到对应页签
                   </span>
                 </div>
-                <div className="pano-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                <div className="pano-strip">
                   {/* 四格并成一条数据条（2026-12-03）：蓝=联系人 / 紫=商机 / 橙=报价 / 绿=订单，
                       颜色只留标签前一个圆点，不再整块铺色，避免抢掉客户名的注意力。 */}
                   {([
@@ -1331,9 +1331,9 @@ export default function CustomerDetailPage() {
 
               {/* 合同文档：和上面那些字段同属「这家客户的基础事实」，所以并进同一张卡，
                   用一条分隔线隔开。原来是独立一张卡，空态只有一句话却占 100px 高。 */}
-              <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 14 }}>
+              <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 16, marginTop: 2 }}>
                 <div className="customer-info-head">
-                  <span className="customer-info-icon" style={{ background: '#e6f6f2', color: '#0d9488' }}>
+                  <span className="customer-info-icon" style={{ color: '#0e8a56' }}>
                     <IconFile size="small" />
                   </span>
                   合同文档
@@ -1914,7 +1914,7 @@ export default function CustomerDetailPage() {
         <SectionCard
           title={
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <span className="customer-info-icon" style={{ background: '#efe9fd', color: '#7a4fd3' }}>
+              <span className="customer-info-icon" style={{ color: '#6c51d8' }}>
                 <IconAIEditLevel1 size="small" />
               </span>
               AI 分析
