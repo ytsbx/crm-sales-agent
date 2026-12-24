@@ -126,14 +126,15 @@ def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
     assert fillable_ids[:4] == [
         'reporter', 'product_name', 'report_department', 'quoter',
     ]
+    assert 'customer_contact' not in {field['id'] for field in data['fields']}
     assert {field['id'] for field in data['fields']} >= {
-        'quote_scope', 'reply_date', 'provide_sample', 'customer_contact',
+        'quote_scope', 'reply_date', 'provide_sample',
         'product_reference', 'product_model', 'delivery_date', 'special_note', 'attachments',
     }
 
 
 def test_submission_options_exposes_prefill_for_native_inquiry(monkeypatch):
-    """接口层：天初原生询价模板的提交选项要带上 CRM 已有的三项。"""
+    """模板保留客户字段时带入客户及联系人，缺少该字段时不传。"""
     from app.core.config import settings
     from app.modules.customer.model import Contact, Customer
     from app.modules.dingtalk import router as routes
@@ -178,4 +179,9 @@ def test_submission_options_exposes_prefill_for_native_inquiry(monkeypatch):
         'special_note': '客户要求周五前回复',
     }
     ids = {field['id'] for field in data['fields']}
-    assert {'customer_contact', 'product_reference', 'special_note'} <= ids
+    assert 'customer_contact' not in ids
+    assert {'product_reference', 'special_note'} <= ids
+    assert data['enabled']
+    template['fields'] = [f for f in template['fields'] if f['id'] != 'customer']
+    updated = asyncio.run(routes.inquiry_submission_options(7, user=user, session=session))['data']
+    assert updated['enabled'] and 'customer_contact' not in updated['prefill_fields']
