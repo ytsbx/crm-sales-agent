@@ -129,3 +129,37 @@ html body .oa-form-modal .semi-modal-footer .oa-form-cancel:not([disabled]) {
   color: var(--crm-text-2) !important;
   font-weight: 500 !important;
 }
+
+/* ── 通知条（Semi Banner）：统一白底细边，不给整条铺淡蓝/淡黄底 ───── */
+html body .semi-banner {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-border) !important;
+  color: var(--crm-text) !important;
+}
+html body .semi-banner .semi-banner-content,
+html body .semi-banner .semi-banner-title {
+  color: var(--crm-text-2) !important;
+}
+html body .semi-banner .semi-banner-title {
+  color: var(--crm-text) !important;
+  font-weight: 600;
+}
+
+/* ── SKU 导入弹窗的虚线上传框 & 提示弹窗图标：去淡蓝底 ── */
+html body .sku-sheet-file {
+  background: var(--crm-surface) !important;
+  border-color: #c5ccd8 !important;
+  color: var(--crm-text-2) !important;
+}
+html body .sku-sheet-file:hover {
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+}
+html body .note-prompt-modal .crm-confirm-icon:not(.is-warning):not(.is-danger) {
+  background: var(--crm-surface-low, #f6f7f8) !important;
+  box-shadow: none !important;
+  color: var(--crm-primary) !important;
+}
+html body .pc-modal .pc-group section {
+  background: var(--crm-surface-low, #f6f7f8) !important;
+}
