@@ -143,9 +143,14 @@
   --chip-border: var(--crm-outline);
 }
 .customer-chips-row .semi-button.stage-chip--all.is-active {
-  --chip-bg: var(--crm-primary);
-  --chip-fg: #ffffff;
+  --chip-bg: #e9f0ff;
+  --chip-fg: var(--crm-primary);
   --chip-border: var(--crm-primary);
+}
+/* 选中态统一只用一圈加粗内描边标记，不用实心深色背景 */
+.customer-chips-row .semi-button.stage-chip.is-active {
+  box-shadow: inset 0 0 0 1.5px var(--chip-fg) !important;
+  font-weight: 700;
 }
 
 /* 六阶段：各自一色的清亮色板（避开发闷的土黄/棕），选中变实心同色白字 */
@@ -178,30 +183,6 @@
   --chip-bg: #fbdfeb;
   --chip-fg: #c12b67;
   --chip-border: #c12b67;
-}
-.customer-chips-row .semi-button.stage-chip--understanding.is-active {
-  --chip-bg: #c2540e;
-  --chip-fg: #ffffff;
-}
-.customer-chips-row .semi-button.stage-chip--quote.is-active {
-  --chip-bg: #6944d8;
-  --chip-fg: #ffffff;
-}
-.customer-chips-row .semi-button.stage-chip--sample.is-active {
-  --chip-bg: #0b7f90;
-  --chip-fg: #ffffff;
-}
-.customer-chips-row .semi-button.stage-chip--first_order.is-active {
-  --chip-bg: #0e8a56;
-  --chip-fg: #ffffff;
-}
-.customer-chips-row .semi-button.stage-chip--repeat.is-active {
-  --chip-bg: #1c55dc;
-  --chip-fg: #ffffff;
-}
-.customer-chips-row .semi-button.stage-chip--stable.is-active {
-  --chip-bg: #c12b67;
-  --chip-fg: #ffffff;
 }
 
 .customer-chips-row > .semi-button:last-child {
