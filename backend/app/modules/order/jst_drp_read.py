@@ -16,7 +16,7 @@ def parse_page(result, page):
     return {"items": datas, "has_next": result["has_next"]}
 
 
-if __name__ == "__main__":
+def main():
     bridge_root = Path(sys.argv[1]).resolve()
     params = json.loads(sys.argv[2])
     sys.path.insert(0, str(bridge_root))
@@ -51,3 +51,9 @@ if __name__ == "__main__":
             )
             payload = parse_page(result, params["page_index"])
     print(json.dumps(payload, ensure_ascii=False, default=str))
+
+
+if __name__ == "__main__":
+    # Production launches helpers with -I and suppresses stderr.
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / "shipment" / "reader_exit.py"))["run"](main)

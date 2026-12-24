@@ -1163,3 +1163,20 @@ async def test_invalid_outbound_page_reports_context_without_raw_stderr(monkeypa
         await svc._read_page_default({'label': 'modified:test', 'page_index': 2})
     assert 'private request details' not in str(error.value)
     assert launch.await_count == 1
+
+
+@pytest.mark.parametrize("message,code", [("聚水潭调用预算已用完", 41), ("聚水潭调用排队超时", 42)])
+def test_suppressed_stderr_reader(message, code):
+    from app.modules.shipment.reader_exit import run
+
+    class Busy(RuntimeError):
+        pass
+
+    def blocked():
+        raise Busy(message)
+
+    with pytest.raises(SystemExit) as failure:
+        run(blocked)
+    assert failure.value.code == code
+    assert svc._jst_read_failure(b"", code)[1]
+    assert not svc._jst_read_failure(b"", 47)[1]

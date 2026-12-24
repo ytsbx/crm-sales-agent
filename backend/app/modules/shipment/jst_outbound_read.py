@@ -79,5 +79,7 @@ def main():
     print(json.dumps(data, ensure_ascii=False, default=str))
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    # Production launches helpers with -I and suppresses stderr.
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / "shipment" / "reader_exit.py"))["run"](main)

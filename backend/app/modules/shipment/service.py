@@ -61,6 +61,8 @@ CURSOR_SHOP = "ALL"
 CURSOR_OBJECT = "ledger"
 #: 金额核对容差：分位以下不算差异（聚水潭金额最多两位小数）
 TOLERANCE = Decimal("0.01")
+from .reader_exit import BUDGET_ERRORS
+
 LEASE_SECONDS = 600
 
 
@@ -487,19 +489,27 @@ def sync_windows(
 
 
 _READ_FAILURES = {
-    "crm_jst_budget.Busy: 聚水潭调用预算已用完": ("本地调用预算已用完", (20, 45)),
-    "crm_jst_budget.Busy: 聚水潭调用排队超时": ("本地调用排队超时", (3, 10)),
-    "crm_jst_budget.Busy: 聚水潭接口冷却中": ("接口仍在冷却", (30, 60)),
-    "crm_jst_budget.Busy: 聚水潭要求降低调用频率": ("聚水潭限制调用频率", (30, 60)),
+    41: ("本地调用预算已用完", (20, 45)),
+    42: ("本地调用排队超时", (3, 10)),
+    43: ("接口仍在冷却", (30, 60)),
+    44: ("聚水潭限制调用频率", (30, 60)),
+    45: ("连接异常或响应超时", (3, 10)),
+    46: ("接口暂时不可用", (5, 15)),
+    47: ("接口返回格式或分页异常", ()),
+    48: ("聚水潭返回业务错误", ()),
 }
 
 
-def _jst_read_failure(stderr: bytes) -> tuple[str, tuple[int, ...]]:
-    # Only use known error types. Raw stderr may include external request details.
+def _jst_read_failure(stderr: bytes, returncode: int) -> tuple[str, tuple[int, ...]]:
+    if returncode in _READ_FAILURES:
+        return _READ_FAILURES[returncode]
+    if b"subprocess.TimeoutExpired:" in stderr:
+        return _READ_FAILURES[45]
     lines = stderr.decode("utf-8", errors="replace").rstrip().splitlines()
     last_line = lines[-1].strip() if lines else ""
-    if last_line in _READ_FAILURES:
-        return _READ_FAILURES[last_line]
+    legacy = BUDGET_ERRORS.get(last_line.removeprefix("crm_jst_budget.Busy: "))
+    if legacy:
+        return _READ_FAILURES[legacy]
     if last_line.partition(":")[0] in {
         "httpx.ReadTimeout", "httpx.ConnectTimeout", "httpx.ConnectError", "httpx.RemoteProtocolError",
     }:
@@ -530,7 +540,7 @@ async def _read_jst_json(args: list[str], *, kind: str, location: str, timeout: 
             raise
         else:
             if process.returncode:
-                reason, delays = _jst_read_failure(stderr)
+                reason, delays = _jst_read_failure(stderr, process.returncode)
             elif len(stdout) > 8_000_000:
                 reason, delays = "单批返回数据过大", ()
             else:
