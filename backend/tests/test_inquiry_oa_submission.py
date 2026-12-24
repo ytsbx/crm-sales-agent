@@ -133,3 +133,39 @@ async def test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster(setup, mon
         await routes.start_inquiry_approval(7, routes.StartApproval(), request(), user, session)
     read.assert_not_awaited()
     create.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("outcome", ["no_receipt", "created", "failed_contact", "customer_changed"])
+async def test_selected_contacts_require_new_receipt(setup, monkeypatch, outcome):
+    from contextlib import nullcontext
+    inquiry, _, session, user, _, _ = setup
+    session.begin_nested = nullcontext
+    monkeypatch.setattr(routes.app_settings, "oa_inquiry_template_id", "")
+    monkeypatch.setattr(routes.app_settings, "oa_inquiry_template_code", routes.oa_inquiry.NATIVE_INQUIRY_CODE)
+    monkeypatch.setattr(routes.oa_client, "configured", lambda: True)
+    monkeypatch.setattr(routes, "prepare_contacts", AsyncMock(return_value={"13800000000": ("测试", "13800000000")}))
+    save = AsyncMock(return_value=1, side_effect=ValueError() if outcome == "failed_contact" else None)
+    monkeypatch.setattr(routes, "save_contacts", save)
+
+    async def start(db, actor, target, payload, *, on_created):
+        save.assert_not_awaited()
+        if outcome != "no_receipt":
+            if outcome == "customer_changed":
+                target.customer_id = 2
+            await on_created(target)
+        return Obj(id=1, status="failed" if outcome == "no_receipt" else "pending",
+                   instance_id=None if outcome == "no_receipt" else "oa-1"), "模拟回执"
+
+    monkeypatch.setattr(routes.oa_inquiry, "start_inquiry_approval", start)
+    response = await routes.start_inquiry_approval(
+        7, routes.StartApproval(add_contacts=[{"name": "测试", "mobile": "13800000000"}]),
+        request(), user, session)
+    data = response["data"]
+    if outcome in ("no_receipt", "customer_changed"):
+        save.assert_not_awaited()
+        assert data["contact_save_status"] == "skipped"
+    else:
+        save.assert_awaited_once()
+        assert data["status"] == "pending"
+        assert data["contact_save_status"] == ("failed" if outcome == "failed_contact" else "saved")

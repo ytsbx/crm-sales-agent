@@ -307,7 +307,7 @@ async def require_submittable(session: AsyncSession, inquiry: CustomInquiry):
 
 
 async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: CustomInquiry,
-                                  payload) -> tuple[OaInstance, str]:
+                                  payload, *, on_created=None) -> tuple[OaInstance, str]:
     from app.modules.customer.model import Customer
     from app.modules.user.model import User
 
@@ -492,6 +492,9 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
             "status": row.status, "synced_at": row.synced_at.isoformat(),
         }}
     await session.flush()
+    if (on_created and inquiry is not None and inquiry.deleted_at is None
+            and row.status in {"pending", "approved"} and summary.get("id")):
+        await on_created(inquiry)
     return row, "已发起 OA 定制询价审批"
 
 

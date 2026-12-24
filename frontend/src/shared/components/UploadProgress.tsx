@@ -1,3 +1,4 @@
+import { useInquiryTask, clearInquiryTask } from '../../modules/knowledge/inquiryTask'
 import { OrderNumber } from './OrderNumber'
 import { useEffect, useState } from 'react'
 import { dismissOrder, inFlight, startOrder, useOrderTasks } from '../../modules/quote/orderTasks'
@@ -149,18 +150,33 @@ export function UploadDock({ openQuote }: { openQuote: (id: number) => void }) {
   const tasks = useTasks(s=>s.tasks)
   const orders = useOrderTasks(s=>s.tasks)
   const [collapsed,collapse] = useState(false)
+  const inquiry = useInquiryTask(s=>s.task)
+  useEffect(() => { if (inquiry) collapse(false) }, [inquiry?.state, inquiry?.title])
   const failed = tasks.filter(t=>t.failure).length
-  const running = tasks.length - failed + orders.filter(inFlight).length
-  const attention = failed + orders.filter(t=>!inFlight(t) && t.stage !== 'confirmed').length
-  const title = !orders.length ? '上传任务' : tasks.length ? '后台任务' : '聚水潭下单'
-  const complete = orders.filter(t=>t.stage === 'confirmed').length
-  if (!tasks.length && !orders.length) return null
+  const running = Number(inquiry?.state === "running") + tasks.length - failed + orders.filter(inFlight).length
+  const attention = Number(inquiry?.state === "warning") + failed + orders.filter(t=>!inFlight(t) && t.stage !== 'confirmed').length
+  const title = inquiry ? (orders.length || tasks.length ? '后台任务' : '询价审批') : !orders.length ? '上传任务' : tasks.length ? '后台任务' : '聚水潭下单'
+  const complete = Number(inquiry?.state === "success") + orders.filter(t=>t.stage === 'confirmed').length
+  if (!inquiry && !tasks.length && !orders.length) return null
   return <aside className="crm-upload-dock" aria-label={title}>
     <button type="button" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
       <strong aria-live="polite">{title}{running > 0 && ' · '+running+' 个进行中'}{attention > 0 && ' · '+attention+' 个需处理'}{complete > 0 && ' · '+complete+' 个完成'}</strong>
       <span>{collapsed?'展开':'收起'}</span>
     </button>
     {!collapsed && <section>
+      {inquiry && <div className="crm-order-task">
+        <div><strong title={inquiry.title}>{inquiry.title}</strong>
+          {inquiry.state !== 'running' && <button type="button" onClick={clearInquiryTask}>关闭</button>}
+        </div>
+        {inquiry.state === 'running' ? <div className="crm-transfer">
+          <div role="status">{inquiry.message}</div>
+          <progress aria-label="询价提交进度" />
+          <span>可继续使用其他页面，请勿刷新或关闭浏览器</span>
+        </div> : <div role={inquiry.state === 'warning' ? 'alert' : 'status'}>
+          {inquiry.message}
+          {inquiry.resume && <button type="button" onClick={inquiry.resume}>返回修改</button>}
+        </div>}
+      </div>}
       {orders.map(order => <div key={'order-' + order.quoteId} className="crm-order-task">
         <div><button type="button" onClick={() => openQuote(order.quoteId)}>报价单 {order.quoteNo}</button>
           {!inFlight(order) && <button type="button" onClick={() => dismissOrder(order)}>关闭</button>}

@@ -22,6 +22,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
 from app.modules.dingtalk import service as svc
 from app.modules.oa import client as oa_client
+from app.modules.inquiry.contacts import InquiryContact, prepare_contacts, save_contacts
 from app.modules.oa import inquiry as oa_inquiry
 from app.modules.oa.identity_platform import require_local_binding_management
 from app.modules.dingtalk.model import OaInstance, allowed_actions
@@ -90,6 +91,7 @@ async def _submission_fields(cfg: dict, *, include_all: bool = False) -> list[di
 class StartApproval(BaseModel):
     """发起询价审批。`resubmit=True` 用于**驳回后重提**（建新一轮，见 service 注释）。"""
 
+    add_contacts: list[InquiryContact] = Field(default_factory=list, max_length=3)
     resubmit: bool = False
     expected_template_version: int | None = Field(default=None, strict=True, ge=1)
     quote_owner_user_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -154,14 +156,37 @@ async def start_inquiry_approval(
     if app_settings.oa_inquiry_template_id or app_settings.oa_inquiry_template_code:
         if not oa_client.configured() or not oa_inquiry.uses_native_inquiry():
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先连接天初 OA 已发布的产品询价模板，可先保存草稿", 422)
-        row, message = await oa_inquiry.start_inquiry_approval(session, user, inquiry, payload)
+        contact_result = {}
+        if payload.add_contacts:
+            requested = await prepare_contacts(session, user, inquiry, payload.add_contacts)
+            customer_id = inquiry.customer_id
+            contact_result["contact_save_status"] = "skipped"
+
+            async def on_created(submitted):
+                if submitted.customer_id != customer_id:
+                    return
+                try:
+                    async with session.begin_nested():
+                        added = await save_contacts(session, user, customer_id, requested, request)
+                except Exception as exc:
+                    # 已收到 OA 回执，仅回滚联系人，避免把成功的审批误报为失败。
+                    import logging
+                    logging.getLogger(__name__).warning("Inquiry contact save failed: %s (%s)", inquiry_id, type(exc).__name__)
+                    contact_result["contact_save_status"] = "failed"
+                else:
+                    contact_result.update(contact_save_status="saved", contacts_added=added)
+
+            row, message = await oa_inquiry.start_inquiry_approval(
+                session, user, inquiry, payload, on_created=on_created)
+        else:
+            row, message = await oa_inquiry.start_inquiry_approval(session, user, inquiry, payload)
         await write_audit(
             session, operator_id=user.id, action="update", business_type="custom_inquiry",
             business_id=inquiry.id, after={"oa_provider": "self_oa", "oa_status": row.status,
                                            "instance_id": row.instance_id}, ip=client_ip(request),
         )
         await session.commit()
-        return ok(svc.serialize(row), message)
+        return ok({**svc.serialize(row), **contact_result}, message)
     raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "尚未配置天初 OA 询价审批，可先保存草稿", 422)
 
 

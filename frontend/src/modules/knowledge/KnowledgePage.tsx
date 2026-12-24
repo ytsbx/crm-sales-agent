@@ -1,5 +1,6 @@
+import { beginInquiryTask, clearInquiryTask, submittingInquiry, useInquiryTask } from './inquiryTask'
 import InquiryContacts from './InquiryContacts'
-import { inquiryContacts, oaContact } from './inquiry-contacts'
+import { inquiryContacts, oaContact, contactChoice, phoneKey } from './inquiry-contacts'
 import InquiryOaDiscussion from './InquiryOaDiscussion'
 import InquiryPictures from './InquiryPictures'
 import './inquiry-editor.css'
@@ -121,6 +122,7 @@ export default function KnowledgePage() {
   const [moreTargetId, setMoreTargetId] = useState<number | null>(null)
   const [photoTarget, setPhotoTarget] = useState<CustomInquiryRow | null>(null)
   const [submitTarget, setSubmitTarget] = useState<CustomInquiryRow | null>(null)
+  const [contactSelections, setContactSelections] = useState<Record<number, string>>({})
   const [submitAttachments, setSubmitAttachments] = useState<number[]>([])
   const [submitFields, setSubmitFields] = useState<Record<string, string>>({})
   const [submitResubmit, setSubmitResubmit] = useState(false)
@@ -172,8 +174,17 @@ export default function KnowledgePage() {
   const [customerName, setCustomerName] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<FileItem[]>([])
   const uploadedPhotos = useRef(0)
-  const saveIntent = useRef(false)
-  const [saveIntentState, setSaveIntentState] = useState(false)
+  const busy = useInquiryTask(s => s.task?.state === 'running')
+  const editorSession = useRef(0)
+  useEffect(() => () => { editorSession.current++ }, [])
+  function canOpenEditor() {
+    if (submittingInquiry()) {
+      Toast.info('询价正在提交，请在后台任务中查看进度')
+      return false
+    }
+    editorSession.current++
+    return true
+  }
   const savedInquiry = useRef<CustomInquiryRow | null>(null)
   const [revising, setRevising] = useState(false)
   const [revisionNote, setRevisionNote] = useState('')
@@ -268,15 +279,43 @@ export default function KnowledgePage() {
     void queryClient.invalidateQueries({ queryKey: ['inquiry-history'] })
   }
 
-  const submissionFeedback = (result: Awaited<ReturnType<typeof startInquiryApproval>>) => {
+  type Job = ReturnType<typeof beginInquiryTask>
+  const submissionFeedback = (job: Job, result: Awaited<ReturnType<Job['submit']>>) => {
+    if (!job.active()) return
+    if (!result) return job.update('提交结果待核对，请查看审批记录，避免重复提交。', 'warning')
     if (['skipped', 'not_sent', 'failed'].includes(result.status))
       throw new Error(result.error || result.status_label || '提交失败，请核对询价信息')
-    if (result.instance_id && ['pending', 'approved'].includes(result.status))
-      Toast.success(result.status === 'approved' ? '天初 OA 审批已通过' : '已提交至天初 OA')
-    else Toast.warning('询价已保存，提交结果待核对。请查看审批记录，避免重复提交。')
+    if (result.instance_id && ['pending', 'approved'].includes(result.status)) {
+      const message = result.status === 'approved' ? '天初 OA 审批已通过' : '已提交至天初 OA'
+      if (result.contact_save_status === 'saved') {
+        const added = result.contacts_added || 0
+        job.update(message + (added ? '，客户档案已新增 ' + added + ' 位联系人' : '，已有联系人未重复添加'), 'success')
+        for (const key of ['contacts', 'customer', 'inquiry-customer-contacts'])
+          void queryClient.invalidateQueries({queryKey:[key, customerId]})
+      } else if (toAdd.length) {
+        job.update(message + '，请在客户档案核对联系人，无需重复提交审批', 'warning')
+      } else job.update(message, 'success')
+    } else job.update('询价已保存，提交结果待核对。请查看审批记录，避免重复提交。', 'warning')
   }
-  const saveMutation = useMutation({
-    mutationFn: async (payload: CustomInquiryPayload) => {
+  const background = (title: string, run: (job: Job) => Promise<void>, restore: () => void) => {
+    const session = editorSession.current
+    const job = beginInquiryTask(title)
+    void run(job).catch((error: Error) => {
+      job.update(error.message || '提交失败，请核对询价资料', 'warning', () => {
+        if (session !== editorSession.current) {
+          Toast.info('请在定制需求列表中打开原询价，核对后再提交')
+          return
+        }
+        clearInquiryTask()
+        restore()
+      })
+    }).finally(() => {
+      if (!job.active()) return
+      refresh()
+      void queryClient.invalidateQueries({queryKey:['inquiry-approvals']})
+    })
+  }
+  const saveInquiry = async (payload: CustomInquiryPayload, job?: Job) => {
       uploadedPhotos.current = 0
       const existing = revising ? null : editing ?? savedInquiry.current
       const attachmentIds = existing && submissionFiles.isSuccess
@@ -306,18 +345,20 @@ export default function KnowledgePage() {
       // 创建成功即记住真实 ID；照片失败后重试只能更新这条需求，不能再创建一条。
       savedInquiry.current = row
       for (const photo of pendingPhotos) {
+        job?.stage(`正在上传产品图案 ${uploadedPhotos.current + 1}/${pendingPhotos.length}`)
         try {
           await uploadFile(photo, { businessType: 'inquiry', businessId: row.id })
         } catch (error) {
-          throw new Error(`询价已保存，照片尚未全部上传：${error instanceof Error ? error.message : '上传失败'}。请在当前窗口重试保存`)
+          throw new Error(`询价已保存，照片尚未全部上传：${error instanceof Error ? error.message : '上传失败'}。请核对后重试`)
         }
         uploadedPhotos.current++
       }
       const ids = [...attachmentIds]
-      for (const file of pendingAttachments) {
+      for (const [index, file] of pendingAttachments.entries()) {
+        job?.stage(`正在上传附件 ${index + 1}/${pendingAttachments.length}`)
         if (!file.fileInstance) throw new Error('附件内容已失效，请重新选择')
         const uploaded = await uploadFile(file.fileInstance, { businessType: 'inquiry', businessId: row.id, category: 'oa_attachment' }).catch((error: Error) => {
-          throw new Error(`草稿已保存，附件「${file.name}」上传失败：${error.message}。未发起审批，请在当前窗口重试`)
+          throw new Error(`草稿已保存，附件「${file.name}」上传失败：${error.message}。未发起审批，请核对后重试`)
         })
         ids.push(uploaded.id)
         setSubmitAttachments([...ids])
@@ -325,32 +366,22 @@ export default function KnowledgePage() {
         void queryClient.invalidateQueries({ queryKey: ['business-files', 'inquiry', row.id] })
       }
       if (ids.length !== draft.attachment_file_ids.length) {
+        job?.stage('正在保存附件信息')
         row = await updateCustomInquiry(row.id, {
           oa_draft: { ...draft, attachment_file_ids: ids },
           expected_updated_at: row.updated_at ?? row.created_at,
         })
         savedInquiry.current = row
       }
-      if (saveIntent.current) {
+      if (job) {
         const resubmit = ['withdrawn','rejected'].includes(existing?.oa_review_status || '')
-        const result = await startInquiryApproval(row.id, resubmit, draft.quote_owner_user_id || undefined,
-          approvalFields(row), submissionOptions.data?.fields.some(f=>f.id==="attachments") ? ids : [], submissionOptions.data?.expected_template_version)
-        void queryClient.invalidateQueries({queryKey:['inquiry-approvals']})
-        submissionFeedback(result)
+        const result = await job.submit(row.id, () => startInquiryApproval(row.id, resubmit, draft.quote_owner_user_id || undefined,
+          approvalFields(row), submissionOptions.data?.fields.some(f=>f.id==="attachments") ? ids : [], submissionOptions.data?.expected_template_version, toAdd), resubmit)
+        submissionFeedback(job, result)
       }
       return row
-    },
-    onSuccess: (row) => {
-      void queryClient.invalidateQueries({queryKey:['business-files','inquiry',row.id]})
-      const wasSubmit = saveIntent.current
-      setSaveIntentState(false)
-      if (!wasSubmit) Toast.success('草稿已保存')
-      setEditVisible(false)
-      savedInquiry.current = null
-      refresh()
-    },
-    onError: (error: Error) => {
-      setSaveIntentState(false)
+  }
+  const recoverSave = () => {
       const saved = savedInquiry.current
       if (saved) {
         const uploaded = uploadedPhotos.current
@@ -363,6 +394,18 @@ export default function KnowledgePage() {
       }
       refresh()
       void queryClient.invalidateQueries({queryKey:['inquiry-oa-submission']})
+  }
+  const saveMutation = useMutation({
+    mutationFn: (payload: CustomInquiryPayload) => saveInquiry(payload),
+    onSuccess: row => {
+      void queryClient.invalidateQueries({queryKey:['business-files','inquiry',row.id]})
+      Toast.success('草稿已保存')
+      setEditVisible(false)
+      savedInquiry.current = null
+      refresh()
+    },
+    onError: (error: Error) => {
+      recoverSave()
       Toast.error(error.message)
     },
   })
@@ -378,6 +421,7 @@ export default function KnowledgePage() {
   })
 
   const openCreate = () => {
+    if (!canOpenEditor()) return
     setRevising(false)
     setExcludedImages([])
     setIssues({})
@@ -386,6 +430,7 @@ export default function KnowledgePage() {
     savedInquiry.current = null
     setPendingPhotos([])
     setPendingAttachments([])
+    setContactSelections({})
     setSubmitFields({})
     setSubmitQuoteOwner(undefined)
     setSubmitAttachments([])
@@ -407,6 +452,7 @@ export default function KnowledgePage() {
   const openRevise = (row: CustomInquiryRow) => openEdit(row, true)
 
   const openEdit = (row: CustomInquiryRow, revision = false) => {
+    if (!canOpenEditor()) return
     setRevising(revision)
     setRevisionNote('')
     setExcludedImages([])
@@ -416,6 +462,7 @@ export default function KnowledgePage() {
     savedInquiry.current = null
     setPendingPhotos([])
     setPendingAttachments([])
+    setContactSelections({})
     setSubmitFields(row.extra?.oa_draft?.fields ?? {})
     setSubmitQuoteOwner(row.extra?.oa_draft?.quote_owner_user_id ?? undefined)
     setSubmitAttachments(row.extra?.oa_draft?.attachment_file_ids ?? [])
@@ -466,21 +513,6 @@ export default function KnowledgePage() {
     queryFn: () => listBusinessFiles(submissionOptions.data?.file_business_type || 'inquiry', (submitTarget?.id ?? editing?.id)!),
     enabled: Boolean(submitTarget || (editVisible && editing)) && can('file:view'),
   })
-  const submitMutation = useMutation({
-    mutationFn: ({ inquiryId, quoteOwner, resubmit, fields }: { inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string> }) =>
-      startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submissionOptions.data?.fields.some(f=>f.id==="attachments") ? submitAttachments : [], submissionOptions.data?.expected_template_version),
-    onSuccess: (result) => {
-      try { submissionFeedback(result) } catch (error) {
-        Toast.error((error as Error).message)
-        refresh()
-        return
-      }
-      setSubmitTarget(null)
-      refresh()
-      void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
   const withdrawMutation = useMutation({
     mutationFn: (oaId: number) => withdrawOaInstance(oaId),
     onSuccess: () => {
@@ -491,6 +523,7 @@ export default function KnowledgePage() {
     onError: (error: Error) => Toast.error(error.message),
   })
   const startApproval = (row: CustomInquiryRow, resubmit = false) => {
+    if (!canOpenEditor()) return
     if (row.crm_review) return setApprovalTarget(row)
     if (!row.has_inquiry_approval) return openEdit(row)
     if (!resubmit && (!row.customer_id || !row.description?.trim() || !row.quantity)) {
@@ -499,6 +532,7 @@ export default function KnowledgePage() {
     }
     setRevising(false)
     setSubmitResubmit(resubmit)
+    setContactSelections({})
     setSubmitFields(row.extra?.oa_draft?.fields ?? {})
     setSubmitAttachments(row.extra?.oa_draft?.attachment_file_ids ?? [])
     setSubmitQuoteOwner(row.extra?.oa_draft?.quote_owner_user_id ?? undefined)
@@ -811,7 +845,7 @@ export default function KnowledgePage() {
     {(!only || only === 'quoter') && submissionOptions.data?.quote_owner_required && <div>
       <FormLabel required>对接报价员</FormLabel>
       <Select style={{ width: '100%' }} placeholder={submissionOptions.data.quote_owners.length ? '请选择对接报价员' : '暂未获取 OA 报价员'}
-        disabled={!submissionOptions.data.quote_owners.length || submitMutation.isPending || saveMutation.isPending}
+        disabled={!submissionOptions.data.quote_owners.length || busy || saveMutation.isPending}
         value={selectedAllowedQuoteOwner}
         onChange={(value) => setSubmitQuoteOwner(value as string)}
         optionList={submissionOptions.data.quote_owners.map((item) => ({ value: item.user_id, label: item.name }))}
@@ -842,7 +876,7 @@ export default function KnowledgePage() {
               <span>本次随申请提交</span><span style={{ color: 'var(--crm-text-3)' }}>已选 {submitAttachments.length} / 10</span>
             </div>
             <Select multiple style={{ width: '100%' }} placeholder="选择已上传的附件" maxTagCount={2}
-              value={submitAttachments} disabled={submitMutation.isPending || saveMutation.isPending}
+              value={submitAttachments} disabled={busy || saveMutation.isPending}
               optionList={(submissionFiles.data ?? []).filter(file => file.category === 'oa_attachment').map(file => ({ value: file.id, label: file.file_name }))}
               onChange={value => {
                 const ids = value as number[]
@@ -853,20 +887,20 @@ export default function KnowledgePage() {
           {submissionFiles.isError && <div style={{ color: 'var(--crm-error)', fontSize: 12 }}>附件列表读取失败，请重试</div>}
         </section>
       ) : field.type === 'DDSelectField' ? (
-        <Select style={{ width: '100%' }} placeholder="请选择" disabled={submitMutation.isPending || saveMutation.isPending}
+        <Select style={{ width: '100%' }} placeholder="请选择" disabled={busy || saveMutation.isPending}
           value={submitFields[field.id] || undefined}
           optionList={field.options.map((value) => ({ value, label: value }))}
           onChange={(value) => setSubmitFields((current) => ({ ...current, [field.id]: value as string }))} />
       ) : field.type === 'DDDateField' ? (
         <DatePicker type={nativeFields ? "date" : "dateTime"} format={nativeFields ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm"} style={{ width: '100%' }}
-          disabled={submitMutation.isPending || saveMutation.isPending} placeholder="请选择期望回复时间" showClear
+          disabled={busy || saveMutation.isPending} placeholder="请选择期望回复时间" showClear
           value={submitFields[field.id] || undefined}
           onChange={(_, value) => setSubmitFields((current) => ({ ...current, [field.id]: (value as string) || '' }))} />
       ) : nativeFields && !field.multiline ? (
-        <Input value={submitFields[field.id] || ''} disabled={submitMutation.isPending || saveMutation.isPending}
+        <Input value={submitFields[field.id] || ''} disabled={busy || saveMutation.isPending}
           placeholder={field.id === 'quote_scope' ? '请输入负责范围' : field.hint} onChange={(value) => setSubmitFields((current) => ({ ...current, [field.id]: value }))} />
       ) : (
-        <TextArea value={submitFields[field.id] || ''} rows={2} disabled={submitMutation.isPending || saveMutation.isPending}
+        <TextArea value={submitFields[field.id] || ''} rows={2} disabled={busy || saveMutation.isPending}
           placeholder={field.hint || `填写${field.label}`}
           onChange={(value) => setSubmitFields((current) => ({ ...current, [field.id]: value }))} />
       )}
@@ -904,6 +938,18 @@ export default function KnowledgePage() {
   const contactRows = inquiryContacts(customerLabel, prefilledContact && !submitFields.customer_contact
     ? { customer_contact: prefilledContact } : submitFields, selectedContacts.map(c =>
     ({name: c.name || '', mobile: c.mobile || ''})))
+  const contactKeys = contactRows.map(row => JSON.stringify([customerId, row.name, row.mobile]))
+  const choices = contactRows.map((row, i) => {
+    if (!can('customer:update')) return '暂无客户档案编辑权限'
+    if (!contacts.isSuccess) return '暂无法核对客户档案'
+    const reason = contactChoice(row, rows)
+    if (reason) return reason
+    return contactRows.slice(0, i).some(other => phoneKey(other.mobile) === phoneKey(row.mobile))
+      ? '与上方联系电话重复' : ''
+  })
+  const selected = contactKeys.map((key, i) => !choices[i] && contactSelections[i] === key)
+  const toAdd = hasCustomerField && customerId ? contactRows.filter((_, i) => selected[i])
+    .map(row => ({name:row.name.trim(), mobile:row.mobile.trim()})) : []
   const contactText = customerLabel ? oaContact(customerLabel, contactRows) : ''
   const loadingContacts = hasCustomerField && !!customerId && contacts.isPending && !submitFields.customer_contact
   const photoLimit = Math.min(9, nativeFields?.find(field => field.id === 'reference_images')?.max_files ?? 9)
@@ -921,12 +967,14 @@ export default function KnowledgePage() {
   const editableField = (key: string, label: string, placeholder: string) => <div>
     <FormLabel required>{label}</FormLabel>
     <Input aria-label={label} placeholder={placeholder} value={editableValue(key)}
-      disabled={saveMutation.isPending || submitMutation.isPending}
+      disabled={saveMutation.isPending || busy}
       onChange={value => setSubmitFields(current => ({ ...current, [key]: value }))} />
   </div>
   const customerField = hasCustomerField && !!customerId && (
     loadingContacts ? <small className="inq-contact-loading" role="status">正在读取联系人…</small> :
-    <InquiryContacts rows={contactRows} disabled={saveMutation.isPending || submitMutation.isPending}
+    <InquiryContacts rows={contactRows} disabled={saveMutation.isPending || busy}
+      choices={choices} selected={selected}
+      toggle={(i, checked) => setContactSelections(current => ({...current, [i]:checked ? contactKeys[i] : ''}))}
       failed={contacts.isError} change={next => setSubmitFields(current => ({
         ...current, contact_rows: JSON.stringify(next), customer_contact: oaContact(customerLabel, next),
       }))} />
@@ -981,7 +1029,7 @@ export default function KnowledgePage() {
   }
 
   const saveForm = (submit: boolean) => {
-    if (saveMutation.isPending || revisionLoading) return
+    if (submittingInquiry() || saveMutation.isPending || revisionLoading) return
     const errors: Record<string, string> = {}
     if (submit && !form.customer_id) errors.customer = revising ? '原询价未关联客户，请保存新版草稿后编辑关联客户' : '请选择客户'
     if (submit && !submitFields.reply_date) errors.date = '请选择期望回复日期'
@@ -1012,13 +1060,24 @@ export default function KnowledgePage() {
     }
     const targetPrice = parseOptionalDecimal(form.target_price)
     if (Number.isNaN(targetPrice)) { Toast.warning('客户目标价格式不正确'); return }
-    saveIntent.current = submit
-    setSaveIntentState(submit)
-    saveMutation.mutate({ title: form.title.trim(), description: form.description.trim() || null,
+    const payload = { title: form.title.trim(), description: form.description.trim() || null,
       requested_delivery_date: form.requested_delivery_date || null,
       customer_id: form.customer_id ?? null,
       quantity, target_price: targetPrice,
-      remark: form.remark.trim() || null, status: editing ? (form.status ?? editing.status) : undefined })
+      remark: form.remark.trim() || null, status: editing ? (form.status ?? editing.status) : undefined }
+    if (!submit) return saveMutation.mutate(payload)
+    setEditVisible(false)
+    background(payload.title, async job => {
+      try {
+        const row = await saveInquiry(payload, job)
+        if (!job.active()) return
+        void queryClient.invalidateQueries({queryKey:['business-files','inquiry',row.id]})
+        savedInquiry.current = null
+      } catch (error) {
+        if (job.active()) recoverSave()
+        throw error
+      }
+    }, () => setEditVisible(true))
   }
 
   const renderApprovalActions = (row: OaApprovalInstance) => {
@@ -1257,12 +1316,12 @@ export default function KnowledgePage() {
         visible={Boolean(submitTarget)}
         width={720}
         className="oa-form-modal" centered
-        onCancel={() => { if (!submitMutation.isPending) setSubmitTarget(null) }}
-        okText={submitMutation.isPending ? '提交中…' : '确认提交到天初 OA'}
-        confirmLoading={submitMutation.isPending}
+        onCancel={() => { if (!busy) setSubmitTarget(null) }}
+        okText={busy ? '提交中…' : '确认提交到天初 OA'}
+        confirmLoading={busy}
         okButtonProps={{ className: "oa-form-primary", disabled: submissionOptions.isPending || submissionOptions.isError || !submissionOptions.data?.configured || !submissionOptions.data?.enabled }}
         onOk={() => {
-          if (submitMutation.isPending || !submitTarget || !submissionOptions.data) return
+          if (busy || !submitTarget || !submissionOptions.data) return
           const quoteOwner = selectedAllowedQuoteOwner
           if (submissionOptions.data.quote_owner_required && !quoteOwner) { Toast.warning('请选择对接报价员'); return }
           if (!submitTarget.customer_id) { Toast.warning('请先编辑询价并选择客户'); return }
@@ -1270,7 +1329,15 @@ export default function KnowledgePage() {
           if (loadingContacts) { Toast.warning('正在读取联系人，请稍后提交'); return }
           const missing = missingApprovalField()
           if (missing) { Toast.warning(`请填写${missing.label}`); return }
-          submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: approvalFields(submitTarget) })
+          if (submittingInquiry()) return
+          setSubmitTarget(null)
+          background(submitTarget.title, async job => {
+            const result = await job.submit(submitTarget.id, () => startInquiryApproval(submitTarget.id,
+              submitResubmit, quoteOwner, approvalFields(submitTarget),
+              submissionOptions.data?.fields.some(f => f.id === 'attachments') ? submitAttachments : [],
+              submissionOptions.data?.expected_template_version, toAdd), submitResubmit)
+            submissionFeedback(job, result)
+          }, () => setSubmitTarget(submitTarget))
         }}
       >
         <div className="oa-form-stack">
@@ -1322,7 +1389,7 @@ export default function KnowledgePage() {
         </div>}
         visible={editVisible}
         afterClose={() => {
-          if (editVisible) return
+          if (editVisible || useInquiryTask.getState().task?.resume || submittingInquiry()) return
           setEditing(null)
           setPendingPhotos([])
           setPendingAttachments([])
@@ -1332,10 +1399,10 @@ export default function KnowledgePage() {
         onCancel={() => { if (!saveMutation.isPending) setEditVisible(false) }}
         footer={<div className="oa-form-actions">
           <Button className="oa-form-cancel" disabled={saveMutation.isPending} onClick={() => setEditVisible(false)}>取消</Button>
-          <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending || revisionLoading} onClick={() => saveForm(false)}>{revising ? '保存新版草稿' : '保存草稿'}</Button>
-          {(revising || !editing?.crm_review) && <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
+          <Button loading={saveMutation.isPending} disabled={saveMutation.isPending || revisionLoading} onClick={() => saveForm(false)}>{revising ? '保存新版草稿' : '保存草稿'}</Button>
+          {(revising || !editing?.crm_review) && <Button theme="solid" className="oa-form-primary" loading={busy}
             disabled={saveMutation.isPending || revisionLoading || submissionOptions.isPending || (editing != null && submissionFiles.isFetching)}
-            onClick={() => saveForm(true)}>{saveMutation.isPending && saveIntentState ? '提交中…' : revising ? '提交新版至天初 OA' : ['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
+            onClick={() => saveForm(true)}>{busy ? '提交中…' : revising ? '提交新版至天初 OA' : ['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
         </div>}
         width={912} className="oa-form-modal inq-modal" centered
       >
@@ -1362,6 +1429,7 @@ export default function KnowledgePage() {
                     disabled={saveMutation.isPending || revising} fallbackLabel={linkedName || undefined} placeholder="搜索客户名称或编号" value={form.customer_id ?? undefined}
                     list={listCustomers} lookup={getCustomer} labelOf={customer => customer.name}
                     onChange={customer => {
+                      if (customer?.id !== form.customer_id) setContactSelections({})
                       if (customer?.id !== form.customer_id) setSubmitFields(current => {
                         const next = { ...current }
                         delete next.business_customer

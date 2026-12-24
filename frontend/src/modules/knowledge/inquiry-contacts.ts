@@ -27,3 +27,17 @@ export function inquiryContacts(customer: string, fields: Fields, fallback: Pers
 export function oaContact(customer: string, rows: Person[]) {
   return [customer, ...rows.flatMap(row => [row.name, row.mobile])].map(s => s.trim()).filter(Boolean).join('、')
 }
+
+export function phoneKey(value: string) {
+  return value.normalize('NFKC').replace(/[\s()‐‑–—-]/g, '').replace(/^\+86(?=1\d{10}$)/, '')
+}
+
+export function contactChoice(person: Person, existing: {mobile?: string | null}[]) {
+  const name = person.name.trim()
+  const phone = phoneKey(person.mobile)
+  if (/[*＊]/.test(name + person.mobile)) return '请填写完整信息'
+  if (!name || !/^\+?\d{5,20}$/.test(phone) || name.length > 64 || person.mobile.trim().length > 32)
+    return '请填写完整姓名和电话'
+  if (existing.some(row => phoneKey(row.mobile || '') === phone)) return '该电话已在客户档案中'
+  return ''
+}

@@ -24,6 +24,8 @@ export type OaAction =
   | 'resolve_abandon'
 
 export interface OaApprovalInstance {
+  contact_save_status?: 'saved' | 'failed' | 'skipped'
+  contacts_added?: number
   id: number
   inquiry_id: number
   inquiry_version: number
@@ -77,9 +79,10 @@ export function listInquiryApprovals(inquiryId: number) {
  * 而 `failed` / `not_sent` / `skipped` 会**同轮重新发起**（外部确定没建单，重试安全）。
  * 待审批、已通过、结果未知时后端会拒绝重提（`allowed_actions` 里没有 `resubmit`）。
  */
-export function startInquiryApproval(inquiryId: number, resubmit = false, quoteOwnerUserId?: string, extraFields?: Record<string, string>, attachmentFileIds?: number[], expectedTemplateVersion?: number) {
+export function startInquiryApproval(inquiryId: number, resubmit = false, quoteOwnerUserId?: string, extraFields?: Record<string, string>, attachmentFileIds?: number[], expectedTemplateVersion?: number, addContacts?: {name:string; mobile:string}[]) {
   return api.post<OaApprovalInstance>(`/inquiries/${inquiryId}/oa-approval`, {
     resubmit,
+    ...(addContacts?.length ? { add_contacts: addContacts } : {}),
     expected_template_version: expectedTemplateVersion,
     ...(quoteOwnerUserId ? { quote_owner_user_id: quoteOwnerUserId } : {}),
     ...(extraFields ? { extra_fields: extraFields } : {}),

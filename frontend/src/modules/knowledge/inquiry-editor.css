@@ -288,3 +288,13 @@
 @media (max-width: 680px) {
   .inq-revision-bar { grid-template-columns: 1fr; }
 }
+
+.inq-contact-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 7px;
+}
+.inq-contact-choice .semi-checkbox { font-size: 13px; }
+.inq-contact-entry + .inq-contact-entry { border-top: 1px solid var(--semi-color-border); padding-top: 10px; }
