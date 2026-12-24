@@ -340,13 +340,23 @@
 /* 表头：纯白底、深字、1px 细底线（不要淡蓝灰底条，2026-12-24 用户再次指出） */
 .semi-table-thead > .semi-table-row > .semi-table-row-head {
   background-color: var(--crm-surface) !important;
-  color: var(--crm-text);
-  font-size: 13px;
-  font-weight: 600;
-  border-bottom: 1px solid #dfe4ec !important;
+  /* 表头比正文更沉一点：近黑 + 700（用户 2026-12-24：表头可以加深一点） */
+  color: #0b1017;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-bottom: 1px solid #d5dbe4 !important;
   padding: 11px 12px;
   white-space: nowrap;
   border-radius: 0;
+}
+/* 表头里的「?」提示图标跟着表头一起加深，别比文字浅太多 */
+.semi-table-thead .crm-help-label {
+  color: inherit;
+  font-weight: inherit;
+}
+.semi-table-thead .crm-help-tip,
+.semi-table-thead .crm-help-tip--metric {
+  color: #667085;
 }
 .semi-table-thead > .semi-table-row > .semi-table-row-head:first-child {
   border-top-left-radius: 8px;
