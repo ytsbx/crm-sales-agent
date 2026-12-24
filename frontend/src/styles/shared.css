@@ -1,0 +1,245 @@
+/* ══════════════════════════════════════════════════════════════════════
+   公共组件样式：指标卡、空态、状态胶囊、帮助提示
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 指标卡：参考稿是一张白卡里用竖线分栏，标签在上、大数字在下 ───── */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0;
+  margin-bottom: var(--crm-space-4);
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-card-border);
+  border-radius: var(--crm-radius);
+  overflow: hidden;
+}
+
+.kpi-card {
+  position: relative;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--crm-surface-mid);
+  border-radius: 0;
+  padding: 18px 24px 16px;
+  box-shadow: none;
+  transition: background-color 0.15s ease;
+}
+.kpi-grid > .kpi-card:first-child {
+  border-left: 0;
+}
+.kpi-card:hover {
+  box-shadow: none;
+  transform: none;
+  background: #fbfcfe;
+}
+/* 旧版四条语义色带取消（参考稿的指标卡是纯白分栏） */
+.kpi-card.tone-primary,
+.kpi-card.tone-success,
+.kpi-card.tone-warning,
+.kpi-card.tone-error {
+  border-top: 0;
+}
+
+.kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--crm-text-2);
+}
+
+.kpi-value {
+  margin-top: 10px;
+  font-size: var(--crm-font-kpi);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--crm-text);
+}
+.kpi-value.kpi-value-long {
+  font-size: 24px;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+.kpi-value.kpi-value-xlong {
+  font-size: 20px;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+
+/* 卡内 hint：纯文字/浅色胶囊，不再带一圈粗描边 */
+.kpi-card .chip {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+.kpi-card .chip-primary,
+.kpi-card .chip-success {
+  color: var(--crm-text-3);
+}
+.kpi-card .chip-warning {
+  color: var(--crm-warning);
+}
+.kpi-card .chip-error {
+  color: var(--crm-error);
+}
+.kpi-card .chip-primary::before,
+.kpi-card .chip-success::before,
+.kpi-card .chip-warning::before,
+.kpi-card .chip-error::before {
+  display: none;
+}
+
+/* 卡中卡（指标条嵌在 SectionCard 内）：去掉外框，只留分栏竖线 */
+.kpi-grid.kpi-inline,
+.card-block .kpi-grid {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin-bottom: 0;
+}
+.kpi-grid.kpi-inline .kpi-card,
+.card-block .kpi-grid .kpi-card {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--crm-surface-mid);
+  border-radius: 0;
+  padding: 0 20px;
+  box-shadow: none;
+}
+.kpi-grid.kpi-inline .kpi-card:first-child,
+.card-block .kpi-grid .kpi-card:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+.kpi-grid.kpi-inline .kpi-card:hover,
+.card-block .kpi-grid .kpi-card:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── 空态（基于 Semi Empty） ──────────────────────────────────────── */
+.crm-empty {
+  padding: 40px 16px;
+}
+.crm-empty .semi-empty-image {
+  margin-bottom: 0;
+}
+.crm-empty .semi-empty-content {
+  margin-top: 14px;
+}
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--crm-surface-low);
+  color: #98a1b0;
+  font-size: 22px;
+}
+.crm-empty .semi-empty-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--crm-text-2);
+}
+.crm-empty .semi-empty-description {
+  margin-top: 4px;
+  max-width: 520px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--crm-text-3);
+}
+.crm-empty .semi-empty-footer {
+  margin-top: 14px;
+}
+
+/* ── 状态胶囊（StatusChip → Semi Tag） ────────────────────────────── */
+.semi-tag.crm-status-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* ── 帮助提示（? 小圆点 + Semi Popover） ──────────────────────────── */
+.crm-help-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.crm-help-tip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid #c9d0db;
+  border-radius: 50%;
+  background: transparent;
+  color: #98a1b0;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 10px;
+  line-height: 1;
+  cursor: help;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.crm-help-tip--metric {
+  width: 15px;
+  height: 15px;
+  border-color: #c9d0db;
+  color: #98a1b0;
+}
+.crm-help-tip:hover,
+.crm-help-tip:focus-visible,
+.crm-help-tip[aria-expanded='true'] {
+  background: var(--crm-primary-soft);
+  border-color: var(--crm-primary);
+  color: var(--crm-primary);
+}
+.crm-help-tip-content {
+  max-width: min(260px, calc(100vw - 40px));
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--crm-text-2);
+  white-space: normal;
+}
+
+/* ── 骨架屏 ───────────────────────────────────────────────────────── */
+@keyframes crm-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+/* ── KPI 副标题算式（货款 + 代收运费）按语义折行 ──────────────────── */
+.kpi-order-breakdown {
+  display: grid;
+  gap: 2px;
+  line-height: 1.45;
+}
+.kpi-order-breakdown .chip {
+  padding: 0;
+  background: transparent;
+}
+.kpi-order-breakdown__extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.kpi-order-breakdown__term {
+  white-space: nowrap;
+}

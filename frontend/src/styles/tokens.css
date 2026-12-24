@@ -1,0 +1,174 @@
+/* ══════════════════════════════════════════════════════════════════════
+   天初 CRM 设计令牌（统一 Semi Design 风格）
+   ----------------------------------------------------------------------
+   色板取自参考稿：白底 + 极浅蓝灰页面底色 + 蓝主色，卡片靠 1px 细边分层，
+   不用重阴影和大圆角。全站页面只引用这里的变量，不写死颜色。
+
+   注意：Semi 自己的主题变量也定义在 body 上（body{--semi-color-xxx}），
+   按 CSS 继承规则，:root 上的同名变量会被 body 自己的声明盖掉，
+   所以 Semi 变量必须写在 body 上，且本文件要在 semi.min.css 之后加载。
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── 品牌色 ─────────────────────────────────────────────── */
+  --crm-primary: #2467de;
+  --crm-primary-hover: #1d59c8;
+  --crm-primary-active: #184cb0;
+  --crm-primary-soft: #e8f0ff;
+  --crm-primary-softer: #f2f6fd;
+  --crm-primary-border: #c8dafb;
+  --crm-secondary: #6a54e8;
+  --crm-secondary-soft: #f0edfe;
+  --crm-info: var(--crm-primary);
+
+  /* ── 语义色 ─────────────────────────────────────────────── */
+  --crm-success: #12a150;
+  --crm-success-soft: #e8f7ee;
+  --crm-success-border: #b4e4c6;
+  --crm-caution: #ff7d00;
+  --crm-warning: #c96a10;
+  --crm-warning-bg: #fff7ec;
+  --crm-warning-soft: #fff1df;
+  --crm-warning-border: #f4d4ac;
+  --crm-warning-text: var(--crm-warning);
+  --crm-warning-line: var(--crm-warning-border);
+  --crm-error: #d92d20;
+  --crm-error-soft: #fdeceb;
+  --crm-error-border: #f5c2be;
+  --crm-danger: var(--crm-error);
+  --crm-teal: #0b7268;
+
+  /* ── 中性色 ─────────────────────────────────────────────── */
+  --crm-bg: #f3f5f8;
+  --crm-surface: #ffffff;
+  --crm-surface-low: #f5f6f9;
+  --crm-surface-mid: #edf0f4;
+  --crm-surface-high: #e6eaf0;
+  --crm-surface-highest: #dfe4ec;
+  --crm-surface-2: var(--crm-surface-low);
+  --crm-surface-muted: var(--crm-surface-low);
+  --crm-surface-subtle: #f8fafc;
+  --crm-card-border: #e9ecf0;
+  --crm-border: #e9ecf0;
+  --crm-outline: #dde2e9;
+  --crm-outline-strong: #b9c1cd;
+  --crm-hint: var(--crm-surface-low);
+  --crm-fill-quiet: var(--crm-surface-low);
+
+  --crm-text: #1d2639;
+  --crm-text-1: var(--crm-text);
+  --crm-text-2: #4b5567;
+  --crm-text-secondary: var(--crm-text-2);
+  --crm-text-3: #86909c;
+  --crm-text-4: #a5adba;
+
+  /* ── 圆角 ───────────────────────────────────────────────── */
+  --crm-radius: 12px;      /* 卡片 */
+  --crm-radius-sm: 8px;    /* 按钮、输入框、导航项 */
+  --crm-radius-xs: 6px;
+  --crm-radius-pill: 999px;
+
+  /* ── 阴影：参考稿几乎不用阴影，靠 1px 细边分层 ──────────── */
+  --crm-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  --crm-shadow-lg: 0 8px 24px -6px rgba(16, 24, 40, 0.12);
+  --crm-shadow-modal: 0 16px 48px -12px rgba(16, 24, 40, 0.18), 0 2px 6px rgba(16, 24, 40, 0.04);
+
+  /* ── 间距 ───────────────────────────────────────────────── */
+  --crm-space-1: 4px;
+  --crm-space-2: 8px;
+  --crm-space-3: 12px;
+  --crm-space-4: 16px;
+  --crm-space-5: 24px;
+  --crm-space-6: 32px;
+
+  /* ── 字号 ───────────────────────────────────────────────── */
+  --crm-font-page: 22px;
+  --crm-font-detail: 20px;
+  --crm-font-card: 16px;
+  --crm-font-body: 14px;
+  --crm-font-note: 13px;
+  --crm-font-kpi: 28px;
+
+  /* ── 动效 ───────────────────────────────────────────────── */
+  --crm-dur-fast: 120ms;
+  --crm-dur-base: 200ms;
+  --crm-dur-panel: 240ms;
+  --crm-ease: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+/* Semi Design 主题变量：对齐上面的令牌（Semi 默认值挂在 body 上，这里同样挂 body） */
+body {
+  --semi-color-primary: var(--crm-primary);
+  --semi-color-primary-hover: var(--crm-primary-hover);
+  --semi-color-primary-active: var(--crm-primary-active);
+  --semi-color-primary-disabled: #a9c2f4;
+  --semi-color-primary-light-default: var(--crm-primary-soft);
+  --semi-color-primary-light-hover: #dce8ff;
+  --semi-color-primary-light-active: #d3e1ff;
+
+  --semi-color-info: var(--crm-primary);
+  --semi-color-info-hover: var(--crm-primary-hover);
+  --semi-color-info-active: var(--crm-primary-active);
+  --semi-color-info-disabled: #a9c2f4;
+  --semi-color-info-light-default: var(--crm-primary-soft);
+  --semi-color-info-light-hover: #dce8ff;
+  --semi-color-info-light-active: #d3e1ff;
+
+  --semi-color-success: var(--crm-success);
+  --semi-color-success-hover: #0f8a44;
+  --semi-color-success-active: #0c7338;
+  --semi-color-success-disabled: #a8dbbd;
+  --semi-color-success-light-default: var(--crm-success-soft);
+  --semi-color-success-light-hover: #dbf2e4;
+  --semi-color-success-light-active: #d0eddb;
+
+  --semi-color-warning: var(--crm-warning);
+  --semi-color-warning-hover: #ad5a0b;
+  --semi-color-warning-active: #954c08;
+  --semi-color-warning-disabled: #e8c39b;
+  --semi-color-warning-light-default: var(--crm-warning-bg);
+  --semi-color-warning-light-hover: #ffefdc;
+  --semi-color-warning-light-active: #ffe7cc;
+
+  --semi-color-danger: var(--crm-error);
+  --semi-color-danger-hover: #bf2419;
+  --semi-color-danger-active: #a51d13;
+  --semi-color-danger-disabled: #efb1ac;
+  --semi-color-danger-light-default: var(--crm-error-soft);
+  --semi-color-danger-light-hover: #fbe0de;
+  --semi-color-danger-light-active: #f9d5d2;
+
+  --semi-color-text-0: var(--crm-text);
+  --semi-color-text-1: var(--crm-text-2);
+  --semi-color-text-2: var(--crm-text-3);
+  --semi-color-text-3: var(--crm-text-4);
+
+  --semi-color-border: var(--crm-outline);
+  --semi-color-bg-0: #ffffff;
+  --semi-color-bg-1: #ffffff;
+  --semi-color-bg-2: #ffffff;
+  --semi-color-bg-3: #ffffff;
+  --semi-color-bg-4: #ffffff;
+  --semi-color-fill-0: var(--crm-surface-low);
+  --semi-color-fill-1: var(--crm-surface-mid);
+  --semi-color-fill-2: var(--crm-surface-high);
+
+  /* Semi 的蓝色阶：部分组件直接读 --semi-blue-N（focus 光晕、日期选中） */
+  --semi-blue-0: 232, 240, 255;
+  --semi-blue-1: 220, 232, 255;
+  --semi-blue-2: 200, 218, 251;
+  --semi-blue-3: 168, 193, 245;
+  --semi-blue-4: 122, 161, 237;
+  --semi-blue-5: 36, 103, 222;
+  --semi-blue-6: 29, 89, 200;
+  --semi-blue-7: 24, 76, 176;
+  --semi-blue-8: 20, 62, 146;
+  --semi-blue-9: 16, 48, 116;
+
+  --semi-border-radius-extra-small: 4px;
+  --semi-border-radius-small: 6px;
+  --semi-border-radius-medium: 8px;
+  --semi-border-radius-large: 12px;
+
+  --semi-shadow-elevated: var(--crm-shadow-lg);
+}
