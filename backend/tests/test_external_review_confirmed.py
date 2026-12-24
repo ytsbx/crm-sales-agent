@@ -211,10 +211,11 @@ async def test_team_summary_reports_disabled_employee_subtotal_in_scope(db_sessi
 
 @pytest.mark.anyio
 async def test_team_orders_use_jst_originals_and_scoped_owners(db_session):
+    from app.core.audit import AuditLog
     from app.modules.order.jst_order_store import JstOrder
-    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
     from app.modules.integration.model import ExternalRecord
-    for model in (ApprovalInstance, SystemSetting, JstOrder, JstShipment, ExternalRecord):
+    for model in (ApprovalInstance, SystemSetting, JstOrder, JstShipment, JstShipmentItem, ExternalRecord, AuditLog):
         model.__table__.create(db_session.get_bind(), checkfirst=True)
     today = today_business()
     start = business_day_start(today.year, today.month, 1)
