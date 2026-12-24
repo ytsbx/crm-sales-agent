@@ -1982,6 +1982,9 @@ async def _lock_login_binding(session: AsyncSession) -> None:
         await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('crm:dingtalk-binding', 0))"))
 
 
+SIGNUP_INITIAL_PASSWORD = "123456"
+
+
 async def _signup_login_user(session: AsyncSession, *, userid: str, member: dict) -> tuple[User | None, str]:
     from app.core.audit import write_audit
     from app.core.security import hash_password
@@ -2013,7 +2016,7 @@ async def _signup_login_user(session: AsyncSession, *, userid: str, member: dict
         return None, "not_bound"
     # 用户明确指定：姓名全拼登录名、初始密码 123456，首次进入告知本人。
     user = User(username=username, name=name, mobile=mobile or None,
-                password_hash=hash_password("123456"), initial_password_pending=True, status="active",
+                password_hash=hash_password(SIGNUP_INITIAL_PASSWORD), initial_password_pending=True, status="active",
                 dingtalk_userid=userid, department_id=None)
     try:
         async with session.begin_nested():

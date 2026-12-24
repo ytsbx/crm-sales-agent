@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from app.core.config import settings as cfg
 from app.core.errors import AppError, ErrorCode
 
-from . import oidc
+from . import identity_platform, oidc
 
 SCOPE = "openid approvals.read"
 COOKIE = "__Host-crm-oa-approval-read"
@@ -53,11 +53,19 @@ def require_config():
         raise unavailable()
 
 
-def require_identity(user):
-    # Protected readers already checked the identifier against the current login session.
-    if not user.sid or not user.oa_identity:
-        raise AppError(ErrorCode.FORBIDDEN, "请先用当前员工的天初 OA 统一登录进入 CRM", 403)
-    return user.oa_identity
+async def read_identity(account_id: int, login_identity: dict | None) -> dict:
+    # OIDC 登录身份已经过 load_active_session 核验。其他入口只解析绑定，
+    # 不写回登录会话，仍须 OA 本人授权并核对返回的 subject。
+    if login_identity:
+        return login_identity
+    if not cfg.identity_platform_bindings_enabled:
+        raise authorization_required()
+    link = await identity_platform.resolve(account_id=account_id)
+    if not link:
+        raise AppError(ErrorCode.FORBIDDEN, "当前 CRM 账号未关联有效的 OA 员工，请联系管理员核对绑定", 403)
+    return dict(issuer=cfg.oa_oidc_issuer, tenant_id=cfg.oa_tenant_id,
+                client_id=cfg.oa_oidc_client_id, subject=link.subject,
+                platform_binding_revision=link.revision, binding_only=True)
 
 
 def read_oauth():
@@ -90,7 +98,9 @@ class ReadGrant:
 
 
 async def authorization_url(user) -> tuple[str, str, Flow]:
-    identity = require_identity(user)
+    if not user.sid:
+        raise authorization_required()
+    identity = await read_identity(user.id, user.oa_identity)
     nonce, verifier = token_urlsafe(32), token_urlsafe(48)
     meta = await oidc.discovery()
     async with read_oauth() as client:

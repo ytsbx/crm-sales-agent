@@ -8,6 +8,8 @@ import GlobalSearch from './GlobalSearch'
 import NotificationBell from '../../modules/common/NotificationBell'
 import CopilotDrawer from '../../modules/common/CopilotDrawer'
 import { hasPermission, matchMenu, menuLabel, visibleMenuGroups } from '../menu'
+import { api } from '../../shared/api/client'
+import { currentAuthEpoch } from '../../shared/store/auth'
 import { logout } from '../../shared/api/auth'
 import { useAuthStore } from '../../shared/store/auth'
 import { useCurrentUserSync } from '../../shared/hooks/useCurrentUserSync'
@@ -65,20 +67,14 @@ export default function AppLayout() {
   const clear = useAuthStore((state) => state.clear)
   // 弹窗在改成密码之前一直有效；「我知道了」按用户记住，刷新后不再重复弹。
   const credentialsStorageKey = user?.id
-    ? `initial-password-dismissed:${user?.id}`
+    ? `initial-password-dismissed:${user.can_view_initial_password ? "oa:" : ""}${user.id}`
     : null
-  // 首帧就按 localStorage 的结论来。以前初始值是 false、等 useEffect 再回填，
-  // 于是刷新时弹窗先按「没关过」露一帧再被关掉 —— 看到的就是「一闪」。
-  const [credentialsDismissed, setCredentialsDismissed] = useState(
-    () => Boolean(credentialsStorageKey && readLocalStorage(credentialsStorageKey) === '1'),
-  )
-  useEffect(() => {
-    setCredentialsDismissed(
-      Boolean(credentialsStorageKey && readLocalStorage(credentialsStorageKey) === '1'),
-    )
-  }, [credentialsStorageKey])
+  // OA 回跳时用户资料异步到达，必须在该用户的首帧就读取关闭记录。
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null)
+  const credentialsDismissed = !credentialsStorageKey || dismissedKey === credentialsStorageKey
+    || readLocalStorage(credentialsStorageKey) === '1'
   const dismissCredentials = () => {
-    setCredentialsDismissed(true)
+    setDismissedKey(credentialsStorageKey)
     if (credentialsStorageKey) writeLocalStorage(credentialsStorageKey, '1')
   }
   const openTab = useTabsStore((state) => state.openTab)
@@ -338,13 +334,40 @@ export default function AppLayout() {
 
       {/* 全局 Copilot 抽屉：任何页面都能拉开，自动带上当前页面的业务上下文 */}
       <CopilotDrawer />
-      <Modal title="你的登录账号已生成" visible={Boolean(canExitCrm && user?.initial_password_pending && !credentialsDismissed)}
+      {canExitCrm && user?.initial_password_pending && !credentialsDismissed && (
+      <Modal key={credentialsStorageKey} title="你的登录账号已生成" visible maskClosable={false}
         onCancel={dismissCredentials}
         footer={<><Button onClick={dismissCredentials}>我知道了</Button>
           <Button theme="solid" onClick={() => { dismissCredentials(); navigate('/settings?tab=profile') }}>去修改账号密码</Button></>}>
         <p>登录名：<strong style={{ overflowWrap: 'anywhere' }}>{user?.username}</strong></p>
-        <p>可继续用钉钉扫码登录 CRM。如需使用账号密码登录，请联系管理员并尽快修改初始密码</p>
-      </Modal>
+        {user.can_view_initial_password
+          ? <InitialPassword userId={user.id} />
+          : <p>如需使用 CRM 账号密码登录，请联系管理员获取或重置密码。</p>}
+      </Modal>)}
     </div>
   )
+}
+
+// 仅在本人点击时读取，关闭弹窗即卸载，不写入登录状态或查询缓存。
+function InitialPassword({ userId }: { userId: number }) {
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const reveal = async () => {
+    const epoch = currentAuthEpoch()
+    setLoading(true)
+    try {
+      const result = await api.post<{ user_id: number; initial_password: string }>('/auth/initial-password')
+      if (epoch === currentAuthEpoch() && result.user_id === userId) setPassword(result.initial_password)
+    } catch {
+      // 请求失败由统一接口提示，保留重试入口。
+    } finally {
+      setLoading(false)
+    }
+  }
+  return <>
+    <p>初始密码：{password ? <><strong>{password}</strong>
+      <Button theme="borderless" onClick={() => setPassword('')}>隐藏</Button></>
+      : <Button theme="borderless" loading={loading} onClick={reveal}>查看初始密码</Button>}</p>
+    <p>仅用于 CRM 账号登录，请尽快修改。修改不会影响天初 OA 密码。</p>
+  </>
 }

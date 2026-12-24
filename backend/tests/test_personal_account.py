@@ -110,3 +110,29 @@ def test_no_change_does_not_revoke(db):
 def test_invalid_or_privileged_fields_rejected(extra):
     with pytest.raises(ValidationError):
         PersonalAccountUpdate(**{'username':'zhangsan','current_password':'123456',**extra})
+
+
+def test_oa_initial_password_is_self_only_and_not_cached(db):
+    from fastapi import Response
+    from app.modules.auth.router import view_initial_password, me
+    session, actor, _, user, _ = db
+    response = Response()
+    for identity in (None, {"subject": "demo", "embedded": True}):
+        user.oa_identity = identity
+        with pytest.raises(AppError):
+            run(view_initial_password(response, user, session))
+    user.oa_identity = {"subject": "demo"}
+    profile = run(me(user, session))["data"]
+    assert profile["can_view_initial_password"] and "initial_password" not in profile
+    result = run(view_initial_password(response, user, session))["data"]
+    assert result["user_id"] == actor.id
+    assert verify_password(result["initial_password"], actor.password_hash)
+    assert "no-store" in response.headers["Cache-Control"]
+    actor.password_hash = hash_password("another-password")
+    run(session.flush())
+    with pytest.raises(AppError):
+        run(view_initial_password(response, user, session))
+    actor.initial_password_pending = False
+    run(session.flush())
+    with pytest.raises(AppError):
+        run(view_initial_password(response, user, session))

@@ -277,3 +277,38 @@ async def test_reads_opinion_and_paginated_comments_with_employee_grant(candidat
     assert (await browser.get(comments + "?employee=2", headers=headers)).status_code == 400
     assert (await browser.get(BASE + "/approvals/" + remote["foreign"] + "/comments",
                               headers=headers)).status_code == 404
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+async def test_bound_non_oidc_login_reads_only_as_bound_employee(candidate, monkeypatch, mismatch):
+    from app.modules.oa import identity_platform
+    browser, engine, credentials, remote = candidate
+    sid, headers = credentials[0]
+    with Session(engine) as db:
+        db.scalar(select(LoginSession).where(LoginSession.sid == sid)).oa_identity = None
+        db.commit()
+    monkeypatch.setattr(cfg, "identity_platform_bindings_enabled", True)
+    binding = None
+
+    async def resolve(*, account_id):
+        assert account_id == 1
+        return binding
+
+    monkeypatch.setattr(identity_platform, "resolve", resolve)
+    path = BASE + "/approvals/" + remote["crm"]
+    assert (await browser.get(path, headers=headers)).json()["code"] == 40304
+    assert (await browser.post(BASE + "/authorize", headers=headers)).status_code == 403
+    subject = str(uuid4()) if mismatch else remote["claim_subject"]
+    binding = identity_platform.Binding(subject, 1, 3)
+    params = await start(browser, headers, remote)
+    callback = await browser.get(BASE + "/callback", params=params, headers={"Accept": "text/html"})
+    if mismatch:
+        assert callback.status_code == 403 and remote["read_calls"] == 0
+        return
+    assert callback.status_code == 200 and "授权成功" in callback.text and OA_BEARER not in callback.text
+    assert (await browser.get(path, headers=headers)).json()["data"]["approval_opinion"] == "同意询价"
+    assert (await browser.get(path + "/comments", headers=headers, params={"page_size": 1})).status_code == 200
+    binding = identity_platform.Binding(subject, 1, 4)
+    assert (await browser.get(path, headers=headers)).json()["code"] == 40304
+    binding = None
+    assert (await browser.get(path, headers=headers)).status_code == 403

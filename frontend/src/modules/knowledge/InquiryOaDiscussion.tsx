@@ -1,5 +1,5 @@
 import { IconRefresh } from '@douyinfe/semi-icons'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Tag, Toast } from '@douyinfe/semi-ui'
 import { api, ApiError } from '../../shared/api/client'
@@ -34,6 +34,19 @@ export default function InquiryOaDiscussion({ approvalId }: { approvalId: string
   })
   const error = detail.error || comments.error
   const needsAuthorization = error instanceof ApiError && error.code === 40304
+  const { refetch: reloadApproval } = detail
+  const { refetch: reloadComments } = comments
+  const commentExpired = comments.isError
+  useEffect(() => {
+    if (!needsAuthorization || typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('crm-approval-read')
+    channel.onmessage = ({ data }) => {
+      if (data === 'authorized') void reloadApproval().then(result => {
+        if (result.isSuccess && commentExpired) void reloadComments()
+      })
+    }
+    return () => channel.close()
+  }, [needsAuthorization, reloadApproval, reloadComments, commentExpired])
   const refresh = async () => {
     const result = await detail.refetch()
     if (result.isSuccess) await comments.refetch()
@@ -62,18 +75,18 @@ export default function InquiryOaDiscussion({ approvalId }: { approvalId: string
     </header>
     {needsAuthorization ? (
       <div className="inq-discussion-message">
-        <div><strong>需要 OA 授权</strong><p>在新标签页完成授权后，返回这里刷新。</p></div>
-        <Button theme="solid" size="small" loading={authorize.isPending} onClick={() => void openAuthorization()}>授权读取 OA</Button>
+        <div><strong>查看审批意见和报价评论</strong><p>使用本人绑定的天初 OA 账号授权，完成后自动加载，无需退出 CRM。</p></div>
+        <Button theme="solid" size="small" loading={authorize.isPending} onClick={() => void openAuthorization()}>使用 OA 授权</Button>
       </div>
     ) : (
       <div className="inq-discussion-body">
         {error && <p className="inq-discussion-error" role="alert">{error.message}</p>}
         {detail.isPending && <p className="inq-discussion-muted" role="status">正在读取 OA 审批意见…</p>}
-        {detail.data?.approval_opinion !== undefined && <div className="inq-discussion-opinion">
+        {!error && detail.data?.approval_opinion !== undefined && <div className="inq-discussion-opinion">
           <h4>审批意见</h4>
           <p>{detail.data.approval_opinion || '暂无审批意见'}</p>
         </div>}
-        {detail.isSuccess && <div className="inq-discussion-comments">
+        {!error && detail.isSuccess && <div className="inq-discussion-comments">
           <h4>报价及讨论</h4>
           {comments.isPending && <p className="inq-discussion-muted" role="status">正在加载评论…</p>}
           {comments.data?.results.length === 0 && <p className="inq-discussion-muted">{page === 1 ? '暂无 OA 评论' : '本页暂无评论'}</p>}

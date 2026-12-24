@@ -64,7 +64,7 @@ async def start(session, state: str, flow: access.Flow):
         LoginSession.sid == flow.crm_sid,
     ).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
     if (login is None or login.status != SESSION_ACTIVE or login.user_id != flow.crm_user_id
-            or login.token_id != flow.crm_token_id or login.oa_identity != flow.identity):
+            or login.token_id != flow.crm_token_id or login.oa_identity != (None if flow.identity.get("binding_only") else flow.identity)):
         raise access.authorization_required()
     await session.execute(delete(ApprovalReadState).where(
         ApprovalReadState.sid != flow.crm_sid,
@@ -117,13 +117,15 @@ async def save(session, state: str, grant: access.ReadGrant):
 
 
 async def lookup(session, user) -> tuple[access.ReadGrant, str]:
-    identity = access.require_identity(user)
+    if not user.sid:
+        raise access.authorization_required()
     blob = await session.scalar(select(ApprovalReadState.grant_payload).where(
         ApprovalReadState.sid == user.sid,
         ApprovalReadState.grant_expires_at > datetime.now(UTC),
     ))
     if not blob:
         raise access.authorization_required()
+    identity = await access.read_identity(user.id, user.oa_identity)
     body = unseal(blob)
     grant = access.ReadGrant(**{
         **body, "scopes": frozenset(body["scopes"]), "token": SecretStr(body["token"]),

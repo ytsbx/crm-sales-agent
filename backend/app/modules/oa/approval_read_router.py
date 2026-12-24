@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import HTMLResponse
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,7 +97,7 @@ async def live_flow(session: AsyncSession, flow: access.Flow):
     if user_id is None:
         raise access.authorization_required()
     login = await load_active_session(session, flow.crm_sid, user_id, token_id=flow.crm_token_id)
-    if login.oa_identity != flow.identity:
+    if await access.read_identity(user_id, login.oa_identity) != flow.identity:
         raise access.authorization_required()
 
 
@@ -134,6 +135,17 @@ async def callback(
     grant = await access.exchange(code, flow)
     await live_flow(session, flow)
     await state_store.save(session, state, grant)
+    if "text/html" in request.headers.get("accept", ""):
+        page = HTMLResponse("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+        <title>OA 授权完成</title><body><h2>授权成功</h2><p>请返回 CRM 查看审批意见和报价评论。</p>
+        <script>if ("BroadcastChannel" in window) {
+          const channel = new BroadcastChannel("crm-approval-read")
+          channel.postMessage("authorized")
+          channel.close()
+        }
+        window.close()</script></body></html>""")
+        page.delete_cookie(access.COOKIE, secure=True, httponly=True, samesite="lax")
+        return page
     response.delete_cookie(access.COOKIE, secure=True, httponly=True, samesite="lax")
     return ok({"authorized": True}, "审批读取已授权，可以返回 CRM")
 

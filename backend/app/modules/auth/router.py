@@ -691,6 +691,31 @@ async def logout(
     return ok(None, "已登出")
 
 
+def _can_view_initial_password(user: CurrentUser) -> bool:
+    identity = user.oa_identity or {}
+    return bool(user.initial_password_pending and identity.get("subject")
+                and not identity.get("embedded") and not settings.requires_oa_login)
+
+
+@router.post("/initial-password")
+async def view_initial_password(
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    from starlette.concurrency import run_in_threadpool
+
+    response.headers["Cache-Control"] = "private, no-store"
+    if not _can_view_initial_password(user):
+        raise AppError(ErrorCode.FORBIDDEN, "当前账号无法查看初始密码", 403)
+    target = await session.get(User, user.id, populate_existing=True)
+    initial = dingtalk_service.SIGNUP_INITIAL_PASSWORD
+    if not (target and target.status == "active" and target.initial_password_pending
+            and target.dingtalk_userid and await run_in_threadpool(verify_password, initial, target.password_hash)):
+        raise AppError(ErrorCode.FORBIDDEN, "初始密码不可用，请联系管理员重置", 403)
+    return ok({"user_id": user.id, "initial_password": initial})
+
+
 @router.get("/me")
 async def me(
     user: CurrentUser = Depends(get_current_user),
@@ -706,6 +731,7 @@ async def me(
             "name": user.name,
             "username": user.username,
             "initial_password_pending": user.initial_password_pending,
+            "can_view_initial_password": _can_view_initial_password(user),
             "oa_embedded": (user.oa_identity or {}).get("embedded") is True,
             "identity_platform_bindings_enabled": settings.identity_platform_bindings_enabled,
             "department": dept_name,

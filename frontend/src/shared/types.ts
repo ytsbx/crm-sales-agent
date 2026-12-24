@@ -40,6 +40,7 @@ export interface CurrentUser {
   oa_embedded?: boolean
   identity_platform_bindings_enabled?: boolean
   initial_password_pending?: boolean
+  can_view_initial_password?: boolean
   id: number
   name: string
   username: string
