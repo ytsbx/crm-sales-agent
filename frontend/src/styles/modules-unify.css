@@ -1,0 +1,51 @@
+/* ══════════════════════════════════════════════════════════════════════
+   逐模块统一（纯白简洁 v2 风格）
+   ----------------------------------------------------------------------
+   本文件最后加载，用来把各模块残留的旧底色/旧卡片样式压回同一套：
+   白底、1px 细线（--crm-hairline）、少量语义色点缀。
+   只改外观，不动任何业务逻辑与 DOM 结构。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 系统设置：顶部分组导航 ─────────────────────────────────────────── */
+/* 旧版是四块带色的渐变分组卡；改成白底细框，只保留分组标题/图标的小面积强调色 */
+.settings-nav {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  gap: 10px;
+}
+.settings-nav-group {
+  padding: 8px 8px 6px;
+  border: 1px solid var(--crm-hairline);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.settings-nav-title {
+  padding: 0 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.settings-nav .settings-nav-item {
+  border-radius: 6px;
+  color: var(--crm-text-2);
+}
+.settings-nav .settings-nav-item:hover {
+  background: var(--crm-surface-low);
+}
+.settings-nav .settings-nav-item.active {
+  background: color-mix(in srgb, var(--settings-nav-accent) 10%, var(--crm-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--settings-nav-accent) 30%, var(--crm-surface));
+}
+
+/* ── 系统设置：内容区工具栏 ─────────────────────────────────────────── */
+/* 旧版是一块灰底圆角面板；和其他列表页一致，直接摆在白底上 */
+.settings-content .settings-toolbar {
+  padding: 0;
+  margin-bottom: 12px;
+  background: transparent;
+  border-radius: 0;
+}
+.settings-content .settings-list-table {
+  border-color: var(--crm-hairline);
+  border-radius: 10px;
+}
