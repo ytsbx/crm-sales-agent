@@ -2290,10 +2290,6 @@ export default function SampleListPage() {
                         color: 'var(--crm-warning)',
                       }}
                     >
-                      {/* 锁定原因由后端下发，原文里有「钉钉」这种旧平台名
-                          （`file/access.py`：「打样申请已提交或关联钉钉，制作资料已经冻结」）。
-                          过一层 humanize：平台名按现在实际用的「天初 OA」显示，
-                          冒号也换成句号，别让两句话粘成一句。 */}
                       {humanizeBackendText(detail.attachment_lock)}。新上传的附件自动归入「后续补充资料」，与制作依据分开记录
                     </div>
                   )}

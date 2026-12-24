@@ -389,8 +389,8 @@ FIELD_LABELS: dict[str, str] = {
     "converted_sku_id": "转成的 SKU",
     "origin": "来源",
     "source_insight_id": "来源洞察",
-    "oa_quote_user_id": "钉钉报价人",
-    "oa_quote_user_name": "钉钉报价人",
+    "oa_quote_user_id": "对接报价员",
+    "oa_quote_user_name": "对接报价员",
     "extra": "补充信息",
     # 打样
     "review_round": "审批轮次",

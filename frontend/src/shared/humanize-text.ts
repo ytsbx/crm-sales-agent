@@ -13,6 +13,8 @@
 
 /** 按整句替换：左列是后端原文的完整说法，右列是用户能理解的说法。 */
 const SENTENCE_RULES: Array<[RegExp, string]> = [
+  // 兼容旧版共用提示，不改写历史审批来源和登录平台。
+  [/打样申请已提交或关联钉钉，制作资料已经冻结/g, '打样申请已提交审批，制作资料已锁定'],
   [
     /推送已临时关闭[（(]\s*WECOM_PUSH_OFF\s*[）)]/g,
     '企业微信推送已关闭，恢复后可补投',
@@ -40,10 +42,6 @@ export function humanizeBackendText(text?: string | null): string {
   // 再抹掉裸出现的代号本身（避免 `WECOM_AGENT_ID 未配置` 这种残留）。
   result = result.replace(/[（(]\s*[A-Z][A-Z0-9_]{3,}\s*[）)]/g, '')
   result = result.replace(/\b[A-Z][A-Z0-9_]{3,}\b/g, (code) => KNOWN_BARE[code] ?? '')
-  // 兜底第二条：后端有些失败文案直接写「钉钉外部调用已关闭，无法自动查找审批」
-  // 这类没登记成整句的，统一把平台名换成用户现在的叫法。
-  // ⚠ 扫码登录那条排除在外：登录走的仍是钉钉，改成「天初 OA 扫码登录」会把人指错地方。
-  result = result.replace(/钉钉(?![扫码登录绑定])/g, '天初 OA')
   return result.replace(/\s{2,}/g, ' ').replace(/[，,]\s*$/, '').trim()
 }
 
@@ -52,6 +50,6 @@ const KNOWN_BARE: Record<string, string> = {
   WECOM_PUSH_OFF: '企业微信推送开关',
   DINGTALK_PUSH_OFF: '历史审批开关',
   WECOM_AGENT_ID: '企业微信应用 ID',
-  DINGTALK_AGENT_ID: '天初 OA 应用 ID',
+  DINGTALK_AGENT_ID: '钉钉应用 ID',
   SCHEDULER_ENABLED: '定时任务开关',
 }

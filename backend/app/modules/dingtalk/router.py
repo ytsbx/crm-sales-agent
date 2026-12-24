@@ -130,7 +130,7 @@ async def start_inquiry_approval(
     user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """从 CRM 的定制需求发起钉钉询价审批（幂等；驳回后重提走 resubmit）。"""
+    """从 CRM 的定制需求发起天初 OA 询价审批（幂等；驳回后重提走 resubmit）。"""
     oa_inquiry.ensure_submission_enabled()
 
     # 复用 inquiry 模块的可见性检查（P1 修复）：直接 `session.get` 按 id 取会**绕过数据范围**
