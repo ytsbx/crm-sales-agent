@@ -41,10 +41,12 @@ def family(row):
     return row.product_id, spec or name, tuple(size), structural, row.material, row.unit
 
 
-def main_tub(parts):
+def main_tub(parts, *, for_image=False):
     main = None
     for sku, qty in parts:
         name = sku.name or ''
+        if for_image and re.fullmatch(r'(?:沐浴用品)?浴盐', name.strip()):
+            continue
         # “浴桶【立体保温盖】”是盖子，“空气浴桶（含收纳袋+常规包装）”是主品。
         if re.match(r'^\d+#浴桶【立体保温盖】', name):
             continue
@@ -115,6 +117,17 @@ def live():
     return select(Sku).join(Product).where(Product.deleted_at.is_(None), Sku.available_for_sale())
 
 
+def image_main(components, lookup):
+    """图片可忽略浴盐等赠品，不改变箱规和重量的主件判定。"""
+    parts = [(lookup.get(c['sku_id']), Decimal(c['quantity'])) for c in components]
+    if not parts or any(not sku or sku.jst_bundle_code or qty <= 0 for sku, qty in parts):
+        return None
+    if len(parts) == 1:
+        return parts[0][0]
+    # 保持原组件数条件，避免去除赠品后误取唯一剩下的配件。
+    return main_tub(parts, for_image=True)
+
+
 async def overlays(session, rows, grouped=None, *, main_items=None):
     bundles = [r for r in rows if r.jst_bundle_code]
     if grouped is None and bundles:
@@ -130,8 +143,8 @@ async def overlays(session, rows, grouped=None, *, main_items=None):
     out, pending = {}, {}
     for row in rows:
         result, tub = derive(row, grouped.get(row.id, []), lookup)
-        if main_items is not None and tub:
-            main_items[row.id] = tub
+        if main_items is not None and row.jst_bundle_code and not row.source_image_url:
+            main_items[row.id] = tub or image_main(grouped.get(row.id, []), lookup)
         held = (row.manual_fields or {}).get('packing_hold') or {}
         if held:
             result['packing_held'] = [g for g in GROUPS if g in held and not any(

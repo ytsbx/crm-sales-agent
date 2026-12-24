@@ -74,3 +74,17 @@ async def test_combination_images(bundles, tmp_path, monkeypatch):
         assert 'image' not in item['issues']
         app.dependency_overrides[get_current_user] = lambda: make_user(1, roles=(), permissions={'product:view'})
         assert (await client.get(path)).status_code == 403
+
+
+def test_bath_salt_does_not_change_packing():
+    from app.modules.product.packing_links import image_main, main_tub
+    tub = Sku(name='折叠浴桶白色巴鲁狮')
+    salt = Sku(name='沐浴用品浴盐')
+    lid = Sku(name='70#浴桶【立体保温盖】蓝粉渐变72CM')
+    rows = [{'sku_id':1,'quantity':'5'}, {'sku_id':2,'quantity':'1'}, {'sku_id':3,'quantity':'1'}]
+    lookup = {1:salt,2:tub,3:lid}
+    assert image_main(rows, lookup) is tub
+    assert main_tub([(salt,5),(tub,1),(lid,1)]) is None
+    assert image_main(rows[1:2], lookup) is tub
+    assert image_main(rows, {1:salt,2:tub}) is None
+    assert image_main(rows, {1:salt,2:tub,3:Sku(name='另一款浴桶')}) is None
