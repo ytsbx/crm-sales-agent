@@ -6407,7 +6407,6 @@ table:not(.semi-table) td.cell-right {
   padding: 10px 16px;
   /* 统计范围是一张独立的小白卡，和下面的内容卡同族，不再是一条悬空的灰条 */
   border: 1px solid var(--crm-border);
-  border-left: 3px solid var(--crm-primary);
   border-radius: 10px;
   background: var(--crm-surface);
   color: var(--crm-text-2);

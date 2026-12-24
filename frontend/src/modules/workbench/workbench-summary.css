@@ -15,16 +15,10 @@
   padding: 16px 22px 18px;
 }
 
-.workbench-month-summary__group--sales {
-  background: linear-gradient(180deg, rgba(0, 180, 42, 0.04), transparent 68%);
-}
-
-.workbench-month-summary__group--orders {
-  background: linear-gradient(180deg, rgba(179, 60, 25, 0.04), transparent 68%);
-}
-
+.workbench-month-summary__group--sales,
+.workbench-month-summary__group--orders,
 .workbench-month-summary__group--samples {
-  background: linear-gradient(180deg, rgba(47, 109, 246, 0.045), transparent 68%);
+  background: transparent;
 }
 
 .workbench-month-summary__group + .workbench-month-summary__group {
