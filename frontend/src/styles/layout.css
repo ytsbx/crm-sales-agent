@@ -354,6 +354,31 @@
 .nav-link:hover .nav-icon {
   color: var(--crm-text-2);
 }
+/* 每个模块的图标一个专属色（小面积点缀，文字仍是深灰；选中项仍是主蓝）
+   —— 纯白页面里用图标颜色区分模块，不再整列灰蒙蒙（2026-12-24 用户“加点别的颜色区分一下”） */
+.nav-link[data-nav-key="workbench"] .nav-icon { color: #215ce5; }
+.nav-link[data-nav-key="tasks"] .nav-icon { color: #0e8a56; }
+.nav-link[data-nav-key="leads"] .nav-icon { color: #c2540e; }
+.nav-link[data-nav-key="customers"] .nav-icon { color: #6944d8; }
+.nav-link[data-nav-key="duplicate-cases"] .nav-icon { color: #c12b67; }
+.nav-link[data-nav-key="quotes"] .nav-icon { color: #0b7f90; }
+.nav-link[data-nav-key="samples"] .nav-icon { color: #e07a1f; }
+.nav-link[data-nav-key="orders"] .nav-icon { color: #1c55dc; }
+.nav-link[data-nav-key="receivables"] .nav-icon { color: #0e9b76; }
+.nav-link[data-nav-key="products"] .nav-icon { color: #215ce5; }
+.nav-link[data-nav-key="prices"] .nav-icon { color: #6944d8; }
+.nav-link[data-nav-key="logistics"] .nav-icon { color: #0b7f90; }
+.nav-link[data-nav-key="approvals"] .nav-icon { color: #0e8a56; }
+.nav-link[data-nav-key="documents"] .nav-icon { color: #c2540e; }
+.nav-link[data-nav-key="library"] .nav-icon { color: #1c55dc; }
+.nav-link[data-nav-key="cases"] .nav-icon { color: #c12b67; }
+.nav-link[data-nav-key="insights"] .nav-icon { color: #e07a1f; }
+.nav-link[data-nav-key="inquiries"] .nav-icon { color: #0e9b76; }
+.nav-link[data-nav-key="analytics"] .nav-icon { color: #215ce5; }
+.nav-link[data-nav-key="agent"] .nav-icon { color: #6944d8; }
+.nav-link[data-nav-key="wecom"] .nav-icon { color: #0e9b76; }
+.nav-link[data-nav-key="recycle-bin"] .nav-icon { color: #8a94a6; }
+.nav-link[data-nav-key="settings"] .nav-icon { color: #6a7385; }
 .nav-link.active .nav-icon {
   color: var(--crm-primary);
 }

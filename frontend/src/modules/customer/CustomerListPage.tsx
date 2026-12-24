@@ -502,7 +502,14 @@ export default function CustomerListPage() {
       dataIndex: 'status',
       align: 'center' as const,
       width: compact ? 66 : 90,
-      render: (v: string) => (v === 'active' ? '正常' : v),
+      render: (v: string) => (v === 'active' ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#0e8a56', flexShrink: 0 }} />
+          <span style={{ color: 'var(--crm-text)' }}>正常</span>
+        </span>
+      ) : (
+        <span style={{ color: 'var(--crm-text-3)' }}>{v}</span>
+      )),
     },
     ...(canQuoteDistributor ? [{
       title: '操作',

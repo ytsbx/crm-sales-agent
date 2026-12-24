@@ -288,6 +288,7 @@ export default function AppLayout() {
                     <Link
                       key={item.key}
                       to={item.path}
+                      data-nav-key={item.key}
                       className={[
                         'nav-link',
                         active ? 'active' : '',
