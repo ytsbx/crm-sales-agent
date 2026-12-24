@@ -7,7 +7,9 @@ const downloads = '/var/lib/crm-jst-browser/exports'
 const checkOnly = process.argv.includes('--check-only')
 const pricing = process.argv.includes('--pricing')
 const costMode = process.argv.includes('--cost')
-const orders = process.argv.slice(2).filter(arg => !['--check-only','--cost','--pricing'].includes(arg))
+const labelMode = process.argv.includes('--special-labels')
+const splitReferences = process.argv.includes('--split-references')
+const orders = process.argv.slice(2).filter(arg => !['--special-labels','--check-only','--cost','--pricing','--split-references'].includes(arg))
 if (!orders.length || orders.length > 50 || new Set(orders).size !== orders.length || orders.some(id => !/^\d{1,16}$/.test(id))) {
   console.error('Provide 1–50 distinct internal order IDs')
   process.exit(2)
@@ -52,6 +54,50 @@ async function hideIntro(page) {
   const close = await firstVisible(page,frame => frame.getByRole('button',{name:/Close|关闭/}),1000,true)
   if (close) await close.click({timeout:2000}).catch(()=>{})
   else await page.mouse.click(1019,328)
+}
+
+async function splitOrderReferences(page, values) {
+  await page.setViewportSize({width:1800,height:Math.min(4400, 620 + values.length*160)})
+  const count = new RegExp(`总共\\s*1\\s*页\\s*${values.length}\\s*条记录`)
+  const pager = await need(page,text(count,false),'拆单完整列表',8000)
+  const frame = await (await pager.elementHandle()).ownerFrame()
+  const grid = frame.locator('#_jt_body')
+  const read = (field) => grid.evaluate((element, selector) => ({
+    top: element.scrollTop,
+    rows: Array.from(element.querySelectorAll('._jt_row'))
+      .filter(row => row.getClientRects().length)
+      .map(row => {
+        const cell = row.querySelector(selector)
+        const content = cell?.innerText.trim() || ''
+        return [row.getAttribute('index'), content,
+          !!row.querySelector('._jt_cell_o_id [title="拆分单"]')]
+      }),
+  }), field)
+  const at = async (end) => {
+    await grid.evaluate((el, right) => { el.scrollLeft = right ? el.scrollWidth : 0 }, end)
+    // The site recycles cells on horizontal scroll and reflows the row heights.
+    await page.waitForTimeout(550)
+    const selector = end ? '._jt_cell_pre_so_id' : '._jt_cell_o_id .o_id'
+    for (let n=0; n<20; n++) {
+      const result = await read(selector)
+      if (result.rows.length === values.length && result.rows.every(row=>/^\d+$/.test(row[0] || '') && (end || row[1]))
+          && (!end || await grid.evaluate(el=>!!el.querySelector('._jt_row ._jt_cell_pre_so_id')))) return result
+      await page.waitForTimeout(100)
+    }
+    throw Error('拆单网页未返回完整列')
+  }
+  const left = await at(false)
+  const right = await at(true)
+  const again = await at(false)
+  if (left.top !== right.top || left.top !== again.top || JSON.stringify(left.rows) !== JSON.stringify(again.rows)
+      || new Set(left.rows.map(row=>row[0])).size !== values.length
+      || new Set(left.rows.map(row=>row[1])).size !== values.length
+      || left.rows.some((row,i)=>!values.includes(row[1]) || row[0]!==right.rows[i][0])) {
+    throw Error('拆单网页行位置不一致')
+  }
+  const hits = left.rows.flatMap((row,i) => row[2] && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(right.rows[i][1])
+    ? [{oid:row[1], original:right.rows[i][1]}] : [])
+  return hits
 }
 
 ;(async()=>{
@@ -101,6 +147,38 @@ async function hideIntro(page) {
         throw Error('CRM_SCOPE_PARTIAL:'+ids.join(','))
       }
       throw error
+    }
+    if (splitReferences) {
+      console.log(JSON.stringify(await splitOrderReferences(page,orders)))
+      return
+    }
+    if (labelMode) {
+      await page.setViewportSize({width:2000,height:Math.min(4600,550+orders.length*160)})
+      await page.waitForTimeout(900)
+      await scope(page,orders)
+      const hits = []
+      for (const frame of page.frames()) {
+        hits.push(...await frame.evaluate(() => {
+          const rows = []
+          for (const node of document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id')) {
+            if (!node.getClientRects().length) continue
+            const row = node.closest('._jt_row')
+            const labels = row.querySelector('._jt_cell_labels')
+            const ref = row.querySelector('._jt_cell_so_id')
+            if (!labels?.getClientRects().length || !ref?.getClientRects().length) continue
+            const tags = labels.innerText.trim()
+            rows.push({oid:node.innerText.trim(), ref:ref.innerText.trim(),
+              marked:!tags || /^(?:-|—|加载中|\.\.\.)$/.test(tags) ? null
+                : tags.split(/[,，、;；|\s]+/).includes('特殊单') ? true
+                : tags.includes('特殊单') ? null : false})
+          }
+          return rows
+        }))
+      }
+      if (hits.length !== orders.length || new Set(hits.map(r=>r.oid)).size !== orders.length ||
+          hits.some(r=>!orders.includes(r.oid))) throw Error('订单标签范围不一致')
+      console.log(JSON.stringify(hits))
+      return
     }
     const estimates = {}
     if (pricing) {

@@ -211,6 +211,8 @@ async def verified(session, ships, *, returns=None):
     if returns is None:
         from .parcel_profit import verified_groups
         results.update(await verified_groups(session,list(candidates.values())))
+        from .split_company import verified_reports
+        results.update(await verified_reports(session, [s for sid,s in candidates.items() if sid not in results]))
     return results
 
 

@@ -391,6 +391,7 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch, tmp_p
     import importlib.util
     from app.core import database, timebase
     from app.core.config import settings
+    from app.modules.shipment import service as shipment_service
     from scripts import jst_paid_preflight as preflight
     folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
     monkeypatch.syspath_prepend(str(folder))
@@ -409,6 +410,7 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch, tmp_p
     monkeypatch.setattr(daily, "wait_capacity", Mock())
     monkeypatch.setattr(daily, "load_crm_environment", Mock())
     monkeypatch.setattr(daily, "verify_adjusted_sales", AsyncMock())
+    monkeypatch.setattr(shipment_service, "_board_amounts", AsyncMock(return_value=({}, {}, {})))
     cost = AsyncMock()
     monkeypatch.setitem(sys.modules, "check_cost", Mock(schedule_costs=AsyncMock(), refresh_costs=cost))
     monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
@@ -566,3 +568,14 @@ async def test_relay_unreachable_fallback_is_explicit_and_never_accepts_partial_
     with pytest.raises(ValueError, match="分页未完成"):
         await guard.browser_candidates({42}, persist=False, offline_web=web)
     assert not web
+
+
+@pytest.mark.anyio
+async def test_web_amount_requires_split_check_if_no_api_order_exists(monkeypatch):
+    from scripts import jst_paid_preflight as guard
+
+    monkeypatch.setattr(guard, "unresolved", AsyncMock(return_value={42: set()}))
+    monkeypatch.setattr(guard, "read_page", AsyncMock(return_value={"items": [], "has_next": False}))
+    web = set()
+    assert await guard.browser_candidates({42}, persist=False, offline_web=web) == [42]
+    assert web == {42}

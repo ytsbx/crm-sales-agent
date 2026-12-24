@@ -1,7 +1,8 @@
 'use strict'
 // Read-only companion to export.cjs. Emit only IDs proven by the current filtered grid.
 const { chromium } = require('/opt/crm-jst-browser-login/playwright')
-const ids = process.argv.slice(2)
+const split = process.argv[2] === '--sent-split'
+const ids = process.argv.slice(split ? 3 : 2)
 if (!ids.length || ids.length > 20 || new Set(ids).size !== ids.length ||
     ids.some(id => !/^[1-9]\d{0,15}$/.test(id))) process.exit(2)
 
@@ -24,8 +25,8 @@ async function verify(page) {
       const filter=role(frame,'textbox','内部订单号')
       if (!await filter.isVisible().catch(()=>false)) continue
       const check = name => role(frame,'checkbox',name)
-      const required=['非合并订单','非拆分订单','发货中(打单拣货)','已发货']
-      const forbidden=['合并订单','拆分订单','待付款','已付款待审核','已客审待财审']
+      const required=split ? ['非合并订单','拆分订单','已发货'] : ['非合并订单','非拆分订单','发货中(打单拣货)','已发货']
+      const forbidden=split ? ['合并订单','非拆分订单','发货中(打单拣货)','待付款','已付款待审核','已客审待财审'] : ['合并订单','拆分订单','待付款','已付款待审核','已客审待财审']
       const valid=async()=>{
         if ((await filter.inputValue()).trim()!==ids.join(',')) return false
         for(const name of [...required,...forbidden])

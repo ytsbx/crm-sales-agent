@@ -106,7 +106,7 @@ async def save_split(session, row, data):
 
 
 async def save(session, row, due, source, *, proof=None):
-    if not eligible(row) or paid_value(due) is None or (row.pay_amount is not None and row.pay_amount != due):
+    if not eligible(row, reuse=source == "split_web") or paid_value(due) is None or (row.pay_amount is not None and row.pay_amount != due):
         raise ValueError("出库与订单金额不符")
     key = str(row.o_id)
     now = datetime.now(UTC)
@@ -116,7 +116,7 @@ async def save(session, row, due, source, *, proof=None):
     insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
     statement = insert(Fact).values(**fact, raw_digest=record_digest(fact))
     keys = ["system_type", "shop_id", "object_type", "dedupe_key"]
-    if proof and source == "split_api":
+    if proof and source in ("split_api", "split_web"):
         # 出库快照变化后允许重新核验，不覆盖普通单凭证。
         statement = statement.on_conflict_do_update(index_elements=keys,
             set_={k: getattr(statement.excluded, k) for k in ("payload", "amount", "raw_digest", "last_seen_at")},
@@ -138,8 +138,12 @@ async def apply_pending(session, rows, first, snapshots, amounts):
         Fact.shop_id == "*", Fact.dedupe_key == Fact.external_id, Fact.external_id.in_(wanted.keys())))
     for key, due, payload in records:
         row = wanted[key]
-        if isinstance(payload, dict) and payload.get("source") == "split_api":
-            if (row.status == "WaitConfirm" and row.pay_amount == due and due > 0
+        if isinstance(payload, dict) and payload.get("source") in ("split_web", "split_api"):
+            web = payload["source"] == "split_web"
+            valid = (row.status == "Confirmed" and row.order_type == "普通订单,供销Plus"
+                     and row.pay_amount in (None, due)) if web else (
+                         row.status == "WaitConfirm" and row.pay_amount == due)
+            if (valid and due and due > 0
                     and all(payload.get(k) for k in ("receipt", "tracking", "group", "online", "digest"))
                     and all(v and payload.get(k) == v for k, v in identity(row).items())
                     and await split_unique(session, row, payload)):

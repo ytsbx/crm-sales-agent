@@ -44,7 +44,7 @@ class RetryQueue:
                 data = json.loads(self.path.read_text())
                 if isinstance(data, dict):
                     self.attempts = data.pop("_retry", {})
-                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline", "exceptions", "pending_retry"})
+                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline", "exceptions", "pending_retry", "split"})
                         or any(not isinstance(ids, list) or any(type(k) is not int or not 0 < k < 2**63
                                for k in ids) for ids in data.values())):
                     raise ValueError("供销续查清单格式异常")
@@ -485,6 +485,18 @@ async def main():
                 if queue.data.get("offline"):
                     queue.keep("offline", await missing_offline(SessionLocal, queue.data["offline"]))
                     print(f"线下原单待续查 {len(queue.data['offline'])} 笔", flush=True)
+                if ids and time.monotonic() + 105 < started + budget:
+                    from app.modules.order.jst_order_store import read_page as read_split_page
+                    from split_recovery import daily as recover_splits, web_hints, collect_payments
+                    try:
+                        await recover_splits(SessionLocal, scope, queue, reader=read_split_page,
+                                             browser=lambda ids: web_hints(ids, EXPORTER, OWNER),
+                                             payments=lambda keys, hints: collect_payments(
+                                                 keys, hints, EXPORTER, OWNER, wait_capacity, started + budget),
+                                             check=wait_capacity)
+                    except (ValueError, TimeoutError, subprocess.TimeoutExpired) as exc:
+                        pending_failed = True
+                        print("拆单关系暂未核实，已保留续查队列", type(exc).__name__, flush=True)
         else:
             missing = await gaps(ids, unresolved)
             keys = sorted(missing, reverse=True)
@@ -530,7 +542,7 @@ async def main():
                     continue
                 size = BATCH_SIZE
                 if offline_web.intersection(pending):
-                    print("转发连接超时，改用网页导出和拆合单核验", flush=True)
+                    print("接口未提供完整原单，改用网页导出和拆合单核验", flush=True)
                     size = FALLBACK_BATCH_SIZE
                 batches.extend(pending[i:i+size] for i in range(0, len(pending), size))
             batch = sorted(await unresolved(set(batches.popleft())))

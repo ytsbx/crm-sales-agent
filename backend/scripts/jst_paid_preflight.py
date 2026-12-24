@@ -307,7 +307,11 @@ async def browser_candidates(ids, *, persist=True, check=lambda: None, reuse_cli
                         row[field] = snapshot[field]
             async with SessionLocal.begin() as session:
                 await import_shipped_orders(session, found_for_import, captured_at=captured, offline_shop_ids=shops)
-        candidates.update(oid for oid in group if needs_lookup(oid))
+        remaining = {oid for oid in group if needs_lookup(oid)}
+        if offline_web is not None:
+            # 网页金额能证明应付，但接口未返回订单时，还需确认它不是拆合单。
+            offline_web.update(oid for oid in remaining if oid not in found and not cached.get(oid, ({}, ()))[0])
+        candidates.update(remaining)
     # The scheduled sync may have filled a gap while we were reading the API.
     return sorted(await unresolved(candidates))
 
