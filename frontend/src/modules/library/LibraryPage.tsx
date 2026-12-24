@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
 import { useSearchParams } from 'react-router-dom'
-import { IconUpload } from '@douyinfe/semi-icons'
+import { IconDownload, IconFile, IconUpload } from '@douyinfe/semi-icons'
 
 import { LibraryHome } from './SharedMaterials'
 import SectionCard from '../../shared/components/SectionCard'
@@ -81,18 +81,41 @@ function InternalMaterials() {
 
   return (
     <div className="page-container">
-      <Modal title={linkedMaterial?.title ?? '查看资料'} visible={materialParam !== null}
+      <Modal title="查看资料" visible={materialParam !== null}
         onCancel={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('material'); return next }, { replace: true })}
-        footer={null} width={560}>
+        footer={null} width={560} className="lib-view-modal">
         {materialId === null ? <p>资料链接无效，请重新打开</p>
           : materialsQuery.isPending ? <p>正在读取资料…</p>
           : materialsQuery.isError ? <p>读取资料失败<Button onClick={() => void materialsQuery.refetch()}>重试</Button></p>
           : !linkedMaterial ? <p>资料已删除或当前账号无权查看</p>
-          : <div style={{ display: 'grid', gap: 12 }}>
-            <p>版本：{linkedMaterial.version} · 上传人：{linkedMaterial.uploader_name ?? '未记录'}</p>
-            <p>{linkedMaterial.file?.file_name ?? '未关联文件'}</p>
-            {linkedMaterial.file && <Button theme="solid" type="primary"
-              onClick={() => void showDownloadResult(downloadFile(linkedMaterial.file!.file_id, linkedMaterial.file!.file_name))}>下载文件</Button>}
+          : <div className="lib-view">
+            <div className="lib-view-head">
+              <span className="ds-icon tone-blue"><IconFile size="small" /></span>
+              <div className="lib-view-title">
+                <strong>{linkedMaterial.title}</strong>
+                <small>{linkedMaterial.doc_type_label || '内部培训资料'}</small>
+              </div>
+              <span className="ds-chip tone-blue">v{linkedMaterial.version}</span>
+            </div>
+            <div className="lib-view-meta">
+              <div>
+                <span>上传人</span>
+                <strong>{linkedMaterial.uploader_name ?? '未记录'}</strong>
+              </div>
+              <div>
+                <span>上传时间</span>
+                <strong>{formatBeijingTime(linkedMaterial.created_at)}</strong>
+              </div>
+            </div>
+            <div className="lib-view-file">
+              <span className="lib-view-file-icon"><IconFile size="large" /></span>
+              <div className="lib-view-file-name">
+                <strong>{linkedMaterial.file?.file_name ?? '未关联文件'}</strong>
+                <small>{linkedMaterial.file ? '原文件' : '暂无可下载文件'}</small>
+              </div>
+              {linkedMaterial.file && <Button theme="solid" type="primary" icon={<IconDownload />}
+                onClick={() => void showDownloadResult(downloadFile(linkedMaterial.file!.file_id, linkedMaterial.file!.file_name))}>下载文件</Button>}
+            </div>
           </div>}
       </Modal>
 

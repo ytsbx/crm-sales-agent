@@ -10,7 +10,7 @@ import { customerLevelLabel } from '../../shared/customer-level'
 import { displayName } from '../../shared/display-name'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { requiredQuantityText } from '../../shared/number-input'
-import { IconEditStroked, IconHistogram, IconLink, IconList, IconRefresh, IconSend } from '@douyinfe/semi-icons'
+import { IconEditStroked, IconHistogram, IconInfoCircle, IconLink, IconList, IconPriceTag, IconRefresh, IconSend } from '@douyinfe/semi-icons'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import QuoteItemPrices from './QuoteItemPrices'
 import { quoteSkuLabel } from '../../shared/sku-label'
@@ -2208,19 +2208,37 @@ export default function QuoteDetailPage() {
       </div>}
       </div>
 
-      {basisItem && <Modal title="核价依据" width={460} visible closeOnEsc footer={null} onCancel={() => setBasisItemId(undefined)}>
-        <p>{displayName(basisItem.sku_name) || basisItem.sku_code}</p>
-        <dl className="quote-basis-values">
-          <div>
-            <dt>{legacyBasis ? '成本快照（含运费）' : '商品成本'}</dt>
-            <dd>{basisItem.cost_snapshot == null ? '—' : formatUnitPrice(basisItem.cost_snapshot + (legacyBasis ? basisItem.logistics_cost_snapshot ?? 0 : 0), 'CNY')}</dd>
+      {basisItem && <Modal title="核价依据" width={520} visible closeOnEsc footer={null} onCancel={() => setBasisItemId(undefined)}>
+        <div className="quote-basis-dialog">
+          <div className="quote-basis-product">
+            <span className="ds-icon tone-blue"><IconPriceTag size="small" /></span>
+            <div>
+              <strong>{displayName(basisItem.sku_name) || basisItem.sku_code}</strong>
+              <small>商品编码 {basisItem.sku_code || '未维护'}</small>
+            </div>
           </div>
-          <div><dt>建议价</dt><dd>{basisItem.recommended_price_snapshot == null ? '—' : formatUnitPrice(basisItem.recommended_price_snapshot_exact ?? basisItem.recommended_price_snapshot, 'CNY')}</dd></div>
-          <div><dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额" /></dt><dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd></div>
-        </dl>
-        {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
-          <p key={problem.item_id} className="quote-basis-warning">{problem.reason}</p>
-        ))}
+          <dl className="quote-basis-values">
+            <div className="quote-basis-card is-cost">
+              <dt>{legacyBasis ? '成本快照（含运费）' : '商品成本'}</dt>
+              <dd>{basisItem.cost_snapshot == null ? '—' : formatUnitPrice(basisItem.cost_snapshot + (legacyBasis ? basisItem.logistics_cost_snapshot ?? 0 : 0), 'CNY')}</dd>
+            </div>
+            <div className="quote-basis-card is-suggest">
+              <dt>建议价</dt>
+              <dd>{basisItem.recommended_price_snapshot == null ? '—' : formatUnitPrice(basisItem.recommended_price_snapshot_exact ?? basisItem.recommended_price_snapshot, 'CNY')}</dd>
+            </div>
+            <div className="quote-basis-card is-floor">
+              <dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额" /></dt>
+              <dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd>
+            </div>
+          </dl>
+          {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
+            <p key={problem.item_id} className="quote-basis-warning">{problem.reason}</p>
+          ))}
+          <p className="quote-basis-note">
+            <IconInfoCircle size="small" />
+            <span>以上为本版报价保存的核价快照，用于核对本次改价空间</span>
+          </p>
+        </div>
       </Modal>}
 
       <SideSheet
@@ -2432,34 +2450,33 @@ export default function QuoteDetailPage() {
         okText="保存"
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          {/* 三个参考价原来挤成一行「成本 ｜建议价 ｜本版核价底价」，用竖线硬分隔；
-              拆成三小段固定宽度，数字加粗，扫一眼就知道哪个是底线。 */}
-          <div style={{ display: 'flex', gap: 20, fontSize: 12, color: 'var(--crm-text-3)' }}>
-            <span>
-              成本{' '}
-              <strong style={{ color: 'var(--crm-text-2)' }}>
+          {/* 三个参考价拆成柔和分色小格，数字加粗，扫一眼就知道哪个是底线。 */}
+          <div className="quote-price-refs">
+            <div className="quote-price-ref is-cost">
+              <span>成本</span>
+              <strong>
                 {priceTarget?.cost_snapshot == null || priceTarget.logistics_cost_snapshot == null
                   ? '-'
                   : formatUnitPrice(priceTarget.cost_snapshot + priceTarget.logistics_cost_snapshot, 'CNY')}
               </strong>
-            </span>
-            <span>
-              建议价{' '}
-              <strong style={{ color: 'var(--crm-text-2)' }}>
+            </div>
+            <div className="quote-price-ref is-suggest">
+              <span>建议价</span>
+              <strong>
                 {/* 建议价原来直接印库里的四位小数（¥142.8571），和左右两栏的两位小数不一样 */}
                 {priceTarget?.recommended_price_snapshot == null
                   ? '-'
                   : formatUnitPrice(priceTarget.recommended_price_snapshot, 'CNY')}
               </strong>
-            </span>
-            <span>
-              本版核价底价{' '}
-              <strong style={{ color: 'var(--crm-text-2)' }}>
+            </div>
+            <div className="quote-price-ref is-floor">
+              <span>本版核价底价</span>
+              <strong>
                 {priceTarget?.minimum_price_snapshot == null
                   ? '-'
                   : formatUnitPrice(priceTarget.minimum_price_snapshot, 'CNY')}
               </strong>
-            </span>
+            </div>
           </div>
           {/* 输入框只有 placeholder 自我介绍，点进去字就没了 —— 补固定标签 */}
           <div className="form-rows">
@@ -2470,8 +2487,9 @@ export default function QuoteDetailPage() {
               </div>
             </div>
           </div>
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-            保存后会按你的价格权限重新判断是否需要审批
+          <div className="quote-price-hint">
+            <IconInfoCircle size="small" />
+            <span>保存后会按你的价格权限重新判断是否需要审批</span>
           </div>
         </div>
       </Modal>

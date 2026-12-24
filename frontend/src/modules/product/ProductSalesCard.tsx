@@ -294,7 +294,9 @@ export default function ProductSalesCard({
             <strong><span className="ds-icon is-sm tone-blue"><IconImage size="small" /></span>商品概况</strong>
             <div className="product-sales-head-actions">
               <ProductHistory key={sku?.id ?? product.id} productId={product.id} skuId={sku?.id}
-                title={sku ? skuCodeLabel(sku) + ' · ' + sku.name : product.name} />
+                title={sku
+                  ? skuCodeLabel(sku) + (displayName(sku.name) ? ' · ' + displayName(sku.name) : '')
+                  : product.name} />
               {(canEditFields || canLink) && <Button theme="borderless" size="small" icon={<IconEdit />} onClick={openEditor}>编辑资料</Button>}
             </div>
           </header>

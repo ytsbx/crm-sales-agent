@@ -127,3 +127,100 @@
   color: #1c55dc;
   font-weight: 500;
 }
+
+/* 查看内部资料弹窗：标题头 + 元信息小格 + 文件下载条 */
+.lib-view { display: grid; gap: 10px; }
+.lib-view-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid #e2ebfa;
+  border-radius: 11px;
+  background: #f6f9ff;
+}
+.lib-view-title { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.lib-view-title strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--crm-text, #1d2639);
+  overflow-wrap: anywhere;
+}
+.lib-view-title small { font-size: 12px; color: var(--crm-text-3, #86909c); }
+.lib-view-head .ds-chip { flex: none; }
+.lib-view-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lib-view-meta > div {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fafbfd;
+}
+.lib-view-meta span { font-size: 12px; color: var(--crm-text-3, #86909c); line-height: 1.4; }
+.lib-view-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crm-text, #1d2639);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.lib-view-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid #e6ecf5;
+  border-radius: 11px;
+  background: #fff;
+}
+.lib-view-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #eef4ff;
+  color: #1c55dc;
+}
+.lib-view-file-name { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.lib-view-file-name strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crm-text, #1d2639);
+  overflow-wrap: anywhere;
+}
+.lib-view-file-name small { font-size: 12px; color: var(--crm-text-3, #86909c); }
+.lib-view-file .semi-button { flex: none; }
+
+/* 管理标签弹窗 */
+.lib-label-manager { gap: 12px; }
+.lib-label-panel {
+  display: grid;
+  gap: 10px;
+  padding: 11px 12px 12px;
+  border: 1px solid #e4ebf6;
+  border-radius: 11px;
+  background: #f8fafd;
+}
+.lib-label-editor {
+  display: grid;
+  gap: 10px;
+  padding: 11px 12px 12px;
+  border: 1px solid #e6ecf5;
+  border-radius: 11px;
+  background: #fff;
+}
+.lib-label-editor .lib-line { justify-content: space-between; }
+.lib-label-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 0;
+  font-size: 13px;
+  color: var(--crm-text-3, #86909c);
+}
+.lib-label-empty svg { flex: none; }

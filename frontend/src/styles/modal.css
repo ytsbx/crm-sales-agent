@@ -20,6 +20,22 @@
   overflow: hidden;
   background: var(--crm-surface) !important;
   animation: crm-modal-in 0.18s var(--crm-ease) both;
+  /* 高弹窗（如角色权限、OA 表单）在笔记本/小屏上不超出视口：
+     Semi 默认给弹窗留了 80px 顶距，再留 32px 底边距；正文区域内部滚动，页脚按钮始终可见 */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 112px);
+  max-height: calc(100dvh - 112px);
+}
+.semi-modal .semi-modal-header,
+.semi-modal .semi-modal-footer {
+  flex: 0 0 auto;
+}
+.semi-modal .semi-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 @keyframes crm-modal-in {
   from {

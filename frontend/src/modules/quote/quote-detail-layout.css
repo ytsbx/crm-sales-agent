@@ -305,24 +305,180 @@
   font-size: 12px;
 }
 
+/* 核价依据弹窗：商品信息条 + 三格柔和分色参考价 + 提示条 */
+.quote-basis-dialog {
+  display: grid;
+  gap: 12px;
+}
+
+.quote-basis-product {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2ebfa;
+  border-radius: 10px;
+  background: #f6f9ff;
+}
+
+.quote-basis-product > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.quote-basis-product strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--crm-text);
+  overflow-wrap: anywhere;
+}
+
+.quote-basis-product small {
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
 .quote-basis-values {
   display: grid;
-  gap: 0;
-  margin-block: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
 }
 
-.quote-basis-values > div {
+.quote-basis-values > .quote-basis-card {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fafbfd;
+}
+
+.quote-basis-card dt {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding-block: 9px;
-  border-bottom: 1px solid var(--crm-border);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--crm-text-3);
 }
 
-.quote-basis-values dt { color: var(--crm-text-3); }
-.quote-basis-values dd { margin: 0; font-variant-numeric: tabular-nums; }
-.quote-basis-warning { color: var(--crm-warning-text, #8b5300); }
+.quote-basis-card dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--crm-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.quote-basis-card.is-cost { background: #f4f8ff; border-color: #e2ecfb; }
+.quote-basis-card.is-cost dd { color: #1c55dc; }
+.quote-basis-card.is-suggest { background: #fff8ef; border-color: #f7ead8; }
+.quote-basis-card.is-suggest dd { color: #c2540e; }
+.quote-basis-card.is-floor { background: #eef9f3; border-color: #dcf0e5; }
+.quote-basis-card.is-floor dd { color: #0e8a56; }
+
+.quote-basis-warning {
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid #f6e3cb;
+  border-radius: 9px;
+  background: #fff8ef;
+  color: var(--crm-warning-text, #8b5300);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.quote-basis-note,
+.quote-price-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.quote-basis-note svg,
+.quote-price-hint svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* 改价弹窗：三格参考价 */
+.quote-price-refs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quote-price-ref {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fafbfd;
+}
+
+.quote-price-ref span {
+  font-size: 12px;
+  color: var(--crm-text-3);
+  line-height: 1.4;
+}
+
+.quote-price-ref strong {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.quote-price-ref.is-cost { background: #f4f8ff; border-color: #e2ecfb; }
+.quote-price-ref.is-cost strong { color: #1c55dc; }
+.quote-price-ref.is-suggest { background: #fff8ef; border-color: #f7ead8; }
+.quote-price-ref.is-suggest strong { color: #c2540e; }
+.quote-price-ref.is-floor { background: #eef9f3; border-color: #dcf0e5; }
+.quote-price-ref.is-floor strong { color: #0e8a56; }
+
+/* 开票与税费弹窗：计税摘要小卡 */
+.quote-invoice-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding: 10px 12px;
+  border: 1px solid #e2ebfa;
+  border-radius: 10px;
+  background: #f6f9ff;
+}
+
+.quote-invoice-summary > div {
+  display: grid;
+  gap: 2px;
+}
+
+.quote-invoice-summary span {
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
+.quote-invoice-summary strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--crm-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-invoice-summary .is-tax strong { color: #1c55dc; }
 .quote-document-fees h3 { margin: 4px 0 10px; font-size: 14px; }
 
 .quote-freight-pending { color: var(--crm-warning-text, #8b5300); font-size: 14px; }

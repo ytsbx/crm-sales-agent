@@ -8,12 +8,21 @@
   line-height: 1.6;
 }
 .product-history-name {
-  padding: 10px 14px;
-  background: var(--semi-color-primary-light-default);
-  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid #e2ebfa;
+  border-radius: 10px;
+  background: #f6f9ff;
+  color: var(--crm-text, #1d2639);
   font-weight: 600;
-  max-height: 12vh;
-  overflow: auto;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.product-history-name .ds-icon {
+  flex: none;
 }
 .product-history-list {
   overflow: auto;

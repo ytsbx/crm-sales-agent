@@ -2,6 +2,7 @@ import './product-history.css'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Modal } from '@douyinfe/semi-ui'
+import { IconHistory } from '@douyinfe/semi-icons'
 import { api } from '../../shared/api/client'
 import { formatBeijingDateTime } from '../../shared/beijing-time'
 
@@ -30,7 +31,10 @@ export default function ProductHistory({ productId, skuId, title }: {
     <Button theme="borderless" size="small" onClick={() => { setPage(1); setOpen(true) }}>变更日志</Button>
     {open && <Modal visible title="产品变更日志" width="min(740px, 94vw)" footer={null} onCancel={() => setOpen(false)}>
       <div className="product-history">
-        <div className="product-history-name">{title}</div>
+        <div className="product-history-name">
+          <span className="ds-icon is-sm tone-blue"><IconHistory size="small" /></span>
+          <span>{title}</span>
+        </div>
         <div className="product-history-list" key={page}>
           {query.isLoading ? '正在加载…' : query.isError ?
             <Button onClick={() => void query.refetch()}>加载失败，点击重试</Button> :
