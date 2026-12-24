@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core.config import settings
+from app.modules.oa.delegated_read import pin_local_binding
 from app.core.database import get_db
 from app.core.deps import (
     CurrentUser, bearer_scheme, client_ip, get_current_user, get_current_user_for_logout,
@@ -112,6 +113,9 @@ async def login(
     # 每次登录开一个**服务端会话**，令牌里带上它的标识（第十批 10.12）。
     # 与审计同一次提交：不会出现"审计有登录、会话表却没有"的半成品。
     login_session = await open_session(session, user.id)
+    await pin_local_binding(login_session, "password", verified=(
+        not user.initial_password_pending and payload.password != dingtalk_service.SIGNUP_INITIAL_PASSWORD
+    ))
     token = issue_session_token(login_session, user.name)
     await write_audit(
         session,
@@ -597,6 +601,7 @@ async def dingtalk_callback(
 
     # 与账号密码登录**同一套**：开服务端会话 → 令牌带 sid → 审计，落在同一次提交里。
     login_session = await open_session(session, user.id)
+    await pin_local_binding(login_session, "dingtalk", verified=True)
     token = issue_session_token(login_session, user.name)
     await write_audit(
         session,

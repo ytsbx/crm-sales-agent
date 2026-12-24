@@ -87,7 +87,7 @@ async def _user_from_token(
         data_scope=resolve_data_scope(roles),
         sid=sid,
         token_id=token_id,
-        oa_identity=login.oa_identity,
+        oa_identity=login.oidc_identity,
     )
 
 

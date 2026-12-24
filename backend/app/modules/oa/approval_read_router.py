@@ -16,7 +16,8 @@ from app.core.response import ok
 from app.modules.auth.session import load_active_session
 from app.modules.user.model import User
 
-from . import approval_read as access
+from . import approval_read as access, delegated_read
+from app.core.config import settings
 from . import approval_read_state as state_store
 
 router = APIRouter(prefix="/oa/approval-read", tags=["OA approval read"])
@@ -67,7 +68,17 @@ class Page(BaseModel):
     results: list[Progress]
 
 
+class Decision(BaseModel):
+    status: str
+    actor_name: str | None = None
+    decided_at: AwareDatetime | None = None
+    opinion: str | None = None
+    rejection_reason: str | None = None
+
+
 class Detail(Progress):
+    round: int | None = None
+    approval_decision: Decision | None = None
     fields: dict[str, JsonValue]
     approval_opinion: str | None = None
 
@@ -78,7 +89,7 @@ class Comment(BaseModel):
     author_name: str
     text: str
     created_at: AwareDatetime
-    is_selected_responder: bool | None
+    is_selected_responder: bool | None = None
 
 
 class CommentPage(BaseModel):
@@ -97,7 +108,7 @@ async def live_flow(session: AsyncSession, flow: access.Flow):
     if user_id is None:
         raise access.authorization_required()
     login = await load_active_session(session, flow.crm_sid, user_id, token_id=flow.crm_token_id)
-    if await access.read_identity(user_id, login.oa_identity) != flow.identity:
+    if await access.read_identity(user_id, login.oidc_identity) != flow.identity:
         raise access.authorization_required()
 
 
@@ -151,16 +162,21 @@ async def callback(
 
 
 async def projected(session, model, user, path, params=None):
-    access.require_config()
-    state_store.cipher()
-    grant, blob = await state_store.lookup(session, user)
-    await session.rollback()
-    try:
-        body = await access.read(grant, path, params)
-    except AppError as exc:
-        if exc.http_status == 403:
-            await state_store.drop(session, user.sid, blob)
-        raise
+    if settings.oa_delegated_read_enabled and path.startswith("approvals/"):
+        body = await delegated_read.read(session, user, path.removeprefix("approvals/"), params)
+        if model is Detail:
+            body["fields"] = {}
+    else:
+        access.require_config()
+        state_store.cipher()
+        grant, blob = await state_store.lookup(session, user)
+        await session.rollback()
+        try:
+            body = await access.read(grant, path, params)
+        except AppError as exc:
+            if exc.http_status == 403:
+                await state_store.drop(session, user.sid, blob)
+            raise
     try:
         return model.model_validate(body)
     except ValidationError:

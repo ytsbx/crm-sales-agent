@@ -64,7 +64,7 @@ async def start(session, state: str, flow: access.Flow):
         LoginSession.sid == flow.crm_sid,
     ).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
     if (login is None or login.status != SESSION_ACTIVE or login.user_id != flow.crm_user_id
-            or login.token_id != flow.crm_token_id or login.oa_identity != (None if flow.identity.get("binding_only") else flow.identity)):
+            or login.token_id != flow.crm_token_id or login.oidc_identity != (None if flow.identity.get("binding_only") else flow.identity)):
         raise access.authorization_required()
     await session.execute(delete(ApprovalReadState).where(
         ApprovalReadState.sid != flow.crm_sid,

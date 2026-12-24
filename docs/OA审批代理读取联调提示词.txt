@@ -1,0 +1,45 @@
+请在天初 OA 项目完成 CRM 审批代理读取的接入、配置、联调和交付。请以《外部系统审批代理读取.md》和 OA 实际代码为准，先核对候选版本是否已合并、部署和启用，已实现的部分直接验证，不要重复建设。仅处理 OA 侧，CRM 由我们自行发布。
+
+一、业务目标
+
+业务员通过 OA 统一登录、钉钉扫码或个人密码登录同一 CRM 账号后，可在「定制需求 → 审批记录」查看本人有权查看的审批结果、意见、驳回原因及报价评论，在「登记出厂价 → OA 报价回复」查看报价员原文。无需再单独点 OA 授权，也不应每十分钟弹出个人 OAuth 授权。共用初始密码未独立核验本人身份的会话不可直接读取。不得扩大员工审批权限，不代业务员同意，不修改原有审批节点、模板或报价内容。保留个人 OAuth、OIDC 登录、会话核验和原 CRM 签名建单、查询、撤回流程。
+
+二、应用和身份配置
+
+1. 核对现有 CRM 统一登录应用 Client ID、企业 UUID、OA issuer、服务凭据可用性和员工绑定。沿用统一登录应用，source 为 crm，勿直接套用文档示例 ID，也不要使用个人 OAuth 的读取客户端。CRM 服务端将复用 OA_OIDC_ISSUER、OA_TENANT_ID、OA_OIDC_CLIENT_ID、OA_SSO_SERVICE_TOKEN。请确认现有服务令牌能否用于绑定解析及代理读取，不要擅自轮换导致登录中断。
+2. 请先反馈测试与生产环境的非敏感标识、公钥接收方式。CRM 团队为各环境分别生成 RSA 密钥，只交付至少 2048 位的 PEM 公钥和指纹，私钥始终保留在 CRM 服务端。请核对指纹后，在 OA_DELEGATED_APPROVAL_READ_CLIENTS 保留其他应用配置，新增或更新 CRM 实际 Client ID 对应项。示意如下，尖括号内容需替换。
+{
+  "<现有CRM统一登录Client ID>": {
+    "organization_id": "<本环境实际企业UUID>",
+    "source": "crm",
+    "public_key": "<CRM提供的RSA公钥PEM>",
+    "auth_methods": ["oa_oidc", "dingtalk", "password"]
+  }
+}
+3. 请协调本企业主管理员在电脑端「管理后台 → 应用授权 → 管理 → 开放接口权限」为 CRM 开通审批读取，并确认对员工的应用授权有效。该开关覆盖所有审批类型，仍按员工逐单鉴权。核实 CRM 账号编号到 OA 员工的绑定及 revision，使用 CRM 现有绑定管理，不按姓名、手机号猜测匹配，不批量改绑。
+4. 若缺服务凭据、公钥或主管理员授权，请单独列出待办、负责人和安全交付渠道。聊天、代码、日志和截图中不要包含服务令牌、私钥、完整 JWT、真实联系人或报价正文。
+
+三、请核对接口和返回契约
+
+POST /api/v1/identity-platform/bindings/resolve/
+请求使用现有服务凭据和 X-Request-ID，按 client_id 和字符串 account_id 解析 subject、account_id、revision。OA 统一登录还沿用按 subject 查询及 /api/v1/sso/session-check 核验。
+GET /api/v1/integrations/delegated-approvals/?template_code=key-account-product-inquiry&page=1&page_size=20
+GET /api/v1/integrations/delegated-approvals/{approval_id}/
+GET /api/v1/integrations/delegated-approvals/{approval_id}/comments/?page=1&page_size=20
+
+请确认实际 audience 完整地址和末尾斜杠，CRM 当前按去掉末尾斜杠的 issuer 拼接 /api/v1/integrations/delegated-approvals/。请核对反向代理不改写签名路径、查询参数顺序及编码，不重定向或剥离请求头。
+每次 GET 均使用 Authorization Bearer 服务凭据、X-OA-Client-ID、X-Request-ID、X-OA-Employee-Assertion。员工声明为一次性 RS256 JWT，iss 为 CRM 统一登录 Client ID，aud 为上述完整根地址，sub 为 OA 员工 UUID，tenant_id 为企业 UUID，account_id 为 CRM 账号编号字符串，binding_revision 为正整数，auth_method 为实际登录方式，identity_verified 为 true，iat 和 exp 为 UTC 秒，有效期最多 60 秒，jti 与 X-Request-ID 为同一新 UUID，method 为 GET，target 为最终路径及原始查询串。请验签、校验时钟、防重放并逐次核验绑定版本、企业、应用权限、员工在职状态及单据可见性。禁止使用管理员通用身份代查。
+
+审批 ID 应与 CRM 创建时取得的实例 UUID 一致。验证 OA 发起、CRM 发起、历史版本、本人代提交的已提交单据和模板筛选。列表与详情按文档返回基础字段、stage、pending_nodes；详情包括 round、revision、submitted_at、updated_at、approval_opinion 和 approval_decision，fields 固定为空对象。终态决定保留 status、actor_name、decided_at、opinion、rejection_reason，进行中或没有终态动作时返回 null，不合成审批人或时间。
+评论独立分页，按时间及 ID 正序，返回 count、next、previous、results，保留 id、author、author_name、text 原文及换行、created_at、is_selected_responder（未标注时为 null）。办结后追加回复可独立读取，不能依赖审批更新时间。评论不等于审批意见，不自动提取价格。响应禁止缓存。
+错误请返回标准 code、message、request_id。核对 401 invalid_client / assertion_expired，403 identity_binding_required / identity_employee_unavailable / identity_verification_required / identity_access_revoked / approval_read_forbidden，404 approval_not_found，409 identity_binding_stale / assertion_replayed，503 delegated_read_unavailable。错人、跨企业和不存在的单据统一隐藏存在性。审计保留请求 ID、应用、员工、单据 ID 和结果，避免记录敏感正文或请求凭据。
+
+四、联调与交付
+
+先用隔离测试环境及合成数据，准备两名具有不同可见范围的测试员工、已通过和驳回的询价、进行中的询价、超过一页的评论和办结后追加的回复。提供脱敏测试账号标识及审批 UUID，不在聊天发送密码。与 CRM 团队联调以下项目：
+- 三种登录均可读取本人有权查看的审批，超过十分钟、刷新页面和 CRM 续期后仍可读。仅使用共用初始密码的会话不能读取。
+- 改绑、解绑、停用、离职、撤销应用权限或关闭审批读取后，旧会话立即失去读取权限，绝不切换到新员工；关闭审批读取不影响原登录和会话核验。
+- 验证分页、追加评论、过期声明、重复请求、目标地址不匹配、错人错单、跨企业、服务不可用，确认不会泄露历史敏感内容。回归个人 OAuth 及原有建单、查询、撤回流程。
+- 请按 OA 项目发布规范验证、备份并在取得本方授权后发布，提供仅关闭代理读取的回退步骤。不要在生产创建测试审批、写报价或修改真实员工绑定。
+
+请最终回复实际提交版本、测试与生产部署状态、CRM 应用授权开关状态、实际 issuer 和 audience、企业 UUID、Client ID、允许登录方式、公钥指纹核对结果、服务凭据是否可复用、脱敏验收结果与请求 ID、未完成事项及可联调时间。请明确区分代码完成、已部署、已开通、三种登录实测通过。

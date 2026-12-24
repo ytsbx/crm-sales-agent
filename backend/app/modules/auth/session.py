@@ -95,10 +95,10 @@ async def load_active_session(
         raise AppError(ErrorCode.UNAUTHORIZED, "登录凭据已更换，请使用新的登录凭据", 401)
     if _session_deadline(row) <= datetime.now(UTC):
         raise AppError(ErrorCode.TOKEN_EXPIRED, "本次登录已达到最长有效期，请重新登录", 401)
-    if not skip_oa_validation and (row.oa_identity or settings.requires_oa_login):
+    if not skip_oa_validation and (row.oidc_identity or settings.requires_oa_login):
         from app.modules.oa.oidc import check_session
         try:
-            await check_session(session, row.oa_identity, user_id)
+            await check_session(session, row.oidc_identity, user_id)
         except AppError as exc:
             if exc.http_status == 401:
                 await revoke_session(session, sid, reason="oa_revoked")

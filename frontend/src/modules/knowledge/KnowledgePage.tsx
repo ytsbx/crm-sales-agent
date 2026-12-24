@@ -503,7 +503,7 @@ export default function KnowledgePage() {
     if (row.is_superseded) return '查看新版'
     if (row.status === 'archived') return '修订后报价'
     if (!row.oa_price_approved) return row.has_inquiry_approval === false ? '提交审批' : '查看审批'
-    return factoryPrices(row).length ? '去报价' : '登记工厂报价'
+    return factoryPrices(row).length ? '去报价' : '登记出厂价'
   }
 
   const openQuote = (row: CustomInquiryRow) => {
@@ -727,7 +727,7 @@ export default function KnowledgePage() {
             {canManage && !frozen && <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>}
             {canManage && record.oa_price_approved && !record.is_superseded && record.status !== 'archived' && !record.linked_quotes?.length && factoryPrices(record).length > 0 && (
               <button type="button" className="crm-text-action" onClick={() => registerPrice(record)}>
-                {factoryPrices(record).length === 1 ? '出厂价 ¥' + factoryPrices(record)[0].price : '工厂报价 · ' + factoryPrices(record).length + ' 档'}
+                {factoryPrices(record).length === 1 ? '出厂价 ¥' + factoryPrices(record)[0].price : '出厂价 · ' + factoryPrices(record).length + ' 档'}
               </button>
             )}
             {(record.linked_quotes?.length || record.is_superseded || can('quote:manage')) ? (
@@ -1529,7 +1529,10 @@ export default function KnowledgePage() {
         </div>
       </Modal>
 
-      {priceTarget && <FactoryPriceDialog row={priceTarget} onClose={() => setPriceTarget(null)} onSaved={refresh} />}
+      {priceTarget && <FactoryPriceDialog row={priceTarget} onClose={() => setPriceTarget(null)} onSaved={goToQuote => {
+        refresh()
+        if (goToQuote) navigate('/quotes?inquiry_id=' + priceTarget.id)
+      }} />}
     </div>
   )
 }

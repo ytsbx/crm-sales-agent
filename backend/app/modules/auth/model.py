@@ -59,6 +59,13 @@ class LoginSession(Base, IdMixin, TimestampMixin):
     )
 
     oa_identity: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+    @property
+    def oidc_identity(self) -> dict | None:
+        # 本地登录的审批绑定仅用于代理读取，不能作为 OA 登录凭证。
+        if self.oa_identity and set(self.oa_identity) == {"crm_approval_binding"}:
+            return None
+        return self.oa_identity
+
     #: 令牌里的 `sid`。（随机 32 位十六进制串）
     sid: Mapped[str] = mapped_column(String(64))
     # NULL until the next refresh for sessions issued before token rotation was introduced.

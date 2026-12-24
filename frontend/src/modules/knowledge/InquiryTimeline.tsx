@@ -2,10 +2,20 @@ import { IconClock, IconClose, IconComment, IconSend, IconTick } from '@douyinfe
 import type { OaApprovalInstance } from '../../shared/api/dingtalk'
 import { approvalProgress, formatApprovalEventTime, formatApprovalTime } from './approval-progress'
 
-type Detail = { submitted_at?: string; approval_opinion?: string | null; status?: string }
+export type ApprovalDetail = {
+  submitted_at?: string
+  approval_opinion?: string | null
+  status?: string
+  approval_decision?: {
+    actor_name?: string | null
+    decided_at?: string | null
+    opinion?: string | null
+    rejection_reason?: string | null
+  } | null
+}
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
-export default function InquiryTimeline({ row, detail }: { row: OaApprovalInstance; detail?: Detail }) {
+export default function InquiryTimeline({ row, detail }: { row: OaApprovalInstance; detail?: ApprovalDetail }) {
   const data = row.result ?? {}
   const submitted = detail?.submitted_at || text(data.submitted_at)
   const history = approvalProgress(data).map(entry => ({
@@ -17,10 +27,12 @@ export default function InquiryTimeline({ row, detail }: { row: OaApprovalInstan
   const pending = row.status === 'pending'
   const pendingNames = Array.isArray(data.pending_assignees)
     ? Array.from(new Set(data.pending_assignees.map(item => text(item?.name)).filter(Boolean))).join('、') : ''
-  const reviewer = internal ? text(data.reviewer) : text(data.approver_name)
-  const reviewed = internal ? text(data.time) : text(data.reviewed_at)
-  const opinion = internal ? text(data.comment) : decision && detail?.approval_opinion
   const mismatch = oa && detail?.status && detail.status !== row.status
+  const final = oa && decision && !mismatch ? detail?.approval_decision : null
+  const reviewer = internal ? text(data.reviewer) : text(final?.actor_name) || text(data.approver_name)
+  const reviewed = internal ? text(data.time) : text(final?.decided_at) || text(data.reviewed_at)
+  const opinion = internal ? text(data.comment) : decision && (detail?.approval_opinion || final?.opinion)
+  const reason = row.status === 'rejected' ? final?.rejection_reason : null
   const result = decision ? row.status === 'approved' ? '审批通过' : '审批驳回'
     : pending ? '等待审批' : row.status_label
   return <ol className="inq-timeline" aria-label="审批时间线">
@@ -50,7 +62,10 @@ export default function InquiryTimeline({ row, detail }: { row: OaApprovalInstan
       {oa && decision && !history.length && (!reviewer || !reviewed) &&
         <p className="inq-step-hint">OA 未返回{[!reviewer && '审批人', !reviewed && '审批时间'].filter(Boolean).join('和')}</p>}
       {mismatch ? <p>OA 状态已变化，请同步审批记录</p>
-        : opinion && <p className="inq-note"><b>审批意见</b>{opinion}</p>}
+        : <>
+          {opinion && opinion !== reason && <p className="inq-note"><b>审批意见</b>{opinion}</p>}
+          {reason && <p className="inq-note"><b>驳回原因</b>{reason}</p>}
+        </>}
     </li>
   </ol>
 }

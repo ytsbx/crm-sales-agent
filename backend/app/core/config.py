@@ -126,6 +126,10 @@ class Settings(BaseSettings):
     oa_tenant_id: str = ""
     oa_sso_service_token: SecretStr = SecretStr("")
     oa_oidc_bindings: dict[str, int] = {}
+    oa_delegated_read_enabled: bool = False
+    oa_delegated_read_key_file: str = ""
+    oa_delegated_read_methods: list[str] = ["oa_oidc", "dingtalk", "password"]
+    oa_delegated_read_timeout: float = Field(default=5, gt=0, le=30)
     oa_approval_read_enabled: bool = False
     oa_approval_read_client_id: str = ""
     oa_approval_read_client_secret: SecretStr = SecretStr("")
