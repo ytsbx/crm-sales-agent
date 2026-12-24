@@ -77,6 +77,9 @@ export interface Product {
 }
 
 export interface Sku {
+  packing_held?: string[]
+  packing_warnings?: string[]
+  packing_impact?: {code:string;name:string;bundle:boolean}[] | null
   computed_net?: boolean
   packing_sources?: Record<string,string>
   packing_choices?: number[][]

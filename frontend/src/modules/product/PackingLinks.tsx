@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Modal, Toast } from '@douyinfe/semi-ui'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import type { Sku } from '../../shared/types'
 
@@ -12,7 +12,7 @@ export function usePackingLinks(id:number) {
   const [selected,setSelected] = useState<number[]>([])
   const [busy,setBusy] = useState(false)
   const url = '/skus/'+id+'/packing-links'
-  const refresh = () => Promise.all(['sku-overview','product-skus','product-inventory','product-bundles','product-bundle','express-freight-packaging']
+  const refresh = () => Promise.all(['packing-impact','sku-overview','product-skus','product-inventory','product-bundles','product-bundle','express-freight-packaging']
     .map(key=>cache.invalidateQueries({queryKey:[key]})))
   async function suggest() {
     try {
@@ -67,4 +67,25 @@ export function PackingChoices({sku,choose}:{sku:Sku;choose:(values:number[])=>v
       {plan.slice(0,3).map(v=>Number(v)/10).join(' × ')} cm · {plan[3]} 件/箱
     </Button>)}
   </div>
+}
+
+export function impactText(rows:Sku['packing_impact']) {
+  if(!rows?.length) return ''
+  const count = rows.filter(r=>r.bundle).length
+  return [count && count+' 个组合', rows.length>count && (rows.length-count)+' 个同款单品'].filter(Boolean).join('、')
+}
+
+export function Impact({sku}:{sku:Sku}) {
+  const query = useQuery({queryKey:['packing-impact',sku.id],enabled:!sku.jst_bundle_code,
+    queryFn:()=>api.get<NonNullable<Sku['packing_impact']>>('/skus/'+sku.id+'/packing-impact'), staleTime:0})
+  if (!query.data?.length) return null
+  const filled = sku.bulk_length && sku.bulk_width && sku.bulk_height
+  return <details style={{margin:'8px 0',padding:9,borderRadius:6,background:'var(--semi-color-fill-0)'}}>
+    <summary style={{cursor:'pointer',color:'var(--semi-color-primary)'}}>
+      {filled?'内箱已关联 ':'补齐内箱可同步 '}{impactText(query.data)}
+    </summary>
+    <div style={{maxHeight:130,overflowY:'auto',fontSize:12}}>
+      {query.data.map(r=><div key={r.code} style={{padding:'5px 0'}}>{r.code} · {r.name}</div>)}
+    </div>
+  </details>
 }

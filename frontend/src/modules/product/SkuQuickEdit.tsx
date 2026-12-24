@@ -1,11 +1,11 @@
-import { usePackingLinks, PackingChoices } from './PackingLinks'
+import { usePackingLinks, PackingChoices, Impact, impactText } from './PackingLinks'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useState, type ReactNode } from 'react'
 import { IconEdit } from '@douyinfe/semi-icons'
 import { Button, Modal, Popover, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
-import type { SkuOverview } from '../../shared/types'
+import type { Sku, SkuOverview } from '../../shared/types'
 import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhotoUpload'
 import { isSafeExternalUrl } from '../../shared/safe-url'
 import { useImageUrl } from './InsightImages'
@@ -90,11 +90,12 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     const expected_fields = Object.fromEntries(fields.map((k,i) => [k,edit.original[i]]))
     setBusy(true)
     try {
-      await api.patch('/skus/'+row.id+(restricted ? '' : '/packaging'), {...patch,expected_fields})
+      const saved = await api.patch<Sku>('/skus/'+row.id+(restricted ? '' : '/packaging'), {...patch,expected_fields})
       setEdit(null)
       await links.refresh()
       if (group==='bulk' && !clearing) await links.suggest()
-      Toast.success(clearing ? title + '已清空' : '已保存')
+      const affected = impactText(saved?.packing_impact)
+      Toast.success(clearing ? title + '已清空' : affected ? '已保存，关联更新 '+affected : '已保存')
     } catch(e) { setError(e instanceof Error ? e.message : '保存失败，请刷新重试') }
     finally { setBusy(false) }
   }
@@ -102,6 +103,18 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
   const unit = size ? 'cm' : group === 'carton_qty' ? '件' : 'kg'
   const reference = group === 'unit_gross_weight' ? row.manual_fields?.packaging_reference : null
   const source = row.packing_sources?.[group]
+  const held = row.packing_held?.includes(group)
+  async function toggle() {
+    if (busy || !edit) return
+    setBusy(true)
+    try {
+      await api.post('/skus/'+row.id+'/packing-mode?group='+group+'&resume='+Boolean(held),edit.original.map(Number))
+      setEdit(null)
+      await links.refresh()
+      Toast.success(held?'已恢复自动关联':'已解除关联，保留当前值')
+    } catch(e){ setError(e instanceof Error?e.message:'请刷新后重试') }
+    finally { setBusy(false) }
+  }
   const hint = source ? '箱规来源 · '+source+'，单独修改后以当前商品为准' : reference ? `标配重量 ${reference.standard_kg} kg · ${reference.sheet} 第 ${reference.row} 行` : ''
   const empty = children === '—'
   if (restricted && !can('product:manage')) {
@@ -111,7 +124,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     <button type="button" className={'sku-quick-value' + (empty ? ' sku-muted' : '')}
       aria-label={`编辑${title} ${skuCodeLabel(row)}`} aria-expanded={!!edit}
       title={hint || `点击编辑${title}`} onClick={start}>
-      {children}{source && <small style={{color:"var(--semi-color-primary)"}}>关联</small>}<IconEdit size="small" />
+      {children}{held && <small> · 固定</small>}{source && <small style={{color:"var(--semi-color-primary)"}}>关联</small>}<IconEdit size="small" />
     </button>
   )
   if (!edit) return <>{trigger}{links.dialog(()=>{})}</>
@@ -126,7 +139,13 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
         }}>
           <strong>编辑{title}</strong>
           <div className="sku-edit-product" title={row.name || skuCodeLabel(row)}>{skuCodeLabel(row)} · {row.name}</div>
-          {source && <p>{hint}</p>}
+          {group==='bulk' && <Impact sku={row}/>}
+          {(source || held) && <div style={{margin:'8px 0',fontSize:12}}>
+            {held?'已固定，恢复后使用最新关联值':'来源 · '+source}
+            <Button theme="borderless" size="small" disabled={busy || edit.values.some((v,i)=>Number(v)*(size?10:1)!==Number(edit.original[i]))} onClick={toggle}>
+              {held?'恢复自动关联':'解除关联并保留当前值'}
+            </Button>
+          </div>}
           {(group==='carton'||group==='carton_qty') && <PackingChoices sku={row} choose={pick}/>}
           <div className="sku-edit-fields">
             {fields.map((k,i) => <label key={k}>
@@ -144,7 +163,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
               </span>
             </label>)}
           </div>
-          {hint && <div className="sku-edit-product">{hint}</div>}
+          {hint && !source && <div className="sku-edit-product">{hint}</div>}
           {error && <div role="alert">{error}</div>}
           <div className="sku-edit-actions">
             <Button type="tertiary" theme="borderless" disabled={busy} onClick={cancel}>取消</Button>

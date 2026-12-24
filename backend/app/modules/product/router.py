@@ -507,7 +507,7 @@ async def create_sku(
 @router.get("/skus/overview")
 async def list_sku_overview(
     stock_state: str | None = Query(None, pattern="^(positive|zero|negative|missing)$"),
-    issue: str | None = Query(None, max_length=64, pattern="^(image|sale_price|cost|box|stock)(,(image|sale_price|cost|box|stock))*$"),
+    issue: str | None = Query(None, max_length=128, pattern="^(image|sale_price|cost|box|stock|inner|outer|qty|net|gross|abnormal)(,(image|sale_price|cost|box|stock|inner|outer|qty|net|gross|abnormal))*$"),
     export_xlsx: bool = False,
     keyword: str | None = None,
     status: str | None = "active",
@@ -609,6 +609,7 @@ async def _overview_items(session, rows, user):
             "warehouses": stocks,
             "known_remaining_qty": str(sum(remaining)) if remaining else None,
         })
+        items[-1]["packing_warnings"] = packing.warnings(items[-1])
         items[-1]["issues"] = sku_sheet.issues(items[-1])
     return items
 
@@ -727,6 +728,57 @@ async def list_skus(
     return ok(page_data(items, total, page, page_size))
 
 
+@router.get("/skus/{sku_id}/packing-impact")
+async def packing_impact(sku_id: int, user: CurrentUser = Depends(require_permission("product:view")),
+                         session: AsyncSession = Depends(get_db)):
+    source = await svc.get_sku_or_404(session, sku_id)
+    return ok(await packing.dependents(session, source))
+
+
+@router.post("/skus/{sku_id}/packing-mode")
+async def packing_mode(sku_id: int, group: str, resume: bool, expected: list[Decimal], request: Request,
+                       user: CurrentUser = Depends(require_permission("product:view")),
+                       session: AsyncSession = Depends(get_db)):
+    fields = packing.GROUPS.get(group)
+    if not fields:
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择箱规或装箱数", 422)
+    locked = await svc.lock_sku_with_product(session, sku_id)
+    if not locked or locked[0].deleted_at or locked[1].deleted_at:
+        raise AppError(ErrorCode.NOT_FOUND, "商品不存在", 404)
+    row = locked[0]
+    extra = (await packing.overlays(session, [row]))[sku_id]
+    current = [extra.get(k,getattr(row,k)) for k in fields]
+    meta = dict(row.manual_fields or {})
+    holds = dict(meta.get('packing_hold') or {})
+    if current != expected or not packing.complete(current):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "箱规已变化，请刷新后再操作", 409)
+    if resume:
+        if holds.get(group) != [str(v.normalize()) for v in expected] or any(
+                k in (meta.get('fields') or {}) for k in fields):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "已单独维护的资料不能自动覆盖", 409)
+        changes = dict.fromkeys(fields)
+        del holds[group]
+    else:
+        if not extra.get('packing_sources', {}).get(group):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "该项没有自动关联", 409)
+        changes = dict(zip(fields,current))
+        holds[group] = [str(v.normalize()) for v in expected]
+    await _check_sku_editable(session, row, changes)
+    before = svc.serialize_sku(row)
+    row.manual_fields = {**meta, 'packing_hold': holds}
+    for k,v in changes.items():
+        setattr(row,k,v)
+    if resume:
+        extra = (await packing.overlays(session, [row]))[sku_id]
+        if not extra.get('packing_sources', {}).get(group):
+            await session.rollback()
+            raise AppError(ErrorCode.VERSION_CONFLICT, "暂无唯一可用的关联箱规，已保留原值", 409)
+    await write_audit(session,operator_id=user.id,action='update',business_type='sku',business_id=sku_id,
+                      before=before,after=svc.serialize_sku(row),ip=client_ip(request))
+    await session.commit()
+    return ok(True)
+
+
 @router.post("/skus/{sku_id}/packing-links")
 async def packing_links(sku_id: int, request: Request, targets: list[int] | None = None,
                         baseline: str | None = None,
@@ -833,8 +885,11 @@ async def update_sku(
         after=svc.serialize_sku(sku),
         ip=client_ip(request),
     )
+    impact = None
+    if set(changed_fields).intersection(packing.INNER) and packing.complete(packing.values(sku, packing.INNER)):
+        impact = await packing.dependents(session, sku)
     await session.commit()
-    return ok(svc.serialize_sku(sku), "已保存")
+    return ok({**svc.serialize_sku(sku), "packing_impact": impact}, "已保存")
 
 
 @router.post("/skus/{sku_id}/enable")

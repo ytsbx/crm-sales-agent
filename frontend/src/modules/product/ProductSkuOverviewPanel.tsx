@@ -21,7 +21,7 @@ import SkuSheetActions from './SkuSheetActions'
 import type { SkuOverviewQuery } from '../../shared/api/product'
 import './product-sku-overview.css'
 
-const issueNames: Record<string,string> = {image:'缺产品图', sale_price:'缺基本售价', cost:'缺成本价', box:'缺箱规', stock:'库存不足'}
+const issueNames: Record<string,string> = {image:'缺产品图', sale_price:'缺基本售价', cost:'缺成本价', box:'缺箱规', inner:'缺内箱', outer:'缺外箱', qty:'缺装箱数', net:'缺净重', gross:'缺毛重', abnormal:'包装异常', stock:'库存不足'}
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const DEFAULT_PAGE_SIZE = 30
@@ -208,7 +208,8 @@ export default function ProductSkuOverviewPanel() {
             {displayName(row.name).trim() || skuCodeLabel(row)}
           </button>
           {row.specification && row.specification !== row.name && <span className="sku-spec" title={row.specification}>{row.specification}</span>}
-          <div className="sku-issues">{row.issues?.map(k => <span key={k}>{issueNames[k]}</span>)}</div>
+          <div className="sku-issues"><span hidden={!row.packing_warnings?.length}>{row.packing_warnings?.join('，')}</span>
+            {row.issues?.filter(k=>!['abnormal','inner','outer','qty','gross','net'].includes(k) || issue.includes(k) && k!=='abnormal').map(k => <span key={k}>{issueNames[k]}</span>)}</div>
           </div>
           {row.sku_type === 'bundle'  && <span className="sku-kind-tag">组合装</span>}
         </div>

@@ -38,6 +38,12 @@ async def test_live_links(bundles):
         await packing_links(a.id,request,[d.id],preview['data']['baseline'],user,session)
     await packing_links(a.id,request,[c.id],preview['data']['baseline'],user,session)
     assert (await get(c))['bulk_length']==680
+    from app.modules.product.router import packing_mode
+    assert len(await p.dependents(session,a))==2
+    dims=[D(680),D(260),D(100)]
+    await packing_mode(kit.id,'bulk',False,dims,request,user,session)
+    assert len(await p.dependents(session,a))==1
+    assert kit.bulk_length==680 and 'bulk' in (await get(kit))['packing_held']
     a.bulk_length=690
     b.unit_net_weight=D('.1')
     await session.commit()
@@ -46,6 +52,10 @@ async def test_live_links(bundles):
         await edit_packaging(c.id,SkuUpdate(bulk_length=660,expected_fields={'bulk_length':'680'}),request,user,session)
     await edit_packaging(c.id,SkuUpdate(bulk_length=660,expected_fields={'bulk_length':'690'}),request,user,session)
     assert c.bulk_length==660 and c.bulk_width==260 and c.bulk_height==100
+    assert kit.bulk_length==680
+    await packing_mode(kit.id,'bulk',True,dims,request,user,session)
+    assert (await get(kit))['bulk_length']==690
+    assert len(await p.dependents(session,a))==1
     b.unit_net_weight=None
     kit.bulk_length=555
     await session.commit()
@@ -113,3 +123,17 @@ def test_confirmed_frame_code_only():
     assert p.main_tub(parts) is tub
     tub.sku_code='OTHER'
     assert p.main_tub(parts) is None
+
+
+def test_detailed_filters_and_rotated_box():
+    from app.modules.product.sku_sheet import issues
+    data=dict(zip(p.FIELDS,[30,20,10,10,30,20,1]),warehouses={})
+    assert not p.warnings(data)
+    assert {'gross','net'} <= set(issues(data))
+    data.update(carton_qty=2,unit_net_weight='2',unit_gross_weight='1.9')
+    data['packing_warnings']=p.warnings(data)
+    assert len(data['packing_warnings'])==2 and 'abnormal' in issues(data)
+    data.update(carton_width=29)
+    assert '内箱尺寸超过外箱' in p.warnings(data)
+    data.update(carton_width=None,bulk_length=None,carton_qty=None)
+    assert {'inner','outer','qty'} <= set(issues(data))

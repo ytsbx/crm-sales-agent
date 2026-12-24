@@ -130,6 +130,10 @@ async def overlays(session, rows, grouped=None):
     out, pending = {}, {}
     for row in rows:
         result, tub = derive(row, grouped.get(row.id, []), lookup)
+        held = (row.manual_fields or {}).get('packing_hold') or {}
+        if held:
+            result['packing_held'] = [g for g in GROUPS if g in held and not any(
+                k in ((row.manual_fields or {}).get('fields') or {}) for k in GROUPS[g])]
         out[row.id] = result
         parent = tub or linked_inner(row, sources)
         base = parent if parent and vacant(row, INNER) else row
@@ -170,3 +174,49 @@ def eligible(source, target):
             and bool(family(source)[1]) and family(source) == family(target)
             and complete(values(source, INNER)) and vacant(target, INNER)
             and not (target.manual_fields or {}).get("packing_parent"))
+
+
+GROUPS = {'bulk': INNER, 'carton': OUTER, 'carton_qty': ('carton_qty',)}
+
+
+async def dependents(session, source):
+    """同款直接关联和以该商品为主件的在售组合，不计独立维护的内箱。"""
+    from .bundles import _components_by_bundle
+    from .model import SkuBundleComponent, SkuIdentitySource
+    if source.jst_bundle_code:
+        return []
+    peers = (await session.scalars(live().where(
+        Sku.product_id == source.product_id, Sku.jst_bundle_code.is_(None)))).all()
+    linked = [r for r in peers if vacant(r, INNER) and family(r) == family(source)
+              and (r.manual_fields or {}).get('packing_parent') == source.id]
+    roots = [source, *linked]
+    codes = {r.sku_code for r in roots}
+    ids = {r.id for r in roots}
+    codes.update((await session.scalars(select(SkuIdentitySource.external_code).where(
+        SkuIdentitySource.sku_id.in_(ids), SkuIdentitySource.system_type == 'JST',
+        SkuIdentitySource.shop_id == '*', SkuIdentitySource.match_status.in_(('matched','renamed'))))).all())
+    related = select(SkuBundleComponent.bundle_sku_id).where(SkuBundleComponent.component_code.in_(codes))
+    bundles = [r for r in (await session.scalars(live().where(
+        Sku.jst_bundle_code.is_not(None), Sku.id.in_(related)))).all() if vacant(r, INNER)]
+    grouped = await _components_by_bundle(session, bundles)
+    part_ids = {i['sku_id'] for items in grouped.values() for i in items if i['sku_id']}
+    lookup = {s.id:s for s in (await session.scalars(select(Sku).where(Sku.id.in_(part_ids)))).all()} if part_ids else {}
+    for row in bundles:
+        _, main = derive(row, grouped.get(row.id, []), lookup)
+        if main and main.id in ids:
+            linked.append(row)
+    return [{'code':r.sku_code, 'name':r.name, 'bundle':bool(r.jst_bundle_code)} for r in linked]
+
+
+def warnings(row):
+    from math import prod
+    result = []
+    inner, outer = [[Decimal(str(row.get(k) or 0)) for k in fields] for fields in (INNER, OUTER)]
+    if complete(inner) and complete(outer):
+        if any(i > o for i,o in zip(sorted(inner), sorted(outer))):
+            result.append('内箱尺寸超过外箱')
+        elif row.get('carton_qty') and prod(inner)*row['carton_qty'] > prod(outer):
+            result.append('按装箱数计算的内箱总体积超过外箱体积')
+    if row.get('unit_gross_weight') and row.get('unit_net_weight') and Decimal(str(row['unit_gross_weight'])) < Decimal(str(row['unit_net_weight'])):
+        result.append('单件毛重小于净重')
+    return result

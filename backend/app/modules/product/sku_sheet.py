@@ -16,6 +16,9 @@ HEADER = ("商品编码", "SKU 名称", "颜色及规格", "资料检查", "基�
 LABELS = {"image": "缺产品图", "sale_price": "缺基本售价", "cost": "缺成本价", "box": "缺箱规", "stock": "库存不足"}
 
 
+LABELS.update(inner="缺内箱", outer="缺外箱", qty="缺装箱数", net="缺净重", gross="缺毛重", abnormal="包装异常")
+
+
 def stock(row):
     amounts = [Decimal(str(w["qty"])) for w in row["warehouses"].values() if w.get("qty") is not None]
     return sum(amounts) if amounts else None
@@ -31,6 +34,12 @@ def issues(row):
         result.append("cost")
     if any(not row.get(k) for k in FIELDS[3:]):
         result.append("box")
+    for key,fields in [('inner',FIELDS[:3]), ('outer',FIELDS[3:6]), ('qty',('carton_qty',)),
+                       ('net',('unit_net_weight',)), ('gross',('unit_gross_weight',))]:
+        if any(not row.get(k) for k in fields):
+            result.append(key)
+    if row.get("packing_warnings"):
+        result.append("abnormal")
     qty = stock(row)
     if qty is not None and qty <= 0:
         result.append("stock")

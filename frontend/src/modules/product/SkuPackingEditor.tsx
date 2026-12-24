@@ -1,4 +1,4 @@
-import { usePackingLinks, PackingChoices } from './PackingLinks'
+import { usePackingLinks, PackingChoices, Impact, impactText } from './PackingLinks'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useState } from 'react'
 import { Modal, Toast } from '@douyinfe/semi-ui'
@@ -35,10 +35,12 @@ export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () =
         }
       }
       if (!Object.keys(patch).length) return false
-      await updateSku(sku.id, { ...patch, expected_fields })
+      const saved = await updateSku(sku.id, { ...patch, expected_fields })
+      const affected = impactText(saved?.packing_impact)
+      if(affected) Toast.success('已保存，关联更新 '+affected)
       await links.refresh()
       if(Object.keys(patch).some(k=>k.startsWith('bulk_')) && await links.suggest()) return 'preview'
-      return true
+      return !affected
     },
     onSuccess: changed => { if (changed==="preview") return; if (changed) Toast.success('包装资料已保存'); close() },
     onError: error => Toast.error(error.message),
@@ -47,6 +49,7 @@ export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () =
   if (dialog) return dialog
   return <Modal visible title={`编辑包装 · ${skuCodeLabel(sku)}`} width="min(480px, 94vw)"
     okText="保存" confirmLoading={save.isPending} onOk={() => save.mutate()} onCancel={() => { if (!save.isPending) close() }}>
+    <Impact sku={sku}/>
     <PackingChoices sku={sku} choose={plan=>setDraft({...draft,...Object.fromEntries(
       (['carton_length','carton_width','carton_height','carton_qty'] as const).flatMap((k,i)=>sku[k]==null?[[k,String(Number(plan[i])/(i===3?1:10))]]:[]))})}/>
     {groups.map(([title, ...keys]) => <div key={title} style={{ marginBottom: 16 }}>

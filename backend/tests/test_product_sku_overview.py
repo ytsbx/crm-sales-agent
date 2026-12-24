@@ -193,7 +193,7 @@ async def test_packaging_filtered_export_and_import(catalog):
     sheet = book.active
     assert sheet['A2'].value == '00101' and sheet['B2'].data_type == 's'
     assert sheet['K2'].value == 12.5
-    assert sheet['D2'].value == '缺产品图、缺基本售价、缺成本价、缺箱规'
+    assert sheet['D2'].value == '缺产品图、缺基本售价、缺成本价、缺箱规、缺内箱、缺外箱、缺装箱数、缺净重、缺毛重'
     assert 'sale_price' not in issues({'warehouses': {}, 'sale_price': 0})
     assert 'sale_price' in issues({'warehouses': {}, 'factory_cost': 12})
     assert 'stock' in issues({'warehouses':{'a':{'qty':0}}})
@@ -278,7 +278,8 @@ async def test_overview_supplement_photo_and_inline_packaging(catalog):
     from app.core.audit import AuditLog
     from sqlalchemy import select
     db, session = catalog
-    for table in (SkuWarehouseStock, BusinessFile, FileRecord):
+    from app.modules.product.model import SkuBundleComponent
+    for table in (SkuWarehouseStock, BusinessFile, FileRecord, SkuBundleComponent):
         table.__table__.create(db.get_bind(), checkfirst=True)
     p = Product(name='成品')
     photo = FileRecord(object_key='photo', file_name='photo.jpg', mime_type='image/jpeg')
