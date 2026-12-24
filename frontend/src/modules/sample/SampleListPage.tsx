@@ -34,7 +34,7 @@ import {
   Toast,
   Tooltip,
 } from '@douyinfe/semi-ui'
-import { IconHelpCircle } from '@douyinfe/semi-icons'
+import { IconArticle, IconBox, IconHelpCircle, IconInbox, IconLayers, IconPaperclip, IconSend, IconTickCircle } from '@douyinfe/semi-icons'
 
 import { getCustomer, listCustomers } from '../../shared/api/customer'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
@@ -295,13 +295,32 @@ function DetailCard({
   children: ReactNode
   id?: string
 }) {
+  const iconMap: Record<string, { Icon: typeof IconBox; tone: string }> = {
+    '样品明细': { Icon: IconBox, tone: 'blue' },
+    '寄样审批': { Icon: IconSend, tone: 'orange' },
+    '寄送明细': { Icon: IconInbox, tone: 'teal' },
+    '寄样记录': { Icon: IconInbox, tone: 'green' },
+    '生产打样资料': { Icon: IconLayers, tone: 'purple' },
+    '客户确认': { Icon: IconTickCircle, tone: 'green' },
+    '签收与反馈': { Icon: IconTickCircle, tone: 'teal' },
+    '附件': { Icon: IconPaperclip, tone: 'blue' },
+    '打样需求单': { Icon: IconArticle, tone: 'orange' },
+  }
+  const head = iconMap[title]
   return (
     <section
       id={id}
       className="sample-detail-card"
     >
       <div className="sample-detail-card-heading">
-        <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--crm-text-1)' }}>{title}</div>
+        {head ? (
+          <span className="ds-head">
+            <span className={`ds-icon is-sm tone-${head.tone}`}><head.Icon size="small" /></span>
+            <span className="ds-head-title">{title}</span>
+          </span>
+        ) : (
+          <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--crm-text-1)' }}>{title}</div>
+        )}
         {extra && (
           <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{extra}</span>
         )}
@@ -316,7 +335,7 @@ function DetailCard({
 /** 详情顶部「关键信息」小格：标签在上、值在下，比一串「负责人：…」更好扫。 */
 function MetaItem({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div style={{ minWidth: 0 }}>
+    <div className="sample-meta-item" style={{ minWidth: 0 }}>
       <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 2 }}>{label}</div>
       <div style={{ fontSize: 13, color: 'var(--crm-text-1)' }}>{children}</div>
     </div>
@@ -1581,7 +1600,7 @@ export default function SampleListPage() {
               </div>
             )}
             {detail.remark && (
-              <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>备注：{detail.remark}</div>
+              <div className="sample-detail-remark">备注：{detail.remark}</div>
             )}
 
             {(!detail.is_custom || detail.items.length > 0 || !detail.source_context?.dingtalk_oa?.submitted) && <DetailCard title="样品明细" id="sample-detail-items" extra={detail.items.length ? `${detail.items.length} 项` : undefined}>
@@ -1815,7 +1834,7 @@ export default function SampleListPage() {
                         content="撤回后主管将不能再审批本次寄样。样品资料和打样审批记录会保留。"
                         onConfirm={() => withdrawShipment.mutate(detail.ship_approval!.instance_id)}
                       >
-                        <Button theme="outline" size="small" loading={withdrawShipment.isPending}>撤回寄样申请</Button>
+                        <Button theme="outline" size="small" style={{ alignSelf: 'flex-start', justifySelf: 'start', width: 'auto' }} loading={withdrawShipment.isPending}>撤回寄样申请</Button>
                       </Popconfirm>
                     )}
                     {!detail.items.length && !separateLines ? (
@@ -1897,34 +1916,37 @@ export default function SampleListPage() {
 
                 {/* 页顶「下一步」条上的「去登记签收」只是把视线带到这一段，
                     真正的登记动作在这里执行 —— 所以按钮必须留着。 */}
-                {canUpdateSample && detail.status === 'shipped' && (
-                  <Popconfirm title="确认登记客户已签收？" content="这里只记录客户收到样品。客户接受或未通过，请在「客户确认」登记" onConfirm={() => signMutation.mutate()}>
-                    <Button theme="borderless" type="primary" style={{ alignSelf: 'flex-start' }} loading={signMutation.isPending}>登记签收</Button>
-                  </Popconfirm>
-                )}
-
                 {canUpdateSample && ['shipped', 'signed'].includes(detail.status) && (
-                  <>
-                    <TextArea
-                      placeholder="客户反馈"
-                      value={feedback}
-                      onChange={setFeedback}
-                      rows={2}
-                    />
-                    <Button
-                      disabled={!feedback.trim()}
-                      loading={feedbackMutation.isPending}
-                      style={{ alignSelf: 'flex-start' }}
-                      onClick={() => feedbackMutation.mutate()}
-                    >
-                      登记反馈
-                    </Button>
-                    {!feedback.trim() && (
-                      <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                        先在上面写一句客户怎么说，再登记反馈
-                      </div>
+                  <DetailCard title="签收与反馈" extra={detail.status === 'shipped' ? '待登记签收' : undefined}>
+                    {detail.status === 'shipped' && (
+                      <Popconfirm title="确认登记客户已签收？" content="这里只记录客户收到样品。客户接受或未通过，请在「客户确认」登记" onConfirm={() => signMutation.mutate()}>
+                        <Button theme="outline" type="primary" style={{ alignSelf: 'flex-start', justifySelf: 'start', width: 'auto' }} loading={signMutation.isPending}>登记签收</Button>
+                      </Popconfirm>
                     )}
-                  </>
+                    <div className="sample-feedback-box">
+                      <TextArea
+                        placeholder="客户反馈"
+                        value={feedback}
+                        onChange={setFeedback}
+                        rows={2}
+                      />
+                      <Button
+                        theme="outline"
+                        type="primary"
+                        disabled={!feedback.trim()}
+                        loading={feedbackMutation.isPending}
+                        style={{ alignSelf: 'flex-start', justifySelf: 'start', width: 'auto' }}
+                        onClick={() => feedbackMutation.mutate()}
+                      >
+                        登记反馈
+                      </Button>
+                      {!feedback.trim() && (
+                        <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
+                          先在上面写一句客户怎么说，再登记反馈
+                        </div>
+                      )}
+                    </div>
+                  </DetailCard>
                 )}
 
                 {canUpdateSample && detail.can_terminate && (

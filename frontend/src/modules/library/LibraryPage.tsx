@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
 import { useSearchParams } from 'react-router-dom'
+import { IconUpload } from '@douyinfe/semi-icons'
 
 import { LibraryHome } from './SharedMaterials'
 import SectionCard from '../../shared/components/SectionCard'
@@ -97,15 +98,20 @@ function InternalMaterials() {
 
       <SectionCard className="auto-height">
         <div style={{ display: 'grid', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
-            <span>支持 PDF / Word / PPT / Excel / 图片 / 文本 / ZIP，单个文件不超过系统上传上限</span>
-            <HelpTip
-              forLabel="资料库"
-              text="这里放培训课件、产品资料、流程说明等内部资料；合同模板和月结协议在「合同管理 → 合同资料库」里，不混在一起。删除只移入回收站，原文件会保留"
-            />
-          </div>
+          <div className="lib-upload-panel">
+            <div className="ds-head">
+              <span className="ds-icon is-sm tone-blue"><IconUpload size="small" /></span>
+              <span className="ds-head-title">上传培训资料</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
+              <span>支持 PDF / Word / PPT / Excel / 图片 / 文本 / ZIP，单个文件不超过系统上传上限</span>
+              <HelpTip
+                forLabel="资料库"
+                text="这里放培训课件、产品资料、流程说明等内部资料；合同模板和月结协议在「合同管理 → 合同资料库」里，不混在一起。删除只移入回收站，原文件会保留"
+              />
+            </div>
 
-          {canUpload ? (
+            {canUpload ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: 8, alignItems: 'center' }}>
               <Input
                 value={title}
@@ -119,13 +125,7 @@ function InternalMaterials() {
                 </Button>
                 <span
                   title={file?.name}
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--crm-text-3)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
+                  className={file ? 'lib-file-name has-file' : 'lib-file-name'}
                 >
                   {file ? file.name : '未选择文件'}
                 </span>
@@ -161,11 +161,12 @@ function InternalMaterials() {
                 上传资料
               </GuardedButton>
             </div>
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料
-            </div>
-          )}
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料
+              </div>
+            )}
+          </div>
 
           <div className="list-search-row" style={{ marginBottom: 0 }}>
             <span className="list-search-note">共 {materialsQuery.data?.length ?? 0} 份培训资料</span>

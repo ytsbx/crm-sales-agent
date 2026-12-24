@@ -179,3 +179,248 @@
 .freight-provider-prices :is(th,td) { text-align:left; padding:9px 4px; border-bottom:1px solid var(--crm-border); }
 .freight-provider-prices :is(th,td):last-child { text-align:right; }
 .freight-provider-prices th { font-weight:600; }
+
+/* 物流试算页（独立页）白卡与彩色分区头，报价侧栏保持原有无卡结构 */
+.freight-step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1f2937;
+}
+.freight-intro + .freight-step-head { margin-top: 0; }
+
+.freight-estimator:not(.freight-estimator-in-quote) {
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.freight-estimator:not(.freight-estimator-in-quote) > .card-block {
+  margin: 0;
+  padding: 18px 20px 20px;
+  background: #fff;
+  border: 1px solid #e3e7ee;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-form { gap: 10px; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-form > label,
+.freight-estimator:not(.freight-estimator-in-quote) .freight-measures label,
+.freight-estimator:not(.freight-estimator-in-quote) .freight-locations label {
+  font-weight: 500;
+  color: #4b5563;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-intro {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #f5f8fd;
+  color: #4a5a75;
+  font-size: 12px;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-plan {
+  border: 1px solid #dbe7ff;
+  border-radius: 9px;
+  background: #eff5ff;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-tail {
+  border-color: #f0e2c8;
+  border-radius: 10px;
+  background: #fffcf5;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-results { gap: 14px; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 18px 18px;
+  background: #fff;
+  border: 1px solid #e3e7ee;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-card .freight-history {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-result-heading {
+  align-items: center;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-result-heading h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: #111827;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-placeholder-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px dashed #dbe3ee;
+  border-radius: 11px;
+  background: #f8fafc;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-placeholder-body strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-placeholder-body .ds-icon { flex-shrink: 0; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-inquiry-hint {
+  padding: 14px 16px;
+  border: 1px dashed #dbe3ee;
+  border-radius: 12px;
+  background: #fafbfd;
+  line-height: 1.6;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-projection-volume {
+  gap: 8px 10px;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-projection-volume > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  color: #5b6472;
+  background: #f4f7fb;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-projection-volume > span:first-child {
+  background: #eef4ff;
+  color: #2a4fba;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-projection-volume > span:nth-child(2) {
+  background: #fff2e4;
+  color: #9a4a0d;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-projection-volume strong {
+  margin-left: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-projection-amount {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #1c55dc;
+  letter-spacing: -.01em;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-provider-prices th {
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  border-bottom: 1px solid #e8ecf2;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-provider-prices td {
+  padding: 10px 6px;
+  border-bottom: 1px solid #eef1f6;
+  color: #1f2937;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-provider-prices td:first-child { font-weight: 500; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-provider-prices td:last-child {
+  font-weight: 600;
+  color: #1c55dc;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-provider-prices tbody tr:last-child td { border-bottom: 0; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-provider-prices tbody tr:hover { background: #f8fafc; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-company-filter {
+  font-size: 12.5px;
+  color: #4b5563;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-company-filter select {
+  border-color: #dde3ec;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-history-bill {
+  border-top: 1px solid #eef1f6;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-history-bill summary {
+  padding: 11px 8px;
+  border-radius: 9px;
+  transition: background .15s ease;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-history-bill summary:hover { background: #f8fafc; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-history-bill summary strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-history-amount {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111827;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-history-bill dl {
+  margin: 0 8px 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+  gap: 7px;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-mixed { margin-top: 4px; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-inquiry-row {
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-inquiry-row > div { font-size: 13px; font-weight: 500; color: #1f2937; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-inquiry-row strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1c55dc;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-inquiry-saved {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #e9f8f0;
+  color: #0e8a56;
+  font-size: 12px;
+  font-weight: 600;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-comparison {
+  margin: 2px 0 4px;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-comparison-line {
+  padding: 0 4px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-comparison-item {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-comparison-item .freight-comparison-line { padding: 0; color: #1f2937; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-comparison-item p:not(.freight-hint) { margin: 6px 0 0; font-size: 12px; color: #4b5563; }
+.freight-estimator:not(.freight-estimator-in-quote) .freight-comparison-item p strong { color: #1c55dc; }
+
+@media (max-width: 1100px) {
+  .freight-estimator:not(.freight-estimator-in-quote) { grid-template-columns: minmax(0, 1fr); }
+}
+.freight-estimator:not(.freight-estimator-in-quote) .freight-inline-note {
+  display: block;
+  padding: 10px 12px;
+  border: 1px dashed #dbe3ee;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #4b5563;
+  font-size: 12.5px;
+}

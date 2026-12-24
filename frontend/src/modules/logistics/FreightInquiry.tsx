@@ -1,6 +1,7 @@
 import { displayVolume } from './freight-volume'
 import { useRef, useState } from 'react'
 import { Button, Input, Modal } from '@douyinfe/semi-ui'
+import { IconComment } from '@douyinfe/semi-icons'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import { formatMoney } from '../../shared/components/money'
@@ -141,9 +142,9 @@ export default function FreightInquiry(p: Props) {
       setError(e instanceof Error ? e.message : '保存失败，请重试')
     } finally { busy.current=false; setPending(false) }
   }
-  return <section aria-label="物流询价" className="freight-history">
+  return <section aria-label="物流询价" className="freight-history freight-card freight-inquiry">
     <div className="freight-result-heading">
-      <h3>{quick ? '没有参考价或价格有差异？' : '物流询价'}</h3>
+      <h3><span className="ds-head"><span className="ds-icon is-sm tone-purple"><IconComment size="small" /></span><span className="ds-head-title">{quick ? '没有参考价或价格有差异？' : '物流询价'}</span></span></h3>
       <Button size="small" onClick={()=>{
         setError('')
         setWeight(undefined)
@@ -153,11 +154,11 @@ export default function FreightInquiry(p: Props) {
     </div>
     {comparison.isPending ? <p className="freight-hint">正在比较物流询价…</p> : comparison.isError ? <p role="alert">询价对比读取失败<Button onClick={()=>void comparison.refetch()}>重试</Button></p>
       : <ComparisonRows rows={comparison.data ?? []} volume={p.volume} grossKg={p.grossKg} />}
-    {saved && <p role="status">已保存 {saved.provider} · {formatMoney(saved.amount,'CNY')}</p>}
+    {saved && <p role="status" className="freight-inquiry-saved">已保存 {saved.provider} · {formatMoney(saved.amount,'CNY')}</p>}
     {history.isError ? <p role="alert">历史询价读取失败，仍可录入<Button onClick={()=>void history.refetch()}>重试</Button></p>
       : history.data?.length ? <>
         <p className="freight-hint">同商品 · {p.origin}仓到{p.province}{p.city} · 最近询价</p>
-        {history.data.map(row=><div className="freight-result-heading" key={row.id}>
+        {history.data.map(row=><div className="freight-result-heading freight-inquiry-row" key={row.id}>
           <div style={{overflowWrap:'anywhere'}}>{row.provider} · {row.shared ? '同事询价' : '我的询价'}
             <p className="freight-hint">{row.date} · {row.quantity} {p.unit}{row.packages && ` · ${row.packages} 包`}{row.volume && ` · ${displayVolume(row.volume)}`}{row.gross_kg && ` · ${row.gross_kg} kg`}</p>
           </div>

@@ -102,3 +102,28 @@
 .lib-picker .lib-picker-heading {display:block;background:#f5f6f8;padding:7px 10px;color:#3b4455;border-radius:6px;font-size:13px;font-weight:600}
 .lib-picker .lib-picker-file {display:grid;flex:1;min-width:0;gap:3px;overflow-wrap:anywhere}
 .lib-picker .lib-empty {margin:0;padding:26px 12px;font-size:13px}
+
+/* 内部资料：上传区收进浅色面板，选择文件后文件名用软底胶囊标示 */
+.lib-upload-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border: 1px solid #e4ebf6;
+  border-radius: 11px;
+  background: #f8fafd;
+}
+.lib-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+.lib-file-name.has-file {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eaf2ff;
+  color: #1c55dc;
+  font-weight: 500;
+}
