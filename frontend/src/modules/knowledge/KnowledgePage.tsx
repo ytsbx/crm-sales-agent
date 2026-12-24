@@ -3,9 +3,10 @@ import { ApiError } from '../../shared/api/client'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import ApplicantIdentity from '../../shared/components/ApplicantIdentity'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { IconBulb, IconClock, IconInbox, IconInfoCircle, IconLayers, IconList, IconTickCircle } from '@douyinfe/semi-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
@@ -29,11 +30,9 @@ import AttachmentPanel from '../common/AttachmentPanel'
 import SampleFromSourceModal from '../sample/SampleFromSourceModal'
 import { optionalQuantityText, parseOptionalDecimal, requiredDecimalOrThrow } from '../../shared/number-input'
 import { usePermissions } from '../../shared/hooks/permissions'
+import './knowledge.css'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
-import StatusDot from '../../shared/components/StatusDot'
-import type { TagTone } from '../../shared/types'
-import { emptyText } from '../../shared/hooks/emptyText'
 import {
   createCustomInquiry,
   customInquiryStatusSummary,
@@ -61,12 +60,18 @@ import SyncOaButton from '../../shared/components/SyncOaButton'
 
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
 
-type TagColor = ComponentProps<typeof Tag>['color']
-const STATUS_TONE: Record<string, TagColor> = {
+const STATUS_TONE: Record<string, 'orange' | 'blue' | 'green' | 'gray'> = {
   open: 'orange',
   developing: 'blue',
   converted: 'green',
-  archived: 'grey',
+  archived: 'gray',
+}
+
+const STATUS_ICON: Record<string, typeof IconClock> = {
+  open: IconClock,
+  developing: IconBulb,
+  converted: IconTickCircle,
+  archived: IconLayers,
 }
 
 const STATUS_OPTIONS = [
@@ -532,9 +537,8 @@ export default function KnowledgePage() {
     {
       title: '产品名称',
       dataIndex: 'title',
-      /* 237 → 225：给「客户 / 状态 / 记录人」各让出几个像素，
-         八列合计压在 1130 以内，桌面版不再冒出横向滚动条。 */
-      width: compact ? 156 : 240,
+      /* 给操作列留出足够宽度，常见 5 个动作能排在同一行，不再把「更多」挤到第二行。 */
+      width: compact ? 128 : 226,
       // 这一列原来不设宽，标题一长就把整表顶到 1320、横滑才能看到操作列。
       // 定宽 320，标题正文超过 14 字截断（悬停看全），编号仍然完整显示 ——
       // 编号是报价 / 打样明细回溯用的，一个字都不能少。
@@ -580,7 +584,7 @@ export default function KnowledgePage() {
          客户是这一页判断「给谁做的」，整列全是省略号等于没有客户列。
          窄屏同理：102 只剩「【全场景…」，实测六列合计 700、容器 740，
          还有 38px 余量，索性给到 140。 */
-      width: compact ? 140 : 190,
+      width: compact ? 126 : 190,
       // 交给 Semi 按列宽省略（ellipsis）—— 不再按字数硬截。
       // 主人 2026-11-16：「还有这么多空间怎么还是省略呢」：宽屏下这一列
       // 会跟着拉宽，按字数截就永远只显示 13 个字。
@@ -592,8 +596,8 @@ export default function KnowledgePage() {
     },
     ...(compact
       ? [{
-          title: '数量 / 目标价',
-          width: 74,
+          title: '数量/目标价',
+          width: 96,
           className: 'cell-money',
           render: (_: unknown, record: CustomInquiryRow) => (
             <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
@@ -626,12 +630,11 @@ export default function KnowledgePage() {
       dataIndex: 'status',
       /* 90 放不下「● 已生成报价」四个字 + 圆点，一律截成「已生成报价…」——
          状态这一列被截，等于看不出这条需求走到哪一步。104 刚好。 */
-      width: compact ? 96 : 102,
+      width: compact ? 86 : 102,
       render: (v: string) => (
-        <StatusDot
-          label={STATUS_OPTIONS.find((o) => o.value === v)?.label ?? v}
-          tone={(STATUS_TONE[v] ?? 'grey') as TagTone}
-        />
+        <span className={`ds-chip tone-${STATUS_TONE[v] ?? 'gray'}`}>
+          {STATUS_OPTIONS.find((o) => o.value === v)?.label ?? v}
+        </span>
       ),
     },
     {
@@ -639,7 +642,7 @@ export default function KnowledgePage() {
       dataIndex: 'creator_name',
       /* 96 放在「系统管理员」五个字上差两三个像素，
          结果这一列永远是「系统管理…」。108 才装得下。 */
-      width: compact ? 96 : 100,
+      width: compact ? 92 : 100,
       render: (v: string | null, record: CustomInquiryRow) =>
         compact ? (
           <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
@@ -665,7 +668,7 @@ export default function KnowledgePage() {
         }]),
     {
       title: '操作',
-      width: compact ? 176 : 220,
+      width: compact ? 186 : 260,
       render: (_: unknown, record: CustomInquiryRow) => {
         // 次要动作收进「更多」下拉。原来 9~11 个操作全铺在这一格里，容器是
         // inline-flex 且 flex-wrap: nowrap —— 挤不下时每个链接被压扁成
@@ -714,7 +717,7 @@ export default function KnowledgePage() {
           <span
             style={{
               display: 'inline-flex',
-              gap: compact ? 6 : 10,
+              gap: compact ? 6 : 8,
               flexWrap: 'wrap',
               alignItems: 'center',
             }}
@@ -962,51 +965,88 @@ export default function KnowledgePage() {
       remark: form.remark.trim() || null, status: editing ? (form.status ?? editing.status) : undefined })
   }
 
+  const summaryByStatus = new Map((summaryQuery.data ?? []).map((item) => [item.status, item]))
+  const hasFilter = Boolean(keyword || statusFilter)
+  const inquiryEmpty = hasFilter ? (
+    <div className="inq-empty is-filtered">
+      <span className="ds-icon tone-gray"><IconInbox size="small" /></span>
+      <strong>没有符合筛选条件的定制询价</strong>
+      <Button size="small" onClick={() => resetInquiryFilters()}>清除筛选</Button>
+    </div>
+  ) : inquiryFilter ? (
+    <div className="inq-empty is-filtered">
+      <span className="ds-icon tone-gray"><IconInbox size="small" /></span>
+      <strong>找不到这条询价，可能已删除或没有查看权限</strong>
+    </div>
+  ) : (
+    <div className="inq-empty">
+      <span className="ds-icon tone-blue"><IconInbox size="large" /></span>
+      <strong>暂无定制询价记录</strong>
+      <span>可以先记录客户要的规格和数量</span>
+      {canManage && !inquiryFilter && <Button theme="outline" type="primary" onClick={openCreate}>记录定制询价</Button>}
+    </div>
+  )
+
+  const approvalNotice = submissionOptions.isError
+    ? '暂时无法确认询价审批是否可用；保存需求和内部报价草稿不受影响，请稍后重试'
+    : submissionOptions.data && !submissionOptions.data.configured
+      ? `${submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核`
+      : submissionOptions.data && submissionOptions.data.configured && !submissionOptions.data.enabled
+        ? `${submissionOptions.data.message || '询价审批暂未启用，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核`
+        : null
+
   return (
-    <div className="page-container">
+    <div className="page-container inq-page">
       <PageHeader
         title="定制需求"
         subtitle="客户想做的规格在现有产品里找不到时，可以先在这里记录需求，再准备询价和报价"
       />
 
+      <div className="inq-summary" aria-label="定制需求状态统计">
+        {STATUS_OPTIONS.map((option) => {
+          const Icon = STATUS_ICON[option.value] ?? IconList
+          return (
+            <div key={option.value} className={`inq-stat is-${option.value}`}>
+              <span className={`ds-icon tone-${STATUS_TONE[option.value] ?? 'gray'}`}><Icon size="small" /></span>
+              <div className="inq-stat-body">
+                <span>{option.label}</span>
+                <strong>{summaryByStatus.get(option.value)?.count ?? 0}</strong>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
       {/* 审批暂停要**在页面上先说**，不能等点了提交失败才弹一句 toast。
           两种情况分开写：
           · 明确暂停（configured/enabled 由后端下发）→ 说清"能做什么、不能做什么"；
           · 接口取不到 → 只说"不确定"，不擅自判定暂停，也不挡草稿保存。 */}
-      {submissionOptions.isError && (
-        <div className="inline-note" role="status">
-          暂时无法确认询价审批是否可用；保存需求和内部报价草稿不受影响，请稍后重试
-        </div>
-      )}
-      {submissionOptions.data && !submissionOptions.data.configured && (
-        <div className="inline-note" role="status">
-          {submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
-        </div>
-      )}
-      {submissionOptions.data && submissionOptions.data.configured && !submissionOptions.data.enabled && (
-        <div className="inline-note" role="status">
-          {submissionOptions.data.message || '询价审批暂未启用，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
+      {approvalNotice && (
+        <div className="inline-note inq-oa-note" role="status">
+          <span className="ds-icon is-sm tone-orange"><IconInfoCircle size="small" /></span>
+          <span>{approvalNotice}</span>
         </div>
       )}
 
-      <SectionCard>
-        {inquiryFilter && <div style={{ marginBottom: 12 }}>
+      <SectionCard
+        className="inq-main-card"
+        title={<span className="ds-head">
+          <span className="ds-icon is-sm tone-blue"><IconList size="small" /></span>
+          <span className="ds-head-title">需求记录</span>
+        </span>}
+        extra={<span className="inq-count">共 {query.data?.total ?? 0} 条</span>}
+      >
+        {inquiryFilter && <div className="inq-filter-note">
           当前查看新品洞察转出的询价及其修订版
           <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
         </div>}
-        <div className="toolbar">
-          {summaryQuery.data?.map((item) => (
-            <Tag key={item.status} color={STATUS_TONE[item.status] ?? 'grey'} type="light">
-              {item.label} {item.count}
-            </Tag>
-          ))}
-          <div style={{ flex: 1 }} />
+        <div className="toolbar inq-toolbar">
           <Input
             placeholder="输入需求名称或编号"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={searchInquiries}
-            style={{ width: 220 }}
+            style={{ width: 240 }}
             showClear
           />
           <Select
@@ -1017,11 +1057,12 @@ export default function KnowledgePage() {
               setPage(1)
             }}
             optionList={STATUS_OPTIONS}
-            style={{ width: 130 }}
+            style={{ width: 140 }}
             showClear
           />
           <Button type="primary" theme="outline" onClick={searchInquiries}>查询</Button>
-          {canManage && <Button theme="solid" onClick={openCreate}>
+          <span className="inq-toolbar-spacer" />
+          {canManage && <Button type="primary" theme="outline" onClick={openCreate}>
             记录定制询价
           </Button>}
         </div>
@@ -1033,14 +1074,7 @@ export default function KnowledgePage() {
           loading={query.isLoading}
           rowKey="id"
           size="middle"
-          empty={emptyText(query,
-            keyword || statusFilter ? '没有符合筛选条件的定制询价'
-              : inquiryFilter ? '找不到这条询价，可能已删除或没有查看权限'
-                : '暂无定制询价记录',
-            keyword || statusFilter ? undefined : canManage && !inquiryFilter ? '可以先记录客户要的规格和数量' : undefined,
-            keyword || statusFilter ? <Button size="small" onClick={() => resetInquiryFilters()}>清除筛选</Button>
-              : canManage && !inquiryFilter ? <Button size="small" onClick={openCreate}>记录定制询价</Button> : undefined,
-          )}
+          empty={inquiryEmpty}
           pagination={((query.data?.total ?? 0) <= pageSize) ? false : {
             currentPage: page,
             pageSize,

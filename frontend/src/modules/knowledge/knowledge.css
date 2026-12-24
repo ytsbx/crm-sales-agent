@@ -1,0 +1,198 @@
+/* 定制需求页：顶部四格状态统计 + 白卡台账。
+   色彩只落在图标底和状态胶囊上，卡片本身用极浅的同色系底做区分，
+   避免通栏重色块；窄屏按 2 列 / 1 列收拢。 */
+
+.inq-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.inq-stat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid #e6ecf5;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .025);
+}
+
+.inq-stat .ds-icon {
+  flex: none;
+}
+
+.inq-stat-body {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.inq-stat-body span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--crm-text-3);
+}
+
+.inq-stat-body strong {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--crm-text);
+}
+
+.inq-stat.is-open {
+  border-color: #f5e6d3;
+  background: #fffaf4;
+}
+.inq-stat.is-open strong { color: #b84d0b; }
+
+.inq-stat.is-developing {
+  border-color: #dfe9fb;
+  background: #f7faff;
+}
+.inq-stat.is-developing strong { color: #1c55dc; }
+
+.inq-stat.is-converted {
+  border-color: #d9eee2;
+  background: #f5fbf8;
+}
+.inq-stat.is-converted strong { color: #0e8a56; }
+
+.inq-stat.is-archived {
+  border-color: #e7eaf0;
+  background: #fafbfc;
+}
+.inq-stat.is-archived strong { color: #556070; }
+
+.inq-main-card .ds-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inq-count {
+  font-size: 12px;
+  color: var(--crm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.inq-toolbar {
+  margin-bottom: 12px;
+}
+
+.inq-toolbar .semi-input-wrapper,
+.inq-toolbar .semi-select {
+  flex: none;
+}
+
+.inq-filter-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid #e1e8f5;
+  border-radius: 10px;
+  background: #f7f9fd;
+  font-size: 13px;
+  color: var(--crm-text-2);
+}
+
+.inq-oa-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 14px;
+  padding: 10px 13px;
+  border-color: #f2e2cd;
+  background: #fffaf3;
+  color: #7a5326;
+}
+
+.inq-oa-note .ds-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.inq-oa-note > span:last-child {
+  min-width: 0;
+  line-height: 1.65;
+}
+
+.inq-empty {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 30px 12px 22px;
+  text-align: center;
+  color: var(--crm-text-3);
+}
+
+.inq-empty .ds-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+
+.inq-empty strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--crm-text-2);
+}
+
+.inq-empty > span:not(.ds-icon) {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.inq-empty .semi-button {
+  margin-top: 4px;
+}
+
+.inq-empty.is-filtered {
+  gap: 8px;
+  padding: 24px 12px 20px;
+}
+
+.inquiries-table .ds-chip {
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .inq-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .inq-summary {
+    grid-template-columns: 1fr;
+  }
+  .inq-toolbar .semi-input-wrapper,
+  .inq-toolbar .semi-select {
+    flex: 1 1 calc(50% - 6px);
+    width: auto !important;
+    min-width: 0;
+  }
+}
+.inq-toolbar-spacer {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 760px) {
+  .inq-toolbar-spacer {
+    display: none;
+  }
+}
+
+@media (max-width: 1200px) {
+  .inquiries-table .semi-table-row-head .semi-table-row-cell {
+    font-size: 12.5px;
+  }
+}
