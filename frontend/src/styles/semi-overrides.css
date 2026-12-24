@@ -63,22 +63,32 @@
   color: var(--crm-primary) !important;
 }
 
-/* 浅底主按钮：淡蓝底蓝字 */
+/* 主按钮统一成同一种外观：白底 + 1px 蓝框 + 蓝字
+   （solid / outline / light 三种 Semi 写法全部收敛，页面上的「查询」「新建」不再两种长相；
+    Semi 的 <Button> 默认就是 primary-light，所以这条也覆盖所有默认按钮） */
 .semi-button-primary.semi-button-light {
-  background-color: var(--crm-primary-soft) !important;
-  border: 1px solid transparent !important;
+  background-color: var(--crm-surface) !important;
+  border: 1px solid var(--crm-primary) !important;
   color: var(--crm-primary) !important;
   box-shadow: none !important;
+  font-weight: 600;
 }
 .semi-button-primary.semi-button-light:hover {
-  background-color: #dce8ff !important;
+  background-color: var(--crm-primary-softer) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
+  box-shadow: none !important;
+}
+.semi-button-primary.semi-button-light:active {
+  background-color: var(--crm-primary-soft) !important;
+  border-color: var(--crm-primary) !important;
   color: var(--crm-primary-hover) !important;
 }
 .semi-button-primary.semi-button-light.semi-button-disabled,
 .semi-button-primary.semi-button-light:disabled {
   background-color: var(--crm-surface-low) !important;
   color: var(--crm-text-4) !important;
-  border-color: transparent !important;
+  border-color: var(--crm-outline) !important;
   box-shadow: none !important;
 }
 
@@ -162,11 +172,17 @@
 .semi-select {
   min-height: 36px;
   height: 36px;
+  /* 左右留白：Semi 的 Select 本身没有内边距，之前文字贴在左边框上（2026-12-24 反馈“卡文字”） */
+  padding: 0 10px 0 11px;
   border-radius: var(--crm-radius-sm) !important;
 }
 .semi-select-small {
   min-height: 26px;
   height: 26px;
+  padding: 0 6px 0 8px;
+}
+.semi-select-large {
+  padding: 0 12px;
 }
 
 .semi-input-wrapper:hover,
