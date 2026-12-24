@@ -1,3 +1,5 @@
+import InquiryContacts from './InquiryContacts'
+import { inquiryContacts, oaContact } from './inquiry-contacts'
 import InquiryOaDiscussion from './InquiryOaDiscussion'
 import InquiryPictures from './InquiryPictures'
 import './inquiry-editor.css'
@@ -879,32 +881,38 @@ export default function KnowledgePage() {
     </div>)}
   </>
 
-  const customerId = form.customer_id
+  const customerId = submitTarget ? submitTarget.customer_id : form.customer_id
   const linkedCustomer = useQuery({
     queryKey: ['inquiry-customer-detail', customerId],
     queryFn: () => getCustomer(customerId!),
     enabled: editVisible && !!customerId && !customerName && editing?.customer_id !== customerId,
   })
-  const linkedName = customerName || (editing?.customer_id === customerId ? editing?.customer_name : linkedCustomer.data?.name)
+  const linkedName = submitTarget ? submitTarget.customer_name : customerName ||
+    (editing?.customer_id === customerId ? editing?.customer_name : linkedCustomer.data?.name)
   const hasCustomerField = nativeFields?.some(field => field.id === 'customer')
   const contacts = useQuery({
     queryKey: ['inquiry-customer-contacts', customerId],
     queryFn: () => listContacts(customerId!),
-    enabled: editVisible && !!customerId && !!hasCustomerField,
+    enabled: (editVisible || !!submitTarget) && !!customerId && !!hasCustomerField,
   })
   const rows = [...(contacts.data ?? [])]
-  const assigned = rows.find(c => c.id === editing?.contact_id)
+  const assigned = rows.find(c => c.id === (submitTarget ?? editing)?.contact_id)
   const selectedContacts = assigned ? [assigned] : rows.sort((a, b) =>
     Number(!!b.mobile) - Number(!!a.mobile) || Number(b.is_primary) - Number(a.is_primary) || a.id - b.id
   ).slice(0, 3)
-  const contactText = submitTarget ? submissionOptions.data?.prefill_fields?.customer_contact || submitTarget.customer_name
-    : [linkedName, ...selectedContacts.flatMap(c => [c.name, c.mobile])].filter(Boolean).join('、')
+  const customerLabel = linkedName?.trim() || ''
+  const prefilledContact = submitTarget && !selectedContacts.length
+    ? submissionOptions.data?.prefill_fields?.customer_contact : undefined
+  const contactRows = inquiryContacts(customerLabel, prefilledContact && !submitFields.customer_contact
+    ? { customer_contact: prefilledContact } : submitFields, selectedContacts.map(c =>
+    ({name: c.name || '', mobile: c.mobile || ''})))
+  const contactText = customerLabel ? oaContact(customerLabel, contactRows) : ''
+  const loadingContacts = hasCustomerField && !!customerId && contacts.isPending && !submitFields.customer_contact
   const photoLimit = Math.min(9, nativeFields?.find(field => field.id === 'reference_images')?.max_files ?? 9)
   const storedPhotos = (submissionFiles.data ?? []).filter(file => file.category !== 'oa_attachment' && file.mime_type?.startsWith('image/')).length
   const photoCount = storedPhotos + pendingPhotos.length
   const identity = submissionOptions.data?.prefill
   const defaults: Record<string, string> = {
-    customer_contact: contactText || '',
     business_reporter: identity?.applicant_name || '',
     business_department: identity?.department || '',
   }
@@ -915,16 +923,19 @@ export default function KnowledgePage() {
       disabled={saveMutation.isPending || submitMutation.isPending}
       onChange={value => setSubmitFields(current => ({ ...current, [key]: value }))} />
   </div>
-  const customerField = hasCustomerField && <div style={{ gridColumn: '1 / -1' }}>
-    {editableField('customer_contact', '客户名称、联系人、联系方式', '选择客户后自动带入，可修改')}
-    <small>随本次询价提交至 OA，修改不影响客户档案。</small>
-  </div>
+  const customerField = hasCustomerField && !!customerId && (
+    loadingContacts ? <small className="inq-contact-loading" role="status">正在读取联系人…</small> :
+    <InquiryContacts rows={contactRows} disabled={saveMutation.isPending || submitMutation.isPending}
+      failed={contacts.isError} change={next => setSubmitFields(current => ({
+        ...current, contact_rows: JSON.stringify(next), customer_contact: oaContact(customerLabel, next),
+      }))} />
+  )
   const reporterFields = <>
     {editableField('business_reporter', '提报人', '请输入提报人')}
     {editableField('business_department', '提报部门', '请输入提报部门')}
   </>
   const approvalFields = (row: CustomInquiryRow) => nativeFields ? {
-    ...(hasCustomerField ? { customer_contact: editableValue('customer_contact').trim() } : {}),
+    ...(hasCustomerField ? { customer_contact: contactText } : {}),
     special_note: submitFields.special_note,
     quote_scope: submitFields.quote_scope,
     provide_sample: submitFields.provide_sample,
@@ -935,8 +946,7 @@ export default function KnowledgePage() {
     ...(nativeFields.some(f=>f.id==='specification') ? { product_model: row.description?.trim() || '' } : {}),
   } : submitFields
 
-  const missingApprovalField = () => (nativeFields && [
-    ...(hasCustomerField ? [{ id: 'customer_contact', label: '客户名称、联系人、联系方式' }] : []),
+  const missingApprovalField = () => hasCustomerField && !customerLabel ? { label: '关联客户' } : (nativeFields && [
     { id: 'business_reporter', label: '提报人' },
     { id: 'business_department', label: '提报部门' },
   ].find(field => !editableValue(field.id).trim())) || submissionOptions.data?.fields.find(field => {
@@ -995,6 +1005,7 @@ export default function KnowledgePage() {
       const options = submissionOptions.data
       if (!options?.configured || !options.enabled || !nativeFields) { Toast.warning('询价审批暂不可用，请先保存草稿'); return }
       if (options.quote_owner_required && !selectedAllowedQuoteOwner) { Toast.warning('请选择对接报价员'); return }
+      if (loadingContacts) { Toast.warning('正在读取联系人，请稍后提交'); return }
       const missing = missingApprovalField()
       if (missing) { Toast.warning('请补充' + missing.label); return }
     }
@@ -1252,16 +1263,18 @@ export default function KnowledgePage() {
           if (submissionOptions.data.quote_owner_required && !quoteOwner) { Toast.warning('请选择对接报价员'); return }
           if (!submitTarget.customer_id) { Toast.warning('请先编辑询价并选择客户'); return }
           if (submissionOptions.data.image_required && !storedPhotos) { Toast.warning('请上传产品图案'); return }
+          if (loadingContacts) { Toast.warning('正在读取联系人，请稍后提交'); return }
           const missing = missingApprovalField()
           if (missing) { Toast.warning(`请填写${missing.label}`); return }
           submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: approvalFields(submitTarget) })
         }}
       >
         <div className="oa-form-stack">
-          {submitTarget && <div className="inline-note" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+          {submitTarget && <div className="inq-customer-block">
             {submitTarget.customer_id
               ? <>CRM 关联客户 <strong>{submitTarget.customer_name || '客户名称暂不可显示'}</strong></>
               : '请先编辑询价并选择客户'}
+            {customerField}
           </div>}
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
@@ -1269,7 +1282,6 @@ export default function KnowledgePage() {
           {nativeFields ? submitTarget && <>
             <div className="inq-review"><strong>{submitTarget.title} × {submitTarget.quantity_exact ?? submitTarget.quantity}</strong>
               <div>{submitTarget.description}</div></div>
-            {customerField}
             {renderSubmissionFields(submitTarget, 'reply_date')}
             {approvalControls(submitTarget)}
             {supplements(submitTarget)}
@@ -1323,35 +1335,38 @@ export default function KnowledgePage() {
           {editVisible && <>
           <div className="inq-editor" inert={saveMutation.isPending}>
             <div className="inq-product">
-            <div className={issues.customer ? 'inq-invalid' : ''}>
-              <FormLabel required>关联客户</FormLabel>
-              <RecordSearchSelect scope="inquiry-customer" enabled={editVisible}
-                disabled={saveMutation.isPending} fallbackLabel={linkedName || undefined} placeholder="搜索客户名称或编号" value={form.customer_id ?? undefined}
-                list={listCustomers} lookup={getCustomer} labelOf={customer => customer.name}
-                onChange={customer => {
-                  if (customer?.id !== form.customer_id) setSubmitFields(current => {
-                    const next = { ...current }
-                    delete next.business_customer
-                    delete next.customer_contact
-                    return next
-                  })
-                  setCustomerName(customer?.name || '')
-                  setForm({ ...form, customer_id: customer?.id ?? null })
-                  setIssues({ ...issues, customer: '' })
-                }} style={{ width: '100%' }} />
-              {issues.customer && <small role="alert">{issues.customer}</small>}
-            </div>
-            <div className={issues.date ? 'inq-invalid' : ''}>
-              <FormLabel required>期望回复日期</FormLabel>
-              <DatePicker type="date" format="yyyy-MM-dd" style={{width:'100%'}} placeholder="选择日期"
-                value={submitFields.reply_date?.slice(0, 10) || undefined} showClear
-                onChange={(_, value) => {
-                  setSubmitFields({ ...submitFields, reply_date: String(value || '') })
-                  setIssues({ ...issues, date: '' })
-                }} />
-              {issues.date && <small role="alert">{issues.date}</small>}
-            </div>
-              {customerField}
+              <div className="inq-customer-block">
+                <div className={issues.customer ? 'inq-invalid' : ''}>
+                  <FormLabel required>关联客户</FormLabel>
+                  <RecordSearchSelect scope="inquiry-customer" enabled={editVisible}
+                    disabled={saveMutation.isPending} fallbackLabel={linkedName || undefined} placeholder="搜索客户名称或编号" value={form.customer_id ?? undefined}
+                    list={listCustomers} lookup={getCustomer} labelOf={customer => customer.name}
+                    onChange={customer => {
+                      if (customer?.id !== form.customer_id) setSubmitFields(current => {
+                        const next = { ...current }
+                        delete next.business_customer
+                        delete next.customer_contact
+                        delete next.contact_rows
+                        return next
+                      })
+                      setCustomerName(customer?.name || '')
+                      setForm({ ...form, customer_id: customer?.id ?? null })
+                      setIssues({ ...issues, customer: '' })
+                    }} style={{ width: '100%' }} />
+                  {issues.customer && <small role="alert">{issues.customer}</small>}
+                </div>
+                <div className={issues.date ? 'inq-invalid' : ''}>
+                  <FormLabel required>期望回复日期</FormLabel>
+                  <DatePicker type="date" format="yyyy-MM-dd" style={{width:'100%'}} placeholder="选择日期"
+                    value={submitFields.reply_date?.slice(0, 10) || undefined} showClear
+                    onChange={(_, value) => {
+                      setSubmitFields({ ...submitFields, reply_date: String(value || '') })
+                      setIssues({ ...issues, date: '' })
+                    }} />
+                  {issues.date && <small role="alert">{issues.date}</small>}
+                </div>
+                {customerField}
+              </div>
               <div className={issues.title ? 'inq-invalid' : ''}>
                 <FormLabel required>产品名称</FormLabel>
                 <Input aria-label="产品名称" maxLength={200} value={form.title} placeholder="请输入产品名称"

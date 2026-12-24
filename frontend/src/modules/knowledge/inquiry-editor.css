@@ -218,3 +218,29 @@
 .inq-history-modal .inq-discussion-header { background: #fafafa; border-color: #e7e8eb; border-radius: 12px 12px 0 0; }
 .inq-history-modal .inq-discussion-opinion,
 .inq-history-modal .inq-discussion-comment[data-responder="true"] { background: #f7f7f7; }
+
+.inq-customer-block { min-width: 0; overflow-wrap: anywhere; }
+.inq-product > .inq-customer-block {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: 12px;
+}
+.inq-customer-block > div { min-width: 0; }
+.inq-contacts, .inq-contact-loading { grid-column: 1 / -1; }
+.inq-contacts {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f6f8fb;
+}
+.oa-form-stack > .inq-customer-block .inq-contacts { margin-top: 10px; }
+.inq-contact-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
+.inq-contact-line > span { color: #384864; font-size: 13px; font-weight: 500; }
+.inq-contact-line .semi-input-wrapper { min-width: 0; background: #fff; }
+.inq-contacts small, .inq-contact-loading { font-size: 12px; color: #586980; line-height: 1.5; }
+@media (max-width: 550px) {
+  .inq-contacts { padding: 10px; }
+  .inq-contact-line { gap: 8px; }
+}
