@@ -324,3 +324,9 @@
 @media (max-width: 1080px) {
   .qo-delivery-method { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.qo-freight {
+  margin-top: 12px;
+  border-top: 1px solid var(--semi-color-border);
+}
+.qo-freight small { color: var(--semi-color-text-2); font-size: 12px; }

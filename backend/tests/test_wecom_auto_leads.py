@@ -74,3 +74,25 @@ async def test_exceptions_and_late_binding(contacts):
     assert counts["generated_leads"] == 3 and counts["unbound_contacts"] == 2
     assert (await service.unmatched_user_impacts(session))["blocking_users"] == 0
     assert await auto_generate(session) == 0
+
+
+@pytest.mark.anyio
+async def test_company_exception_reasons_match_individual_leads(contacts):
+    from app.modules.wecom.grouping import company_groups
+
+    db, session = contacts
+    for cid in (1, 2, 3, 4):
+        db.get(WeComExternalContact, cid).raw_data = {"corp_full_name": "测试日用品有限公司"}
+    db.commit()
+    options = dict(exceptions_only=True, keyword="日用品", page=1, page_size=20)
+    groups, count = await company_groups(session, hold_reason=None, **options)
+    assert count == 1
+    rows = groups[0]["contacts"]
+    assert {row["id"]: row["import_hold_reason"] for row in rows} == {
+        2: HOLD_UNMAPPED, 3: HOLD_NO_FOLLOWER, 4: HOLD_NAME,
+    }
+    assert all(not row["import_hold_peers"] for row in rows)
+    filtered, count = await company_groups(session, hold_reason=HOLD_UNMAPPED, **options)
+    assert count == 1 and filtered[0]["contact_count"] == 1
+    assert filtered[0]["follower_names"] == ["成员3"]
+    assert filtered[0]["hold_reasons"] == [HOLD_UNMAPPED]

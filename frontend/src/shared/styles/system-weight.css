@@ -148,65 +148,65 @@ body {
   box-shadow: var(--crm-shadow);
 }
 
-/* ── 表格：表头做成一条浅带，行线压深半档 ──────────────────────────── */
+/* ── 表格：表头浅灰，表身以细线划分 ──────────────────────────── */
 .app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head {
-  background: #edf2f8 !important;
+  background: #f7f7f7 !important;
   color: #2d3b4d !important;
   font-weight: 700 !important;
   font-size: 12.5px !important;
-  border-bottom: 2px solid #c8d5e6 !important;
+  border-bottom: 1px solid #dedfe2 !important;
 }
 
 .app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   color: #1f2b3d;
   font-weight: 500;
   font-size: 13.5px !important;
-  border-bottom: 1px solid #e1e8f1 !important;
+  border-bottom: 1px solid #e8e9eb !important;
 }
 
 .app-shell .semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
-  background: #fafcff;
+  background: #fcfcfc;
 }
 
 .app-shell .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
-  background: #f1f6ff;
+  background: #f5f5f6;
 }
 
 /* 侧滑/弹层里的表格不在 .app-shell 内，补一层 body 级兜底；
    产品页那种更高优先级的自定义表头仍由 .app-shell 规则压住 */
 body .semi-table-thead > .semi-table-row > .semi-table-row-head {
-  background: #edf2f8 !important;
+  background: #f7f7f7 !important;
   color: #2d3b4d !important;
   font-weight: 700 !important;
   font-size: 12.5px !important;
-  border-bottom: 2px solid #c8d5e6 !important;
+  border-bottom: 1px solid #dedfe2 !important;
 }
 
 body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   color: #1f2b3d;
   font-weight: 500;
   font-size: 13.5px !important;
-  border-bottom: 1px solid #e1e8f1 !important;
+  border-bottom: 1px solid #e8e9eb !important;
 }
 
 /* 工作台团队表是原生 table，单独收口，不再另加外框 */
 .team-table th {
-  background: #edf2f8;
+  background: #f7f7f7;
   color: #2d3b4d;
   font-weight: 700;
   font-size: 12.5px;
-  border-bottom: 2px solid #c8d5e6;
+  border-bottom: 1px solid #dedfe2;
 }
 
 .team-table td {
   color: #1f2b3d;
   font-weight: 500;
   font-size: 13.5px;
-  border-bottom: 1px solid #e1e8f1;
+  border-bottom: 1px solid #e8e9eb;
 }
 
 .team-table tbody tr:nth-child(even) td {
-  background: #fafcff;
+  background: #fcfcfc;
 }
 
 /* 表格空态也压一档，避免空表像一张没加载完的白纸 */
@@ -463,26 +463,26 @@ body {
   letter-spacing: -.2px;
 }
 
-/* 表格：浅带再深半档，行线也压深，整张表不再像浮在白纸上 */
+/* 表格：统一灰阶表头和浅分隔线 */
 .app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head,
 body .semi-table-thead > .semi-table-row > .semi-table-row-head {
-  background: #e9eff7 !important;
+  background: #f7f7f7 !important;
   color: #263548 !important;
-  border-bottom-color: #c2d0e2 !important;
+  border-bottom-color: #dedfe2 !important;
 }
 
 .app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell,
 body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   color: #1b2738;
-  border-bottom-color: #dbe4ef !important;
+  border-bottom-color: #e8e9eb !important;
 }
 
 .app-shell .semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
-  background: #f8fafd;
+  background: #fcfcfc;
 }
 
 .app-shell .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
-  background: #eef4fd;
+  background: #f5f5f6;
 }
 
 /* KPI 卡：顶部语义条从 2px 抬到 3px，标签抬到 700 */
@@ -1003,7 +1003,7 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 }
 
 .settings-notice-events th {
-  background: #e9eff7;
+  background: #f7f7f7;
   color: #263548;
   font-weight: 700;
 }
@@ -1015,10 +1015,10 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 
 
 .settings-notice-events thead th {
-  background: #e9eff7;
+  background: #f7f7f7;
   color: #263548;
   font-weight: 700;
-  border-bottom: 2px solid #c2d0e2;
+  border-bottom: 1px solid #dedfe2;
 }
 
 /* 最后三个漏点：顶栏“通知”、算价字段旁的“选填”、企微分组总数 */

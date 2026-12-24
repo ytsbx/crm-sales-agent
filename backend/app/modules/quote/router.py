@@ -1476,6 +1476,7 @@ async def get_version(
     # 运费未确认同样要**持续可见**（2026-10-09）：草稿允许没填运费，
     # 但页面上要一直提示"正式发送前得先确认运费"，而不是等发送被拒才知道。
     body["freight_unconfirmed_reason"] = svc.quote_freight_unconfirmed_reason(charges, version)
+    body["freight_info"] = svc.internal_freight_info(charges)
     body["cost_problems"] = cost_problems
     return ok(_with_master_warnings(body, set(master_problems)))
 

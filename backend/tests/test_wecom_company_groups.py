@@ -90,7 +90,7 @@ async def test_company_group_lists_same_short_name_contacts_only(db_session):
     assert group["label"] == "安亚邦"
     assert group["contact_count"] == 2
     assert {item["id"] for item in group["contacts"]} == {31, 32}
-    assert group["hold_reason"] == "只有公司简称且存在同名记录，需人工确认"
+    assert group["hold_reason"] == "没有跟进员工，无法确定添加人"
 
 
 @pytest.mark.anyio

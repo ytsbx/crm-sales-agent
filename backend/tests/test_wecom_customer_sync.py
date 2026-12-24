@@ -115,7 +115,7 @@ async def test_unmatched_user_impacts_count_only_contacts_this_member_blocks():
             'wecom_userid': 'UNBOUND',
             'name': '王丽斯',
             'pending_contacts': 1,
-            'crm_status_label': '未开通 CRM',
+            'crm_status_label': '未关联 CRM 账号',
         }]
     engine.dispose()
 

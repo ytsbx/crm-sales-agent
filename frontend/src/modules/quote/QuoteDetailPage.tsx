@@ -2035,11 +2035,12 @@ export default function QuoteDetailPage() {
             </div>
             <div className="quote-summary-line" id="quote-freight-row">
               <span className="crm-help-label quote-summary-label">
-                {distribution ? '公司预计运费' : '运费'}
+                {distribution ? '公司预计运费' : '运费承担方'}
                 <HelpTip forLabel="运费" text={distribution ? '选填，仅用于估算利润，不向客户重复收费' : '客户承担的运费计入应付合计，公司承担时向客户收取 0 元'} />
-                {!canFillFreight && singleFreight && <small>{singleFreight.freight_payer}</small>}
               </span>
               <div className="quote-summary-actions">
+                {!distribution && (!canFillFreight || freights.length > 1) &&
+                  <strong>{detail.freight_info?.payer ?? singleFreight?.freight_payer ?? '待确认'}</strong>}
                 {canFillFreight && freights.length <= 1 && <>
                   {!distribution && <div className="quote-payer" role="group" aria-label="运费承担方">
                     {QUOTE_FREIGHT_PAYERS.map(option => (
@@ -2050,6 +2051,7 @@ export default function QuoteDetailPage() {
                       </button>
                     ))}
                   </div>}
+                  {!distribution && payer === 'company' && <span>公司预计运费</span>}
                   {payer && <Input aria-label={payer === 'company' ? '公司预计运费（元）' : '客户承担运费（元）'} prefix="¥" style={{ width: 128 }}
                     value={freightAmount} placeholder={payer === 'company' ? '预计运费' : '代收运费'} disabled={saveFreight.isPending}
                     onKeyDown={onFreightKeyDown} enterKeyHint="done"
@@ -2064,10 +2066,13 @@ export default function QuoteDetailPage() {
                 {canFillFreight && singleFreight && !draft && <Popconfirm title="删除这条费用？" onConfirm={() => removeCharge(singleFreight)}>
                   <button type="button" className="crm-text-action quote-remove-freight">删除运费</button>
                 </Popconfirm>}
-                {payer === 'company' && !canFillFreight && singleFreight?.company_freight != null &&
-                  <small className="quote-freight-note-inline">预计运费 {cny(singleFreight.company_freight)}</small>}
+                {(!canFillFreight || freights.length > 1) && detail.freight_info?.has_company &&
+                  <span className="quote-company-estimate">
+                    {!distribution && '公司预计运费 '}{detail.freight_info.company_estimate == null ? '未填写' : cny(detail.freight_info.company_estimate)}
+                    <small>仅用于估算利润</small>
+                  </span>}
                 {distribution && <small className="quote-freight-note-inline">预计运费仅用于计算利润，不增加客户应付金额{!draft && singleFreight?.company_freight == null ? '。未填写时，利润暂未扣除运费' : ''}</small>}
-                {!distribution && payer === 'company' && !draft && singleFreight?.company_freight == null &&
+                {!distribution && canFillFreight && payer === 'company' && !draft && singleFreight?.company_freight == null &&
                   <small className="quote-freight-note-inline">公司预计运费未填写，利润暂未扣运费</small>}
                 {draft && <div className="quote-freight-note-inline">
                   <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
@@ -2079,6 +2084,7 @@ export default function QuoteDetailPage() {
                 {!draft && singleFreight?.description && <small className="quote-freight-note-inline">{singleFreight.description}</small>}
               </div>
               <span className="quote-summary-amount">
+                {!distribution && <small className="quote-freight-customer-label">客户另付运费</small>}
                 {distribution ? '单价已含基础运费' : draft ? (payer === 'company' ? '¥0.00' : '待保存') : <>
                   {(!freightUnconfirmed || existingFreight) && cny(summary.logistics_amount_exact ?? summary.logistics_amount)}
                   {freightUnconfirmed && <span className="quote-freight-pending">{existingFreight ? ' · 待确认' : '待确认'}</span>}

@@ -10,7 +10,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Input, Modal, Select, RadioGroup, Radio } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
-import { formatMoney, formatUnitPrice } from '../../shared/components/money'
+import type { FreightInfo } from '../../shared/api/quote'
+import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 
 const requiredMark = <span className="qo-required" aria-label="必填" role="img">*</span>
 
@@ -28,6 +29,7 @@ type Preview = {
   tax_allocated?: boolean
   pay_amount: string
   freight: string
+  freight_info?: FreightInfo
   fingerprint: string
   manual_methods?: string[]
   quick_enabled?: boolean
@@ -455,7 +457,14 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   </div>
                 </div>)}
               </div>
-              <div className="qo-line">运费<span>{formatMoney(data.freight, 'CNY')}</span></div>
+              <div className="qo-freight">
+                {data.freight_info && <div className="qo-line">运费承担方<span>{data.freight_info.payer}</span></div>}
+                {data.freight_info?.has_company && <div className="qo-line">
+                  <span>公司预计运费 <small>仅用于估算利润</small></span>
+                  <span>{data.freight_info.company_estimate == null ? '未填写' : formatMoney(data.freight_info.company_estimate, 'CNY')}</span>
+                </div>}
+                <div className="qo-line">客户另付运费<span>{formatMoney(toTwoDecimals(data.freight), 'CNY')}</span></div>
+              </div>
               <div className="qo-line qo-total">聚水潭应付<strong>{formatMoney(data.pay_amount, 'CNY')}</strong></div>
               {!!data.shops.length && <div className="qo-payment">
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><strong>付款方式{requiredMark}</strong>

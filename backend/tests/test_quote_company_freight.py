@@ -28,6 +28,7 @@ async def test_internal_freight_profit_and_switch(case):
         await router.update_charge(charge.id, payload, REQUEST, USER, session)
         detail = (await router.get_version(version.id, USER, session))['data']
         assert D(str(detail['version']['total_profit'])) == D(900) - D(fee)
+        assert detail["freight_info"]["company_estimate"] == format(D(fee), ".2f")
         assert item.profit_snapshot == 90 and version.total_amount == 1080
         assert version.invoice_tax_amount == 80 and version.logistics_amount == 0
         assert service.serialize_charge(charge, internal=True)['company_freight'] == format(D(fee), '.2f')

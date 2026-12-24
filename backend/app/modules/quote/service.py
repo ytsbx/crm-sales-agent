@@ -415,6 +415,24 @@ def quote_charge_freight_payer(charge: QuoteCharge) -> str | None:
     return "customer" if charge.amount > ZERO else "company"
 
 
+def internal_freight_info(charges: list[QuoteCharge]) -> dict:
+    """仅用于内部报价和下单预览，客户另付金额仍使用原有报价计算结果。"""
+    rows = [(quote_charge_freight_payer(c), c) for c in charges if is_logistics_charge(c)]
+    payers = {payer for payer, _ in rows}
+    estimates = [c.company_freight for payer, c in rows if payer == "company"]
+    label = {
+        frozenset(["customer"]): "客户承担",
+        frozenset(["company"]): "公司承担",
+        frozenset(["customer", "company"]): "公司和客户分别承担",
+    }.get(frozenset(payers), "待确认")
+    return {
+        "payer": label,
+        "has_company": bool(estimates),
+        "company_estimate": format(sum(estimates, Decimal(0)), ".2f")
+        if estimates and None not in estimates else None,
+    }
+
+
 def serialize_charge(charge: QuoteCharge, *, internal: bool = False) -> dict:
     is_logistics = is_logistics_charge(charge)
     data = {

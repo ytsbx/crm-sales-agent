@@ -47,7 +47,7 @@ def _company(row: WeComExternalContact) -> tuple[str, str, str] | None:
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}
     full = _name(raw.get("corp_full_name"))
     short = _name(row.corp_name)
-    if not full and (not short or short == "未命名企业"):
+    if (full or short) in ("", "未命名企业"):
         return None
     label = full or short
     return label, short, full
@@ -124,16 +124,14 @@ async def company_groups(
     page_size: int,
     exceptions_only: bool = False,
 ) -> tuple[list[dict], int]:
-    """企业联系人按公司聚合；只返回被公司身份规则扣住、确实需要人工确认的组。"""
-    # 公司名核对仍沿用客户导入的查重原因；逐条好友是否卡住“生成线索”
-    # 由 lead_import 单独判定，二者不要混用。
-    from app.modules.wecom.customer_import import import_hold_details
-
-    hold_reasons, hold_peers = await import_hold_details(session)
+    """异常好友按公司聚合。客户查重只适用于旧建档流程。"""
     if exceptions_only:
         from .lead_import import lead_hold_details
-        held = await lead_hold_details(session)
-        hold_reasons = {k: v for k, v in hold_reasons.items() if k in held}
+        hold_reasons = await lead_hold_details(session)
+        hold_peers = {}
+    else:
+        from .customer_import import import_hold_details
+        hold_reasons, hold_peers = await import_hold_details(session)
     rows = (
         await session.execute(
             select(WeComExternalContact)
@@ -146,7 +144,7 @@ async def company_groups(
     buckets: dict[str, dict] = {}
     for row in rows:
         reason = hold_reasons.get(row.id)
-        if not reason or reason not in COMPANY_REVIEW_REASONS:
+        if not reason or (not exceptions_only and reason not in COMPANY_REVIEW_REASONS):
             continue
         if hold_reason and reason != hold_reason:
             continue
@@ -192,6 +190,8 @@ async def company_groups(
         for row in group["contacts"]:
             row_followers = followers.get(row.id, [])
             for follower in row_followers:
+                if follower["status"] != "active":
+                    continue
                 key = follower.get("crm_user_id") or follower.get("wecom_userid")
                 if key and key not in seen_followers:
                     seen_followers.add(key)

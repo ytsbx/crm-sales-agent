@@ -141,6 +141,12 @@ export interface QuoteItemRow {
   remark?: string | null
 }
 
+export interface FreightInfo {
+  payer: string
+  has_company: boolean
+  company_estimate: string | null
+}
+
 export interface QuoteChargeRow {
   freight_feedback?: {message:string;eligible:boolean}
   id: number
@@ -209,6 +215,7 @@ export interface QuoteVersionDetail {
    * 与 `master_warnings` 同一性质：要**持续显示**，不能只闪一次 Toast。
    */
   freight_unconfirmed_reason?: string | null
+  freight_info?: FreightInfo
   quote: Quote | null
   items: QuoteItemRow[]
   charges: QuoteChargeRow[]

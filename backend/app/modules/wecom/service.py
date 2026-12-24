@@ -2930,7 +2930,7 @@ async def unmatched_user_impacts(session: AsyncSession) -> dict:
         elif member is not None and member.user_id is not None:
             crm_status_label = 'CRM 账号不可用'
         else:
-            crm_status_label = '未开通 CRM'
+            crm_status_label = '未关联 CRM 账号'
         items.append({
             'wecom_userid': wecom_userid,
             'name': member.name if member else None,

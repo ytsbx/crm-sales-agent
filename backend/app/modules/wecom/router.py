@@ -433,11 +433,7 @@ async def list_unbound_company_groups(
     _: CurrentUser = Depends(require_permission("wecom:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """企业联系人按公司聚合，供「整组确认同一家」使用。
-
-    只汇总被公司简称/疑似重名规则扣住的企业联系人；个人微信、缺跟进人等
-    原因仍留在逐条列表，不能用整组动作绕过各自的人工规则。
-    """
+    """按公司查看未生成线索的异常好友，原因与逐条列表一致。"""
     items, total = await group_svc.company_groups(
         session, exceptions_only=True,
         keyword=keyword,

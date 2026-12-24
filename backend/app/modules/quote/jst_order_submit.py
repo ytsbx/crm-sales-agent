@@ -380,7 +380,8 @@ async def prepare(session, user, quote_id, version_id):
     require((version.other_charge_amount or 0) == extra_tax,
             "报价含税费以外的附加费用，请先核对费用明细")
     await service.ensure_freight_confirmed(session, version_id=version_id)
-    freight = sum((charge.amount for charge in await service.version_charges(session, version_id)
+    charges = await service.version_charges(session, version_id)
+    freight = sum((charge.amount for charge in charges
                    if service.quote_charge_freight_payer(charge) == "customer"), Decimal(0))
     specs = []
     goods = []
@@ -400,7 +401,8 @@ async def prepare(session, user, quote_id, version_id):
             "商品、运费、优惠和税费与报价总额不一致")
     require(rate >= 0 and tax == goods_tax(subtotal, rate, included=version.price_includes_tax),
             "税额与报价税率不一致，请核对开票设置")
-    data = dict(specs=specs, items=goods, freight=freight, pay_amount=payable)
+    data = dict(specs=specs, items=goods, freight=freight, pay_amount=payable,
+                freight_info=service.internal_freight_info(charges))
     if version.price_includes_tax:
         require(version.invoice_type in ("normal", "special"), "请核对开票类型")
         data["tax_in_price"] = True

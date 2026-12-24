@@ -187,152 +187,55 @@ function syncProgressText(job: WeComSyncJob): string | null {
   return parts.length ? parts.join('，') : null
 }
 
-const UNNAMED_COMPANY_REASON = '只有公司简称，需确认公司全称'
-const SHORT_COMPANY_REVIEW_REASON = '只有公司简称且存在同名记录，需人工确认'
+const UNMATCHED = '添加人没有对应的 CRM 账号'
+const NO_FOLLOWER = '没有跟进员工，无法确定添加人'
+const INVALID_NAME = '联系人姓名为空或超长'
+const LEAD_REVIEW_REASONS = [UNMATCHED, NO_FOLLOWER, INVALID_NAME]
 
-/** 列表上只显示人话短标签，完整原因看详情。 */
 const REVIEW_REASON_LABELS: Record<string, string> = {
-  '有跟进员工没有对应的 CRM 账号': '添加人未绑定 CRM',
-  '添加人没有对应的 CRM 账号': '添加人未绑定 CRM',
-  '没有跟进员工，无法确定归属': '缺少跟进员工',
-  '没有跟进员工，无法确定添加人': '缺少跟进员工',
-  '客户在公海，请先领取后再导入': '同名客户在公海，没有跟进人',
-  '联系人姓名为空或超长': '联系人姓名缺失或过长',
-  '同一跟进人给多个客户写了相同备注，需先补区分': '客户备注重复',
-  '客户名称超长': '公司名称过长',
-  '公司名称疑似重复，需人工确认': '公司名疑似重复',
-  '已有同来源联系人，请核对关联': '已有同来源联系人',
-  '存在同名或不可用客户，需人工确认': '有同名或不可用客户',
-  '已有同名个人客户，需确认是否同一人': '已有同名个人客户',
-  '存在多条同名客户，需人工确认': '有多条同名客户',
-  '存在同名但不可用的客户，需人工确认': '同名客户不可用',
-}
-
-function importReviewLabel(reason: string, peers: readonly string[] = []) {
-  if (reason === UNNAMED_COMPANY_REASON) return '企微未提供公司名称，待核对'
-  if (reason !== SHORT_COMPANY_REVIEW_REASON) return REVIEW_REASON_LABELS[reason] ?? reason
-
-  const sameShortName = peers.some(peer => peer.startsWith('同简称联系人：'))
-  const sameCrmName = peers.some(peer => peer.startsWith('已有客户：'))
-  if (sameShortName && sameCrmName) return '企微简称相同，CRM 有同名客户档案'
-  if (sameShortName) return '多位企微联系人使用相同公司简称'
-  if (sameCrmName) return '企微简称与已有 CRM 客户同名'
-  if (peers.some(peer => peer.startsWith('相似简称联系人：'))) return '企微联系人使用了相似的公司简称'
-  return '企微公司简称待核对'
-}
-
-function companyGroupReviewLabel(group: WeComCompanyGroup) {
-  return importReviewLabel(group.hold_reason, group.contacts.flatMap(contact => contact.import_hold_peers ?? []))
+  [UNMATCHED]: '跟进员工账号未匹配',
+  [NO_FOLLOWER]: '缺少有效跟进员工',
+  [INVALID_NAME]: '好友姓名缺失或过长',
 }
 
 const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
-  '有跟进员工没有对应的 CRM 账号': '请确认跟进员工有在用的 CRM 账号，并核对两边的手机号。同步成员后，系统会尝试匹配。',
-  '添加人没有对应的 CRM 账号': '请确认跟进员工有在用的 CRM 账号，并核对两边的手机号。同步成员后，系统会尝试匹配。',
-  '没有跟进员工，无法确定归属': '请同步跟进关系。如果仍未找到员工，请在企业微信核实这位好友由谁跟进。',
-  '没有跟进员工，无法确定添加人': '请同步跟进关系。如果仍未找到员工，请在企业微信核实这位好友由谁跟进。',
-  '客户在公海，请先领取后再导入': '请先在客户中心领取同名公海客户或指派跟进人，再在线索转客户时关联',
-  [SHORT_COMPANY_REVIEW_REASON]: '请核实公司全称，完成账号绑定后按添加人生成线索，转为客户时可合并至同一企业',
-  [UNNAMED_COMPANY_REASON]: '请确认客户类型，企业全称将作为线索的建议公司，转为客户时建立档案',
-  '联系人姓名为空或超长': '请将企微好友备注改为 1 至 64 个字符，再同步跟进关系。没有备注时请核对好友昵称并同步外部联系人。',
-  '同一跟进人给多个客户写了相同备注，需先补区分': '请在企微备注中补充公司、地区或职位以区分同名联系人，再重新同步',
-  '客户名称超长': '请核对公司全称，修正企微资料后重新同步',
-  '公司名称疑似重复，需人工确认': '请核对同名客户及联系人，转为客户时选择关联已有客户或新建客户',
-  '已有同来源联系人，请核对关联': '请在客户中心核对联系人及所属客户，转为客户时关联',
-  '存在同名或不可用客户，需人工确认': '请核对同名客户的档案状态，转为客户时选择对应记录',
-  '已有同名个人客户，需确认是否同一人': '请核对联系人及企微身份，确认同一人后关联已有个人客户，否则新建客户',
-  '存在多条同名客户，需人工确认': '请根据联系人、负责人和企微来源区分同名客户，转为客户时关联',
-  '存在同名但不可用的客户，需人工确认': '请在客户中心核实同名客户是否已删除或停用，再决定关联或新建',
+  [UNMATCHED]: '请核对员工账号是否启用、姓名和手机号是否一致，再同步成员。',
+  [NO_FOLLOWER]: '请先同步跟进关系。若仍无跟进人，请在企业微信中核对好友归属。',
+  [INVALID_NAME]: '请在企微将好友备注改为 1 至 64 个字符后同步跟进关系。若使用昵称，请核对昵称后同步外部联系人。',
 }
 
-/** 逐条待处理只列“会卡住生成线索”的原因，与后端 lead_import 预览同一套判定。 */
-const LEAD_REVIEW_REASONS = [
-  '添加人没有对应的 CRM 账号',
-  '没有跟进员工，无法确定添加人',
-  '联系人姓名为空或超长',
-] as const
+function importReviewLabel(reason: string) {
+  return REVIEW_REASON_LABELS[reason] || reason || '请核对企微资料'
+}
 
-/** 与后端 `grouping.COMPANY_REVIEW_REASONS` 保持一致：只有这些原因能按公司整组处理。 */
-const COMPANY_REVIEW_REASONS = new Set([
-  UNNAMED_COMPANY_REASON,
-  SHORT_COMPANY_REVIEW_REASON,
-  '公司名称疑似重复，需人工确认',
-  '存在多条同名客户，需人工确认',
-  '存在同名但不可用的客户，需人工确认',
-])
+function companyGroupReviewLabel(group: WeComCompanyGroup) {
+  return group.hold_reasons.map(importReviewLabel).join(' · ')
+}
 
-/** 名单上一行放下「谁加了这个客户」：未开通 CRM 的直接标出来，方便判断归谁。 */
 function followerSummary(followers: WeComFollower[]) {
   const active = followers.filter((follower) => follower.status === 'active')
-  if (!active.length) return '无'
+  if (!active.length) return '暂无有效跟进员工'
   return active
     .map((follower) => `${follower.name || follower.wecom_userid}${follower.crm_user_id ? '' : '（账号未匹配）'}`)
     .join('、')
 }
 
-const REVIEW_PEER_LABELS = new Map([
-  ['同简称联系人', '同简称联系人'],
-  ['相似简称联系人', '相似简称联系人'],
-  ['已有客户', '已有客户'],
-  ['待确认', '待处理公司'],
-])
-
-function ReviewPeers({ peers }: { peers: string[] }) {
-  const groups = new Map<string, string[]>()
-  for (const peer of peers) {
-    const separator = peer.indexOf('：')
-    const group = separator < 0 ? undefined : REVIEW_PEER_LABELS.get(peer.slice(0, separator))
-    const label = group ?? '相关联系人'
-    const name = group ? peer.slice(separator + 1).trim() : peer
-    const names = groups.get(label) ?? []
-    names.push(name)
-    groups.set(label, names)
-  }
-
-  return (
-    <dl aria-label="核对线索" style={{ display: 'grid', gap: 8, margin: '0 0 14px' }}>
-      {[...groups].map(([label, names]) => (
-        <div key={label} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 12px' }}>
-          <dt style={{ fontWeight: 600, fontSize: 12, flex: '0 0 112px' }}>
-            {label} <span style={{ color: 'var(--crm-text-3)', fontWeight: 500 }}>{names.length}</span>
-          </dt>
-          <dd style={{ margin: 0, minWidth: 0, flex: '1 1 180px' }}>
-            <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
-              {names.map((name, index) => (
-                <li key={`${index}:${name}`} style={{
-                  background: 'var(--crm-surface-low)',
-                  color: 'var(--crm-text-2)',
-                  borderRadius: 'var(--crm-radius-sm)',
-                  padding: '2px 7px',
-                  fontSize: 12,
-                  fontWeight: 500,
-                  lineHeight: 1.6,
-                  overflowWrap: 'anywhere',
-                  minWidth: 0,
-                  maxWidth: '100%',
-                }}>
-                  {name}
-                </li>
-              ))}
-            </ul>
-          </dd>
-        </div>
-      ))}
-    </dl>
-  )
+function holdReasonSummary(row: WeComUnboundContact) {
+  return importReviewLabel(row.import_hold_reason || '')
 }
 
-/** 列表里不把同名联系人串成一长句，只提示“另相关 N 人”；全量名单放在详情。 */
-function holdReasonSummary(row: WeComUnboundContact) {
-  const peers = row.import_hold_peers ?? []
-  const reason = importReviewLabel(row.import_hold_reason ?? '', peers)
-  return peers.length ? `${reason} · 另相关 ${peers.length} 人` : reason
+function activeEmployees(rows: WeComUnboundContact[]) {
+  return new Map(rows.flatMap(row => row.followers.filter(f => f.status === 'active')
+    .map(f => [f.wecom_userid, f.name || f.wecom_userid] as const)))
 }
 
 function CompanyGroupPanel({
   group,
+  notices,
   onSplit,
 }: {
   group: WeComCompanyGroup
+  notices: React.ReactNode
   /** 把这一组拆开、逐条查看（分组只用于查看，不再整组建档）。 */
   onSplit: () => void
 }) {
@@ -370,11 +273,7 @@ function CompanyGroupPanel({
         </div>
       </div>
 
-      <ReviewHoldNotice title={companyGroupReviewLabel(group)} style={{ marginBottom: 14 }}>
-        {group.hold_reason === SHORT_COMPANY_REVIEW_REASON
-          ? '请核对公司全称，添加人绑定 CRM 后可生成线索，转为客户时可合并至同一企业'
-          : IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '添加人绑定 CRM 后可生成线索'}
-      </ReviewHoldNotice>
+      {notices}
 
       <div style={{
         display: 'flex',
@@ -390,14 +289,14 @@ function CompanyGroupPanel({
       <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
         组内好友
         <span style={{ marginLeft: 6, fontWeight: 500, color: 'var(--crm-text-3)' }}>{group.contact_count} 位</span>
-        <Tag size="small" color="grey" style={{ marginLeft: 8 }}>全部待处理</Tag>
+
       </div>
       <Table<WeComUnboundContact>
         columns={[
           {
             title: '联系人',
             dataIndex: 'name',
-            width: 240,
+            width: '28%',
             render: (_value, record) => (
               <div
                 title={record.name || '未命名'}
@@ -416,6 +315,7 @@ function CompanyGroupPanel({
               </span>
             ),
           },
+          { title: '未生成线索的原因', render: (_, row) => holdReasonSummary(row) },
         ]}
         dataSource={group.contacts}
         rowKey="id"
@@ -465,7 +365,7 @@ export default function WeComPage() {
   const [holdReason, setHoldReason] = useState<string>()
   const [page, setPage] = useState(1)
   const [activeId, setActiveId] = useState<number | null>(null)
-  /** 默认按好友处理：一个好友一条线索；公司分组只用于核对公司名。 */
+  /** 默认按好友处理：一个好友一条线索；公司分组汇总同一企业的异常。 */
   const [reviewMode, setReviewMode] = useState<'company' | 'contact'>('contact')
   const [groupPage, setGroupPage] = useState(1)
   const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null)
@@ -473,7 +373,7 @@ export default function WeComPage() {
   const [transferResultPage, setTransferResultPage] = useState(1)
   const [transferResultFilter, setTransferResultFilter] = useState<'all' | 'pending' | 'frozen'>('all')
   const [jobsVisible, setJobsVisible] = useState(false)
-  const [unmatchedUsersVisible, setUnmatchedUsersVisible] = useState(false)
+  const [accountScope, setAccountScope] = useState<string[] | null>(null)
   const [selectedSyncJob, setSelectedSyncJob] = useState<WeComSyncJob | null>(null)
   const [jobsPage, setJobsPage] = useState(1)
   const [jobType, setJobType] = useState<string>()
@@ -495,18 +395,17 @@ export default function WeComPage() {
   const unmatchedUsersQuery = useQuery({
     queryKey: ['wecom-unmatched-users'],
     queryFn: getWeComUnmatchedUserImpacts,
-    enabled: unmatchedUsersVisible,
+    enabled: accountScope !== null,
   })
 
-  const groupHoldReason = holdReason && COMPANY_REVIEW_REASONS.has(holdReason) ? holdReason : undefined
   const listOptions = {
     queryKey: ['wecom-unbound', { keyword, holdReason, page }],
     queryFn: () => listUnboundContacts({ keyword, hold_reason: holdReason, page, page_size: 20 }),
     staleTime: 30_000,
   }
   const groupOptions = {
-    queryKey: ['wecom-company-groups', { keyword, holdReason: groupHoldReason, groupPage }],
-    queryFn: () => listUnboundCompanyGroups({ keyword, hold_reason: groupHoldReason, page: groupPage, page_size: 20 }),
+    queryKey: ['wecom-company-groups', { keyword, holdReason, groupPage }],
+    queryFn: () => listUnboundCompanyGroups({ keyword, hold_reason: holdReason, page: groupPage, page_size: 20 }),
     staleTime: 30_000,
   }
   const listQuery = useQuery({ ...listOptions, enabled: reviewMode === 'contact' })
@@ -835,7 +734,7 @@ export default function WeComPage() {
     setKeywordInput('')
     setPage(1)
     setGroupPage(1)
-    if (reason && !COMPANY_REVIEW_REASONS.has(reason)) setReviewMode('contact')
+    if (reason) setReviewMode('contact')
     document.getElementById('wecom-contact-review')?.scrollIntoView({ block: 'start' })
   }
   const nextSync = counts && readiness && (
@@ -844,6 +743,41 @@ export default function WeComPage() {
         : counts.unbound_contacts > 0 && !counts.follow_relations && canSyncContacts && readiness.can_sync_external ? SYNC_ACTIONS.follow
           : undefined
   )
+  const matchingAccounts = unmatchedUsersQuery.data?.items.filter(item =>
+    !accountScope?.length || accountScope.includes(item.wecom_userid))
+  const exceptionNotices = (rows: WeComUnboundContact[]) => {
+    const reasons = [...new Set(rows.map(row => row.import_hold_reason))]
+    return <>
+      {reasons.map(reason => {
+        if (!reason) return null
+        const affected = rows.filter(row => row.import_hold_reason === reason)
+        const employees = activeEmployees(affected)
+        const names = [...employees.values()].join('、') || '跟进员工'
+        const canRefresh = canSyncContacts && readiness?.can_sync_external
+        const canMatch = canSyncDirectory && readiness?.can_sync_contact
+        return <ReviewHoldNotice key={reason} title={importReviewLabel(reason) + ' · ' + affected.length + ' 位好友未生成线索'} style={{ marginBottom: 12 }}>
+          {reason === UNMATCHED && <>
+            <div>{names}未匹配到有效的 CRM 账号。{IMPORT_REVIEW_GUIDANCE[reason]}</div>
+            <div className="wecom-remedies">
+              <Button size="small" theme="outline" onClick={() => setAccountScope([...employees.keys()])}>查看员工匹配情况</Button>
+              {can('user:manage') && <Link to="/settings?tab=users">核对员工账号</Link>}
+              {canMatch && <Button size="small" disabled={busy} onClick={() => syncMutation.mutate(SYNC_ACTIONS.users.run)}>同步成员</Button>}
+            </div>
+            {!canMatch && <div>请联系管理员同步企微成员。</div>}
+          </>}
+          {reason !== UNMATCHED && <div>{IMPORT_REVIEW_GUIDANCE[reason] || '请核对该好友的企微资料。'}</div>}
+          {(reason === NO_FOLLOWER || reason === INVALID_NAME) && (canRefresh
+            ? <div className="wecom-remedies">
+              <Button size="small" theme="outline" disabled={busy} onClick={() => syncMutation.mutate(SYNC_ACTIONS.follow.run)}>同步跟进关系</Button>
+              {reason === INVALID_NAME && <Button size="small" disabled={busy} onClick={() => syncMutation.mutate(SYNC_ACTIONS.external.run)}>同步外部联系人</Button>}
+            </div> : <div>请联系管理员同步企微数据。</div>)}
+        </ReviewHoldNotice>
+      })}
+      {readiness && <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--crm-text-3)' }}>
+        {autoLeads ? '资料同步后，符合条件的好友将自动生成线索。' : '资料同步后，请预览并生成线索。'}
+      </div>}
+    </>
+  }
   let guideTitle = '企微好友转线索'
   let guideText = '线索由添加人跟进，补齐企业信息后可在「线索中心」转为客户'
   if (autoLeads || canSync || canPreviewImport) {
@@ -989,7 +923,7 @@ export default function WeComPage() {
             label: '需要处理',
             value: counts?.unbound_contacts ?? '-',
             hintVariant: 'link',
-            hint: <button type="button" className="crm-text-action" onClick={() => setUnmatchedUsersVisible(true)}>
+            hint: <button type="button" className="crm-text-action" onClick={() => setAccountScope([])}>
               查看账号匹配清单
             </button>,
           },
@@ -1025,7 +959,7 @@ export default function WeComPage() {
             </div>
             {reviewMode === 'company' && (
               <div className="wecom-review-mode-hint">
-                这里只列公司名待核对的好友组；其余待处理好友请切到「按好友处理」
+                按公司汇总未生成线索的好友。没有公司名称的好友请在「按好友处理」中查看。
               </div>
             )}
             <Input
@@ -1050,13 +984,10 @@ export default function WeComPage() {
             <Select
               aria-label="待处理原因"
               placeholder="全部异常原因"
-              value={reviewMode === 'company' ? groupHoldReason : holdReason}
+              value={holdReason}
               showClear
               style={{ marginBottom: 10, width: '100%' }}
-              optionList={(reviewMode === 'company'
-                ? [...COMPANY_REVIEW_REASONS]
-                : [...LEAD_REVIEW_REASONS]
-              ).map(reason => ({
+              optionList={LEAD_REVIEW_REASONS.map(reason => ({
                 label: reviewMode === 'company' ? importReviewLabel(reason)
                   : `${importReviewLabel(reason)}（${counts?.hold_reasons?.[reason] ?? 0}）`,
                 value: reason,
@@ -1084,8 +1015,8 @@ export default function WeComPage() {
             </div>
           ) : reviewMode === 'company' ? (
             groups.length === 0 ? (
-              <Empty description={groupHoldReason || keyword ? '没有符合条件的公司组' : '没有需要按公司确认的企业组'}>
-                {(groupHoldReason || keyword) && (
+              <Empty description={holdReason || keyword ? '没有符合条件的公司组' : '暂无可按公司汇总的异常好友'}>
+                {(holdReason || keyword) && (
                   <Button type="tertiary" theme="borderless" onClick={() => {
                     setHoldReason(undefined)
                     setKeywordInput('')
@@ -1256,6 +1187,7 @@ export default function WeComPage() {
             activeGroup ? (
               <CompanyGroupPanel
                 group={activeGroup}
+                notices={exceptionNotices(activeGroup.contacts)}
                 onSplit={splitActiveGroup}
               />
             ) : (
@@ -1314,13 +1246,7 @@ export default function WeComPage() {
               </div>
 
               <div style={{ paddingTop: 14 }}>
-                {active.import_hold_reason && (
-                  <ReviewHoldNotice title={importReviewLabel(active.import_hold_reason, active.import_hold_peers)} style={{ marginBottom: 12 }}>
-                    {IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请先核对企微资料'}
-                    <div>{autoLeads ? '问题解决后自动生成线索，无需再确认。' : '问题解决后可预览生成线索。'}</div>
-                  </ReviewHoldNotice>
-                )}
-                {!!active.import_hold_peers?.length && <ReviewPeers peers={active.import_hold_peers} />}
+                {exceptionNotices([active])}
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>跟进员工</div>
                 {active.followers.length === 0 ? (
                   <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
@@ -1352,18 +1278,6 @@ export default function WeComPage() {
                 )}
               {active.import_hold_reason && (
                 <div className="wecom-exception-actions">
-                  {active.import_hold_reason === '添加人没有对应的 CRM 账号' && (
-                    <Button theme="outline" onClick={() => setUnmatchedUsersVisible(true)}>查看账号匹配清单</Button>
-                  )}
-                  {active.import_hold_reason === '联系人姓名为空或超长' && canSyncContacts && readiness?.can_sync_external && (
-                    <Button theme="outline" disabled={busy} onClick={() => syncMutation.mutate(SYNC_ACTIONS.external.run)}>同步外部联系人</Button>
-                  )}
-                  {active.import_hold_reason === '添加人没有对应的 CRM 账号'
-                    ? canSyncDirectory && readiness?.can_sync_contact && (
-                      <Button theme="solid" disabled={busy} onClick={() => syncMutation.mutate(SYNC_ACTIONS.users.run)}>同步成员</Button>
-                    ) : active.import_hold_reason !== '联系人姓名为空或超长' && canSyncContacts && readiness?.can_sync_external && (
-                      <Button theme="solid" disabled={busy} onClick={() => syncMutation.mutate(SYNC_ACTIONS.follow.run)}>同步跟进关系</Button>
-                    )}
                   {canManage && (
                     <Popconfirm key={active.id} title={`将「${active.name || '未命名联系人'}」移出待处理？`}
                       content="移出后这位好友将不再自动生成线索，企微联系人资料仍保留。"
@@ -1518,8 +1432,8 @@ export default function WeComPage() {
         centered
         style={{ maxWidth: 'calc(100vw - 32px)' }}
         className="workflow-scroll-modal"
-        visible={unmatchedUsersVisible}
-        onCancel={() => setUnmatchedUsersVisible(false)}
+        visible={accountScope !== null}
+        onCancel={() => setAccountScope(null)}
         footer={null}
       >
         {unmatchedUsersQuery.isLoading ? (
@@ -1532,8 +1446,9 @@ export default function WeComPage() {
         ) : unmatchedUsersQuery.data && (
           <div style={{ display: 'grid', gap: 14 }}>
             <p style={{ margin: 0, lineHeight: 1.7 }}>
+              {accountScope?.length ? '以下仅列出当前涉及的员工，好友数量按每位员工的全部异常好友统计。' : <>
               <b>{unmatchedUsersQuery.data.blocking_users.toLocaleString()}</b> 位员工未能匹配有效账号，影响{' '}
-              <b>{unmatchedUsersQuery.data.blocked_contacts.toLocaleString()}</b> 位好友。请优先核对需要跟进客户的员工，同一好友可能由多人添加。
+              <b>{unmatchedUsersQuery.data.blocked_contacts.toLocaleString()}</b> 位好友。请优先核对需要跟进客户的员工，同一好友可能由多人添加。</>}
             </p>
             <Table<WeComUnmatchedUserImpact>
               columns={[
@@ -1558,18 +1473,18 @@ export default function WeComPage() {
                 },
               ]}
               tableLayout="fixed"
-              dataSource={unmatchedUsersQuery.data.items}
+              dataSource={matchingAccounts}
               rowKey="wecom_userid"
               size="small"
               pagination={false}
               scroll={{ y: 360 }}
-              empty="当前没有因账号未匹配而无法生成线索的好友"
+              empty="当前范围内暂无未匹配的跟进员工"
             />
-            <p style={{ margin: 0, fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
+            {!accountScope?.length ? <p style={{ margin: 0, fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
               同一好友可能由多位成员跟进，按跟进关系合计{' '}
               {unmatchedUsersQuery.data.blocked_relations.toLocaleString()} 条；
               处理时以去重后的 {unmatchedUsersQuery.data.blocked_contacts.toLocaleString()} 位好友为准
-            </p>
+            </p> : <Button onClick={() => setAccountScope([])}>查看全部未匹配员工</Button>}
           </div>
         )}
       </Modal>

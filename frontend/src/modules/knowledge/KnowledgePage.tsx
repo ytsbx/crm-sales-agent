@@ -186,6 +186,7 @@ export default function KnowledgePage() {
   })
   const [historyTarget, setHistoryTarget] = useState<CustomInquiryRow | null>(null)
   // 天初 OA 审批记录：查看历次提交；"结果不明"的单子在这里转人工处理
+  const [expandedApproval, setExpandedApproval] = useState<number | null>(null)
   const [approvalTarget, setApprovalTarget] = useState<CustomInquiryRow | null>(null)
   const [adoptTarget, setAdoptTarget] = useState<OaApprovalInstance | null>(null)
   const [adoptInstanceId, setAdoptInstanceId] = useState('')
@@ -1008,6 +1009,136 @@ export default function KnowledgePage() {
       remark: form.remark.trim() || null, status: editing ? (form.status ?? editing.status) : undefined })
   }
 
+  const renderApprovalActions = (row: OaApprovalInstance) => {
+    // **按钮只看服务端给的 allowed_actions**：前端不再自己判断状态，
+    // 两边各写一套 if 必然分叉，分叉出去的那一侧就是重复建实例的入口
+    const actions = row.allowed_actions ?? []
+    const isLatest = (row.submit_round ?? 1) === latestApprovalRound
+    const buttons: ReactNode[] = []
+    if (row.provider === 'self_oa' && row.instance_id && can('quote:manage')) {
+      buttons.push(<SyncOaButton key="sync" oaId={row.id} invalidateKeys={[['inquiry-approvals', approvalTarget?.id], ['custom-inquiries'], ['inquiry-history']]} />)
+    }
+    if (actions.includes('resolve_adopt')) {
+      buttons.push(
+        <button type="button" className="crm-text-action"
+          key="adopt"
+          onClick={() => {
+            resolveKeyRef.current = newRequestKey()
+            setAdoptTarget(row)
+            setAdoptInstanceId('')
+          }}
+        >
+          认领
+        </button>,
+      )
+    }
+    if (actions.includes('resolve_resend')) {
+      buttons.push(
+        <Popconfirm
+          key="resend"
+          title="确认审批系统中无对应审批单？"
+          content="重发会再向审批系统 发起一次；若其实已经建过，就会多出一张审批单"
+          onConfirm={() =>
+            resolveMutation.mutate({
+              oaId: row.id,
+              action: 'resend',
+              requestKey: newRequestKey(),
+            })
+          }
+        >
+          <button type="button" className="crm-text-action">重发</button>
+        </Popconfirm>,
+      )
+    }
+    if (actions.includes('resolve_abandon')) {
+      buttons.push(
+        <Popconfirm
+          key="abandon"
+          title="作废本轮记录？"
+          content="仅在本系统里作废，不会动审批系统"
+          onConfirm={() =>
+            resolveMutation.mutate({
+              oaId: row.id,
+              action: 'abandon',
+              requestKey: newRequestKey(),
+            })
+          }
+        >
+          <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>作废</button>
+        </Popconfirm>,
+      )
+    }
+    if (canManage && isLatest && actions.includes('resubmit')) {
+      buttons.push(
+        <Popconfirm
+          key="resubmit"
+          title="驳回或撤回后重新提交？"
+          content="会向审批系统「新建一轮」审批（旧轮次保留在记录里）"
+          onConfirm={() => {
+            if (!approvalTarget) return
+            const target = approvalTarget
+            setApprovalTarget(null)
+            startApproval(target, true)
+          }}
+        >
+          <button type="button" className="crm-text-action">修改后重新提交</button>
+        </Popconfirm>,
+      )
+    }
+    if (isLatest && actions.includes('retry')) {
+      buttons.push(
+        <Popconfirm
+          key="retry"
+          title="重新发起？"
+          content="重新提交本轮申请；请先确认审批系统没有已存在的申请"
+          onConfirm={() => {
+            if (!approvalTarget) return
+            const target = approvalTarget
+            setApprovalTarget(null)
+            startApproval(target, false)
+          }}
+        >
+          <button type="button" className="crm-text-action">重新发起</button>
+        </Popconfirm>,
+      )
+    }
+    if (isLatest && row.provider === 'self_oa' && row.status === 'pending' && row.instance_id && row.oa_type === 'inquiry') {
+      buttons.push(
+        <Popconfirm
+          key="withdraw"
+          title="撤回这张审批？"
+          content="只对仍在审批中的审批系统 流程生效；已完成的审批不能撤回"
+          onConfirm={() => withdrawMutation.mutate(row.id)}
+        >
+          <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>撤回审批</button>
+        </Popconfirm>,
+      )
+    }
+    return buttons
+  }
+
+  const renderApprovalDetails = (row: OaApprovalInstance) => {
+    const progress = approvalProgress(row.result)
+    return <div className="inq-round-details">
+      <div style={{ marginBottom: 10 }}>最近同步　{row.synced_at ? formatApprovalTime(row.synced_at) : '尚未同步'}
+      </div>
+      {progress.length ? <Table dataSource={progress.map((entry, index) => ({ ...entry, key: index }))}
+        rowKey="key" pagination={false} scroll={{ x: 650 }} columns={[
+          { title: '类别', dataIndex: 'kind', width: 80, render: (kind: string) => kind === 'task' ? '节点' : '操作记录' },
+          { title: '处理人', dataIndex: 'person', width: 160 },
+          { title: '节点 / 操作', dataIndex: 'node', width: 150 },
+          { title: '状态 / 结果', dataIndex: 'status', width: 130 },
+          { title: '发生时间', dataIndex: 'time', width: 180, render: (value: string | null) => {
+            return formatApprovalEventTime(value).replace('尚未返回', '未返回')
+          } },
+          { title: '处理意见', dataIndex: 'remark', render: (value: string) => value || '—' },
+        ]} /> : <div>暂无审批过程记录</div>}
+      <OaFormSnapshot result={row.result} />
+      {row.provider === 'self_oa' && row.instance_id && row.id !== approvalRows[0]?.id &&
+        <InquiryOaDiscussion key={row.instance_id} approvalId={row.instance_id} />}
+    </div>
+  }
+
   return (
     <div className="page-container">
       <PageHeader
@@ -1365,9 +1496,12 @@ export default function KnowledgePage() {
           {approvalTarget?.title && <strong>{approvalTarget.title}</strong>}
         </div>}
         visible={Boolean(approvalTarget)}
-        onCancel={() => setApprovalTarget(null)}
+        onCancel={() => { setApprovalTarget(null); setExpandedApproval(null) }}
         footer={null}
-        width={940}
+        className="inq-history-modal"
+        motion={false}
+        centered
+        width={730}
         style={{ maxWidth: 'calc(100vw - 24px)' }}
         bodyStyle={{ maxHeight: '72vh', overflowY: 'auto' }}
       >
@@ -1382,186 +1516,42 @@ export default function KnowledgePage() {
         </div>}
         <div className="inq-history-heading">
           <h3>审批轮次</h3>
-          <span>展开查看过程和申请资料</span>
+          {!!approvalRows.length && <span>{approvalRows.length} 轮</span>}
         </div>
-        <Table<OaApprovalInstance>
-          scroll={{ x: 680 }}
-          empty={approvalsQuery.isError ? '暂时无法获取审批记录' : approvalsQuery.isLoading ? '加载中…' : '尚未提交审批'}
-          columns={[
-            { title: '轮次', dataIndex: 'submit_round', width: 60, render: (v: number) => v ?? 1 },
-            {
-              title: '状态',
-              dataIndex: 'status_label',
-              width: 130,
-              render: (v: string, row: OaApprovalInstance) => (
-                <div>
-                  <Tag color={row.status === 'needs_review' ? 'orange' : 'grey'}>{v}</Tag>
-                  {row.resolve_state === 'processing' && (
-                    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>核定处理中</div>
-                  )}
+        {approvalsQuery.isLoading && <p className="inq-history-empty" role="status">正在读取审批记录…</p>}
+        {!approvalsQuery.isLoading && !approvalsQuery.isError && approvalRows.length === 0 &&
+          <p className="inq-history-empty">尚未提交审批</p>}
+        <ol className="inq-history-rounds">
+          {approvalRows.map(row => {
+            const expanded = expandedApproval === row.id
+            const actions = renderApprovalActions(row)
+            const tone = row.status === 'approved' ? 'green' : row.status === 'rejected' ? 'red'
+              : row.status === 'needs_review' ? 'orange' : 'grey'
+            return <li key={row.id} className="inq-history-round">
+              <div className="inq-round-summary">
+                <div className="inq-round-meta">
+                  <div className="inq-round-title">
+                    <strong>第 {row.submit_round ?? 1} 轮</strong>
+                    <Tag size="small" color={tone}>{row.status_label}</Tag>
+                  </div>
+                  {row.resolve_state === 'processing' && <span>核定处理中</span>}
+                  {row.provider === 'crm' && row.result?.reviewer != null && <span>{String(row.result.reviewer)}　{String(row.result.comment || '')}</span>}
+                  {!row.instance_id && row.provider !== 'crm' && <span>{row.status === 'needs_review' ? '待核对是否创建审批' : '尚未生成审批单'}</span>}
+                  {row.error && <span role="alert">{row.error}</span>}
+                  {row.result?.withdraw_snapshot_pending === true && <span>已撤回，最终审批过程同步中</span>}
                 </div>
-              ),
-            },
-            {
-              title: '审批信息',
-              dataIndex: 'instance_id',
-              render: (v: string | null, row: OaApprovalInstance) => (
-                <div style={{ fontSize: 12 }}>
-                  {row.provider==='crm' && <div>{String(row.result?.reviewer || '等待处理')}　{String(row.result?.comment || '')}</div>}
-                  <div>{v ? '已创建审批' : row.status === 'needs_review' ? '是否建单待核对' : row.status === 'submitting' ? '正在发起' : '尚未创建审批'}</div>
-                  <div style={{ color: 'var(--crm-text-3)' }}>第 {row.submit_round ?? 1} 轮</div>
-                  {row.error && <div style={{ color: 'var(--crm-text-3)' }}>{row.error}</div>}
-                  {row.result?.withdraw_snapshot_pending === true && <div>撤回已确认，正在等待审批系统 最终过程记录；下方为此前同步的快照</div>}
+                <div className="inq-round-actions">
+                  {actions}
+                  <button type="button" className="inq-round-toggle" aria-expanded={expanded} aria-controls={`inq-round-${row.id}`}
+                    onClick={() => setExpandedApproval(expanded ? null : row.id)}>
+                    {expanded ? '收起详情' : '查看详情'}
+                  </button>
                 </div>
-              ),
-            },
-            {
-              title: '操作',
-              width: 240,
-              render: (_: unknown, row: OaApprovalInstance) => {
-                // **按钮只看服务端给的 allowed_actions**：前端不再自己判断状态，
-                // 两边各写一套 if 必然分叉，分叉出去的那一侧就是重复建实例的入口
-                const actions = row.allowed_actions ?? []
-                const isLatest = (row.submit_round ?? 1) === latestApprovalRound
-                const buttons: ReactNode[] = []
-                if (row.provider === 'self_oa' && row.instance_id && can('quote:manage')) {
-                  buttons.push(<SyncOaButton key="sync" oaId={row.id} invalidateKeys={[['inquiry-approvals', approvalTarget?.id], ['custom-inquiries'], ['inquiry-history']]} />)
-                }
-                if (actions.includes('resolve_adopt')) {
-                  buttons.push(
-                    <button type="button" className="crm-text-action"
-                      key="adopt"
-                      onClick={() => {
-                        resolveKeyRef.current = newRequestKey()
-                        setAdoptTarget(row)
-                        setAdoptInstanceId('')
-                      }}
-                    >
-                      认领
-                    </button>,
-                  )
-                }
-                if (actions.includes('resolve_resend')) {
-                  buttons.push(
-                    <Popconfirm
-                      key="resend"
-                      title="确认审批系统中无对应审批单？"
-                      content="重发会再向审批系统 发起一次；若其实已经建过，就会多出一张审批单"
-                      onConfirm={() =>
-                        resolveMutation.mutate({
-                          oaId: row.id,
-                          action: 'resend',
-                          requestKey: newRequestKey(),
-                        })
-                      }
-                    >
-                      <button type="button" className="crm-text-action">重发</button>
-                    </Popconfirm>,
-                  )
-                }
-                if (actions.includes('resolve_abandon')) {
-                  buttons.push(
-                    <Popconfirm
-                      key="abandon"
-                      title="作废本轮记录？"
-                      content="仅在本系统里作废，不会动审批系统"
-                      onConfirm={() =>
-                        resolveMutation.mutate({
-                          oaId: row.id,
-                          action: 'abandon',
-                          requestKey: newRequestKey(),
-                        })
-                      }
-                    >
-                      <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>作废</button>
-                    </Popconfirm>,
-                  )
-                }
-                if (canManage && isLatest && actions.includes('resubmit')) {
-                  buttons.push(
-                    <Popconfirm
-                      key="resubmit"
-                      title="驳回或撤回后重新提交？"
-                      content="会向审批系统「新建一轮」审批（旧轮次保留在记录里）"
-                      onConfirm={() => {
-                        if (!approvalTarget) return
-                        const target = approvalTarget
-                        setApprovalTarget(null)
-                        startApproval(target, true)
-                      }}
-                    >
-                      <button type="button" className="crm-text-action">修改后重新提交</button>
-                    </Popconfirm>,
-                  )
-                }
-                if (isLatest && actions.includes('retry')) {
-                  buttons.push(
-                    <Popconfirm
-                      key="retry"
-                      title="重新发起？"
-                      content="重新提交本轮申请；请先确认审批系统没有已存在的申请"
-                      onConfirm={() => {
-                        if (!approvalTarget) return
-                        const target = approvalTarget
-                        setApprovalTarget(null)
-                        startApproval(target, false)
-                      }}
-                    >
-                      <button type="button" className="crm-text-action">重新发起</button>
-                    </Popconfirm>,
-                  )
-                }
-                if (isLatest && row.provider === 'self_oa' && row.status === 'pending' && row.instance_id && row.oa_type === 'inquiry') {
-                  buttons.push(
-                    <Popconfirm
-                      key="withdraw"
-                      title="撤回这张审批？"
-                      content="只对仍在审批中的审批系统 流程生效；已完成的审批不能撤回"
-                      onConfirm={() => withdrawMutation.mutate(row.id)}
-                    >
-                      <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>撤回审批</button>
-                    </Popconfirm>,
-                  )
-                }
-                if (buttons.length === 0) {
-                  return <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>-</span>
-                }
-                return <span style={{ display: 'inline-flex', gap: 10 }}>{buttons}</span>
-              },
-            },
-          ]}
-          // 小三角换成文字触发器（同报价明细/审批表）
-          expandIcon={(expanded?: boolean) => (
-            <span className="expand-toggle">{expanded ? '收起' : '展开'}</span>
-          )}
-          expandedRowRender={(row?: OaApprovalInstance) => {
-            if (!row) return null
-            const progress = approvalProgress(row.result)
-            return <div style={{ padding: 12, minWidth: 0 }}>
-              <div style={{ marginBottom: 10 }}>审批在审批系统 处理，以下为最近同步的过程。
-                最近同步：{row.synced_at ? formatApprovalTime(row.synced_at) : '尚未同步'}
               </div>
-              {progress.length ? <Table dataSource={progress.map((entry, index) => ({ ...entry, key: index }))}
-                rowKey="key" pagination={false} scroll={{ x: 650 }} columns={[
-                  { title: '类别', dataIndex: 'kind', width: 80, render: (kind: string) => kind === 'task' ? '节点' : '操作记录' },
-                  { title: '处理人', dataIndex: 'person', width: 160 },
-                  { title: '节点 / 操作', dataIndex: 'node', width: 150 },
-                  { title: '状态 / 结果', dataIndex: 'status', width: 130 },
-                  { title: '发生时间', dataIndex: 'time', width: 180, render: (value: string | null) => {
-                    return formatApprovalEventTime(value).replace('尚未返回', '未返回')
-                  } },
-                  { title: '处理意见', dataIndex: 'remark', render: (value: string) => value || '—' },
-                ]} /> : <div>审批系统 尚未返回节点或操作记录，稍后再查看；最终结果以本轮审批总状态为准</div>}
-              <OaFormSnapshot result={row.result} />
-              {row.provider === 'self_oa' && row.instance_id && row.id !== approvalRows[0]?.id &&
-                <InquiryOaDiscussion key={row.instance_id} approvalId={row.instance_id} />}
-            </div>
-          }}
-          dataSource={approvalRows}
-          loading={approvalsQuery.isLoading}
-          rowKey="id"
-          pagination={false}
-        />
+              <div id={`inq-round-${row.id}`} hidden={!expanded}>{expanded && renderApprovalDetails(row)}</div>
+            </li>
+          })}
+        </ol>
       </Modal>
 
       <Modal

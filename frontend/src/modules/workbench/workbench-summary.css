@@ -247,13 +247,15 @@
 }
 
 .wb-rank {
-  --rank-accent: #315fcb;
+  --rank-accent: #546aab;
+  --rank-accent-end: #7e91c0;
   min-width: 0;
   padding-top: 14px;
 }
 
 .wb-rank--supply {
-  --rank-accent: #127a71;
+  --rank-accent: #327c6f;
+  --rank-accent-end: #65a394;
 }
 
 .wb-rank + .wb-rank {
@@ -348,14 +350,14 @@
   height: 7px;
   overflow: hidden;
   border-radius: 10px;
-  background: var(--crm-surface-muted, #eef2f7);
+  background: #efeff1;
 }
 
 .wb-rank__track > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--rank-accent);
+  background: linear-gradient(90deg, var(--rank-accent), var(--rank-accent-end));
 }
 
 .wb-rank__row--unassigned .wb-rank__label {

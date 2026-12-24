@@ -356,3 +356,18 @@
   font-variant-numeric: tabular-nums;
 }
 .quote-cancel-history > * { white-space: nowrap; }
+
+.quote-company-estimate {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.quote-company-estimate small,
+.quote-freight-customer-label {
+  color: var(--crm-text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+.quote-freight-customer-label { display: block; }

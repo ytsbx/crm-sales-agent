@@ -15,7 +15,8 @@ SYSTEM = "jushuitan"
 KIND = "order_after_sale"
 
 
-async def import_after_sales(session, rows: list[dict], *, captured_at: datetime) -> int:
+async def import_after_sales(session, rows: list[dict], *, captured_at: datetime,
+                             export_fallback: bool = False) -> int:
     eligible = await shipped_order_ids(session, [int(row["order_id"]) for row in rows])
     from app.modules.order.jst_order_store import JstOrder, original_order_id, confirmed_outbound_filters
     from app.modules.shipment.model import JstShipment
@@ -51,6 +52,11 @@ async def import_after_sales(session, rows: list[dict], *, captured_at: datetime
         return 0
     insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
     stmt = insert(ExternalRecord).values(list(records.values()))
+    if export_fallback:
+        result = await session.execute(stmt.on_conflict_do_nothing(
+            index_elements=["system_type", "shop_id", "object_type", "dedupe_key"],
+        ))
+        return result.rowcount
     newer_source = stmt.excluded.external_updated_at > ExternalRecord.external_updated_at
     same_or_unknown_source = or_(
         stmt.excluded.external_updated_at == ExternalRecord.external_updated_at,
