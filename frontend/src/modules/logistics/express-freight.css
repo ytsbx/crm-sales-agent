@@ -39,9 +39,30 @@
 .freight-plan{padding:10px 12px;border-radius:8px;background:#edf4ff;color:#3263af;font-size:12px;line-height:1.7}
 .freight-tail{padding:12px;border:1px solid #eadfc6;border-radius:8px;background:#fffdf7}
 .freight-tail>strong{font-size:12px;color:var(--crm-text-2);font-weight:600;display:block;margin-bottom:6px}
-.freight-route-field:last-child {
-  grid-column: 1 / -1;
+.freight-address {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--crm-border);
 }
+.freight-address-title { display:flex; align-items:center; gap:10px; font-size:13px; }
+.freight-address-title span { font-size:12px; color:var(--crm-text-3); }
+.freight-address-title button {
+  margin-left:auto; background:none; padding:0; border:0; color:var(--semi-color-primary); cursor:pointer;
+}
+.freight-address textarea {
+  width:100%; min-width:0; box-sizing:border-box; resize:vertical; min-height:60px;
+  padding:9px 11px; border:1px solid var(--crm-border); border-radius:8px;
+  font:inherit; font-size:13px; line-height:1.6; color:var(--crm-text-1); background:var(--semi-color-fill-0);
+}
+.freight-address textarea:focus { outline:2px solid var(--semi-color-primary-light-active); border-color:var(--semi-color-primary); }
+.freight-address textarea::placeholder { color:var(--crm-text-3); }
+.freight-address .freight-locations { margin:0; gap:10px 12px; }
+.freight-address-note { color:var(--crm-text-2); font-size:12px; line-height:1.6; }
+.freight-address-note b { color:var(--semi-color-primary); font-weight:600; white-space:nowrap; }
+.freight-address-note[data-warning="true"] { color:var(--semi-color-warning-active); }
 
 .quote-freight-sheet .semi-sidesheet-body {
   padding: clamp(12px, 2.5vw, 24px);
@@ -94,12 +115,6 @@
   padding-inline-start: 24px;
   border-inline-start: 1px solid var(--crm-border);
   gap: 8px;
-}
-
-.freight-estimator-in-quote .freight-route {
-  margin: 8px 0 4px;
-  padding-block: 12px;
-  border-block: 1px solid var(--crm-border);
 }
 
 @media (max-width: 900px) {

@@ -12,6 +12,7 @@ import SectionCard from '../../shared/components/SectionCard'
 import { useAuthStore } from '../../shared/store/auth'
 import { freightQuantityPlan, type FreightMode } from './freight-quantity'
 import FreightHistory from './FreightHistory'
+import { freightDistricts, parseFreightAddress } from './freightAddress'
 import './express-freight.css'
 
 type Catalog = { version: string; notice: string; origins: string[]; provinces: string[]; destination_cities: Record<string, string[]>; freight_history_available?: boolean; freight_projection_available?: boolean }
@@ -57,8 +58,13 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
   const skus = useQuery({queryKey:['skus-for-pricing'],queryFn:listSkusForPricing})
   const [skuId,setSkuId] = useState<number | undefined>(quoteItems?.[0]?.sku_id ?? initialSkuId)
   const [origin,setOrigin] = useState('金华')
-  const [province,setProvince] = useState('浙江')
-  const [city,setCity] = useState('')
+  const [address, setAddress] = useState('')
+  const [place, setPlace] = useState({province: '浙江', city: '', district: ''})
+  const {province, city, district} = place
+  const changeAddress = (text: string) => {
+    setAddress(text)
+    setPlace(parseFreightAddress(text))
+  }
   const [count,setCount] = useState(quoteItems?.[0]?.quantity ?? initialQuantity ?? '1')
   const [manualPackages,setManualPackages] = useState('1')
   const [mode,setMode] = useState<FreightMode>('single')
@@ -93,7 +99,9 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
     total + Number(pkg.length_cm) * Number(pkg.width_cm) * Number(pkg.height_cm) * pkg.package_count / 1_000_000, 0) : undefined
   const cities = catalog.data?.destination_cities?.[province] ?? []
   const destination = cities.length === 1 ? cities[0] : city
-  const validDestination = cities.includes(destination)
+  const validDestination = Boolean(province && cities.includes(destination) && catalog.data?.provinces.includes(province))
+  const districts = freightDistricts(province, destination)
+  const routeLabel = province === destination ? destination : province + ' · ' + destination
   const weightOnly = !hasPackedVolume && packages.length === 1 &&
     [packages[0].length_cm, packages[0].width_cm, packages[0].height_cm].every(v => !v.trim())
   const invalidWeight = packages.find(pkg => !validMeasurement(pkg.weight_kg, 10000))
@@ -178,14 +186,43 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
           {mode==='carton' && <label>每箱装数（{unit}/箱）<Input autoComplete="off" aria-label="每箱装数" value={cartonQty} onChange={v=>{setCartonQtyOverride(v);setTail({})}} placeholder="读取商品箱规，缺失可补填" inputMode="numeric"/></label>}
         </div>
         {mode === 'carton' && !plan.error && <div className="freight-plan">{plan.summary}</div>}
-        <div className="freight-locations freight-route">
-          <div className="freight-route-field"><span>发货地</span><Select aria-label="发货地" value={origin} optionList={(catalog.data?.origins??['金华','山东']).map(v=>({value:v,label:v}))} onChange={v=>{setOrigin(String(v))}}/></div>
-          <div className="freight-route-field"><span>目的省份</span><Select aria-label="目的省份" value={province} filter={optionMatcher} optionList={(catalog.data?.provinces??[]).map(v=>({value:v,label:v}))} onChange={v=>{setProvince(String(v));setCity('')}}/></div>
-          <div className="freight-route-field"><span>目的城市 / 地区</span><Select aria-label="目的城市" value={destination || undefined}
-            placeholder="选择城市或地区" filter={optionMatcher}
-            optionList={cities.map(v=>({value:v,label:v}))}
-            onChange={v=>setCity(typeof v === 'string' ? v : '')}/></div>
-        </div>
+        <section className="freight-address" aria-label="收货地区">
+          <div className="freight-address-title">
+            <strong>收货地址</strong>
+            <span>粘贴后自动识别</span>
+            {address && <button type="button" onClick={() => changeAddress('')}>清空</button>}
+          </div>
+          <textarea aria-label="粘贴收货地址" rows={2} maxLength={500} value={address}
+            autoComplete="off" placeholder="粘贴收货信息，例如浙江省义乌市国际商贸城"
+            onChange={e => changeAddress(e.target.value)} />
+          <div className="freight-locations">
+            <div className="freight-route-field"><span>发货地</span>
+              <Select aria-label="发货地" value={origin} optionList={(catalog.data?.origins??['金华','山东']).map(v=>({value:v,label:v}))} onChange={v=>setOrigin(String(v))}/>
+            </div>
+            <div className="freight-route-field"><span>目的省份</span>
+              <Select aria-label="目的省份" placeholder="选择省份" value={province || undefined} filter={optionMatcher}
+                optionList={(catalog.data?.provinces??[]).map(v=>({value:v,label:v}))}
+                onChange={v=>{setAddress(''); setPlace({province:String(v),city:'',district:''})}}/>
+            </div>
+            <div className="freight-route-field"><span>目的城市 / 地区</span>
+              <Select aria-label="目的城市" value={destination || undefined} disabled={!province}
+                placeholder="选择城市或地区" filter={optionMatcher}
+                optionList={cities.map(v=>({value:v,label:v}))}
+                onChange={v=>{setAddress(''); setPlace({province,city:String(v),district:''})}}/>
+            </div>
+            <div className="freight-route-field"><span>区县 / 街道</span>
+              <Select aria-label="目的区县" value={district || undefined} filter={optionMatcher} showClear
+                disabled={!districts.length} placeholder={validDestination && !districts.length ? '无需选择' : '选择区县'}
+                optionList={districts.map(v=>({value:v,label:v}))}
+                onChange={v=>{setAddress(''); setPlace({province,city:destination,district:typeof v==='string'?v:''})}}/>
+            </div>
+          </div>
+          <div role="status" className="freight-address-note" data-warning={!!address.trim() && !validDestination}>
+            {validDestination ? <>参考线路 <b>{origin} → {routeLabel}</b> · {district ? '区县无独立报价，按所属城市参考价试算' : '按城市线路试算'}</>
+              : address.trim() && !catalog.isLoading ? (province ? '请确认目的城市，当前地址未匹配到唯一线路' : '未识别到唯一目的地，请补充省市或手动选择')
+              : '可直接选择地区，或粘贴含姓名、电话的收货信息'}
+          </div>
+        </section>
         {packaging.isFetching && <span className="freight-hint">正在读取商品包装…</span>}
         {packaging.isError && <Banner type="warning" description="未能读取商品包装，请重新读取或手工补填" closeIcon={null}><Button onClick={()=>void packaging.refetch()}>重新读取</Button></Banner>}
         {plan.full>0 && <><label>{mode==='carton'?'每整箱外包装与毛重':mode==='manual'?'每包实际包装与毛重':'每单件包裹外包装与毛重'}</label>
@@ -250,7 +287,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
           : rejectedReasons.length ? `${rejectedReasons.join('；')}。请查看线下大件物流试算或向物流公司询价`
           : '当前包装和线路没有可用快递报价'}</span>}
       </section>}
-      <FreightHistory quoteTrial={isQuoteEstimate ? {
+      <FreightHistory key={JSON.stringify([origin, province, destination])} quoteTrial={isQuoteEstimate ? {
         product: quoteItems?.find(item=>item.sku_id===skuId)?.label || '当前商品',
         manualWeight: overrides.weight_kg != null || tail.weight_kg != null,
         mode, packing: plan.error ? [] : packages.map(pkg=>({
