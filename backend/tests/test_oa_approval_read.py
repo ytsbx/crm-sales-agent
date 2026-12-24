@@ -113,11 +113,26 @@ async def candidate(monkeypatch):
             results = [record(remote["native"]), record(remote["crm"])]
             return httpx.Response(200, json=dict(count=2, next=None, previous=None, results=results))
         assert path.startswith("/api/v1/integrations/approvals/")
+        if path.endswith("/comments/"):
+            approval_id = path.rstrip("/").rsplit("/", 2)[1]
+            if approval_id != remote["crm"]:
+                return httpx.Response(404, json={"detail": "HIDDEN"})
+            page = req.url.params["page"]
+            assert req.url.params["page_size"] == "1"
+            comment = dict(id=str(uuid4()), author=str(uuid4()), author_name="报价员",
+                           text="出厂单价 12.50 元/件" if page == "1" else "更正为 12.30 元/件",
+                           created_at=record(approval_id)["submitted_at"], is_selected_responder=True,
+                           mentions=["HIDDEN"])
+            return httpx.Response(200, json=dict(count=2, next="https://oa.invalid/NEXT" if page == "1" else None,
+                                                 previous=None, results=[comment]))
         identifier = path.rstrip("/").rsplit("/", 1)[1]
         if identifier == remote["foreign"]:
             return httpx.Response(404, json={"detail": "HIDDEN"})
         assert identifier in (remote["native"], remote["crm"])
-        return httpx.Response(200, json=dict(record(identifier), fields={"sku": "合成产品"}))
+        detail = dict(record(identifier), fields={"sku": "合成产品"})
+        if identifier == remote["crm"]:
+            detail["approval_opinion"] = "同意询价"
+        return httpx.Response(200, json=detail)
 
     async def tokens(self, req):
         assert req.url.path == "/token"
@@ -239,3 +254,26 @@ async def test_expiry_and_crm_revocation(candidate, monkeypatch):
     assert (await browser.get(BASE + "/callback", params=params)).status_code == 401
     assert (await browser.get(url, headers=headers)).status_code == 401
     assert remote["read_calls"] == 0
+
+
+async def test_reads_opinion_and_paginated_comments_with_employee_grant(candidate):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    path = BASE + "/approvals/" + remote["crm"]
+    comments = path + "/comments"
+    assert (await browser.get(comments, headers=headers)).json()["code"] == 40304
+    params = await start(browser, headers, remote)
+    assert (await browser.get(BASE + "/callback", params=params)).status_code == 200
+    detail = (await browser.get(path, headers=headers)).json()["data"]
+    assert detail["approval_opinion"] == "同意询价"
+    for page, price in [(1, "12.50"), (2, "12.30")]:
+        response = await browser.get(comments, headers=headers, params={"page": page, "page_size": 1})
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["has_next"] is (page == 1)
+        assert price in data["results"][0]["text"]
+        assert data["results"][0]["is_selected_responder"] is True
+        assert all(value not in response.text for value in ("HIDDEN", OA_BEARER, "oa.invalid"))
+    assert (await browser.get(comments + "?employee=2", headers=headers)).status_code == 400
+    assert (await browser.get(BASE + "/approvals/" + remote["foreign"] + "/comments",
+                              headers=headers)).status_code == 404

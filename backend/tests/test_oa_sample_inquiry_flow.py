@@ -572,12 +572,14 @@ async def test_inquiry_revision_keeps_saved_quote_owner():
     engine.dispose()
 
 
-@pytest.mark.parametrize("template_routing", [False, True, "native", "native-managed"])
+@pytest.mark.parametrize("template_routing", [False, True, "native", "native-managed", "simplified", "supplements", "blank", "empty-contact"])
 @pytest.mark.parametrize("customer_id", [1, None])
 def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path, template_routing, customer_id):
     from app.modules.oa import identity_platform
 
-    native = template_routing in {"native", "native-managed"}
+    native = template_routing in {"empty-contact", "native", "native-managed", "simplified", "supplements", "blank"}
+    supplements = template_routing == "supplements"
+    simplified = template_routing in {"simplified", "supplements", "blank"}
     quoter = str(uuid.uuid4())
     identity = {"id": str(uuid.uuid4()), "department_id": str(uuid.uuid4())}
     if template_routing == "native-managed":
@@ -587,9 +589,17 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
         )))
     engine = _engine()
     async def fake_templates(_user):
-        return [{"code": oa_inquiry.NATIVE_INQUIRY_CODE, "version": 2,
-                 "submit_preconditions": ["expected_template_version"],
-                 "fields": [{"id": "quoter", "user_scope": [quoter]}],
+        removed = {"specification","product_reference","quote_scope","notes","delivery_time","attachments"}
+        if supplements or template_routing == "blank":
+            removed = {"specification", "quote_scope", "product_reference", "delivery_time"}
+        controls = [dict(f, user_scope=[quoter]) if f["id"]=="quoter" else f
+                    for f in oa_inquiry.SALES_TEMPLATE_FIELDS if not simplified or f["id"] not in removed]
+        if supplements or template_routing == "blank":
+            controls = [dict(f, type="text") if f["id"] in ("reporter", "report_department") else f for f in controls]
+        if template_routing == "simplified":
+            controls = [f for f in controls if f["id"] != "customer"]
+        return [{"code": oa_inquiry.NATIVE_INQUIRY_CODE, "version": 2 if simplified else 1,
+                 "submit_preconditions": ["expected_template_version"], "fields":controls,
                  "people": [{"id": quoter}], "applicant": identity}]
     monkeypatch.setattr(oa_client, "list_templates", fake_templates)
     monkeypatch.setattr(settings, "oa_inquiry_template_id", "" if template_routing else str(uuid.uuid4()))
@@ -609,7 +619,7 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
 
     async def fake_upload(*_args):
         assert not raw.in_transaction()
-        return {"id": "image-in-oa"}
+        return {"id": "doc-in-oa" if _args[1]=="detail.pdf" else "image-in-oa"}
 
     monkeypatch.setattr(oa_client, "upload_file", fake_upload)
     monkeypatch.setattr(oa_client, "create_approval", fake_create)
@@ -626,6 +636,10 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
         raw.add_all([Department(id=1, name="销售部"), user, customer, inquiry,
                      FileRecord(id=1, object_key="product.png", file_name="product.png", mime_type="image/png", size=10),
                      BusinessFile(business_type="inquiry",business_id=1,file_id=1)])
+        if supplements:
+            (tmp_path / "detail.pdf").write_bytes(b"test-paper")
+            raw.add_all([FileRecord(id=2, object_key="detail.pdf", file_name="detail.pdf", mime_type="application/pdf", size=10),
+                         BusinessFile(business_type="inquiry",business_id=1,file_id=2,category="oa_attachment")])
         raw.commit()
         payload = SimpleNamespace(
             extra_fields={"quote_scope": "全系列", "reply_date": "2026-12-15",
@@ -635,6 +649,27 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
             quote_owner_user_id=None if native else quoter, attachment_file_ids=[],
             expected_template_version=1 if native else None,
         )
+        if simplified:
+            payload.extra_fields.pop("quote_scope")
+            payload.expected_template_version=2
+        if supplements:
+            payload.attachment_file_ids = [2]
+            payload.extra_fields.update(business_reporter="新提报人", business_department="业务组",
+                                        customer_contact="客户A、王经理")
+        if template_routing == "blank":
+            for key in ("delivery_date", "special_note", "product_model", "customer_contact"):
+                payload.extra_fields.pop(key)
+        if native and not customer_id:
+            with pytest.raises(AppError,match="有效客户"):
+                asyncio.run(oa_inquiry.start_inquiry_approval(SyncSessionAsAsync(raw), _actor(user), inquiry, payload))
+            assert not captured
+            return
+        if template_routing == "empty-contact":
+            payload.extra_fields["customer_contact"] = "  "
+            with pytest.raises(AppError, match="请填写客户名称"):
+                asyncio.run(oa_inquiry.start_inquiry_approval(SyncSessionAsAsync(raw), _actor(user), inquiry, payload))
+            assert not captured
+            return
         row, message = asyncio.run(oa_inquiry.start_inquiry_approval(
             SyncSessionAsAsync(raw), _actor(user), inquiry, payload,
         ))
@@ -643,15 +678,26 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
         assert row.customer_id == customer_id
         assert message == "已发起 OA 定制询价审批"
         sent = captured[0]
-        assert sent["fields"]["customer" if native else "customer_contact"] == "客户A / 张三"
-        assert sent.get("expected_template_version") == (1 if native else None)
+        if template_routing == "simplified":
+            assert not {"customer", "customer_contact", "business_customer", "business_reporter", "business_department"} & sent["fields"].keys()
+            assert all(name not in str(sent) for name in ("客户A", "张三", "王经理"))
+        elif native:
+            expected = "客户A、王经理" if supplements else "客户A" if template_routing == "blank" else "客户A / 张三"
+            assert sent["fields"]["customer"] == expected
+        else:
+            assert sent["fields"]["customer_contact"] == "客户A / 张三"
+        assert sent.get("expected_template_version") == (2 if simplified else 1 if native else None)
         if template_routing == "native-managed":
             assert sent["applicant_oa_user_id"] == identity["id"] and "applicant_dingtalk_user_id" not in sent
         if native:
             assert sent["template_code"] == oa_inquiry.NATIVE_INQUIRY_CODE
             assert sent["fields"]["quoter"] == quoter
-            assert sent["fields"]["reporter"] == identity["id"]
-            assert sent["fields"]["report_department"] == identity["department_id"]
+            if template_routing == "blank":
+                assert sent["fields"]["reporter"] == "业务员"
+                assert sent["fields"]["report_department"] == "销售部"
+            elif not supplements:
+                assert sent["fields"]["reporter"] == identity["id"]
+                assert sent["fields"]["report_department"] == identity["department_id"]
         elif template_routing:
             assert sent["template_code"] == "inquiry-migration"
         else:
@@ -659,10 +705,23 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
         # 审批人一律由 OA 模板决定，CRM 不点名、不推审批人字段。
         assert "approver_dingtalk_user_id" not in sent
         assert sent["fields"]["reference_images" if native else "DDPhotoField_1U7CNXCKQNS00"] == ["image-in-oa"]
-        assert sent["attachment_ids"] == ["image-in-oa"]
-        assert sent["fields"]["attachments"] == []
+        assert sent["attachment_ids"] == (["image-in-oa","doc-in-oa"] if supplements else ["image-in-oa"])
+        if supplements:
+            assert sent["fields"]["reporter"] == "新提报人"
+            assert sent["fields"]["report_department"] == "业务组"
+            assert not {"specification","product_reference","delivery_time"} & sent["fields"].keys()
+            assert sent["fields"]["attachments"] == ["doc-in-oa"]
+            assert sent["fields"]["notes"] == "注意"
+        elif template_routing == "blank":
+            assert not {"product_reference","delivery_time","notes"} & sent["fields"].keys()
+        elif simplified:
+            assert set(sent["fields"]) == {"product_name","requirements","quantity","reporter","report_department",
+                                            "quoter","reply_date","provide_sample","reference_images"}
+            assert sent["fields"]["requirements"] == "需求"
+        else:
+            assert sent["fields"]["attachments"] == []
+            assert sent["fields"]["quote_scope"] == "全系列"
         assert sent["fields"]["product_name" if native else "title"] == "定制产品"
-        assert sent["fields"]["quote_scope"] == "全系列"
         assert "quote_files" not in sent["fields"]
         assert "quote_note" not in sent["fields"]
         asyncio.run(oa_inquiry.sync_inquiry_row(SyncSessionAsAsync(raw), row))
