@@ -388,9 +388,8 @@
   color: var(--crm-text);
   font-size: 15px;
   font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .jst-order-kv .jst-order-total strong {

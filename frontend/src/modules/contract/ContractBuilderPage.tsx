@@ -14,6 +14,7 @@
 
 import { contractTotals } from './contract-totals'
 import { useRef, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { IconFile } from '@douyinfe/semi-icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -239,6 +240,16 @@ function fmtDate(value: Date | Date[] | string | undefined): string {
   const m = String(value.getMonth() + 1).padStart(2, '0')
   const d = String(value.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
+}
+
+/* 生成合同的四个步骤：彩色圆角数字块 + 加粗标题，和全站详情分区同一套组件语言 */
+function StepHead({ step, tone, title }: { step: number; tone: string; title: string }) {
+  return (
+    <span className="ds-head">
+      <span className={`ds-icon tone-${tone}`} style={{ fontSize: 13, fontWeight: 700 }}>{step}</span>
+      <span className="ds-head-title">{title}</span>
+    </span>
+  )
 }
 
 export default function ContractBuilderPage() {
@@ -643,7 +654,7 @@ export default function ContractBuilderPage() {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <SectionCard title="① 合同抬头" accent="var(--crm-info)">
+        <SectionCard title={<StepHead step={1} tone="blue" title="合同抬头" />}>
           <div style={GRID_2}>
             <Field label="客户" required>
               <Select
@@ -774,8 +785,7 @@ export default function ContractBuilderPage() {
         </SectionCard>
 
         <SectionCard
-          title="② 客户开票信息"
-          accent="var(--crm-warning)"
+          title={<StepHead step={2} tone="purple" title="客户开票信息" />}
           extra={
             <HelpTip
               forLabel="客户开票信息"
@@ -821,8 +831,7 @@ export default function ContractBuilderPage() {
         </SectionCard>
 
         <SectionCard
-          title="③ 产品明细"
-          accent="var(--crm-teal)"
+          title={<StepHead step={3} tone="orange" title="产品明细" />}
           extra={
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
               已导入该报价版本的审批快照，单价和数量已锁定
@@ -1028,8 +1037,7 @@ export default function ContractBuilderPage() {
         </SectionCard>
 
         <SectionCard
-          title="④ 开票税率"
-          accent="var(--crm-danger, #d4380d)"
+          title={<StepHead step={4} tone="green" title="开票税率" />}
           extra={
             <HelpTip
               forLabel="开票税率"
@@ -1117,7 +1125,7 @@ export default function ContractBuilderPage() {
 
         {/* 历史导出：文件下到本机就脱离系统了，这里按客户留一份可再下载的底。 */}
         {(exportsQuery.data?.items.length ?? 0) > 0 && (
-          <SectionCard title="客户合同导出记录">
+          <SectionCard title={<span className="ds-head"><span className="ds-icon tone-teal"><IconFile size="small" /></span><span className="ds-head-title">客户合同导出记录</span></span>}>
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 8 }}>
               每次导出均保留原件，后续修改不影响已导出的文件
             </div>
