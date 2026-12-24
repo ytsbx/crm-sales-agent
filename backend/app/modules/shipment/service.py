@@ -486,25 +486,77 @@ def sync_windows(
     return windows
 
 
+_READ_FAILURES = {
+    "crm_jst_budget.Busy: 聚水潭调用预算已用完": ("本地调用预算已用完", (20, 45)),
+    "crm_jst_budget.Busy: 聚水潭调用排队超时": ("本地调用排队超时", (3, 10)),
+    "crm_jst_budget.Busy: 聚水潭接口冷却中": ("接口仍在冷却", (30, 60)),
+    "crm_jst_budget.Busy: 聚水潭要求降低调用频率": ("聚水潭限制调用频率", (30, 60)),
+}
+
+
+def _jst_read_failure(stderr: bytes) -> tuple[str, tuple[int, ...]]:
+    # Only use known error types. Raw stderr may include external request details.
+    lines = stderr.decode("utf-8", errors="replace").rstrip().splitlines()
+    last_line = lines[-1].strip() if lines else ""
+    if last_line in _READ_FAILURES:
+        return _READ_FAILURES[last_line]
+    if last_line.partition(":")[0] in {
+        "httpx.ReadTimeout", "httpx.ConnectTimeout", "httpx.ConnectError", "httpx.RemoteProtocolError",
+    }:
+        return "连接异常或响应超时", (3, 10)
+    if last_line.startswith("ValueError: Invalid ") or last_line == "ValueError: Outbound record missing items list":
+        return "接口返回格式或分页异常", ()
+    return "读取程序异常退出", ()
+
+
+async def _read_jst_json(args: list[str], *, kind: str, location: str, timeout: int) -> dict:
+    for attempt in range(3):
+        process = await asyncio.create_subprocess_exec(
+            settings.jst_product_reader_python, *args,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        except TimeoutError:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+            reason, delays = "读取超时", (3, 10)
+        except BaseException:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+            raise
+        else:
+            if process.returncode:
+                reason, delays = _jst_read_failure(stderr)
+            elif len(stdout) > 8_000_000:
+                reason, delays = "单批返回数据过大", ()
+            else:
+                try:
+                    data = json.loads(stdout)
+                except (ValueError, UnicodeError):
+                    data = None
+                if isinstance(data, dict):
+                    return data
+                reason, delays = "读取结果不是有效数据", ()
+
+        if attempt >= len(delays):
+            raise ValueError(f"聚水潭{kind}读取失败（{location}）：{reason}")
+        delay = delays[attempt]
+        logger.warning("聚水潭%s读取重试 %s 原因=%s 等待=%s秒", kind, location, reason, delay)
+        await asyncio.sleep(delay)
+    raise AssertionError("JST read retry exhausted")
+
+
 async def _read_page_default(params: dict) -> dict:
     helper = Path(__file__).with_name("jst_outbound_read.py")
-    process = await asyncio.create_subprocess_exec(
-        settings.jst_product_reader_python, str(helper),
-        "--bridge-root", settings.jst_product_bridge_root,
-        "--params", json.dumps(params, ensure_ascii=False),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    return await _read_jst_json(
+        [str(helper), "--bridge-root", settings.jst_product_bridge_root,
+         "--params", json.dumps(params, ensure_ascii=False)],
+        kind="出库", location=f"{params.get('label', '按单核查')} 第{params.get('page_index', 1)}页", timeout=60,
     )
-    try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=60)
-    except BaseException:
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
-        raise
-    if process.returncode or len(stdout) > 8_000_000:
-        raise ValueError("聚水潭出库读取失败，请查看同步状态后重试")
-    return json.loads(stdout)
 
 
 def incremental_windows(moment, watermark):
@@ -704,23 +756,11 @@ async def _read_all_drp_partners() -> list[dict]:
 
 async def _read_drp_batch(page: int) -> dict:
     helper = Path(__file__).resolve().parents[1] / "order" / "jst_drp_read.py"
-    process = await asyncio.create_subprocess_exec(
-        settings.jst_product_reader_python, str(helper),
-        settings.jst_product_bridge_root,
-        json.dumps({"all_pages": True, "page_index": page, "batch_pages": 10}, ensure_ascii=False),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    return await _read_jst_json(
+        [str(helper), settings.jst_product_bridge_root,
+         json.dumps({"all_pages": True, "page_index": page, "batch_pages": 10}, ensure_ascii=False)],
+        kind="分销商档案", location=f"从第{page}页开始的批次", timeout=180,
     )
-    try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=180)
-    except BaseException:
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
-        raise
-    if process.returncode:
-        raise ValueError("聚水潭分销商档案读取失败，请稍后重试")
-    return json.loads(stdout)
 
 
 async def sync_drp_partners(session: AsyncSession, *, reader=None, include_history: bool = True) -> dict:

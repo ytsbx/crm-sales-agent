@@ -1126,3 +1126,40 @@ async def test_customer_claim_only_fills_missing_staff(ledger):
         customer_id=55,sales_owner_id=9,preserve_sales_owner=False),9)
     assert [r.sales_owner_id for r in rows]==[None,8,9]
     assert rows[0].sales_staff_name=='刘倩倩（主管号）'
+
+
+@pytest.mark.anyio
+async def test_outbound_retries_budget_failure_on_same_page(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    blocked = SimpleNamespace(returncode=1, communicate=AsyncMock(
+        return_value=(b'', 'crm_jst_budget.Busy: 聚水潭调用预算已用完\n'.encode()),
+    ))
+    healthy = SimpleNamespace(returncode=0, communicate=AsyncMock(
+        return_value=(b'{"page":2,"has_next":false,"records":[]}', b''),
+    ))
+    launch = AsyncMock(side_effect=[blocked, healthy])
+    pause = AsyncMock()
+    monkeypatch.setattr(svc.asyncio, 'create_subprocess_exec', launch)
+    monkeypatch.setattr(svc.asyncio, 'sleep', pause)
+    result = await svc._read_page_default({'label': 'modified:test', 'page_index': 2})
+    assert result['page'] == 2
+    assert launch.await_args_list[0] == launch.await_args_list[1]
+    pause.assert_awaited_once_with(20)
+
+
+@pytest.mark.anyio
+async def test_invalid_outbound_page_reports_context_without_raw_stderr(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    failed = SimpleNamespace(returncode=1, communicate=AsyncMock(
+        return_value=(b'', b'private request details\nValueError: Invalid outbound pagination\n'),
+    ))
+    launch = AsyncMock(return_value=failed)
+    monkeypatch.setattr(svc.asyncio, 'create_subprocess_exec', launch)
+    with pytest.raises(ValueError, match='modified:test 第2页.*分页异常') as error:
+        await svc._read_page_default({'label': 'modified:test', 'page_index': 2})
+    assert 'private request details' not in str(error.value)
+    assert launch.await_count == 1
