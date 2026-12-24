@@ -18,6 +18,7 @@ export interface InquiryOaDraft {
 export interface CustomInquiryRow {
   progress?: string
   can_recycle?: boolean
+  sample_progress?: string[]
   oa_price_approved?: boolean
   oa_review_status?: string | null
   crm_review?: {status:string;result:{reviewer?:string;comment?:string}} | null

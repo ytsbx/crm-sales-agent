@@ -104,3 +104,39 @@ async def test_linked_quote_progress(setup, db_session):
     db_session.commit()
     rows = await r.list_inquiries(page=1, page_size=20, user=make_user(1), session=s, stage="quoted")
     assert rows["data"]["total"] == 1
+
+
+async def test_draft_then_sent(setup, db_session):
+    from app.modules.quote.model import Quote, QuoteVersion
+    s, key = setup
+    user = make_user(1)
+    version = QuoteVersion(id=1, quote_id=1, created_at=r.svc.now())
+    db_session.add_all([Quote(id=1, quote_no="D1", customer_id=1, created_by=1, status="draft"),
+                        version, QuoteItem(quote_version_id=1, inquiry_id=key)])
+    db_session.commit()
+    for expected in ("unsent", "quoted"):
+        rows = await r.list_inquiries(page=1, page_size=20, user=user, session=s, stage=expected)
+        assert rows["data"]["items"][0]["can_recycle"] is False
+        summary = await r.status_summary(user, s)
+        assert [x["status"] for x in summary["data"] if x["count"]] == [expected]
+        version.sent_at = r.svc.now()
+        db_session.commit()
+
+
+async def test_sample_visibility_and_archive(setup, db_session):
+    from app.modules.sample.model import SampleRequest
+    from app.modules.sample.sources import load_source
+    s, key = setup
+    sample = SampleRequest(id=1, owner_id=1, created_by=1, status="approved", requested_at=r.svc.now())
+    db_session.add_all([sample, SampleItem(sample_request_id=1, inquiry_id=key)])
+    db_session.commit()
+    for user, labels in [(make_user(1), []), (make_user(2, permissions=("sample:view",)), []),
+                         (make_user(1, permissions=("sample:view", "quote:view")), ["待制作"])]:
+        rows = await r.list_inquiries(page=1, page_size=20, user=user, session=s)
+        row = rows["data"]["items"][0]
+        assert not row["can_recycle"]
+        assert row["sample_progress"] == labels
+    db_session.get(CustomInquiry, key).status = "archived"
+    db_session.commit()
+    with pytest.raises(AppError, match="已归档"):
+        await load_source(s, user, inquiry_id=key)

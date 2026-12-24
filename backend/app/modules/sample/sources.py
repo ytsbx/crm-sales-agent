@@ -43,6 +43,8 @@ async def load_source(session, user, *, quote_version_id=None, inquiry_id=None):
         await session.refresh(inquiry)
         if inquiry.deleted_at is not None:
             raise AppError(ErrorCode.NOT_FOUND, "询价已移入回收站", 404)
+        if inquiry.status == "archived":
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已归档的询价无法申请打样，请使用新的询价版本", 409)
         context = {'type': 'inquiry', 'id': inquiry.id, 'no': inquiry.inquiry_no,
                    'version': inquiry.version or 1, 'is_historical': inquiry.superseded_at is not None}
         customer_id, opportunity_id, contact_id = inquiry.customer_id, inquiry.opportunity_id, inquiry.contact_id
@@ -111,6 +113,13 @@ async def create_from_source(session, user, payload, *, ip=None):
         raise AppError(ErrorCode.PARAM_ERROR, f"负责人「{owner.name}」已停用", 422)
     if any(row.source_item_id not in available for row in payload.items):
         raise AppError(ErrorCode.PARAM_ERROR, '所选明细不属于该来源版本', 422)
+    if payload.quote_version_id:
+        ids = {available[row.source_item_id]["inquiry_id"] for row in payload.items} - {None}
+        if ids:
+            inquiries = (await session.scalars(select(CustomInquiry).where(CustomInquiry.id.in_(ids))
+                         .order_by(CustomInquiry.id).with_for_update().execution_options(populate_existing=True))).all()
+            if len(inquiries) != len(ids) or any(i.deleted_at or i.status == "archived" for i in inquiries):
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "所选明细包含已归档或不可用的询价，请重新选择", 409)
     images = sorted(set(payload.inquiry_image_ids))
     if images:
         if not user.has('file:view') or not user.has('file:manage'):

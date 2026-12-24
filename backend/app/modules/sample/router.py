@@ -1821,6 +1821,8 @@ async def _add_item(
                                        .with_for_update().execution_options(populate_existing=True))
         if inquiry is None or inquiry.deleted_at is not None:
             raise AppError(ErrorCode.NOT_FOUND, "询价已移入回收站", 404)
+        if inquiry.status == "archived":
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已归档的询价无法申请打样，请使用新的询价版本", 409)
         sample = await svc.get_or_404(session, sample_id)
         if inquiry.customer_id and inquiry.customer_id != sample.customer_id:
             raise AppError(ErrorCode.PARAM_ERROR, "定制询价不属于打样客户", 422)

@@ -106,10 +106,14 @@ async def list_inquiries(
     pairs = (await session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).all()
     rows = [row for row, _ in pairs]
     ctx = await _ctx_names(session, rows, viewer_id=user.id)
+    ids = [row.id for row in rows]
+    samples = await progress.sample_progress(session, user, ids)
+    linked = await progress.linked_ids(session, [r.id for r in rows if _owns_inquiry(user, r)])
     return ok(
         page_data(
             [dict(svc.serialize(r, **ctx.get(r.id, {})), progress=state,
-                  can_recycle=_owns_inquiry(user, r)) for r, state in pairs],
+                  sample_progress=samples.get(r.id, []),
+                  can_recycle=_owns_inquiry(user, r) and r.id not in linked) for r, state in pairs],
             total,
             page,
             page_size,

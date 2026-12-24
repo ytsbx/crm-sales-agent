@@ -72,7 +72,7 @@ import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
 type TagColor = ComponentProps<typeof Tag>['color']
 const STATUS_TONE: Record<string, TagColor> = {
   draft: 'grey', pending: 'blue', rejected: 'red', pricing: 'orange',
-  ready: 'indigo', quoted: 'green', archived: 'grey', check: 'amber', history: 'grey',
+  ready: 'indigo', unsent: 'orange', quoted: 'green', archived: 'grey', check: 'amber', history: 'grey',
 }
 
 interface InquiryForm {
@@ -490,8 +490,12 @@ export default function KnowledgePage() {
     }
     setPriceTarget(row)
   }
+  const canResubmit = (row: CustomInquiryRow) =>
+    canManage && row.status !== 'archived' && !row.is_superseded && row.oa_review_status === 'rejected'
+
   const actionLabel = (row: CustomInquiryRow) => {
-    if (row.linked_quotes?.length) return '查看原报价'
+    if (canResubmit(row)) return '修改并重新提交'
+    if (row.linked_quotes?.length) return row.progress === 'unsent' ? '继续报价' : '查看原报价'
     if (row.is_superseded) return '查看新版'
     if (row.status === 'archived') return '修订后报价'
     if (!row.oa_price_approved) return row.has_inquiry_approval === false ? '提交审批' : '查看审批'
@@ -499,6 +503,7 @@ export default function KnowledgePage() {
   }
 
   const openQuote = (row: CustomInquiryRow) => {
+    if (canResubmit(row)) return openEdit(row)
     if (row.linked_quotes?.length) {
       navigate(`/quotes/${row.linked_quotes[0].id}`)
       return
@@ -627,11 +632,17 @@ export default function KnowledgePage() {
       /* 90 放不下「● 已生成报价」四个字 + 圆点，一律截成「已生成报价…」——
          状态这一列被截，等于看不出这条需求走到哪一步。104 刚好。 */
       width: 128,
-      render: (v: string) => (
+      render: (v: string, row: CustomInquiryRow) => (
+        <div style={{ display: 'grid', gap: 5, justifyItems: 'start' }}>
         <StatusDot
           label={summaryQuery.data?.find(o => o.status === v)?.label ?? "—"}
           tone={(STATUS_TONE[v] ?? 'grey') as TagTone}
         />
+        {!!row.sample_progress?.length && <span style={{ fontSize: 12, color: 'var(--crm-text-2)' }}
+          title={row.sample_progress.join('、')}>
+          打样 · {row.sample_progress[0]}{row.sample_progress.length > 1 ? ' 等' + row.sample_progress.length + '单' : ''}
+        </span>}
+        </div>
       ),
     },
     {
@@ -673,7 +684,7 @@ export default function KnowledgePage() {
         // 只把最常用的留在外面，其余进下拉；容器补上 flex-wrap 兜底。
         const frozen = ['pending','approved','submitting','needs_review'].includes(record.oa_review_status || record.crm_review?.status || '')
         const moreActions: { key: string; label: string; onClick: () => void }[] = []
-        if (can('sample:manage')) {
+        if (can('sample:manage') && record.status !== 'archived') {
           moreActions.push({ key: 'sample', label: '申请打样', onClick: () => setSampleSourceId(record.id) })
         }
         if (!frozen && can('quote:manage')) moreActions.push({ key: 'photo', label: '上传照片', onClick: () => setPhotoTarget(record) })
@@ -711,7 +722,7 @@ export default function KnowledgePage() {
             }}
           >
             {canManage && <CodeButton inquiry={record.id} label="商品编码"/>}
-            {canManage && !frozen && <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>}
+            {canManage && !frozen && !canResubmit(record) && <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>}
             {canManage && record.oa_price_approved && !record.is_superseded && record.status !== 'archived' && !record.linked_quotes?.length && factoryPrices(record).length > 0 && (
               <button type="button" className="crm-text-action" onClick={() => registerPrice(record)}>
                 {factoryPrices(record).length === 1 ? '出厂价 ¥' + factoryPrices(record)[0].price : '出厂价 · ' + factoryPrices(record).length + ' 档'}
@@ -1138,7 +1149,7 @@ export default function KnowledgePage() {
           <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
         </div>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-          {summaryQuery.data?.filter(item => item.count || !['history', 'check'].includes(item.status)).map((item) => (
+          {summaryQuery.data?.filter(item => item.count || !['history', 'check', 'unsent'].includes(item.status)).map((item) => (
             <Tag key={item.status} color={STATUS_TONE[item.status] ?? 'grey'} type="light">
               {item.label} {item.count}
             </Tag>
@@ -1197,7 +1208,7 @@ export default function KnowledgePage() {
         />
       </SectionCard>
 
-      {sampleSourceId != null && <InquirySampleModal inquiryId={sampleSourceId} onClose={() => setSampleSourceId(null)} />}
+      {sampleSourceId != null && <InquirySampleModal inquiryId={sampleSourceId} onClose={() => { setSampleSourceId(null); refresh() }} />}
       <Modal title="询价照片与附件" visible={Boolean(photoTarget)} width={720}
         bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
         onCancel={() => setPhotoTarget(null)} footer={<Button onClick={() => setPhotoTarget(null)}>完成</Button>}>
