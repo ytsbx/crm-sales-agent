@@ -44,6 +44,27 @@ function reportRows(body, orders) {
       }
     }
   }
+  // 同名字段按表头分组识别。缺少补贴证据时让网页复核。
+  for (const [name, group, title] of [
+    ['otherIncome','订单利润','其中:其他调整收入'],
+    ['refundSubsidy','退款合计','其中:退平台补贴'],
+    ['preRefundSubsidy','发货前退款','退平台补贴'],
+    ['postRefundSubsidy','发货后退款','退平台补贴']
+  ]) {
+    const heads = data.fldHeads.filter(h => h.titleGroup === group &&
+      String(h.title).replace(/\s/g,'').replace('：',':') === title)
+    if (!heads.length) continue
+    if (heads.length !== 1 || !/^c_\d+$/.test(heads[0].fld) ||
+        data.fldHeads.filter(h=>h.fld===heads[0].fld).length !== 1) return null
+    for (const [i,raw] of data.dataList.entries()) {
+      const v = raw[heads[0].fld]
+      if (!Number.isFinite(v) || (name !== 'otherIncome' && v < 0) || Math.abs(v) >= 1e13 || Number(v.toFixed(2)) !== v) return null
+      rows[i][name] = v.toFixed(2)
+    }
+  }
+  const cents = s => BigInt(s.replace('.', ''))
+  if (rows.some(r => cents(r.refund) > cents(r.preRefund) + cents(r.postRefund) &&
+      [r.refundSubsidy,r.preRefundSubsidy,r.postRefundSubsidy].some(v=>v == null))) return null
   return matched(orders, rows).length === orders.length ? rows : null
 }
 

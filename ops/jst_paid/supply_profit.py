@@ -18,14 +18,17 @@ shippedCost shippedQty refund refundCost returnedQty returnedCost postRefund pre
 packaging estimatedFreight billExpense manualExpense manualCost otherCost goodsCost classifiedCost""".split())
 
 
+SUBSIDIES = {'refundSubsidy','preRefundSubsidy','postRefundSubsidy'}
+
+
 def review(row, *, offline=False, cost_only=False):
-    if set(row) != FIELDS | {'oid', 'ref', 'type'}:
+    if set(row) - SUBSIDIES - {"otherIncome"} != FIELDS | {'oid', 'ref', 'type'}:
         raise ValueError('unexpected fields')
     kinds = {t.strip() for t in (row['type'] or '').replace('，', ',').split(',')}
     if (not row['type'] or ('供销Plus' in kinds) == offline or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', row['ref'])
             or not re.fullmatch('[1-9][0-9]*', row['oid'])):
         raise ValueError('invalid identity')
-    for k in FIELDS:
+    for k in FIELDS | ((SUBSIDIES | {"otherIncome"}) & row.keys()):
         if row[k] is not None and not re.fullmatch(r'-?[0-9]{1,16}(?:\.[0-9]{1,10})?', row[k]):
             raise ValueError('invalid amount')
     # 费用和经营利润不参与商品毛利核对。缺值留空，不能按零入账。
@@ -41,6 +44,16 @@ def review(row, *, offline=False, cost_only=False):
         ('costDelta','shippedCost','returnedCost','salesCost')):
         if None not in (row[a],row[b],row[c]):
             checks[name] = str(Decimal(row[a])-Decimal(row[b])-Decimal(row[c]))
+    # 退款合计已含退平台补贴，原始退款和商品毛利不再调整。
+    if any(row.get(k) is not None and Decimal(row[k]) != 0 for k in SUBSIDIES):
+        if 'refundDelta' not in checks or any(row.get(k) is None for k in SUBSIDIES):
+            raise ValueError('退平台补贴明细不完整')
+        subsidy = Decimal(row['refundSubsidy'])
+        before, after = Decimal(row['preRefundSubsidy']), Decimal(row['postRefundSubsidy'])
+        if (min(before, after, Decimal(row['preRefund']), Decimal(row['postRefund'])) < 0
+                or subsidy != before + after or subsidy != Decimal(checks['refundDelta'])):
+            raise ValueError('退平台补贴与退款合计不符')
+        checks['refundDelta'] = str(Decimal(checks['refundDelta']) - subsidy)
     return dict(row, checks=checks, source='聚胜算订单利润', reversal='红冲订单' in row['type'])
 
 

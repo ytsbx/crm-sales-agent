@@ -93,6 +93,8 @@ def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
             net, refund, cost, gross = map(amount, ('netSales', 'refund', 'salesCost', 'gross'))
             kit = bool(returned and returned.get('company_ok'))
             delta = amount('adjustment') if returned is not None else Decimal(0)
+            if returned is not None and p.get('otherIncome') is not None:
+                delta += amount('otherIncome')
             # A positive-priced line with zero ERP cost can leave only packaging in the report.
             proof = ship.raw.get('_web_cost') or {}
             if (any(zero_cost_sale(i, codes if kit else ()) for i in ship.raw['items'])
@@ -107,7 +109,8 @@ def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
                         or not 0 < amount('returnedQty') == returned.get('received_qty')
                         or (not kit and (qty != amount('returnedQty') or net != delta)) or refund <= 0 or refund != returned.get('refund')
                         or refund != amount('postRefund') or amount('preRefund') or net < 0
-                        or not 0 <= delta <= net or back <= 0 or back != amount('refundCost')
+                        or (not returned.get('confirmed_returns') and not 0 <= delta <= net)
+                        or back <= 0 or back != amount('refundCost')
                         or amount('shippedCost') <= 0 or amount('shippedCost') - back != cost
                         or gross != net - cost or any(p.get(k) is not None and amount(k)
                                                 for k in ('manualCost','otherCost','classifiedCost'))):
@@ -143,7 +146,7 @@ def refund_only(case):
     )
 
 
-async def verified(session, ships, *, returns=None):
+async def verified(session, ships, *, returns=None, company_refunds=None):
     candidates = {s.id: s for s in ships if s.o_id and s.status == 'Confirmed' and s.raw and closed_day(s)}
     ids = list(candidates)
     evidence = select(E.external_id, E.shop_id, E.payload, E.last_seen_at).where(
@@ -157,7 +160,8 @@ async def verified(session, ships, *, returns=None):
     # Fetch service cases once per batch. A case may refer to a different SKU.
     cases = select(E.order_key, E.payload, E.last_seen_at).where(
         E.system_type == 'jushuitan', E.object_type == 'order_after_sale')
-    codes = await fee_codes(session) if returns and any(x.get('company_ok') for x in returns.values()) else ()
+    codes = await fee_codes(session) if company_refunds or (
+        returns and any(x.get('company_ok') for x in returns.values())) else ()
     results = {}
     for pos in range(0, len(ids), 1000):
         part = ids[pos:pos+1000]
@@ -178,7 +182,11 @@ async def verified(session, ships, *, returns=None):
         part = [i for i in part if candidates[i].o_id not in blocked and str(candidates[i].o_id) not in parents]
         kits = {str(candidates[i].o_id) for i in part if (returns or {}).get(i, {}).get('company_ok')}
         refunds = {}
+        histories = {}
         for oid, case, seen in await session.execute(cases.where(E.order_key.in_(keys))):
+            if company_refunds is not None:
+                histories.setdefault(oid, []).append((case, seen))
+                continue
             if returns is not None:
                 from app.modules.order.jst_after_sales import performance_refund
                 valid = (isinstance(case, dict)
@@ -197,6 +205,17 @@ async def verified(session, ships, *, returns=None):
             payload, captured = saved[str(ship.o_id), ship.shop_id]
             if not updated or not synced or captured < max(updated, synced):
                 continue
+            if company_refunds is not None:
+                history = histories.get(str(ship.o_id), [])
+                if not history or any(seen > captured for _, seen in history):
+                    continue
+                proof = return_proof(ship, order, payload, [c for c, _ in history], company_refunds.get(sid))
+                if proof:
+                    row = checked(ship, order, payload, codes=codes, returned=proof)
+                    if row:
+                        row['other_income'] = Decimal(payload.get('otherIncome') or '0')
+                        results[sid] = row
+                continue
             if returns is not None and (sid not in returns or str(ship.o_id) not in refunds):
                 continue
             row = checked(ship, order, payload, codes=codes, returned=returns[sid] if returns is not None else None)
@@ -208,7 +227,7 @@ async def verified(session, ships, *, returns=None):
                 if not case or not row['refund'] or case[0] != row['refund'] or case[1] > captured:
                     continue
             results[sid] = row
-    if returns is None:
+    if returns is None and company_refunds is None:
         from .parcel_profit import verified_groups
         results.update(await verified_groups(session,list(candidates.values())))
         from .split_company import verified_reports
@@ -218,3 +237,91 @@ async def verified(session, ships, *, returns=None):
 
 def source_fields(row):
     return dict(source='聚胜算订单利润', **{k: str(v) for k, v in row.items()})
+
+
+def return_proof(ship, order, payload, cases, refund):
+    """按实收退货数量核验公司报表，允许同一订单多次退回和零元退回。"""
+    from app.modules.order.split_web_payment import group_key
+    from .return_cost import outbound_total
+
+    if not isinstance(payload, dict) or not isinstance(order, dict):
+        return None
+    ref = payload.get('ref')
+    if (not isinstance(ref, str) or not ref or not refund or refund <= 0 or order.get('is_merge') or order.get('merged_split')
+            or order.get('original_order_id') or order.get('is_split')
+            or not (ref == ship.so_id or ref == order.get('online_order_no')
+                    or order.get('source_group') == group_key(ship.shop_id, ref))):
+        return None
+    total = qty = Decimal(0)
+    for case in cases:
+        if not isinstance(case, dict):
+            return None
+        if case.get('status') == 'Cancelled':
+            continue
+        amount = number(case.get('refund_amount'))
+        if (case.get('status') != 'Confirmed' or case.get('type') not in ('普通退货', '拒收退货')
+                or case.get('goods_status') != 'SELLER_RECEIVED' or case.get('unsupported_currency')
+                or case.get('currency') not in (None, '', 'CNY') or amount is None or amount < 0
+                or not case.get('return_lines')):
+            return None
+        total += amount
+        for line in case['return_lines']:
+            if not isinstance(line, dict):
+                return None
+            received = number(line.get('received'))
+            if received is None or received < 0:
+                return None
+            qty += received
+    if total != refund or qty <= 0:
+        return None
+    return dict(company_ok=True, confirmed_returns=True, received_qty=qty,
+                original_cost=outbound_total(ship), refund=total)
+
+
+async def monthly_return_reports(session, ships):
+    """没有原单接口记录时，网页全退凭证、售后和发货报表须同时吻合。"""
+    from app.modules.order.jst_paid import exported_supply_totals
+    from app.modules.order.jst_after_sales import order_deductions
+    from app.modules.payment.jst_exceptions import verified as exceptions, REFUND
+    from .parcel_profit import INDEPENDENT
+
+    by_id = {s.o_id: s for s in ships if s.o_id and closed_day(s)}
+    original = set(await session.scalars(select(O.order_id).where(O.order_id.in_(by_id.keys()))))
+    ids = set(by_id) - original
+    if not ids:
+        return {}
+    proofs = await exceptions(session, ids, {}, await exported_supply_totals(session, ids))
+    refunds = await order_deductions(session, list(ids))
+    histories = {}
+    for key, case in await session.execute(select(E.order_key, E.payload).where(
+            E.system_type == 'jushuitan', E.object_type == 'order_after_sale',
+            E.order_key.in_(list(map(str, ids))))):
+        histories.setdefault(key, []).append(case)
+    result = {}
+    for record in await session.scalars(select(E).where(
+            E.system_type == 'jushuitan', E.object_type == INDEPENDENT, E.currency == 'CNY',
+            E.external_id == E.dedupe_key, E.external_id.in_(list(map(str, ids))))):
+        oid = int(record.external_id)
+        ship, p, proof = by_id[oid], record.payload or {}, proofs.get(oid, {})
+        due = number(proof.get('amount'))
+        if (proof.get('status') != REFUND or not due or refunds.get(oid) != due
+                or record.shop_id != ship.shop_id or p.get('proofKind') != REFUND
+                or p.get('ref') != proof.get('ref') or p.get('sourceOnly') is not True
+                or p.get('byInternalId') is not True or p.get('channel') != '线下'
+                or p.get('peerOrders') != [str(oid)] or number(p.get('jstDue')) != due
+                or number(p.get('netSales')) != 0 or number(p.get('refund')) != due):
+            continue
+        cases = histories.get(str(oid), [])
+        order = dict(shop_id=ship.shop_id, online_order_no=proof['ref'], amount=due)
+        evidence = return_proof(ship, order, p, cases, due)
+        if evidence and evidence['original_cost'] is None:
+            # 全额退款且整批退回，聚胜算实发成本和退回成本必须相抵。
+            shipped = number(p.get('shippedCost'))
+            if (not shipped or shipped != number(p.get('returnedCost'))
+                    or number(p.get('shippedQty')) != evidence['received_qty']
+                    or any(i.get('cost_price') not in (None, '') for i in ship.raw['items'])):
+                continue
+            evidence['original_cost'] = shipped
+        if evidence and (row := checked(ship, order, p, returned=evidence)):
+            result[ship.id] = dict(row, company_return=True, reason='业务月结已全退，按发货报表核对成本')
+    return result

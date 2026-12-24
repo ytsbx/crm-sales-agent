@@ -20,6 +20,7 @@ function readEvidence() {
   if (pos !== leaves.length || unique('线上单号') < 0 || unique('内部单号') < 0) throw Error('report identity')
   const fields = {
     netSales:'订单利润/销售金额(扣退)', salesCost:'订单利润/销售成本(扣退)', gross:'订单利润/毛利额',
+    otherIncome:'订单利润/其中:其他调整收入',
     adjustment:'订单利润/其中:手动调整收入', expenses:'订单利润/订单费用', operatingProfit:'订单利润/经营利润',
     freightIncome:'订单数据/运费收入', shippedCost:'订单数据/实发成本', shippedQty:'订单数据/实发数量',
     refund:'退款合计/退款金额合计', refundCost:'退款合计/退款成本合计',
@@ -30,7 +31,9 @@ function readEvidence() {
     otherCost:'订单利润/其中:其他调整成本',
     goodsCost:'订单数据/商品成本',
     classifiedCost:'订单销售数据(其中分类单)/分类单销售成本(扣退)',
-    manualExpense:'订单费用/人工维护'
+    manualExpense:'订单费用/人工维护',
+    refundSubsidy:'退款合计/其中:退平台补贴',
+    preRefundSubsidy:'发货前退款/退平台补贴', postRefundSubsidy:'发货后退款/退平台补贴'
   }
   return Array.from(body.rows, row => {
     const cells = Array.from(row.cells)
@@ -45,11 +48,13 @@ function readEvidence() {
   })
 }
 
-function validate({start,end,orders}) {
+function validate({start,end,orders,byOid=false}) {
   const date = s => /^\d{4}-\d\d-\d\d$/.test(s) && new Date(s).toISOString().slice(0,10) === s
   if (!date(start) || !date(end) || start > end || Date.parse(end)-Date.parse(start)>30*86400000 ||
       !Array.isArray(orders) || !orders.length || orders.length>25 ||
-      orders.some(o => !/^[1-9]\d{0,17}$/.test(o.oid) || !/^[A-Za-z0-9_-]{2,100}$/.test(o.tracking)) ||
+      typeof byOid !== 'boolean' || (byOid && (start !== end || orders.length !== 1 ||
+        orders[0].tracking !== undefined || typeof orders[0].offline !== 'boolean')) ||
+      orders.some(o => !/^[1-9]\d{0,17}$/.test(o.oid) || (!byOid && (typeof o.tracking !== 'string' || !/^[A-Za-z0-9_-]{2,100}$/.test(o.tracking)))) ||
       ['oid','tracking'].some(k => new Set(orders.map(o => o[k])).size !== orders.length)) throw Error('scope')
 }
 
@@ -108,18 +113,26 @@ async function queryPage(page, batch, phase) {
     await field.press('Enter')
     await page.waitForTimeout(350)
   }
-  phase('运单筛选')
-  await page.getByText('高级筛选',{exact:true}).first().click()
-  const tracks = orders.map(o=>o.tracking).join(',')
-  const input = page.locator('#lIds')
-  await input.fill(tracks)
-  await input.press('Tab')
-  await page.keyboard.press('Escape')
-  if (await input.isVisible()) await page.mouse.click(16,145)
+  if (batch.byOid) {
+    phase('内部单号筛选')
+    const field = page.locator('#idType')
+    await field.fill(orders[0].oid)
+    await field.press('Tab')
+    if (await field.inputValue() !== orders[0].oid) throw Error('filter')
+  } else {
+    phase('运单筛选')
+    await page.getByText('高级筛选',{exact:true}).first().click()
+    const tracks = orders.map(o=>o.tracking).join(',')
+    const input = page.locator('#lIds')
+    await input.fill(tracks)
+    await input.press('Tab')
+    await page.keyboard.press('Escape')
+    if (await input.isVisible()) await page.mouse.click(16,145)
+    if (await input.inputValue() !== tracks || await page.locator('#idType').inputValue()) throw Error('filter')
+  }
   for (const [ph,v] of dates) {
     if (await page.getByPlaceholder(ph).first().inputValue() !== v) throw Error('dates')
   }
-  if (await input.inputValue() !== tracks || await page.locator('#idType').inputValue()) throw Error('filter')
   await assertMode()
   phase('提交及响应')
   const [response] = await Promise.all([

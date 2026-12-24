@@ -135,3 +135,48 @@ async def test_verified_profit_bypasses_calculation_and_expires(board, monkeypat
 def test_uncertain_or_physical_returns_stay_in_review(lines):
     from app.modules.analytics.profit_source import refund_only
     assert not refund_only(dict(type='仅退款', status='Confirmed', return_lines=lines))
+
+
+def test_company_return_multiple_receipts_and_negative_cost():
+    from types import SimpleNamespace
+    from app.modules.analytics.profit_source import return_proof
+    from app.modules.order.split_web_payment import group_key
+    from app.core.timebase import to_business
+
+    ship = SimpleNamespace(status='Confirmed', so_id='online', shop_id='1', io_date=NOW,
+                           o_id=1, io_id=2, order_type='普通订单',
+                           raw={'items': [dict(sku_id='sku', qty=1, cost_price='113.40')]})
+    order = dict(amount='118', shop_id='1', source_group=group_key('1', 'source'))
+    data = dict(source='聚胜算订单利润', ref='source', oid='1', outbound='2', type='普通订单',
+                shipmentDay=str(to_business(NOW).date()), reversal=False, shippedQty='1',
+                shippedCost='113.40', returnedQty='2', returnedCost='218.35', refundCost='218.35',
+                salesCost='-104.95', netSales='7', gross='111.95', adjustment='0',
+                refund='111', postRefund='111', preRefund='0')
+    case = dict(type='普通退货', goods_status='SELLER_RECEIVED', status='Confirmed',
+                return_lines=[dict(received=1)], refund_amount='111')
+    second = dict(case, type='拒收退货', refund_amount='0')
+    proof = return_proof(ship, order, data, [case, second], Decimal('111'))
+    assert checked(ship, order, data, returned=proof)['product_gross'] == Decimal('111.95')
+    assert checked(ship, order, dict(data, returnedQty='1'), returned=proof) is None
+    assert not return_proof(ship, order, dict(data, ref='wrong'), [case, second], 111)
+    for change in (dict(currency='USD'), dict(refund_amount='1'), dict(status='Pending'),
+                   dict(goods_status=None), dict(return_lines=[])):
+        assert not return_proof(ship, order, data, [case, dict(second, **change)], 111)
+
+
+def test_manual_and_other_income_are_counted_once_on_a_full_return():
+    from types import SimpleNamespace
+    from app.core.timebase import to_business
+
+    ship = SimpleNamespace(status='Confirmed', shop_id='1', io_date=NOW, o_id=1, io_id=2,
+                           order_type='普通订单', raw={'items': [dict(qty=1, cost_price='40.20')]})
+    order = dict(shop_id='1', amount='63.18')
+    data = dict(source='聚胜算订单利润', ref='ref', oid='1', outbound='2', type='普通订单',
+                shipmentDay=str(to_business(NOW).date()), reversal=False, shippedQty='1',
+                shippedCost='40.20', returnedQty='1', returnedCost='40.20', refundCost='40.20',
+                salesCost='0', netSales='38', gross='38', adjustment='19', otherIncome='19',
+                refund='63.18', postRefund='63.18', preRefund='0')
+    proof = dict(company_ok=True, received_qty=1, original_cost=Decimal('40.20'), refund=Decimal('63.18'))
+    result = checked(ship, order, data, returned=proof)
+    assert result['net'] == result['adjustment'] == result['product_gross'] == 38
+    assert checked(ship, order, dict(data, otherIncome='0'), returned=proof) is None

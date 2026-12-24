@@ -80,6 +80,45 @@ async def financials(session, ships, load, *, load_costs=None, external=None, **
         rows = await external_rows(session, ships, net, costs, reports, receipts)
         if external is not None:
             external.extend(rows)
+    # 公司采用发货报表，保留核验前的业务员金额和成本。
+    company = [s for s in pending if s.id not in reports
+               and refunds.get(s.id) and net.get(s.id) is not None
+               and (costs.get(s.id) is None or costs[s.id] <= 0)
+               and first.get(s.o_id, s.id) == s.id]
+    if company:
+        matched = await verified(session, company, company_refunds=refunds)
+        for sid, row in matched.items():
+            if costs.get(sid) == 0 and not row.get('other_income'):
+                continue
+            if net[sid] + row['adjustment'] != row['net']:
+                continue
+            personal.setdefault(sid, (costs.get(sid), fees.get(sid)))
+            reports[sid] = dict(row, company_return=True, reason=(
+                "退回成本高于发货成本，采用聚胜算商品毛利" if row['cost'] < 0 else "退货及退款已核对，采用聚胜算商品毛利"))
+            costs[sid], net[sid] = row['cost'], row['net']
+        if external is not None and "external_receipts" in options:
+            resolved = {str(s.o_id): reports[s.id] for s in company if s.id in reports}
+            for item in rows:
+                if item['orders'] == [item['root']] and item['root'] in resolved:
+                    result = resolved[item['root']]
+                    item.update(cost=str(result['cost']), net=str(result['net']), review=False)
+    from .profit_source import monthly_return_reports
+    monthly = [s for s in pending if s.id not in reports and net.get(s.id) == 0
+               and s.pay_amount is None and '月结（业务用）' in (s.labels or '')
+               and '拼多多' in (s.shop_name or '') and not tagged(s)]
+    if monthly:
+        for sid, row in (await monthly_return_reports(session, monthly)).items():
+            personal.setdefault(sid, (costs.get(sid), fees.get(sid)))
+            reports[sid] = row
+            costs[sid] = row['cost']
+    from .special_orders import excluded_orders
+    brushes = await excluded_orders(session)
+    for ship in ships:
+        if ship.o_id in brushes:
+            sid = ship.id
+            net[sid] = costs[sid] = Decimal(0)
+            for mapping in (refunds, personal, reports, adjustments, differences):
+                mapping.pop(sid, None)
     return net, first, refunds, costs, fees, personal, adjustments, reports
 
 
@@ -196,18 +235,21 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             continue
         details.append(dict(name=str(s.io_id), count=1, waiting_bill_count=int(waiting_bill), **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
+        company_return = report and report.get('company_return')
+        if company_return:
+            sales -= report['adjustment']
         if diff := differences.get(s.id):
-            if report:
+            if report and not company_return:
                 owner_cost = personal.get(s.id, (None, None))[0]
                 sales -= report.get("adjustment", Decimal(0))
             diff["reversed_cost"] = None
             if diff["eligible"] and not later and sales == refund == diff["refund"]:
                 owner_cost = Decimal(0)
                 diff["reversed_cost"] = diff["original_cost"]
-        owner_gross = gross if report and not diff else (None if None in (sales, owner_cost, owner_fee)
+        owner_gross = gross if report and not diff and not company_return else (None if None in (sales, owner_cost, owner_fee)
                        else sales - refund - owner_cost - owner_fee)
         owner_missing += int(owner_gross is None)
-        product_gross = product if report and not diff else (None if None in (sales, owner_cost) else sales - refund - owner_cost)
+        product_gross = product if report and not diff and not company_return else (None if None in (sales, owner_cost) else sales - refund - owner_cost)
         owner_waiting_bill = s.status == 'Confirmed' and product_gross is not None and owner_fee is None
         owner_waiting += int(owner_waiting_bill)
         owner_amounts = dict(amounts, sales=sales, cost=owner_cost, freight=owner_fee, gross=owner_gross,

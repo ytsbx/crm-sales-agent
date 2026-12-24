@@ -232,3 +232,34 @@ test('render timeout after a scoped response splits partial results and stops on
     else assert.deepEqual(await read(page,next),[])
   }
 })
+
+test('refund subsidy requires the total and both matching stage headers', () => {
+  const body = fixture(first)
+  const row = body.data.dataList[0]
+  Object.assign(row, {c_900012:27.36, c_900930:0, c_900935:25.72})
+  assert.equal(reportRows(body,first.orders),null)
+  for (const [fld,titleGroup,title,value] of [
+    ['c_1','退款合计','其中：退平台补贴',1.64],
+    ['c_2','发货前退款','退平台补贴',0],
+    ['c_3','发货后退款','退平台补贴',1.64]]) {
+    body.data.fldHeads.push({fld,titleGroup,title})
+    row[fld]=value
+  }
+  const [r]=reportRows(body,first.orders)
+  assert.deepEqual([r.refundSubsidy,r.preRefundSubsidy,r.postRefundSubsidy],['1.64','0.00','1.64'])
+  row.c_3=1.644
+  assert.equal(reportRows(body,first.orders),null)
+})
+
+test('keeps signed other income separate from manual income', () => {
+  const body=fixture(first)
+  body.data.fldHeads.push({fld:'c_912345',titleGroup:'订单利润',title:'其中:其他调整收入'})
+  const row=body.data.dataList[0]
+  row.c_900019=19
+  for (const value of [19,-19]) {
+    row.c_912345=value
+    const [result]=reportRows(body,first.orders)
+    assert.equal(result.otherIncome,value.toFixed(2))
+    assert.equal(result.adjustment,'19.00')
+  }
+})
