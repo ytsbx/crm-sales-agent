@@ -35,6 +35,20 @@ const categoryOptions = (rows?: DictionaryItemRow[]) => [
   { value: UNCATEGORIZED_FILTER, label: '未分类' },
 ]
 
+const issueStorageKey = (userId: number) => `crm-product-sku-issues:${userId}`
+
+function readIssues(userId?: number) {
+  if (!userId) return []
+  try {
+    const values: unknown = JSON.parse(localStorage.getItem(issueStorageKey(userId)) ?? '[]')
+    return Array.isArray(values)
+      ? values.filter((key): key is string => typeof key === 'string' && Object.hasOwn(issueNames, key))
+      : []
+  } catch {
+    return []
+  }
+}
+
 const pageSizeStorageKey = (userId?: number) => `crm-product-sku-page-size:${userId ?? 'anonymous'}`
 
 const readStoredPageSize = (userId?: number) => {
@@ -120,7 +134,19 @@ export default function ProductSkuOverviewPanel() {
   const [categoryFilter, setCategoryFilter] = useState<string[]>([])
   const [stockState, setStockState] = useState<SkuOverviewQuery['stock_state']>()
   const [stockSku, setStockSku] = useState<SkuOverview>()
-  const [issue,setIssue] = useState<string[]>([])
+  const [savedIssues, setSavedIssues] = useState(() => ({ userId, values: readIssues(userId) }))
+  if (savedIssues.userId !== userId) setSavedIssues({ userId, values: readIssues(userId) })
+  const issue = savedIssues.values
+  function setIssue(values: string[]) {
+    setSavedIssues({ userId, values })
+    if (!userId) return
+    try {
+      if (values.length) localStorage.setItem(issueStorageKey(userId), JSON.stringify(values))
+      else localStorage.removeItem(issueStorageKey(userId))
+    } catch {
+      // 浏览器禁用存储时仍保留当前页面的选择。
+    }
+  }
   const [styleFilter, setStyleFilter] = useState<string[]>([])
   const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
   const [statusFilter, setStatusFilter] = useState<SkuStatusFilter>('active')
