@@ -88,3 +88,26 @@ def test_bath_salt_does_not_change_packing():
     assert image_main(rows[1:2], lookup) is tub
     assert image_main(rows, {1:salt,2:tub}) is None
     assert image_main(rows, {1:salt,2:tub,3:Sku(name='另一款浴桶')}) is None
+
+
+@pytest.mark.anyio
+async def test_bundle_product_cover_precedence(bundles):
+    from app.modules.product.model import Product
+    from app.modules.product.service import product_display_details
+    db, session = bundles
+    await jst_sync.apply_records(session, [record(name='浴桶'), record(2, name='普通浴袋')])
+    await jst_sync.apply_records(session, [bundle(pic='', items=[
+        {'src_sku_id':'SKU-1','qty':1}, {'src_sku_id':'SKU-2','qty':1}])], kind='bundle')
+    main, _, pack = db.scalars(select(Sku).order_by(Sku.id)).all()
+    product = db.get(Product, pack.product_id)
+    async def preview():
+        return (await product_display_details(session, [product], available_only=True))[product.id]
+    main.source_image_url = 'https://example.org/blue.jpg'
+    assert (await preview())['preview_url'] == main.source_image_url
+    pack.manual_fields = {'crm_cover_key':'a'*64}
+    assert (await preview())['preview_sku_id'] == pack.id
+    pack.source_image_url = 'https://example.org/kit.jpg'
+    assert (await preview())['preview_url'] == pack.source_image_url
+    product.jst_style_image_url = 'https://example.org/style.jpg'
+    info = await preview()
+    assert info['source_image_url'] == product.jst_style_image_url and not info.get('preview_url')

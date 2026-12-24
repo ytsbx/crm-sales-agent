@@ -55,6 +55,9 @@ export interface Product {
   sku_summary?: string
   can_add_style_photo?: boolean
   can_add_crm_cover?: boolean
+  preview_url?: string | null
+  preview_sku_id?: number
+  preview_origin?: string
   has_crm_cover?: boolean
   jst_style_code?: string | null
   product_category_code?: string | null

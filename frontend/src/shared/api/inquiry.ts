@@ -87,6 +87,7 @@ export interface InquiryStatusCount {
 }
 
 export function listCustomInquiries(query: {
+  archived?: boolean
   stage?: string
   inquiry_id?: number
   status?: string

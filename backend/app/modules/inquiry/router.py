@@ -78,8 +78,11 @@ async def list_inquiries(
     session: AsyncSession = Depends(get_db),
     inquiry_id: int | None = None,
     stage: str | None = None,
+    archived: bool | None = None,
 ):
     stmt = svc.not_deleted(select(CustomInquiry))
+    if archived is not None:
+        stmt = stmt.where(CustomInquiry.status == "archived" if archived else CustomInquiry.status != "archived")
     if inquiry_id is not None:
         stmt = stmt.where(or_(CustomInquiry.id == inquiry_id, CustomInquiry.root_id == inquiry_id))
     if opportunity_id is not None:

@@ -32,8 +32,8 @@ import './product-list-classification.css'
 // 和后端 service.UNCATEGORIZED_FILTER 保持一致：筛出分类字段仍为空的产品。
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 
-function CrmProductCover({id}: {id: number}) {
-  const src = useCover('products/' + id)
+function CrmProductCover({path}: {path: string}) {
+  const src = useCover(path)
   return <span className="product-thumb">{src && src !== 'error'
     ? <img src={src} alt="CRM 产品主图" /> : src ? '读取失败' : '…'}</span>
 }
@@ -211,9 +211,11 @@ export default function ProductListPage() {
       width: compact ? '47%' : '40%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
-          {record.has_crm_cover && can('file:view') ? <CrmProductCover key={record.id} id={record.id}/> : record.source_image_url ? (
-            <span className="product-thumb">
-              <img src={record.source_image_url} alt="产品图" loading="lazy" referrerPolicy="no-referrer"
+          {record.has_crm_cover && can('file:view') ? <CrmProductCover key={record.id} path={'products/' + record.id}/>
+            : record.preview_sku_id && can('file:view') ? <CrmProductCover key={'sku' + record.preview_sku_id} path={'skus/' + record.preview_sku_id}/>
+            : record.source_image_url || record.preview_url ? (
+            <span className="product-thumb" title={record.preview_origin}>
+              <img src={record.source_image_url || record.preview_url || undefined} alt={record.preview_origin || '产品图'} loading="lazy" referrerPolicy="no-referrer"
                 onError={event => { event.currentTarget.style.display = 'none' }} />
             </span>
           ) : photoAccess && (record.can_add_style_photo || record.can_add_crm_cover) ? (

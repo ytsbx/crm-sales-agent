@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
   Dropdown,
+  Tabs,
   DatePicker,
   Input,
   Modal,
@@ -112,6 +113,7 @@ export default function KnowledgePage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const archived = searchParams.get('tab') === 'history'
   const rawInquiryId = Number(searchParams.get('inquiry_id'))
   const inquiryFilter = Number.isSafeInteger(rawInquiryId) && rawInquiryId > 0 ? rawInquiryId : undefined
   const { can } = usePermissions()
@@ -169,6 +171,7 @@ export default function KnowledgePage() {
   const [issues, setIssues] = useState<Record<string, string>>({})
   const [customerName, setCustomerName] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<FileItem[]>([])
+  const uploadedPhotos = useRef(0)
   const saveIntent = useRef(false)
   const [saveIntentState, setSaveIntentState] = useState(false)
   const savedInquiry = useRef<CustomInquiryRow | null>(null)
@@ -238,13 +241,26 @@ export default function KnowledgePage() {
     queryKey: ['custom-inquiry-summary'],
     queryFn: () => customInquiryStatusSummary(),
   })
+  // Direct links can target a record in either list.
+  const scopedLink = !searchParams.has('tab') && (inquiryFilter || (keyword && keyword === searchParams.get('keyword')))
   const query = useQuery({
-    queryKey: ['custom-inquiries', { statusFilter, keyword, page, pageSize, inquiryFilter }],
+    queryKey: ['custom-inquiries', { archived, scopedLink, statusFilter, keyword, page, pageSize, inquiryFilter }],
     refetchInterval: 15000,
     queryFn: () =>
-      listCustomInquiries({ stage: statusFilter, keyword, page, page_size: pageSize,
+      listCustomInquiries({ archived: scopedLink ? undefined : archived, stage: archived ? undefined : statusFilter, keyword, page, page_size: pageSize,
         inquiry_id: inquiryFilter }),
   })
+  useEffect(() => {
+    if (query.data && page > 1 && (page - 1) * pageSize >= query.data.total)
+      setPage(Math.max(1, Math.ceil(query.data.total / pageSize)))
+  }, [query.data, page, pageSize])
+  useEffect(() => {
+    if (scopedLink && query.data?.items.length && query.data.items.every(row => row.status === 'archived')) {
+      const next = new URLSearchParams(searchParams)
+      next.set('tab', 'history')
+      setSearchParams(next, {replace: true})
+    }
+  }, [scopedLink, query.data, searchParams, setSearchParams])
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['inquiry-review-list'] })
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiries'] })
@@ -252,8 +268,16 @@ export default function KnowledgePage() {
     void queryClient.invalidateQueries({ queryKey: ['inquiry-history'] })
   }
 
+  const submissionFeedback = (result: Awaited<ReturnType<typeof startInquiryApproval>>) => {
+    if (['skipped', 'not_sent', 'failed'].includes(result.status))
+      throw new Error(result.error || result.status_label || '提交失败，请核对询价信息')
+    if (result.instance_id && ['pending', 'approved'].includes(result.status))
+      Toast.success(result.status === 'approved' ? '天初 OA 审批已通过' : '已提交至天初 OA')
+    else Toast.warning('询价已保存，提交结果待核对。请查看审批记录，避免重复提交。')
+  }
   const saveMutation = useMutation({
     mutationFn: async (payload: CustomInquiryPayload) => {
+      uploadedPhotos.current = 0
       const existing = revising ? null : editing ?? savedInquiry.current
       const attachmentIds = existing && submissionFiles.isSuccess
         ? submitAttachments.filter(id => submissionFiles.data.some(file => file.id === id))
@@ -281,19 +305,13 @@ export default function KnowledgePage() {
       }) : await createCustomInquiry(data)
       // 创建成功即记住真实 ID；照片失败后重试只能更新这条需求，不能再创建一条。
       savedInquiry.current = row
-      if (revising) setForm(current => ({ ...current, status: row.status }))
-      setRevising(false)
-      setExcludedImages([])
-      setEditing({...row,has_inquiry_approval:existing?.has_inquiry_approval,crm_review:existing?.crm_review,oa_review_status:existing?.oa_review_status})
-      refresh()
       for (const photo of pendingPhotos) {
         try {
           await uploadFile(photo, { businessType: 'inquiry', businessId: row.id })
         } catch (error) {
           throw new Error(`询价已保存，照片尚未全部上传：${error instanceof Error ? error.message : '上传失败'}。请在当前窗口重试保存`)
         }
-        setPendingPhotos((current) => current.slice(1))
-        void queryClient.invalidateQueries({ queryKey: ['business-files', 'inquiry', row.id] })
+        uploadedPhotos.current++
       }
       const ids = [...attachmentIds]
       for (const file of pendingAttachments) {
@@ -312,33 +330,37 @@ export default function KnowledgePage() {
           expected_updated_at: row.updated_at ?? row.created_at,
         })
         savedInquiry.current = row
-        setEditing({...row,oa_review_status:existing?.oa_review_status})
       }
       if (saveIntent.current) {
         const resubmit = ['withdrawn','rejected'].includes(existing?.oa_review_status || '')
         const result = await startInquiryApproval(row.id, resubmit, draft.quote_owner_user_id || undefined,
           approvalFields(row), submissionOptions.data?.fields.some(f=>f.id==="attachments") ? ids : [], submissionOptions.data?.expected_template_version)
         void queryClient.invalidateQueries({queryKey:['inquiry-approvals']})
-        if (result.instance_id && ['pending','approved'].includes(result.status)) Toast.success('已提交至天初 OA')
-        else Toast.warning('询价已保存，请查看天初 OA 审批状态并核对结果')
-        setApprovalTarget(row)
+        submissionFeedback(result)
       }
       return row
     },
-    onSuccess: () => {
+    onSuccess: (row) => {
+      void queryClient.invalidateQueries({queryKey:['business-files','inquiry',row.id]})
       const wasSubmit = saveIntent.current
       setSaveIntentState(false)
       if (!wasSubmit) Toast.success('草稿已保存')
       setEditVisible(false)
-      setEditing(null)
       savedInquiry.current = null
-      setPendingPhotos([])
-      setPendingAttachments([])
-      setForm(EMPTY_FORM)
       refresh()
     },
     onError: (error: Error) => {
       setSaveIntentState(false)
+      const saved = savedInquiry.current
+      if (saved) {
+        const uploaded = uploadedPhotos.current
+        setPendingPhotos(files => files.slice(uploaded))
+        setEditing({...saved, oa_review_status: revising ? undefined : editing?.oa_review_status})
+        setForm(current => ({...current, status: saved.status}))
+        setRevising(false)
+        setExcludedImages([])
+        void queryClient.invalidateQueries({queryKey:['business-files','inquiry',saved.id]})
+      }
       refresh()
       void queryClient.invalidateQueries({queryKey:['inquiry-oa-submission']})
       Toast.error(error.message)
@@ -413,7 +435,10 @@ export default function KnowledgePage() {
 
   const changeStatus = (row: CustomInquiryRow, status: string) => {
     updateCustomInquiry(row.id, { status })
-      .then(refresh)
+      .then(() => {
+        Toast.success('已移至「已归档需求」')
+        refresh()
+      })
       .catch((error: Error) => Toast.error(error.message))
   }
 
@@ -445,14 +470,11 @@ export default function KnowledgePage() {
     mutationFn: ({ inquiryId, quoteOwner, resubmit, fields }: { inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string> }) =>
       startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submissionOptions.data?.fields.some(f=>f.id==="attachments") ? submitAttachments : [], submissionOptions.data?.expected_template_version),
     onSuccess: (result) => {
-      if (result.status === 'pending' && result.instance_id) {
-        Toast.success('询价已提交到天初 OA，后续由生产部在天初 OA 处理')
-      } else if (['needs_review', 'submitting'].includes(result.status)) {
-        Toast.warning('提交结果尚未确定，请查看审批记录并核对天初 OA，不要重复提交')
-      } else if (['skipped', 'not_sent', 'failed'].includes(result.status)) {
-        Toast.warning(`尚未提交成功：${result.error || result.status_label}`)
-      } else Toast.info(`当前天初 OA 审批状态：${result.status_label}，请查看审批记录`)
-      setApprovalTarget(submitTarget)
+      try { submissionFeedback(result) } catch (error) {
+        Toast.error((error as Error).message)
+        refresh()
+        return
+      }
       setSubmitTarget(null)
       refresh()
       void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
@@ -1144,17 +1166,31 @@ export default function KnowledgePage() {
       )}
 
       <SectionCard>
+        <Tabs type="line" activeKey={archived ? 'history' : 'active'}
+          tabList={[{itemKey:'active', tab:'定制需求'}, {itemKey:'history', tab:'已归档需求'}]}
+          onChange={key => {
+            const next = new URLSearchParams(searchParams)
+            next.delete('inquiry_id')
+            next.delete('keyword')
+            next.set('tab', key)
+            setSearchParams(next, {replace:true})
+            setPage(1)
+            setStatusFilter(undefined)
+            setKeywordInput('')
+            setKeyword('')
+          }} />
+        <div style={{marginTop:16}}>
         {inquiryFilter && <div style={{ marginBottom: 12 }}>
           当前查看新品洞察转出的询价及其修订版
           <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
         </div>}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-          {summaryQuery.data?.filter(item => item.count || !['history', 'check', 'unsent'].includes(item.status)).map((item) => (
+        {!archived && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+          {summaryQuery.data?.filter(item => item.status !== 'archived' && (item.count || !['history', 'check', 'unsent'].includes(item.status))).map((item) => (
             <Tag key={item.status} color={STATUS_TONE[item.status] ?? 'grey'} type="light">
               {item.label} {item.count}
             </Tag>
           ))}
-        </div>
+        </div>}
         <div className="toolbar">
           <Input
             placeholder="输入需求名称或编号"
@@ -1164,23 +1200,24 @@ export default function KnowledgePage() {
             style={{ width: 220 }}
             showClear
           />
-          <Select
+          {!archived && <Select
             placeholder="状态"
             value={statusFilter}
             onChange={(value) => {
               setStatusFilter(value as string | undefined)
               setPage(1)
             }}
-            optionList={summaryQuery.data?.map(o => ({ value: o.status, label: o.label }))}
+            optionList={summaryQuery.data?.filter(o => o.status !== 'archived').map(o => ({ value: o.status, label: o.label }))}
             style={{ width: 130 }}
             showClear
-          />
+          />}
           <Button type="primary" theme="outline" onClick={searchInquiries}>查询</Button>
-          {canManage && <Button theme="solid" onClick={openCreate}>
+          {canManage && !archived && <Button theme="solid" onClick={openCreate}>
             新建定制询价
           </Button>}
         </div>
 
+        </div>
         <Table<CustomInquiryRow>
           className="inquiries-table"
           columns={columns}
@@ -1191,10 +1228,10 @@ export default function KnowledgePage() {
           empty={emptyText(query,
             keyword || statusFilter ? '没有符合筛选条件的定制询价'
               : inquiryFilter ? '找不到这条询价，可能已删除或没有查看权限'
-                : '暂无定制询价记录',
-            keyword || statusFilter ? undefined : canManage && !inquiryFilter ? '新建询价后可跟踪审批进度' : undefined,
+                : archived ? '暂无已归档需求' : '暂无定制询价记录',
+            keyword || statusFilter ? undefined : canManage && !archived && !inquiryFilter ? '新建询价后可跟踪审批进度' : undefined,
             keyword || statusFilter ? <Button size="small" onClick={() => resetInquiryFilters()}>清除筛选</Button>
-              : canManage && !inquiryFilter ? <Button size="small" onClick={openCreate}>新建定制询价</Button> : undefined,
+              : canManage && !archived && !inquiryFilter ? <Button size="small" onClick={openCreate}>新建定制询价</Button> : undefined,
           )}
           pagination={((query.data?.total ?? 0) <= pageSize) ? false : {
             currentPage: page,
@@ -1221,11 +1258,11 @@ export default function KnowledgePage() {
         width={720}
         className="oa-form-modal" centered
         onCancel={() => { if (!submitMutation.isPending) setSubmitTarget(null) }}
-        okText="确认提交到天初 OA"
+        okText={submitMutation.isPending ? '提交中…' : '确认提交到天初 OA'}
         confirmLoading={submitMutation.isPending}
         okButtonProps={{ className: "oa-form-primary", disabled: submissionOptions.isPending || submissionOptions.isError || !submissionOptions.data?.configured || !submissionOptions.data?.enabled }}
         onOk={() => {
-          if (!submitTarget || !submissionOptions.data) return
+          if (submitMutation.isPending || !submitTarget || !submissionOptions.data) return
           const quoteOwner = selectedAllowedQuoteOwner
           if (submissionOptions.data.quote_owner_required && !quoteOwner) { Toast.warning('请选择对接报价员'); return }
           if (!submitTarget.customer_id) { Toast.warning('请先编辑询价并选择客户'); return }
@@ -1284,6 +1321,13 @@ export default function KnowledgePage() {
           <span>{revising ? '修订定制询价' : editing ? '编辑定制询价' : '新建定制询价'}</span>
         </div>}
         visible={editVisible}
+        afterClose={() => {
+          if (editVisible) return
+          setEditing(null)
+          setPendingPhotos([])
+          setPendingAttachments([])
+          setForm(EMPTY_FORM)
+        }}
         maskClosable={false}
         onCancel={() => { if (!saveMutation.isPending) setEditVisible(false) }}
         footer={<div className="oa-form-actions">
@@ -1291,7 +1335,7 @@ export default function KnowledgePage() {
           <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending || revisionLoading} onClick={() => saveForm(false)}>{revising ? '保存新版草稿' : '保存草稿'}</Button>
           {(revising || !editing?.crm_review) && <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
             disabled={saveMutation.isPending || revisionLoading || submissionOptions.isPending || (editing != null && submissionFiles.isFetching)}
-            onClick={() => saveForm(true)}>{revising ? '提交新版至天初 OA' : ['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
+            onClick={() => saveForm(true)}>{saveMutation.isPending && saveIntentState ? '提交中…' : revising ? '提交新版至天初 OA' : ['withdrawn','rejected'].includes(editing?.oa_review_status || '') ? '重新提交至天初 OA' : '提交至天初 OA'}</Button>}
         </div>}
         width={912} className="oa-form-modal inq-modal" centered
       >

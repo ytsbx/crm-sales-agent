@@ -140,3 +140,17 @@ async def test_sample_visibility_and_archive(setup, db_session):
     db_session.commit()
     with pytest.raises(AppError, match="已归档"):
         await load_source(s, user, inquiry_id=key)
+
+
+async def test_archive_tabs_before_pagination(setup, db_session):
+    s, key = setup
+    db_session.add(CustomInquiry(title="测试已归档", created_by=1, status="archived"))
+    db_session.commit()
+    async def page(**filters):
+        return (await r.list_inquiries(user=make_user(1), session=s, page=1, page_size=1,
+                                       keyword="测试", **filters))["data"]
+    assert (await page())["total"] == 2
+    assert (await page(archived=False))["items"][0]["id"] == key
+    assert (await page(archived=False))["total"] == 1
+    assert (await page(archived=True))["items"][0]["progress"] == "archived"
+    assert (await page(archived=True, stage="ready"))["total"] == 0

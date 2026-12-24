@@ -81,7 +81,7 @@ async def product_display_details(session: AsyncSession, products: list[Product]
     if not products:
         return {}
     rows = (await session.execute(select(
-        Sku.product_id, Sku.name, Sku.jst_bundle_code, Sku.source_image_url,
+        Sku.id, Sku.product_id, Sku.name, Sku.jst_bundle_code, Sku.source_image_url,
         Sku.jst_id, Sku.sku_code, Sku.manual_fields,
     ).where(Sku.product_id.in_([p.id for p in products]),
             Sku.available_for_sale() if available_only else Sku.in_catalog())
@@ -132,7 +132,46 @@ async def product_display_details(session: AsyncSession, products: list[Product]
             "source_image_url": (product.jst_style_image_url if available_only and product.jst_style_code
                                  else product.source_image_url or next((row.source_image_url for row in skus if row.source_image_url), None)),
         }
+    if available_only:
+        await _bundle_previews(session, grouped, result)
     return result
+
+
+async def _bundle_previews(session, grouped, result):
+    """只给产品列表提供预览，保留款式与组合各自的原图及上传规则。"""
+    from .bundles import _components_by_bundle
+    from .packing_links import image_main
+    pending = []
+    for pid, rows in grouped.items():
+        info = result[pid]
+        if info["has_crm_cover"] or info["source_image_url"] or not all(r.jst_bundle_code for r in rows):
+            continue
+        # 使用稳定 SKU 顺序，同产品多图时只作代表图。
+        for row in rows:
+            if row.source_image_url:
+                info["preview_url"] = row.source_image_url
+            elif (row.manual_fields or {}).get("crm_cover_key"):
+                info["preview_sku_id"] = row.id
+            else:
+                continue
+            info["preview_origin"] = "组合图"
+            break
+        else:
+            pending.extend(rows)
+    if not pending:
+        return
+    components = await _components_by_bundle(session, pending)
+    ids = {part["sku_id"] for parts in components.values() for part in parts if part["sku_id"]}
+    if not ids:
+        return
+    lookup = {s.id: s for s in (await session.scalars(select(Sku).where(Sku.id.in_(ids)))).all()}
+    for row in pending:
+        info = result[row.product_id]
+        if "preview_url" in info:
+            continue
+        main = image_main(components.get(row.id, []), lookup)
+        if main and main.source_image_url:
+            info.update(preview_url=main.source_image_url, preview_origin="主品图")
 
 
 def choice_image_columns():
