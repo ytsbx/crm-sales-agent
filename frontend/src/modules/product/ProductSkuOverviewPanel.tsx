@@ -202,14 +202,14 @@ export default function ProductSkuOverviewPanel() {
       width: 300,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
-          <SkuPhoto key={JSON.stringify([row.id, row.display_photo_id, row.source_image_url, row.product_image_url])} row={row} />
+          <SkuPhoto key={JSON.stringify([row.id, row.has_crm_cover, row.main_image_url, row.display_photo_id, row.source_image_url, row.product_image_url])} row={row} />
           <div style={{minWidth:0}}>
           <button type="button" onClick={() => openSku(row)} className="product-cell-name crm-text-action" title={displayName(row.name).trim() || skuCodeLabel(row)}>
             {displayName(row.name).trim() || skuCodeLabel(row)}
           </button>
           {row.specification && row.specification !== row.name && <span className="sku-spec" title={row.specification}>{row.specification}</span>}
-          <div className="sku-issues"><span hidden={!row.packing_warnings?.length}>{row.packing_warnings?.join('，')}</span>
-            {row.issues?.filter(k=>!['abnormal','inner','outer','qty','gross','net'].includes(k) || issue.includes(k) && k!=='abnormal').map(k => <span key={k}>{issueNames[k]}</span>)}</div>
+          <div className="sku-issues">{row.packing_warnings?.some(Boolean) && <span>{row.packing_warnings.filter(Boolean).join('，')}</span>}
+            {row.issues?.filter(k => Object.hasOwn(issueNames,k) && k !== 'abnormal' && (!['inner','outer','qty','gross','net'].includes(k) || issue.includes(k))).map(k => <span key={k}>{issueNames[k]}</span>)}</div>
           </div>
           {row.sku_type === 'bundle'  && <span className="sku-kind-tag">组合装</span>}
         </div>

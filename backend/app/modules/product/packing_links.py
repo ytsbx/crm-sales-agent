@@ -115,7 +115,7 @@ def live():
     return select(Sku).join(Product).where(Product.deleted_at.is_(None), Sku.available_for_sale())
 
 
-async def overlays(session, rows, grouped=None):
+async def overlays(session, rows, grouped=None, *, main_items=None):
     bundles = [r for r in rows if r.jst_bundle_code]
     if grouped is None and bundles:
         from .bundles import _components_by_bundle
@@ -130,6 +130,8 @@ async def overlays(session, rows, grouped=None):
     out, pending = {}, {}
     for row in rows:
         result, tub = derive(row, grouped.get(row.id, []), lookup)
+        if main_items is not None and tub:
+            main_items[row.id] = tub
         held = (row.manual_fields or {}).get('packing_hold') or {}
         if held:
             result['packing_held'] = [g for g in GROUPS if g in held and not any(

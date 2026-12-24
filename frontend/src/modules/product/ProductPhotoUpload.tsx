@@ -7,6 +7,24 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import type { Sku, Product } from '../../shared/types'
 import './product-photo-upload.css'
 
+export function useCover(path?: string) {
+  const [url, setUrl] = useState('')
+  useEffect(() => {
+    setUrl('')
+    if (!path) return
+    let active = true
+    let src = ''
+    void api.blob('/crm-covers/' + path).then(({blob}) => {
+      if (active) {
+        src = URL.createObjectURL(blob)
+        setUrl(src)
+      }
+    }).catch(() => { if (active) setUrl('error') })
+    return () => { active = false; if (src) URL.revokeObjectURL(src) }
+  }, [path])
+  return url
+}
+
 export function usePhotoAccess() {
   const { can } = usePermissions()
   return can('product:manage') && can('file:manage') && can('file:view') && can('product:view')
@@ -21,7 +39,8 @@ export default function ProductPhotoUpload(props: ({ sku: Sku } | { product: Pro
   const { close } = props
   const style = 'product' in props
   const path = style ? '/products/' + props.product.id : '/skus/' + props.sku.id
-  const code = style ? props.product.jst_style_code : props.sku.sku_code
+  const crm = style ? props.product.can_add_crm_cover : !!props.sku.jst_bundle_code
+  const code = style ? props.product.jst_style_code || String(props.product.id) : props.sku.sku_code
   const picker = useRef<HTMLInputElement>(null)
   const cache = useQueryClient()
   const [file, setFile] = useState<File>()
@@ -52,11 +71,11 @@ export default function ProductPhotoUpload(props: ({ sku: Sku } | { product: Pro
     try {
       const form = new FormData()
       form.append('file', file)
-      await api.post(path + '/jst-photo', form, { params: { code }, timeout: 50000 })
-      Toast.success('图片已同步到聚水潭')
+      await api.post(crm ? '/crm-covers' + path : path + '/jst-photo', form, { params: { code }, timeout: 50000 })
+      Toast.success(crm ? '图片已保存至 CRM' : '图片已同步到聚水潭')
       close()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '上传结果未确认，请核对聚水潭后再试')
+      setError(e instanceof Error ? e.message : '上传结果未确认，请刷新核对后再试')
     } finally {
       setBusy(false)
       for (const key of ['sku-overview', 'product-skus', 'product', 'products', 'sku-images']) {
@@ -83,7 +102,7 @@ export default function ProductPhotoUpload(props: ({ sku: Sku } | { product: Pro
     </button>
     {error && <div role="alert">{error}</div>}
     <div className="product-photo-submit">
-      <span>{style ? '图片将公开并同步为聚水潭款式主图，各规格图片保持不变。' : '图片将公开，仅用于当前规格，不替换款式主图。'}</span>
+      <span>{crm ? (style ? '仅作为 CRM 产品封面，保留各规格图片。' : '仅用于当前组合，不修改单品和聚水潭图片。') : style ? '图片将公开并同步为聚水潭款式主图，各规格图片保持不变。' : '图片将公开，仅用于当前规格，不替换款式主图。'}</span>
       <Button theme="outline" disabled={!preview} loading={busy} onClick={() => void upload()}>上传图片</Button>
     </div>
   </div>

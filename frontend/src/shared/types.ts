@@ -54,6 +54,8 @@ export interface Product {
   display_name?: string
   sku_summary?: string
   can_add_style_photo?: boolean
+  can_add_crm_cover?: boolean
+  has_crm_cover?: boolean
   jst_style_code?: string | null
   product_category_code?: string | null
   style_category_code?: string | null
@@ -162,6 +164,9 @@ export interface SkuWithWarehouses extends Sku {
 
 /** 产品中心首页：一行一个 SKU，带产品级字段、价格与两仓库存。 */
 export interface SkuOverview extends Sku {
+  has_crm_cover?: boolean
+  main_image_url?: string | null
+  main_image_code?: string | null
   known_remaining_qty?: string | null
   product_sku_count: number
   issues?: string[]

@@ -6,7 +6,7 @@ import { Button, Modal, Popover, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Sku, SkuOverview } from '../../shared/types'
-import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhotoUpload'
+import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess, useCover } from './ProductPhotoUpload'
 import { isSafeExternalUrl } from '../../shared/safe-url'
 import { useImageUrl } from './InsightImages'
 
@@ -15,20 +15,27 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
   const [preview, setPreview] = useState(false)
   const canEdit = usePhotoAccess()
   const local = !row.source_image_url && can('file:view') && row.display_photo_id
-  const src = local ? 'file:' + local : row.source_image_url || ''
-  const {url, failed} = useImageUrl(src)
+  const cover = !local && !row.source_image_url && row.has_crm_cover && can('file:view')
+  const coverUrl = useCover(cover ? 'skus/' + row.id : undefined)
+  const src = local ? 'file:' + local : row.source_image_url || row.main_image_url || ''
+  const external = useImageUrl(src)
+  const url = cover ? (coverUrl === 'error' ? '' : coverUrl) : external.url
+  const failed = cover ? coverUrl === 'error' : external.failed
   const [broken, setBroken] = useState(false)
   const show = url && !broken
-  const canUpload = canEdit && row.sku_type === 'single' && acceptsPhoto(row, row.jst_style_code)
-  const loading = (local || isSafeExternalUrl(src)) && !url && !failed
-  const origin = local ? 'CRM 实拍图' : '聚水潭商品图'
+  const canUpload = canEdit && (row.sku_type === 'bundle'
+    ? !local && !row.source_image_url && !row.has_crm_cover && !!row.jst_bundle_code
+    : acceptsPhoto(row, row.jst_style_code))
+  const loading = (cover || local || isSafeExternalUrl(src)) && !url && !failed
+  const origin = cover ? 'CRM 组合图' : row.main_image_url ? '主品图 · ' + row.main_image_code : local ? 'CRM 实拍图' : '聚水潭商品图'
   const label = show ? origin + ' · 查看图片' : canUpload ? '暂无图片 · 点击补图' : '暂无图片'
   return <div className="sku-photo" onClick={e => e.stopPropagation()}>
     <button type="button" title={label} aria-label={label + skuCodeLabel(row)} disabled={!!loading || (!show && !canUpload)}
       onClick={() => setPreview(true)}>
       {show ? <img src={url} alt={row.name || skuCodeLabel(row)} loading="lazy" referrerPolicy="no-referrer"
-        onError={() => setBroken(true)} /> : loading ? '…' : <span className="sku-empty-photo">暂无图片</span>}
+        onError={() => setBroken(true)} /> : loading ? '…' : <span className="sku-empty-photo">{failed || broken ? '加载失败' : canUpload ? '＋补图' : '暂无图片'}</span>}
     </button>
+    {show && row.main_image_url && <small>主品图</small>}
     {show && local && <small>实拍图</small>}
     {preview && <Modal visible title={skuCodeLabel(row) + ' · ' + (row.name || '商品图片')} footer={null} width={560}
       style={{maxWidth:'94vw'}} bodyStyle={{maxHeight:'70vh',overflow:'auto'}} onCancel={() => setPreview(false)}>

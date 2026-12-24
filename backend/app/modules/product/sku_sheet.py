@@ -26,7 +26,7 @@ def stock(row):
 
 def issues(row):
     result = []
-    if not (row.get("source_image_url") or row.get("display_photo_id")):
+    if not (row.get("source_image_url") or row.get("display_photo_id") or row.get("has_crm_cover") or row.get("main_image_url")):
         result.append("image")
     if row.get("sale_price") is None:
         result.append("sale_price")

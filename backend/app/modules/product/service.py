@@ -116,10 +116,15 @@ async def product_display_details(session: AsyncSession, products: list[Product]
                 summary = "搭配：" + names[0].split("+", 1)[1].strip()
             elif len(skus) > 1:
                 summary = f"{len(skus)}种配件组合" if is_bundle else f"{len(skus)}种规格，展开查看明细"
+        local_cover = (product.manual_fields or {}).get("crm_cover_key")
         result[product.id] = {
+            "has_crm_cover": bool(local_cover),
+            "can_add_crm_cover": bool(available_only and not local_cover and
+                (is_bundle or not product.jst_style_code) and not product.jst_style_image_url
+                and (product.jst_style_code or not product.source_image_url)),
             "display_name": display_name, "sku_summary": summary,
             "sku_count": len(skus),
-            "can_add_style_photo": bool(available_only and product.jst_style_code
+            "can_add_style_photo": bool(available_only and not local_cover and product.jst_style_code
                 and not product.jst_style_image_url and any(
                     row.jst_id and not row.jst_bundle_code and row.sku_code
                     and (row.manual_fields or {}).get("crm_code", row.sku_code) for row in skus

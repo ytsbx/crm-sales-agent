@@ -9,6 +9,7 @@
 """
 
 import re
+from typing import Literal
 from fastapi import Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 from . import sku_sheet, packing_links as packing
@@ -582,8 +583,13 @@ async def _overview_items(session, rows, user):
     costs = await effective_costs_for_skus(session, [sku.id for sku, _ in rows])
     warehouses = await warehouse_payloads(session, [sku.id for sku, _ in rows])
     items = []
-    packaging = await packing.overlays(session, [s for s, _ in rows])
+    main_items = {}
+    packaging = await packing.overlays(session, [s for s, _ in rows], main_items=main_items)
     for sku, product in rows:
+        main = main_items.get(sku.id)
+        has_cover = "file:view" in user.permissions and bool((sku.manual_fields or {}).get("crm_cover_key"))
+        inherited = main if main and main.source_image_url and not (
+            sku.source_image_url or photos.get(sku.id) or has_cover) else None
         detail = details.get(product.id, {})
         cost = costs.get(sku.id)
         stocks = warehouses.get(sku.id, {})
@@ -598,6 +604,9 @@ async def _overview_items(session, rows, user):
             "product_category_code": product.product_category_code,
             "style_category_code": product.style_category_code,
             "display_photo_id": photos.get(sku.id),
+            "has_crm_cover": has_cover,
+            "main_image_url": inherited.source_image_url if inherited else None,
+            "main_image_code": inherited.sku_code if inherited else None,
             # Legacy product previews can come from another SKU.
             "product_image_url": product.jst_style_image_url or (
                 product.source_image_url if not (sku.jst_id or sku.jst_bundle_code or product.jst_style_code) else None
@@ -1687,6 +1696,71 @@ def _photo_bytes(data):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请上传有效图片，最多 1600 万像素", 422) from exc
 
 
+def _crm_cover_path(key):
+    from app.modules.file.storage import file_root
+    return file_root() / "crm-covers" / (key + ".jpg")
+
+
+@router.get("/crm-covers/{kind}/{target_id}")
+async def crm_cover(kind: Literal["products", "skus"], target_id: int,
+                    user: CurrentUser = Depends(require_permission("product:view")),
+                    session: AsyncSession = Depends(get_db)):
+    from fastapi.responses import FileResponse
+    if "file:view" not in user.permissions:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "缺少图片查看权限", 403)
+    if kind == "products":
+        row = await svc.get_product_or_404(session, target_id)
+    else:
+        row = await session.scalar(select(Sku).join(Product).where(
+            Sku.id == target_id, Sku.in_catalog(), Product.deleted_at.is_(None)))
+    key = (row.manual_fields or {}).get("crm_cover_key") if row else None
+    if not key or not re.fullmatch("[0-9a-f]{64}", key) or not _crm_cover_path(key).is_file():
+        return Response(status_code=404)
+    return FileResponse(_crm_cover_path(key), media_type="image/jpeg", headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/crm-covers/{kind}/{target_id}")
+async def upload_crm_cover(kind: Literal["products", "skus"], target_id: int, code: str, file: UploadFile, request: Request,
+                           user: CurrentUser = Depends(require_permission("product:manage")),
+                           session: AsyncSession = Depends(get_db)):
+    import secrets
+    if not {"file:manage", "file:view", "product:view"} <= set(user.permissions):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "缺少产品查看或文件权限", 403)
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "图片不得超过 10 MB", 422)
+    photo = await run_in_threadpool(_photo_bytes, data)
+    if kind == "products":
+        row = await svc.lock_product(session, target_id)
+        allowed = row and not row.deleted_at and code == (row.jst_style_code or str(row.id))
+        if allowed:
+            details = await svc.product_display_details(session, [row], available_only=True)
+            allowed = details[row.id]["can_add_crm_cover"]
+    else:
+        locked = await svc.lock_sku_with_product(session, target_id)
+        row = locked[0] if locked else None
+        allowed = (row and not row.deleted_at and not locked[1].deleted_at and row.jst_bundle_code
+                   and row.sku_code == code and not row.source_image_url
+                   and not (row.manual_fields or {}).get("crm_cover_key"))
+        if allowed:
+            from app.modules.file.model import BusinessFile
+            allowed = not await session.scalar(select(BusinessFile.id).where(
+                BusinessFile.business_type == "sku", BusinessFile.business_id == target_id,
+                BusinessFile.category == "sku_display").limit(1))
+    if not allowed:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商品或图片已变更，请刷新后核对", 409)
+    key = secrets.token_hex(32)
+    path = _crm_cover_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    await run_in_threadpool(path.write_bytes, photo)
+    row.manual_fields = {**(row.manual_fields or {}), "crm_cover_key": key}
+    await write_audit(session, operator_id=user.id, action="update", business_type=kind[:-1],
+                      business_id=target_id, before={"crm_cover": False}, after={"crm_cover": True},
+                      ip=client_ip(request))
+    await session.commit()
+    return ok({"uploaded": True})
+
+
 def _send_photo(root, args):
     import json
     import subprocess
@@ -1730,7 +1804,7 @@ async def _upload_photo(session, user, request, file, code, target_id, *, style_
     if style_photo:
         product = await svc.lock_product(session, target_id)
         if (not product or product.deleted_at or not code.strip() or product.jst_style_code != code
-                or product.jst_style_image_url):
+                or product.jst_style_image_url or (product.manual_fields or {}).get("crm_cover_key")):
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请刷新核对款号和现有主图", 409)
         candidates = (await session.execute(select(Sku).where(
             Sku.product_id == target_id, Sku.available_for_sale(), Sku.jst_id.is_not(None),

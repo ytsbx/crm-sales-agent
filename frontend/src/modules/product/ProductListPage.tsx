@@ -1,5 +1,5 @@
 import ProductAssets from './ProductAssets'
-import ProductPhotoUpload, { usePhotoAccess } from './ProductPhotoUpload'
+import ProductPhotoUpload, { usePhotoAccess, useCover } from './ProductPhotoUpload'
 import ProductSourceTip from './ProductSourceTip'
 import { api } from '../../shared/api/client'
 import { ApplicationRecords } from './ProductCode'
@@ -31,6 +31,12 @@ import './product-list-classification.css'
 
 // 和后端 service.UNCATEGORIZED_FILTER 保持一致：筛出分类字段仍为空的产品。
 const UNCATEGORIZED_FILTER = '__uncategorized__'
+
+function CrmProductCover({id}: {id: number}) {
+  const src = useCover('products/' + id)
+  return <span className="product-thumb">{src && src !== 'error'
+    ? <img src={src} alt="CRM 产品主图" /> : src ? '读取失败' : '…'}</span>
+}
 
 const PRODUCT_MANAGE_PERMISSION_REASON =
   '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作'
@@ -205,13 +211,13 @@ export default function ProductListPage() {
       width: compact ? '47%' : '40%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
-          {record.source_image_url ? (
+          {record.has_crm_cover && can('file:view') ? <CrmProductCover key={record.id} id={record.id}/> : record.source_image_url ? (
             <span className="product-thumb">
               <img src={record.source_image_url} alt="产品图" loading="lazy" referrerPolicy="no-referrer"
                 onError={event => { event.currentTarget.style.display = 'none' }} />
             </span>
-          ) : photoAccess && record.can_add_style_photo ? (
-            <button type="button" className="style-photo-add" aria-label={`上传款号 ${record.jst_style_code} 的主图`}
+          ) : photoAccess && (record.can_add_style_photo || record.can_add_crm_cover) ? (
+            <button type="button" className="style-photo-add" aria-label={`上传产品 ${record.jst_style_code || record.id} 的主图`}
               onClick={event => { event.stopPropagation(); setPhotoProduct(record) }}>
               <span aria-hidden>＋</span>上传主图
             </button>
@@ -470,7 +476,7 @@ export default function ProductListPage() {
 
       {photoProduct && (
         <Modal visible title="上传产品主图" footer={null} onCancel={() => setPhotoProduct(null)}>
-          <p>款号 {photoProduct.jst_style_code} · {photoProduct.display_name || photoProduct.name}</p>
+          <p>{photoProduct.jst_style_code ? '款号 ' + photoProduct.jst_style_code : '产品编号 ' + photoProduct.id} · {photoProduct.display_name || photoProduct.name}</p>
           <ProductPhotoUpload product={photoProduct} close={() => setPhotoProduct(null)} />
         </Modal>
       )}
