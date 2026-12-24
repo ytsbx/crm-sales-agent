@@ -10,7 +10,7 @@ import { customerLevelLabel } from '../../shared/customer-level'
 import { displayName } from '../../shared/display-name'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { requiredQuantityText } from '../../shared/number-input'
-import { IconEditStroked } from '@douyinfe/semi-icons'
+import { IconEditStroked, IconHistogram, IconLink, IconList, IconRefresh, IconSend } from '@douyinfe/semi-icons'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import QuoteItemPrices from './QuoteItemPrices'
 import { quoteSkuLabel } from '../../shared/sku-label'
@@ -1967,7 +1967,7 @@ export default function QuoteDetailPage() {
         </section>
       ) : <SectionCard
         id="quote-items"
-        title="报价明细"
+        title={<span className="ds-head"><span className="ds-icon tone-orange"><IconList size="small" /></span><span className="ds-head-title">报价明细</span></span>}
         className="quote-document-section"
         extra={
           <div className="quote-actions" style={{ display: 'flex', gap: 8 }}>
@@ -2026,7 +2026,7 @@ export default function QuoteDetailPage() {
       {sampleVisible && <SampleFromSourceModal source={{ quote_version_id: version.id }} onClose={() => setSampleVisible(false)} />}
 
       {(!emptyDraft || detail.charges.length > 0 || version.invoice_type) && <div className="quote-document-money" id="quote-charges">
-        <SectionCard title="金额汇总" className="quote-document-section quote-document-summary" extra={
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-green"><IconHistogram size="small" /></span><span className="ds-head-title">金额汇总</span></span>} className="quote-document-section quote-document-summary" extra={
           canManage && editable && <Button size="small" theme="borderless" onClick={() => {
             setChargeForm({ charge_type: 'packaging', amount: '', description: '', payer: '' })
             setChargeVisible(true)
@@ -2249,7 +2249,7 @@ export default function QuoteDetailPage() {
       </SideSheet>
 
       <div hidden={detailView !== 'versions'} className="quote-document-content" role="tabpanel" aria-label="历史版本">
-        <SectionCard title="报价版本" className="quote-document-section" extra={
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-purple"><IconRefresh size="small" /></span><span className="ds-head-title">报价版本</span></span>} className="quote-document-section" extra={
           canManage && !rejection && !hasActiveOrder && <Button size="small" loading={versionMutation.isPending} onClick={() => submitVersion()}>新建版本</Button>
         }>
         <div className="quote-version-row">
@@ -2287,12 +2287,12 @@ export default function QuoteDetailPage() {
         </div>
 
         </SectionCard>
-        {detailView === 'versions' && <SectionCard title="价格试算与版本对比" className="quote-document-section">
+        {detailView === 'versions' && <SectionCard title={<span className="ds-head"><span className="ds-icon tone-blue"><IconHistogram size="small" /></span><span className="ds-head-title">价格试算与版本对比</span></span>} className="quote-document-section">
           <WhatIfPanel key={version.id} quoteId={quoteId} versionId={version.id} items={detail.items} />
         </SectionCard>}
 
       {detail.approval && (
-        <SectionCard title="审批记录" className="quote-document-section">
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-teal"><IconSend size="small" /></span><span className="ds-head-title">审批记录</span></span>} className="quote-document-section">
           <Table
             columns={[
               { title: '动作', dataIndex: 'action', width: 120,
@@ -2327,9 +2327,9 @@ export default function QuoteDetailPage() {
       <div hidden={detailView !== 'quote'} className="quote-document-content">
       {/* 关联询价的审批：只有明细里带 inquiry_id 才出现，纯现货报价看不到这张卡 */}
       {linkedInquiries.length > 0 && (
-        <SectionCard title={<span className="crm-help-label">关联询价的审批进度
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-orange"><IconLink size="small" /></span><span className="ds-head-title crm-help-label">关联询价的审批进度
           <HelpTip forLabel="关联询价的审批进度" text="正式发送前，关联询价须完成核价和报价复核。后续打样、采购、备货可以继续进行" />
-        </span>} className="oa-inquiry-card quote-document-section">
+        </span></span>} className="oa-inquiry-card quote-document-section">
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 12 }}>
             「核价 / 报价复核」在天初 OA 的询价单上办理；这一层没通过时，正式对外发送仍会被拦
           </div>

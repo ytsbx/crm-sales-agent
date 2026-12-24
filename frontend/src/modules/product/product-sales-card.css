@@ -9,9 +9,10 @@
   display: grid;
   grid-template-columns: clamp(220px, 23%, 310px) minmax(0, 1fr);
   align-items: stretch;
-  border: 1px solid var(--crm-card-border);
-  border-radius: 12px;
+  border: 1px solid #e3e7ee;
+  border-radius: 14px;
   background: var(--crm-surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03), 0 10px 24px -18px rgba(16, 24, 40, 0.16);
 }
 
 .product-sales-summary,
@@ -33,8 +34,15 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 16px;
+  font-size: 15px;
   color: var(--crm-text);
+}
+.product-sales-summary-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .product-sales-photo {
@@ -118,7 +126,19 @@ button.product-sales-photo:focus-visible {
   flex-wrap: wrap;
   gap: 2px 7px;
   min-width: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f4f6f9;
 }
+/* 四类价格各给一格浅色底，只着色标签与关键数字，不做深色块 */
+.product-sales-prices > div.is-internal:first-child { background: #fff2e4; }
+.product-sales-prices > div.is-internal:first-child dt { color: #b45309; }
+.product-sales-prices > .product-sales-basic-price { background: #eef4ff; }
+.product-sales-prices > div:not(.is-internal):not(.product-sales-basic-price) { background: #e7f6f8; }
+.product-sales-prices > div:not(.is-internal):not(.product-sales-basic-price) dt { color: #0b7f90; }
+.product-sales-prices > div.is-internal:last-child:not(:first-child) { background: #e9f8f0; }
+.product-sales-prices > div.is-internal:last-child:not(:first-child) dt { color: #0e8a56; }
+.product-sales-prices > div.is-internal:last-child:not(:first-child) dd { color: #0b7a4e; }
 
 .product-sales-prices dt,
 .product-sales-prices dd {
@@ -130,7 +150,7 @@ button.product-sales-photo:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.product-sales-prices dd { font-weight: 600; }
+.product-sales-prices dd { font-weight: 700; color: var(--crm-text); }
 
 .product-sales-basic-price:not(.is-empty) dt,
 .product-sales-basic-price:not(.is-empty) dd {
@@ -139,7 +159,7 @@ button.product-sales-photo:focus-visible {
 }
 
 .product-sales-basic-price:not(.is-empty) dd { font-size: 18px; }
-.product-sales-prices .is-empty dd { color: var(--crm-text-3); font-weight: 400; }
+.product-sales-prices .is-empty dd { color: var(--crm-text-3); font-weight: 500; }
 .product-sales-prices .is-danger { color: var(--crm-error); }
 
 .product-sales-head-actions {
@@ -166,12 +186,16 @@ button.product-sales-photo:focus-visible {
 .product-sales-section { min-width: 0; }
 
 .product-sales-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding-bottom: 7px;
-  border-bottom: 1px solid var(--crm-card-border);
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef0f4;
+  line-height: 1.35;
   color: var(--crm-text);
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .product-sales-fields {

@@ -1289,7 +1289,7 @@ export default function CustomerDetailPage() {
                   四个数字各自可点，点一下直接跳到对应页签。 */}
               <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 16, marginTop: 2 }}>
                 <div className="customer-info-head">
-                  <span className="customer-info-icon" style={{ color: '#215ce5' }}>
+                  <span className="customer-info-icon" style={{ background: '#e8efff', color: '#1c55dc' }}>
                     <IconHistogram size="small" />
                   </span>
                   业务全景
@@ -1298,8 +1298,8 @@ export default function CustomerDetailPage() {
                   </span>
                 </div>
                 <div className="pano-strip">
-                  {/* 四格并成一条数据条（2026-12-03）：蓝=联系人 / 紫=商机 / 橙=报价 / 绿=订单，
-                      颜色只留标签前一个圆点，不再整块铺色，避免抢掉客户名的注意力。 */}
+                  {/* 2026-12-24 v3：三格各自铺一层语义浅底（蓝=联系人 / 橙=报价 / 绿=订单），
+                      只做小块淡彩，标签同色加粗，数字深色；不再全白一片。 */}
                   {([
                     { key: 'contacts', label: '联系人', value: contactsQuery.data?.length, tone: 'tone-primary' },
                     { key: 'quotes', label: '报价', value: quotesQuery.data?.total, tone: 'tone-caution' },
@@ -1310,7 +1310,7 @@ export default function CustomerDetailPage() {
                       <button
                         key={tile.key}
                         type="button"
-                        className={`cust-pano-tile ${tile.value ? tile.tone : 'tone-neutral'}`}
+                        className={`cust-pano-tile ${tile.tone}`}
                         onClick={jump}
                         title={`跳到「${tile.label}」页签`}
                       >
@@ -1333,7 +1333,7 @@ export default function CustomerDetailPage() {
                   用一条分隔线隔开。原来是独立一张卡，空态只有一句话却占 100px 高。 */}
               <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 16, marginTop: 2 }}>
                 <div className="customer-info-head">
-                  <span className="customer-info-icon" style={{ color: '#0e8a56' }}>
+                  <span className="customer-info-icon" style={{ background: '#dff6e9', color: '#0e8a56' }}>
                     <IconFile size="small" />
                   </span>
                   合同文档
@@ -1914,7 +1914,7 @@ export default function CustomerDetailPage() {
         <SectionCard
           title={
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <span className="customer-info-icon" style={{ color: '#6c51d8' }}>
+              <span className="customer-info-icon" style={{ background: '#efe9fd', color: '#6c51d8' }}>
                 <IconAIEditLevel1 size="small" />
               </span>
               AI 分析

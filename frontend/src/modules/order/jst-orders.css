@@ -292,8 +292,8 @@
    一页看完：订单头 → 下单明细 → 每批出库（快递、收件人、商品金额）。
    对齐规则：字段名小字在上、值粗体在下，三列等宽，窄屏两列。
 --------------------------------------------------------------------------- */
-/* 2026-12-24 统一：详情页跟全站一样是「纯白页面 + 细线分块」，
-   不再给每个区块套内边距和阴影（其它详情页已改，这里原来被单独覆盖回去了）。 */
+/* 2026-12-24 v3：纯白页面上用「白底细边卡片 + 淡阴影」托住层次，
+   分区头用彩色小图标 + 彩色数量标签，字段区用六色浅底 KPI 块着色。 */
 .jst-order-detail-page {
   padding: 24px clamp(16px, 2.6vw, 40px) 32px;
 }
@@ -304,20 +304,34 @@
 }
 
 .jst-order-detail-page > .semi-banner {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
-/* 与成交报价相关的两段提示（JstQuoteLink 直接返回的 <p>）：不加规则时它会和上下区块
-   挤在一起，这里给它独立段落间距，并在后面的区块前补一条分隔线。 */
+.jst-order-detail-page .card-block {
+  border: 1px solid #e3e7ee;
+  border-radius: 14px;
+  background: #fff;
+  padding: 16px 18px 18px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03), 0 10px 24px -18px rgba(16, 24, 40, 0.18);
+}
+.jst-order-detail-page .card-block + .card-block {
+  margin-top: 14px;
+  border-top: 1px solid #e3e7ee;
+  padding-top: 16px;
+}
+
+/* 与成交报价相关的两段提示（JstQuoteLink 直接返回的 <p>）：单独做一条虚线提示，不和卡片抢线条 */
 .jst-order-detail-page > p.jst-orders-muted {
-  margin: 20px 0 0;
-  padding-top: 18px;
-  border-top: 1px solid var(--crm-hairline, #eceff4);
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1px dashed #d7dce6;
+  border-radius: 10px;
+  background: #fafbfc;
   color: var(--crm-text-3);
   font-size: 12.5px;
 }
 .jst-order-detail-page > p.jst-orders-muted + .card-block {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .jst-order-source-link {
@@ -332,43 +346,62 @@
 .jst-order-empty {
   margin: 0;
   padding: 14px 16px;
-  border-radius: 6px;
-  background: var(--semi-color-fill-0);
+  border-radius: 10px;
+  background: var(--crm-surface-low, #f6f7f8);
   color: var(--crm-text-2);
   font-size: 13px;
 }
 
-/* 字段少时让列自动铺满一行（原先写死三列，4 个字段会剩一格且列间距拉太开） */
+/* 字段区：小面积浅色底 + 按顺序轮换六种清亮语义色，信息多也有区分度 */
 .jst-order-kv {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 16px 28px;
+  grid-template-columns: repeat(auto-fit, minmax(188px, 1fr));
+  gap: 12px;
 }
 
 .jst-order-kv > div {
+  --kv-soft: #eef4ff;
+  --kv-accent: #1c55dc;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  padding: 12px 14px 13px;
+  border-radius: 12px;
+  background: var(--kv-soft);
 }
+.jst-order-kv > div:nth-child(6n + 1) { --kv-soft: #eef4ff; --kv-accent: #1c55dc; }
+.jst-order-kv > div:nth-child(6n + 2) { --kv-soft: #f3eefe; --kv-accent: #6c51d8; }
+.jst-order-kv > div:nth-child(6n + 3) { --kv-soft: #fff2e4; --kv-accent: #c2540e; }
+.jst-order-kv > div:nth-child(6n + 4) { --kv-soft: #e9f8f0; --kv-accent: #0e8a56; }
+.jst-order-kv > div:nth-child(6n + 5) { --kv-soft: #e7f6f8; --kv-accent: #0b7f90; }
+.jst-order-kv > div:nth-child(6n + 6) { --kv-soft: #fdeef4; --kv-accent: #c12b67; }
 
 .jst-order-kv > div > span:first-child {
-  color: var(--crm-text-3);
+  color: var(--kv-accent);
   font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
 }
 
 .jst-order-kv strong {
-  color: var(--crm-text-1);
-  font-size: 14px;
-  font-weight: 600;
+  color: var(--crm-text);
+  font-size: 15px;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .jst-order-kv .jst-order-total strong {
-  font-size: 18px;
+  font-size: 20px;
+  color: #b34a08;
   font-variant-numeric: tabular-nums;
+}
+
+.jst-order-kv a {
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 @media (max-width: 560px) {
@@ -394,8 +427,9 @@
 }
 
 .jst-order-batch {
-  border: 1px solid var(--crm-hairline, #eceff4);
-  border-radius: 10px;
+  border: 1px solid #e6e9f0;
+  border-radius: 12px;
+  background: #fbfcfd;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -433,8 +467,8 @@
 
 .jst-order-batch-title strong {
   font-size: 14px;
-  font-weight: 600;
-  color: var(--crm-text-1);
+  font-weight: 700;
+  color: var(--crm-text);
 }
 
 .jst-order-batch-meta {

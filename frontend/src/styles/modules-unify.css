@@ -163,3 +163,74 @@ html body .note-prompt-modal .crm-confirm-icon:not(.is-warning):not(.is-danger) 
 html body .pc-modal .pc-group section {
   background: var(--crm-surface-low, #f6f7f8) !important;
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   v3 详情页 / 弹窗层次与色彩点缀
+   纯白底不变；用「彩色小图标 + 浅色语义标签 + 细边分区 + 淡升降阴影」
+   解决"一片黑白、轻飘飘"。所有颜色都落在小面积上，不做整块深色/淡蓝底。
+   ══════════════════════════════════════════════════════════════════════ */
+.ds-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  flex: none;
+  font-size: 15px;
+  line-height: 1;
+}
+.ds-icon.tone-blue   { background: #e8efff; color: #1c55dc; }
+.ds-icon.tone-purple { background: #efe9fd; color: #6c51d8; }
+.ds-icon.tone-orange { background: #ffe9d7; color: #c2540e; }
+.ds-icon.tone-green  { background: #dff6e9; color: #0e8a56; }
+.ds-icon.tone-teal   { background: #d9f3f7; color: #0b7f90; }
+.ds-icon.tone-pink   { background: #fbdfeb; color: #c12b67; }
+.ds-icon.tone-gray   { background: #f1f3f6; color: #8a94a6; }
+.ds-icon.is-sm { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
+
+.ds-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.ds-head-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--crm-text);
+  letter-spacing: 0.1px;
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  width: fit-content;
+  justify-self: start;
+}
+.ds-chip.tone-blue   { background: #e8efff; color: #1c55dc; }
+.ds-chip.tone-purple { background: #efe9fd; color: #6c51d8; }
+.ds-chip.tone-orange { background: #ffe9d7; color: #c2540e; }
+.ds-chip.tone-green  { background: #dff6e9; color: #0e8a56; }
+.ds-chip.tone-teal   { background: #d9f3f7; color: #0b7f90; }
+.ds-chip.tone-pink   { background: #fbdfeb; color: #c12b67; }
+.ds-chip.tone-red    { background: #fdeaea; color: #c0292b; }
+.ds-chip.tone-gray   { background: #f1f3f6; color: #5b6475; }
+
+/* 下一步提示条：浅绿底 + 绿字，和"白底蓝框"主按钮区分开；审批驳回的红条保持原样 */
+.workflow-next:not(.quote-approval-rejection) {
+  background: #ecf9f2 !important;
+  border: 1px solid #c5ebd6 !important;
+  border-left: 1px solid #c5ebd6 !important;
+  border-radius: 12px !important;
+}
+.workflow-next:not(.quote-approval-rejection) > strong { color: #0e7a4f !important; }
+.workflow-next:not(.quote-approval-rejection) .workflow-guide { color: #2f4a3d !important; }

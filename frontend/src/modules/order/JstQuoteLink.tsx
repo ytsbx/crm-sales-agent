@@ -5,6 +5,7 @@ import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { formatMoney } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
+import { IconComment, IconLink } from '@douyinfe/semi-icons'
 
 interface Candidate {
   quote_id: number
@@ -54,7 +55,12 @@ export default function JstQuoteLink({ root }: { root: string }) {
   const { linked, candidates } = query.data
   if (query.data.notice) return <p className="jst-orders-muted">{query.data.notice}</p>
   if (!linked && !candidates.length) return <p className="jst-orders-muted">当前没有可查看的成交报价</p>
-  return <SectionCard title={linked ? '成交报价' : '待确认报价'}>
+  return <SectionCard title={
+    <span className="ds-head">
+      <span className={`ds-icon ${linked ? 'tone-purple' : 'tone-orange'}`}>{linked ? <IconComment size="small" /> : <IconLink size="small" />}</span>
+      <span className="ds-head-title">{linked ? '成交报价' : '待确认报价'}</span>
+    </span>
+  }>
     {query.data.missing_items && <p className="jst-orders-muted">聚水潭原订单缺少商品明细，暂时无法核对报价</p>}
     {(linked ? [linked] : candidates).map(item => {
       const title = `${item.quote_no} · V${item.version_no}`

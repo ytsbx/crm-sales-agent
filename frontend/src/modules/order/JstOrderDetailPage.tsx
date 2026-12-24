@@ -3,6 +3,8 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Table, Tooltip } from '@douyinfe/semi-ui'
+import { IconAlertCircle, IconFile, IconInbox, IconList, IconRefresh, IconSend } from '@douyinfe/semi-icons'
+import type { ReactNode } from 'react'
 
 import './jst-orders.css'
 import { useJstReceivables } from './JstReceivables'
@@ -20,6 +22,18 @@ import { STATUS_LABEL } from '../shipment/shipment-shared'
  * 订单号从列表点进来，出货信息一次看全——每批出库的单号、时间、状态、快递、收件人、商品与金额，
  * 不再挤在列表的小弹窗里。
  */
+
+function SecHead({ tone, icon, children, chip }: {
+  tone: string; icon: ReactNode; children: ReactNode; chip?: { tone: string; text: string }
+}) {
+  return (
+    <span className="ds-head">
+      <span className={`ds-icon tone-${tone}`}>{icon}</span>
+      <span className="ds-head-title">{children}</span>
+      {chip && <span className={`ds-chip tone-${chip.tone}`}>{chip.text}</span>}
+    </span>
+  )
+}
 
 interface DetailItem {
   sku: string | null
@@ -210,7 +224,7 @@ export default function JstOrderDetailPage() {
       )}
       {order.review_reasons?.map((r, i) => <Banner key={i} fullMode={false} type="warning"
         description={<><strong>{r.title}</strong> · 订单 {r.order_id}{r.case_id && ' · 售后单 ' + r.case_id}　{r.detail}</>} />)}
-      <SectionCard title="订单信息" accent="var(--crm-color-primary)"
+      <SectionCard title={<SecHead tone="blue" icon={<IconFile size="small" />}>订单信息</SecHead>}
         extra={order.source_quote_id && (
           <Link className="jst-order-source-link" to={`/quotes/${order.source_quote_id}`}>查看原报价</Link>
         )}>
@@ -239,8 +253,8 @@ export default function JstOrderDetailPage() {
       </SectionCard>
 
       {!order.source_quote_id && <JstQuoteLink key={order.order_id} root={order.order_id} />}
-      {order.repeat && <SectionCard title={order.repeat.matches.length
-        ? `老客户复购 · ${order.repeat.matches.length} 个相同 SKU` : '老客户再次下单'}>
+      {order.repeat && <SectionCard title={<SecHead tone="purple" icon={<IconRefresh size="small" />}
+        chip={{ tone: 'purple', text: order.repeat.matches.length ? `${order.repeat.matches.length} 个相同 SKU` : '可对比历史' }}>老客户复购</SecHead>}>
         {order.repeat.matches.length > 0 ? <Table
           rowKey="sku" dataSource={order.repeat.matches} pagination={false} size="small"
           columns={[
@@ -254,7 +268,7 @@ export default function JstOrderDetailPage() {
           ]} /> : <p>有历史订单，未找到可直接对比的相同 SKU</p>}
         <p className="jst-orders-muted">按可见的已出库订单逐款对比聚水潭下单单价和数量。赠品、套装拆行不参与，多种单价不计算差额</p>
       </SectionCard>}
-      {order.has_order_snapshot && <SectionCard title={`下单明细（${order.items.length} 条）`}>
+      {order.has_order_snapshot && <SectionCard title={<SecHead tone="orange" icon={<IconList size="small" />} chip={{ tone: 'orange', text: `${order.items.length} 条` }}>下单明细</SecHead>}>
         {order.items.length ? (
           <Table
             rowKey="key"
@@ -272,7 +286,7 @@ export default function JstOrderDetailPage() {
         ) : <p className="jst-orders-muted">聚水潭订单没有商品明细（平台单常见）</p>}
       </SectionCard>}
 
-      <SectionCard title={`出库批次（${order.shipments.length} 批）`}>
+      <SectionCard title={<SecHead tone="green" icon={<IconInbox size="small" />} chip={{ tone: 'green', text: `${order.shipments.length} 批` }}>出库批次</SecHead>}>
         {order.shipments.length === 0 && (
           <p className="jst-order-empty">
             {order.status === 'Cancelled' || order.status === 'Delete'
@@ -330,7 +344,7 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
       {!!order.replacements?.length && (
-        <SectionCard title="换货与补发">
+        <SectionCard title={<SecHead tone="teal" icon={<IconSend size="small" />} chip={{ tone: 'teal', text: `${order.replacements?.length ?? 0} 条` }}>换货与补发</SecHead>}>
           <Table<Replacement> rowKey="order_id" pagination={false} size="small" dataSource={order.replacements}
             columns={[
               { title: '类型', dataIndex: 'kind' },
@@ -342,7 +356,7 @@ export default function JstOrderDetailPage() {
           />
         </SectionCard>
       )}
-      {!!order.after_sales?.length && <SectionCard title="退货与退款">
+      {!!order.after_sales?.length && <SectionCard title={<SecHead tone="pink" icon={<IconAlertCircle size="small" />} chip={{ tone: 'pink', text: `${order.after_sales?.length ?? 0} 条` }}>退货与退款</SecHead>}>
           <Table<AfterSale>
             rowKey="case_id"
             dataSource={order.after_sales}

@@ -356,3 +356,22 @@
   font-variant-numeric: tabular-nums;
 }
 .quote-cancel-history > * { white-space: nowrap; }
+
+/* 2026-12-24 v3：金额汇总的两条合计给浅色底块 + 语义色数字，和普通行区分开 */
+.quote-document-summary .quote-summary-total {
+  gap: 8px;
+  padding: 0;
+  border-block-start: 0;
+}
+.quote-document-summary .qst-main,
+.quote-document-summary .quote-document-profit {
+  padding: 12px 14px;
+  border-radius: 12px;
+  align-items: center;
+}
+.quote-document-summary .qst-main { background: #eef4ff; }
+.quote-document-summary .qst-main .qst-label { color: #1c55dc; font-weight: 600; }
+.quote-document-summary .qst-main .qst-amount { color: #1c55dc; }
+.quote-document-summary .quote-document-profit { background: #e9f8f0; }
+.quote-document-summary .quote-document-profit .qst-label { color: #0e8a56; font-weight: 600; }
+.quote-document-summary .quote-document-profit > span:last-child { color: #0b7a4e; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
