@@ -19,33 +19,34 @@
   font-size: 13px;
 }
 
-/* 实心主按钮：纯蓝平涂（参考稿「＋ 新建客户」） */
+/* 主按钮（solid）：白底 + 1px 蓝框 + 蓝字，不再铺实心深蓝背景
+   （2026-12-24 用户：不要深蓝背景，「＋ 新建客户」也改） */
 .semi-button-primary.semi-button-solid {
-  background-color: var(--crm-primary) !important;
+  background-color: var(--crm-surface) !important;
   background-image: none !important;
   border: 1px solid var(--crm-primary) !important;
-  color: #fff !important;
+  color: var(--crm-primary) !important;
   box-shadow: none !important;
   font-weight: 600;
 }
 .semi-button-primary.semi-button-solid:hover {
-  background-color: var(--crm-primary-hover) !important;
-  border-color: var(--crm-primary-hover) !important;
-  color: #fff !important;
+  background-color: var(--crm-primary-softer) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
   box-shadow: none !important;
 }
 .semi-button-primary.semi-button-solid:active {
-  background-color: var(--crm-primary-active) !important;
-  border-color: var(--crm-primary-active) !important;
-  color: #fff !important;
+  background-color: var(--crm-primary-soft) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
   box-shadow: none !important;
   transform: none !important;
 }
 .semi-button-primary.semi-button-solid.semi-button-disabled,
 .semi-button-primary.semi-button-solid:disabled {
-  background-color: #a9c2f4 !important;
-  border-color: #a9c2f4 !important;
-  color: #fff !important;
+  background-color: var(--crm-surface-low) !important;
+  border-color: var(--crm-outline) !important;
+  color: var(--crm-text-4) !important;
   box-shadow: none !important;
 }
 

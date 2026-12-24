@@ -143,13 +143,12 @@
   --chip-border: var(--crm-outline);
 }
 .customer-chips-row .semi-button.stage-chip--all.is-active {
-  --chip-bg: #e9f0ff;
+  --chip-bg: #dbe7ff;
   --chip-fg: var(--crm-primary);
   --chip-border: var(--crm-primary);
 }
-/* 选中态统一只用一圈加粗内描边标记，不用实心深色背景 */
+/* 选中态：保持 1px 细边（不再叠内描边加粗），靠底色加深一档 + 字重 700 区分 */
 .customer-chips-row .semi-button.stage-chip.is-active {
-  box-shadow: inset 0 0 0 1.5px var(--chip-fg) !important;
   font-weight: 700;
 }
 
@@ -184,6 +183,13 @@
   --chip-fg: #c12b67;
   --chip-border: #c12b67;
 }
+/* 选中态：同色相底色加深一档（边框仍 1px） */
+.customer-chips-row .semi-button.stage-chip--understanding.is-active { --chip-bg: #ffd6b8; }
+.customer-chips-row .semi-button.stage-chip--quote.is-active { --chip-bg: #dccfff; }
+.customer-chips-row .semi-button.stage-chip--sample.is-active { --chip-bg: #bde9f2; }
+.customer-chips-row .semi-button.stage-chip--first_order.is-active { --chip-bg: #b8ead0; }
+.customer-chips-row .semi-button.stage-chip--repeat.is-active { --chip-bg: #c3d9ff; }
+.customer-chips-row .semi-button.stage-chip--stable.is-active { --chip-bg: #f9c4da; }
 
 .customer-chips-row > .semi-button:last-child {
   color: var(--crm-text-2);

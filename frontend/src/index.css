@@ -5329,15 +5329,15 @@ table:not(.semi-table) td {
 /* 确认弹窗的两个按钮：主按钮加一层"同色淡影"，按下时收掉 —— 这是 Material
    里"有抬起感"的做法；取消改成描边，避免两个实心块抢视线。 */
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button-primary {
-  box-shadow: 0 6px 16px -6px rgba(22, 119, 255, .55);
-  transition: box-shadow .18s ease, transform .12s ease;
+  box-shadow: none;
+  transition: background-color .16s ease, border-color .16s ease;
 }
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button-primary:hover {
-  box-shadow: 0 8px 22px -6px rgba(22, 119, 255, .6);
+  box-shadow: none;
 }
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button-primary:active {
-  box-shadow: 0 2px 6px -2px rgba(22, 119, 255, .5);
-  transform: translateY(1px);
+  box-shadow: none;
+  transform: none;
 }
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button:not(.semi-button-primary) {
   background: transparent;
@@ -8058,7 +8058,7 @@ table:not(.semi-table) td.cell-right {
 /* 主按钮带同色投影 */
 .semi-modal .semi-modal-footer-ok .semi-button-primary,
 .semi-modal .semi-button-primary {
-  box-shadow: 0 6px 16px -6px rgba(47, 109, 246, .55);
+  box-shadow: none;
 }
 
 /* 弹窗头部："圆角图标块 + 标题"（2026-11-19 主人说层次还是不够，加一个身份标识） */
@@ -9508,13 +9508,14 @@ table:not(.semi-table) td.cell-right {
    看起来像"双层边框"；实心按钮只保留一层柔和投影，主次更清楚。 */
 .semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary {
   border-color: var(--crm-primary) !important;
-  background: var(--crm-primary) !important;
-  color: #fff !important;
-  box-shadow: 0 4px 10px rgba(47, 109, 246, .18);
+  background: var(--crm-surface) !important;
+  color: var(--crm-primary) !important;
+  box-shadow: none;
 }
 .semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary:hover {
-  border-color: #1f5be0 !important;
-  background: #1f5be0 !important;
+  border-color: var(--crm-primary) !important;
+  background: var(--crm-primary-softer) !important;
+  color: var(--crm-primary-hover) !important;
 }
 /* 弹窗打开时默认焦点落在“取消”上，浏览器原生 2px 亮蓝描边会像第二层边框。
    保留键盘可见性，但把环收细、调淡。 */
