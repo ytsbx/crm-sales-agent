@@ -151,6 +151,13 @@ export function UploadDock({ openQuote }: { openQuote: (id: number) => void }) {
   const orders = useOrderTasks(s=>s.tasks)
   const [collapsed,collapse] = useState(false)
   const inquiry = useInquiryTask(s=>s.task)
+  useEffect(() => {
+    if (inquiry?.state !== 'success') return
+    const timer = window.setTimeout(() => {
+      if (useInquiryTask.getState().task === inquiry) clearInquiryTask()
+    }, 5000)
+    return () => window.clearTimeout(timer)
+  }, [inquiry])
   useEffect(() => { if (inquiry) collapse(false) }, [inquiry?.state, inquiry?.title])
   const failed = tasks.filter(t=>t.failure).length
   const running = Number(inquiry?.state === "running") + tasks.length - failed + orders.filter(inFlight).length
