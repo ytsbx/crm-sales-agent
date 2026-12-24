@@ -292,21 +292,32 @@
    一页看完：订单头 → 下单明细 → 每批出库（快递、收件人、商品金额）。
    对齐规则：字段名小字在上、值粗体在下，三列等宽，窄屏两列。
 --------------------------------------------------------------------------- */
+/* 2026-12-24 统一：详情页跟全站一样是「纯白页面 + 细线分块」，
+   不再给每个区块套内边距和阴影（其它详情页已改，这里原来被单独覆盖回去了）。 */
 .jst-order-detail-page {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
   padding: 24px clamp(16px, 2.6vw, 40px) 32px;
 }
 
 .jst-order-detail-page > .jst-order-page-header {
-  margin-bottom: 0 !important;
-  padding: 0 0 4px;
+  margin-bottom: 18px !important;
+  padding: 0;
 }
 
-.jst-order-detail-page > .card-block {
-  padding: clamp(16px, 2vw, 26px);
-  box-shadow: 0 2px 8px rgb(15 33 56 / 6%);
+.jst-order-detail-page > .semi-banner {
+  margin-bottom: 14px;
+}
+
+/* 与成交报价相关的两段提示（JstQuoteLink 直接返回的 <p>）：不加规则时它会和上下区块
+   挤在一起，这里给它独立段落间距，并在后面的区块前补一条分隔线。 */
+.jst-order-detail-page > p.jst-orders-muted {
+  margin: 20px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--crm-hairline, #eceff4);
+  color: var(--crm-text-3);
+  font-size: 12.5px;
+}
+.jst-order-detail-page > p.jst-orders-muted + .card-block {
+  margin-top: 16px;
 }
 
 .jst-order-source-link {
@@ -327,10 +338,11 @@
   font-size: 13px;
 }
 
+/* 字段少时让列自动铺满一行（原先写死三列，4 个字段会剩一格且列间距拉太开） */
 .jst-order-kv {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px 32px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px 28px;
 }
 
 .jst-order-kv > div {
@@ -369,7 +381,7 @@
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 720px) {
   .jst-order-kv {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -382,12 +394,28 @@
 }
 
 .jst-order-batch {
-  border: 1px solid var(--crm-border-1, rgba(15, 33, 56, 0.08));
+  border: 1px solid var(--crm-hairline, #eceff4);
   border-radius: 10px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+}
+
+/* 商品名太长时出库批次表会从右边被裁掉（金额/毛利率看不到）：给表格横向滚动兜底，
+   同时让商品列允许换行，常规宽度下整张表能直接放下。 */
+.jst-order-batch .semi-table-wrapper,
+.jst-order-batch .semi-table-body {
+  overflow-x: auto;
+}
+.jst-order-batch .semi-table-row-cell,
+.jst-order-batch .semi-table-row-head {
+  padding-block: 10px;
+}
+.jst-order-batch .semi-table-row-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .jst-order-batch-head {
