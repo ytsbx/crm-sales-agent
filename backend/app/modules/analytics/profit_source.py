@@ -13,6 +13,42 @@ from app.modules.shipment.model import JstShipment as S
 from app.modules.shipment.outbound_cost import closed_day, fee_codes, number, zero_cost_sale
 
 
+def paid_sample_sale(ship, order):
+    raw = ship.raw or {}
+    if (raw.get('items') != [] or getattr(ship, 'status', None) != 'Confirmed'
+            or ship.order_type != '普通订单' or order.get('status') != 'Sent'
+            or order.get('shop_id') != ship.shop_id
+            or any(order.get(key) for key in ('unsupported_currency', 'payment_conflict',
+                   'is_split', 'original_order_id', 'is_merge', 'merged_split', 'split_receipt',
+                   'service_parent_id', 'service_case_id', 'replacement_only'))
+            or any(str(item.get('currency') or 'CNY').upper() not in ('CNY','RMB','人民币')
+                   for item in (raw, order))):
+        return None
+    lines = order.get('verification_lines') or []
+    if len(lines) != 1 or not isinstance(lines[0], dict):
+        return None
+    line = lines[0]
+    qty, price = number(line.get('qty')), number(line.get('price'))
+    due = number(order.get('amount'))
+    if (line.get('sku') == 'GSYP' and line.get('type') == 'no_deliver' and qty and price and due
+            and qty * price == due == number(line.get('amount')) == number(order.get('paid_amount'))
+            == number(raw.get('pay_amount'))
+            and all(x is None or number(x) == 0 for x in (order.get('freight'), raw.get('freight')))
+            and (raw.get('buyer_paid_amount') is None or number(raw['buyer_paid_amount']) == due)):
+        return due
+    return None
+
+
+def paid_sample_report(ship, p, due):
+    zero = ('refund','preRefund','postRefund','refundCost','shippedQty','shippedCost','returnedQty',
+            'returnedCost','salesCost','goodsCost','adjustment','manualCost','otherCost',
+            'classifiedCost','freightIncome')
+    return (due is not None and p.get('type') == '普通订单' and p.get('oid') == str(ship.o_id)
+            and p.get('ref') and (not ship.so_id or p['ref'] == ship.so_id)
+            and number(p.get('netSales')) == number(p.get('gross')) == due
+            and all(number(p.get(k)) == 0 for k in zero))
+
+
 def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
     if not isinstance(p, dict) or not isinstance(order, dict):
         return None
@@ -39,6 +75,17 @@ def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
     try:
         with localcontext() as ctx:
             ctx.prec = 40
+            if p.get('paidSample'):
+                due = paid_sample_sale(ship, order)
+                if returned is not None or not paid_sample_report(ship, p, due):
+                    return None
+                result = dict(net=due, refund=Decimal(0), cost=Decimal(0), product_gross=due)
+                for key in ('estimatedFreight', 'expenses', 'operatingProfit'):
+                    if p.get(key) is not None:
+                        result[key] = amount(key)
+                if 'operatingProfit' in result and due - amount('expenses') != result['operatingProfit']:
+                    return None
+                return result
             quantities = [Decimal(str(i['qty'])) for i in ship.raw['items']]
             if any(not q.is_finite() or q <= 0 for q in quantities):
                 return None

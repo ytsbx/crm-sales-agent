@@ -51,6 +51,7 @@ from app.modules.shipment.model import (
     JstShipmentItem,
 )
 from app.modules.user.model import User
+from .reader_exit import BUDGET_ERRORS
 
 logger = logging.getLogger("crm.shipment")
 
@@ -61,7 +62,6 @@ CURSOR_SHOP = "ALL"
 CURSOR_OBJECT = "ledger"
 #: 金额核对容差：分位以下不算差异（聚水潭金额最多两位小数）
 TOLERANCE = Decimal("0.01")
-from .reader_exit import BUDGET_ERRORS
 
 LEASE_SECONDS = 600
 
