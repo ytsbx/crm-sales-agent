@@ -88,17 +88,7 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
 
   return (
     <Modal
-      title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 5h16v11H9l-4 4v-4H4z" /><path d="M8 10h8" /></svg>
-            </span>
-            <div>
-              记录跟进
-              <div className="modal-subtitle">先记这次沟通，再决定要不要生成下次的待办</div>
-            </div>
-          </div>
-        }
+      title="记录跟进"
       visible={visible}
       onCancel={() => {
         if (mutation.isPending) return
@@ -121,6 +111,7 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
       okText={exemptionReason ? '只保存跟进' : '保存并建待办'}
       width={600}
     >
+      <p className="modal-desc">先记这次沟通，再决定要不要生成下次的待办</p>
       <div className="form-cards">
         <section className="form-card">
           <div className="form-card-title">沟通记录</div>

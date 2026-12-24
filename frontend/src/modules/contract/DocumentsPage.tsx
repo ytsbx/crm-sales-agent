@@ -880,7 +880,7 @@ export default function DocumentsPage() {
               description={<Button size="small" theme="borderless" loading={documentsQuery.isFetching}
                 onClick={() => void documentsQuery.refetch()}>重试</Button>} />
           )}
-          {(!documentsQuery.isError || documents.length > 0) && <Table<ContractDocument> className="table-center documents-table"
+          {(!documentsQuery.isError || documents.length > 0) && <Table<ContractDocument> className="documents-table"
             columns={[
               // 140 放不下 12 位的合同编号（实测被截成「CT202610140…」）。
               // 156 是刚好够 + 又不把表格撑出横向滚动条的宽度。

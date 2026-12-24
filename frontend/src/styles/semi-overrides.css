@@ -463,6 +463,22 @@
   background-color: var(--crm-primary-softer) !important;
 }
 
+/* 固定列去掉竖分隔线与投影：表格统一只有细横线，不再在操作列前竖一道线 */
+.semi-table .semi-table-cell-fixed-left,
+.semi-table .semi-table-cell-fixed-right,
+.semi-table .semi-table-cell-fixed-left-last,
+.semi-table .semi-table-cell-fixed-right-first {
+  border-left: 0 !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+.semi-table .semi-table-cell-fixed-left-last::after,
+.semi-table .semi-table-cell-fixed-right-first::after,
+.semi-table .semi-table-cell-fixed-left-last::before,
+.semi-table .semi-table-cell-fixed-right-first::before {
+  display: none !important;
+}
+
 /* 表格行内操作按钮：透明底纯文字 */
 .semi-table-tbody .semi-button.semi-button-borderless,
 .semi-table-tbody .semi-button.semi-button-tertiary {

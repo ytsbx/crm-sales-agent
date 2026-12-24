@@ -905,17 +905,7 @@ function TaskList() {
 
       <Modal
         width={600}
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 6h10" /><path d="M4 12h10" /><path d="M4 18h7" /><path d="M17 16.5l2 2 3.5-4" /></svg>
-            </span>
-            <div>
-              新建任务
-              <div className="modal-subtitle">写清要做什么、什么时候做完</div>
-            </div>
-          </div>
-        }
+        title="新建任务"
         visible={createVisible}
         onCancel={() => setCreateVisible(false)}
         onOk={() => {
@@ -928,7 +918,8 @@ function TaskList() {
         confirmLoading={createMutation.isPending}
         okText="创建"
       >
-                <div className="form-cards">
+        <p className="modal-desc">写清要做什么、什么时候做完</p>
+        <div className="form-cards">
           <section className="form-card">
             <div className="form-card-title">要做的事</div>
             <div className="form-card-grid">

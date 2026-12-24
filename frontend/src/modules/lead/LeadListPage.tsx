@@ -760,17 +760,7 @@ export default function LeadListPage() {
       </SectionCard>
 
       <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M5 21V4" /><path d="M5 4h10l-1.6 3L15 10H5" /><path d="M9 14h4v7h-4z" /></svg>
-            </span>
-            <div>
-              新建线索
-              <div className="modal-subtitle">个人客户填姓名，企业客户可填公司和联系人</div>
-            </div>
-          </div>
-        }
+        title="新建线索"
         width={600}
         visible={can('lead:create') && (createVisible || openCreateFromUrl)}
         onCancel={closeCreate}
@@ -788,6 +778,7 @@ export default function LeadListPage() {
         confirmLoading={createMutation.isPending}
         okText="创建"
       >
+        <p className="modal-desc">个人客户填姓名，企业客户可填公司和联系人</p>
         <div className="form-cards">
           <section className="form-card">
             <div className="form-card-title">线索内容</div>

@@ -2652,17 +2652,7 @@ export default function QuoteDetailPage() {
         onClose={()=>setInvoiceVisible(false)} onSaved={()=>{setInvoiceVisible(false);refresh()}} />}
       <Modal
         width={600}
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h16v10H4z" /><path d="M4 11h16" /><path d="M8 15h3" /></svg>
-            </span>
-            <div>
-              {editable ? '添加附加费用' : '填写报价运费'}
-              <div className="modal-subtitle">{chargeForm.charge_type === 'logistics' ? QUOTE_FREIGHT_GUIDE : '费用或优惠计入报价总额'}</div>
-            </div>
-          </div>
-        }
+        title={editable ? '添加附加费用' : '填写报价运费'}
         visible={chargeVisible}
         onCancel={() => {setChargeVisible(false)}}
         onOk={() => chargeMutation.mutate()}
@@ -2671,6 +2661,7 @@ export default function QuoteDetailPage() {
         // 已经有一条运费时**不给提交**（后端也会按同一条判据拒），先把去处说清楚
         okButtonProps={{ disabled: !editable && Boolean(existingFreight) }}
       >
+        <p className="modal-desc">{chargeForm.charge_type === 'logistics' ? QUOTE_FREIGHT_GUIDE : '费用或优惠计入报价总额'}</p>
         <div style={{ display: 'grid', gap: 12 }}>
           {/* 锁版之后只允许运费（后端 `ensure_charge_change_allowed` 也是这个判据）：
               这里把选项直接收敛成一项，而不是让用户选完再被拒 —— 少一次白填。
