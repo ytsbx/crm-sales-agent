@@ -984,7 +984,7 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
         if not identity:
             return ok(await _fallback_submission_options(
                 session, applicant, inquiry,
-                "当前账号还没绑定天初 OA 登录身份，可先保存草稿；请联系管理员绑定后再提交"))
+                "未能通过天初 OA 核实当前账号，暂时无法加载报价员或提交审批。可先保存草稿，请 OA 管理员核对员工绑定和 CRM 应用授权"))
         try:
             templates = await oa_client.list_templates(identity)
         except oa_client.OaError as exc:

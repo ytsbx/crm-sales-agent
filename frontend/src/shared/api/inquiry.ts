@@ -16,6 +16,8 @@ export interface InquiryOaDraft {
   attachment_file_ids: number[]
 }
 export interface CustomInquiryRow {
+  progress?: string
+  can_recycle?: boolean
   oa_price_approved?: boolean
   oa_review_status?: string | null
   crm_review?: {status:string;result:{reviewer?:string;comment?:string}} | null
@@ -84,6 +86,7 @@ export interface InquiryStatusCount {
 }
 
 export function listCustomInquiries(query: {
+  stage?: string
   inquiry_id?: number
   status?: string
   keyword?: string

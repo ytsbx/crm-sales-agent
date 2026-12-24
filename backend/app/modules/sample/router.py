@@ -1816,6 +1816,11 @@ async def _add_item(
         from app.modules.inquiry import service as inquiry_service
 
         inquiry = await inquiry_service.get_visible_or_404(session, user, inquiry_id)
+        from app.modules.inquiry.model import CustomInquiry
+        inquiry = await session.scalar(select(CustomInquiry).where(CustomInquiry.id == inquiry_id)
+                                       .with_for_update().execution_options(populate_existing=True))
+        if inquiry is None or inquiry.deleted_at is not None:
+            raise AppError(ErrorCode.NOT_FOUND, "询价已移入回收站", 404)
         sample = await svc.get_or_404(session, sample_id)
         if inquiry.customer_id and inquiry.customer_id != sample.customer_id:
             raise AppError(ErrorCode.PARAM_ERROR, "定制询价不属于打样客户", 422)

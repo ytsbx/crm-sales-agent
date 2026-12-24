@@ -84,7 +84,8 @@ async def test_quote_opportunity_search_finds_old_open_matches_within_data_scope
 async def test_insight_original_inquiry_is_archived_and_remains_linked(db_session):
     from app.modules.dingtalk.model import OaInstance
 
-    for model in (AuditLog, CustomInquiry, ProductInsight, QuoteItem, OaInstance):
+    from app.modules.sample.model import SampleItem
+    for model in (AuditLog, CustomInquiry, ProductInsight, QuoteItem, OaInstance, SampleItem):
         model.__table__.create(db_session.get_bind(), checkfirst=True)
     db_session.add_all([
         ProductInsight(id=1, owner_id=101, title="已转洞察", status="converted", converted_inquiry_id=10),

@@ -25,7 +25,7 @@ from app.modules.inquiry.schema import (
 )
 from app.modules.user.model import User
 
-from app.modules.inquiry import review
+from app.modules.inquiry import progress, review
 from app.modules.dingtalk.model import OaInstance
 
 router = APIRouter(tags=["CustomInquiry"])
@@ -77,6 +77,7 @@ async def list_inquiries(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
     inquiry_id: int | None = None,
+    stage: str | None = None,
 ):
     stmt = svc.not_deleted(select(CustomInquiry))
     if inquiry_id is not None:
@@ -98,11 +99,17 @@ async def list_inquiries(
         ))
     stmt = await svc.apply_scope(stmt, user, session)
     stmt = stmt.order_by(CustomInquiry.id.desc())
-    rows, total = await paginate(session, stmt, page, page_size)
+    stmt, stage_expr = progress.with_progress(stmt, user.id)
+    if stage:
+        stmt = stmt.where(stage_expr == stage)
+    total = await session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+    pairs = (await session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).all()
+    rows = [row for row, _ in pairs]
     ctx = await _ctx_names(session, rows, viewer_id=user.id)
     return ok(
         page_data(
-            [svc.serialize(r, **ctx.get(r.id, {})) for r in rows],
+            [dict(svc.serialize(r, **ctx.get(r.id, {})), progress=state,
+                  can_recycle=_owns_inquiry(user, r)) for r, state in pairs],
             total,
             page,
             page_size,
@@ -115,18 +122,13 @@ async def status_summary(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """各状态条数（待评估/开发中/已转出/已归档），页面顶部一排徽章。"""
-    stmt = svc.not_deleted(
-        select(CustomInquiry.status, func.count()).group_by(CustomInquiry.status)
-    )
-    stmt = await svc.apply_scope(stmt, user, session)
-    counts = {status: int(n) for status, n in (await session.execute(stmt)).all()}
-    return ok(
-        [
-            {"status": status, "label": label, "count": counts.get(status, 0)}
-            for status, label in svc.STATUS_LABELS.items()
-        ]
-    )
+    stmt = await svc.apply_scope(svc.not_deleted(select(CustomInquiry.id)), user, session)
+    query, _ = progress.with_progress(stmt, user.id)
+    grouped = query.subquery()
+    counts = dict((await session.execute(select(grouped.c.progress, func.count())
+                                         .group_by(grouped.c.progress))).all())
+    return ok([{"status": key, "label": label, "count": counts.get(key, 0)}
+               for key, label in progress.LABELS.items()])
 
 
 @router.post("/custom-inquiries")
@@ -390,30 +392,82 @@ async def update_inquiry(
     return ok(svc.serialize(inquiry), "已保存")
 
 
-@router.delete("/custom-inquiries/{inquiry_id}")
-async def delete_inquiry(
-    inquiry_id: int,
-    request: Request,
+def _owns_inquiry(user, row):
+    return "admin" in user.roles or row.created_by == user.id
+
+
+@router.get("/recycle-bin/inquiries")
+async def recycled_inquiries(
+    keyword: str | None = Query(None, max_length=200),
+    page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    inquiry = await svc.get_visible_or_404(session, user, inquiry_id)
-    if inquiry.source_insight_id is not None:
-        raise AppError(
-            ErrorCode.STATUS_NOT_ALLOWED,
-            "这张询价是新品洞察的原始需求，请用「归档」结束处理，保留来源记录",
-            409,
-        )
+    stmt = select(CustomInquiry).where(CustomInquiry.deleted_at.is_not(None))
+    if "admin" not in user.roles:
+        stmt = stmt.where(CustomInquiry.created_by == user.id)
+    if keyword:
+        stmt = stmt.where(or_(CustomInquiry.title.icontains(keyword, autoescape=True),
+                              CustomInquiry.inquiry_no.icontains(keyword, autoescape=True)))
+    stmt = await svc.apply_scope(stmt, user, session)
+    rows, total = await paginate(session, stmt.order_by(CustomInquiry.deleted_at.desc(), CustomInquiry.id.desc()), page, page_size)
+    return ok(page_data([dict(id=r.id, inquiry_no=r.inquiry_no, title=r.title,
+                              version=r.version, deleted_at=to_business(r.deleted_at)) for r in rows],
+                        total, page, page_size))
+
+
+async def _locked_version(session, user, identity, *, deleted):
+    stmt = await svc.apply_scope(select(CustomInquiry).where(CustomInquiry.id == identity), user, session)
+    row = await session.scalar(stmt)
+    if not row or not _owns_inquiry(user, row):
+        raise AppError(ErrorCode.NOT_FOUND, "未找到可操作的询价", 404)
+    root_id = row.root_id or row.id
+    for key in dict.fromkeys((root_id, identity)):
+        row = await session.scalar(select(CustomInquiry).where(CustomInquiry.id == key)
+                                   .with_for_update().execution_options(populate_existing=True))
+        if row is None:
+            raise AppError(ErrorCode.NOT_FOUND, "询价版本不存在", 404)
+    if not _owns_inquiry(user, row) or (row.deleted_at is not None) != deleted:
+        raise review.conflict("询价状态已变更，请刷新后重试")
+    return row
+
+
+@router.post("/custom-inquiries/{inquiry_id}/restore")
+async def restore_inquiry(
+    inquiry_id: int, request: Request,
+    user: CurrentUser = Depends(require_permission("quote:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    row = await _locked_version(session, user, inquiry_id, deleted=True)
+    row.deleted_at = None
+    await session.flush()
+    await svc.refresh_chain_current_state(session, row.root_id or row.id, stamp=svc.now())
+    await write_audit(session, operator_id=user.id, action="restore", business_type="custom_inquiry",
+                      business_id=row.id, ip=client_ip(request))
+    await session.commit()
+    return ok(None, "询价已恢复")
+
+
+@router.delete("/custom-inquiries/{inquiry_id}")
+async def delete_inquiry(
+    inquiry_id: int, request: Request,
+    user: CurrentUser = Depends(require_permission("quote:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.quote.model import QuoteItem
+    from app.modules.sample.model import SampleItem
+    from app.modules.oa.inquiry import latest_inquiry_row
+
+    inquiry = await _locked_version(session, user, inquiry_id, deleted=False)
     root_id = inquiry.root_id or inquiry.id
-    # 与修订抢同一把链级锁：一边删、一边修订错开跑，"当前版是谁"就会算错。
-    await session.execute(
-        select(CustomInquiry)
-        .where(CustomInquiry.id == root_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if await review.frozen(session, inquiry.id):
-        raise review.conflict("审批中或已通过的询价无法删除")
+    if inquiry.source_insight_id is not None:
+        raise review.conflict("新品洞察的原始询价仅支持归档")
+    latest = await latest_inquiry_row(session, inquiry.id, for_update=True)
+    if latest and latest.status in progress.BLOCKED:
+        raise review.conflict("审批尚未结束，请先撤回或核对审批结果")
+    for model, label in ((QuoteItem, "报价"), (SampleItem, "样品申请")):
+        if await session.scalar(select(model.id).where(model.inquiry_id == inquiry.id).limit(1)):
+            raise review.conflict(f"已关联{label}，请使用归档保留记录")
     inquiry.deleted_at = svc.now()
     await session.flush()
     # 删掉一版之后"当前有效版"可能换人：把整条链重新点一遍名（第十二批 12.6）。
