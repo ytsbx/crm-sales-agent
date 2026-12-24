@@ -45,9 +45,16 @@ def main_tub(parts):
     main = None
     for sku, qty in parts:
         name = sku.name or ''
+        # “浴桶【立体保温盖】”是盖子，“空气浴桶（含收纳袋+常规包装）”是主品。
+        if re.match(r'^\d+#浴桶【立体保温盖】', name):
+            continue
+        name = re.sub(r'[（(]含收纳袋[+＋]常规包装[）)]$', '', name)
         if re.search(r'浴袋|保温盖|收纳袋', name) and not re.search(r'羽绒服|[+＋]|浴桶【|泡脚桶【', name):
             continue
-        if main or qty != 1 or '浴桶' not in name or re.search(r'浴袋|保温盖|收纳袋|配件|支架单卖', name):
+        # 已核实的泡澡桶主品仅标为三角支架，不能将单卖支架一并纳入。
+        tub = re.search(r'浴桶|泡澡桶|充气浴缸|泡脚桶|洗澡桶|泡浴桶', name) or (
+            sku.sku_code == '3203FZYSG' and name.startswith('【三角支架】方形高低'))
+        if main or qty != 1 or not tub or re.search(r'浴袋|保温盖|收纳袋|配件|支架单卖', name):
             return None
         main = sku
     return main if len(parts) > 1 else None

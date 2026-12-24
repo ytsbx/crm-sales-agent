@@ -88,3 +88,28 @@ def test_named_colors_with_no_color_field_keep_frame_and_size():
     assert p.family(a)==p.family(Sku(name='圆形布艺浴桶塑料支架牛津布暗夜绿  70*65'))
     assert p.family(a)!=p.family(Sku(name='圆形布艺浴桶不锈钢支架牛津布星空蓝;70*65'))
     assert p.family(a)!=p.family(Sku(name='圆形布艺浴桶塑料支架牛津布星空蓝;80*65'))
+
+
+def test_lid_is_accessory_and_air_tub_includes_packaging():
+    tub=Sku(name='空气浴桶渐变绿 90*70（含收纳袋+常规包装）')
+    lid=Sku(name='70#浴桶【立体保温盖】紫星空72CM')
+    assert p.main_tub([(tub,1),(lid,1)]) is tub
+    assert p.main_tub([(lid,1),(Sku(name='浴袋'),1)]) is None
+    assert p.main_tub([(tub,1),(Sku(name='折叠浴桶'),1)]) is None
+
+
+@pytest.mark.parametrize('name', ['泡澡桶','充气浴缸草莓红','木板泡脚桶【方扣带盖款】','洗澡桶','泡浴桶'])
+def test_tub_family_with_accessories(name):
+    tub=Sku(name=name)
+    bag=Sku(name='泡脚桶无纺布收纳袋')
+    assert p.main_tub([(tub,1),(bag,2)]) is tub
+    assert p.main_tub([(tub,1),(Sku(name='电泵'),1)]) is None
+    assert p.main_tub([(tub,2),(bag,1)]) is None
+
+
+def test_confirmed_frame_code_only():
+    tub=Sku(name='【三角支架】方形高低-常规款100#植愈时光1',sku_code='3203FZYSG')
+    parts=[(tub,1),(Sku(name='普通浴袋'),2)]
+    assert p.main_tub(parts) is tub
+    tub.sku_code='OTHER'
+    assert p.main_tub(parts) is None
