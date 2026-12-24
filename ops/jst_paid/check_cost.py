@@ -101,10 +101,13 @@ async def missing_costs(factory, ids):
             verified = await web_totals(session, ships)
             free = await free_missing_parts(session, ships)
             codes = await fee_codes(session)
-            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}, codes)
+            from app.modules.analytics.profit_source import verified_supply_sales
+            candidates = [r for r in ships if needs_cost(r.raw or {}, codes)
                            and verified.get(r.id) is None and r.id not in free
                            and not (quality_parts_only(r.raw)
-                                    and all(number(i.get("cost_price")) == 0 for i in r.raw["items"])))
+                                    and all(number(i.get("cost_price")) == 0 for i in r.raw["items"]))]
+            reports = await verified_supply_sales(session, candidates)
+            missing.update(r.io_id for r in candidates if r.id not in reports)
     return missing
 
 

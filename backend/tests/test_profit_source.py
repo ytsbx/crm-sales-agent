@@ -180,3 +180,90 @@ def test_manual_and_other_income_are_counted_once_on_a_full_return():
     result = checked(ship, order, data, returned=proof)
     assert result['net'] == result['adjustment'] == result['product_gross'] == 38
     assert checked(ship, order, dict(data, otherIncome='0'), returned=proof) is None
+
+
+@pytest.mark.anyio
+async def test_monthly_full_return_without_api_order_requires_matching_proofs(board, monkeypatch):
+    from app.core import timebase
+    from app.modules.payment.jst_exceptions import save, refund_evidence
+    from app.modules.analytics.profit_source import monthly_return_reports
+
+    monkeypatch.setattr(timebase, 'today_business', lambda: NOW.date()+timedelta(days=30))
+    db, session = board
+    raw = dict(outbound(81, None), shop_name='拼多多测试', labels='月结（业务用）',
+               order_type='普通订单', pay_amount=None, so_id=None)
+    ship, _ = await upsert_shipment(session, raw, now=NOW)
+    grid = dict(id='81', ref='123-456', amount='46', paid='46', monthly=True, sent=True, refunded=True)
+    proof = refund_evidence(grid, ['123-456', '81', '0', '0', '0', '0', '46'])
+    assert await save(session, 81, ship.shop_id, proof)
+    db.flush()
+    assert not await save(session, 81, ship.shop_id, proof)
+    case = dict(case_id='case81', type='普通退货', status='Confirmed', goods_status='SELLER_RECEIVED',
+                refund_amount='46', return_lines=[dict(sku='X', received='2')])
+    data = dict(source='聚胜算订单利润', proofKind='已全退', sourceOnly=True, byInternalId=True,
+                channel='线下', jstDue='46', peerOrders=['81'], ref='123-456', oid='81', outbound='81',
+                type='普通订单', shipmentDay=str(timebase.to_business(ship.io_date).date()), reversal=False,
+                shippedQty='2', returnedQty='2', shippedCost='26', returnedCost='26', refundCost='26',
+                netSales='0', salesCost='0', gross='0', adjustment='0', refund='46', postRefund='46', preRefund='0')
+    for kind, payload in [('order_after_sale', case), ('source_only_profit_review', data)]:
+        evidence = ExternalRecord(system_type='jushuitan', object_type=kind, order_key='81',
+                                  shop_id='*' if kind == 'order_after_sale' else ship.shop_id,
+                                  dedupe_key='81', external_id='81', currency='CNY', raw_digest='test',
+                                  payload=payload, first_seen_at=NOW, last_seen_at=NOW)
+        db.add(evidence)
+    db.flush()
+    assert (await monthly_return_reports(session, [ship]))[ship.id]['product_gross'] == 0
+    for change in (dict(refund='45'), dict(ref='other'), dict(returnedQty='1'), dict(returnedCost='25')):
+        evidence.payload = dict(data, **change)
+        db.flush()
+        assert not await monthly_return_reports(session, [ship])
+
+
+@pytest.mark.anyio
+async def test_company_supply_requires_unique_current_shipment_and_matching_web_totals(board, monkeypatch):
+    from app.core import timebase
+    from app.modules.analytics.profit_source import verified_supply_sales
+    from app.modules.order.jst_paid import EXPORT_KIND
+    monkeypatch.setattr(timebase, 'today_business', lambda: NOW.date()+timedelta(days=30))
+    db, session = board
+    raw = dict(outbound(72, None), so_id=None, order_type='普通订单,供销Plus',
+               drp_co_id_from='123', pay_amount=None, l_id='YT123')
+    ship, _ = await upsert_shipment(session, raw, now=NOW)
+    stamp = datetime.now(UTC)
+    ship.jst_modified = stamp - timedelta(hours=2)
+    ship.updated_at = stamp + timedelta(hours=1)
+    data = dict(source='聚胜算订单利润', sourceOnly=True, originalPending=True, channel='供销',
+                jstDue='46', jstPaid='46', ref='orig', oid='72', outbound='72', type=raw['order_type'],
+                shipmentDay=str(timebase.to_business(ship.io_date).date()), reversal=False,
+                shippedQty='2', returnedQty='0', shippedCost='26', returnedCost='0', refundCost='0',
+                netSales='46', salesCost='26', gross='20', adjustment='0', refund='0', postRefund='0',
+                preRefund='0', manualCost='0', otherCost='0', classifiedCost='0')
+    for kind, shop, payload in [(EXPORT_KIND, '*', {'amount': '46'}),
+                                ('source_only_profit_review', ship.shop_id, data)]:
+        e = ExternalRecord(system_type='jushuitan', object_type=kind, shop_id=shop, amount=Decimal('46'),
+                           dedupe_key='72', external_id='72', currency='CNY', raw_digest='test',
+                           payload=payload, first_seen_at=stamp, last_seen_at=stamp)
+        db.add(e)
+    db.flush()
+    assert (await verified_supply_sales(session, [ship]))[ship.id]['product_gross'] == 20
+    for change in (dict(jstPaid='40'), dict(shippedQty='3'), dict(outbound='80'), dict(gross='18'),
+                   dict(refund='1'), dict(otherIncome='2'), dict(originalPending=False)):
+        e.payload = dict(data, **change)
+        db.flush()
+        assert not await verified_supply_sales(session, [ship])
+    e.payload = data
+    ship.jst_modified = stamp + timedelta(seconds=1)
+    db.flush()
+    assert not await verified_supply_sales(session, [ship])
+    ship.jst_modified = stamp
+    other, _ = await upsert_shipment(session, dict(outbound(73, 20), l_id='YT123'), now=NOW)
+    db.flush()
+    assert not await verified_supply_sales(session, [ship])
+    other.status = 'Cancelled'
+    db.flush()
+    assert await verified_supply_sales(session, [ship])
+    db.add(ExternalRecord(system_type='jushuitan', object_type='order_after_sale', order_key='72',
+                          shop_id='*', external_id='case72', dedupe_key='case72', currency='CNY',
+                          raw_digest='test', payload={}, first_seen_at=stamp, last_seen_at=stamp))
+    db.flush()
+    assert not await verified_supply_sales(session, [ship])

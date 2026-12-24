@@ -325,3 +325,56 @@ async def monthly_return_reports(session, ships):
         if evidence and (row := checked(ship, order, p, returned=evidence)):
             result[ship.id] = dict(row, company_return=True, reason='业务月结已全退，按发货报表核对成本')
     return result
+
+
+async def verified_supply_sales(session, ships):
+    """缺接口原单时，仅接受唯一出库、无售后且网页金额相符的供销发货报表。"""
+    from sqlalchemy.orm import aliased
+    from app.modules.order.jst_paid import exported_supply_totals
+    from app.modules.order.jst_order_store import daily_fee_flag
+    from .external_orders import tagged
+    from .parcel_profit import INDEPENDENT, utc
+
+    ids = [s.id for s in ships if s.o_id and s.status == 'Confirmed' and s.io_date and closed_day(s)
+           and s.order_type == '普通订单,供销Plus' and s.drp_co_id_from and s.shop_id
+           and not tagged(s) and '特殊单' not in (s.labels or '') and '售后' not in (s.labels or '')]
+    result = {}
+    other = aliased(S)
+    for pos in range(0, len(ids), 500):
+        part = ids[pos:pos + 500]
+        stmt = select(S).where(
+            S.id.in_(part), daily_fee_flag() == 0, S.q_l_id.is_not(None), S.q_l_id != '',
+            ~select(other.id).where(other.status == 'Confirmed', other.id != S.id,
+                or_(other.o_id == S.o_id, other.q_l_id == S.q_l_id)).correlate(S).exists())
+        candidates = {str(s.o_id): s for s in await session.scalars(stmt)}
+        if not candidates:
+            continue
+        keys = list(candidates)
+        oids = list(map(int, keys))
+        blocked = set(await session.scalars(select(E.order_key).where(
+            E.system_type == 'jushuitan', E.object_type == 'order_after_sale', E.order_key.in_(keys))))
+        for oid, parent, service in await session.execute(select(
+                O.order_id, O.q_original_order_id, O.q_service_parent_id).where(or_(
+                    O.order_id.in_(oids), O.q_original_order_id.in_(oids), O.q_service_parent_id.in_(keys)))):
+            blocked.update(map(str, (oid, parent, service)))
+        totals = await exported_supply_totals(session, set(oids))
+        for record in await session.scalars(select(E).where(
+                E.system_type == 'jushuitan', E.object_type == INDEPENDENT, E.currency == 'CNY',
+                E.external_id == E.dedupe_key, E.external_id.in_(keys))):
+            key = record.external_id
+            ship, p = candidates[key], record.payload or {}
+            paid, due = totals.get(ship.o_id, (None, None))
+            if (key in blocked or not due or paid != due or ship.pay_amount not in (None, due)
+                    or record.shop_id != ship.shop_id or not ship.updated_at
+                    or utc(record.last_seen_at) < utc(ship.jst_modified or ship.updated_at)
+                    or p.get('sourceOnly') is not True or p.get('originalPending') is not True
+                    or p.get('channel') != '供销' or ship.so_id and ship.so_id != p.get('ref')
+                    or any(number(p.get(k)) != due for k in ('jstPaid', 'jstDue', 'netSales'))
+                    or any(number(p.get(k)) != 0 for k in ('refund', 'preRefund', 'postRefund',
+                           'refundCost', 'manualCost', 'otherCost', 'classifiedCost', 'adjustment'))
+                    or number(p.get('otherIncome', '0')) != 0):
+                continue
+            row = checked(ship, dict(amount=due, shop_id=ship.shop_id), p)
+            if row:
+                result[ship.id] = row
+    return result

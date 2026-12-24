@@ -178,7 +178,7 @@ async def test_daily_carries_order_ids_across_cutoff_and_discards_completed(dail
     paid.side_effect = resolve
     await daily.main()
     assert pending.await_args.args[0] == [5]
-    assert json.loads(state.read_text()) == {"confirmed":[], "pending":[]}
+    assert json.loads(state.read_text()) == {"confirmed":[], "pending":[], "split":[]}
     await daily.main()
     assert paid.await_count == pending.await_count == 2
     assert not list(daily.RETRY_DIR.glob("*.tmp"))

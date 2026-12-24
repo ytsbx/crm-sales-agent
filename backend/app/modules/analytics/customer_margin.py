@@ -111,6 +111,14 @@ async def financials(session, ships, load, *, load_costs=None, external=None, **
             personal.setdefault(sid, (costs.get(sid), fees.get(sid)))
             reports[sid] = row
             costs[sid] = row['cost']
+    from .profit_source import verified_supply_sales
+    supply = [s for s in pending if costs.get(s.id) is None and s.id not in reports
+              and net.get(s.id) and not refunds.get(s.id) and first.get(s.o_id, s.id) == s.id]
+    for sid, row in (await verified_supply_sales(session, supply)).items():
+        if net[sid] == row['net']:
+            personal.setdefault(sid, (None, fees.get(sid)))
+            reports[sid] = dict(row, company_only=True, reason='网页金额与聚胜算发货报表一致')
+            costs[sid] = row['cost']
     from .special_orders import excluded_orders
     brushes = await excluded_orders(session)
     for ship in ships:
@@ -235,9 +243,9 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             continue
         details.append(dict(name=str(s.io_id), count=1, waiting_bill_count=int(waiting_bill), **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
-        company_return = report and report.get('company_return')
+        company_return = report and (report.get('company_return') or report.get('company_only'))
         if company_return:
-            sales -= report['adjustment']
+            sales -= report.get('adjustment', Decimal(0))
         if diff := differences.get(s.id):
             if report and not company_return:
                 owner_cost = personal.get(s.id, (None, None))[0]
