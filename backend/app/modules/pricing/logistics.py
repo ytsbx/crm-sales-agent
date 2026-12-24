@@ -485,7 +485,8 @@ async def prepare(
 
     if packaging_mode is not None:
         from app.modules.pricing.packaging import package_measures
-        measures = package_measures(sku, quantity, packaging_mode,
+        from app.modules.product.packing_links import view
+        measures = package_measures(await view(session, sku) if packaging_mode != "express" else sku, quantity, packaging_mode,
                                     weight_override=weight_override, volume_override=volume_override)
     else:
         measures = await compute_weight_and_volume(

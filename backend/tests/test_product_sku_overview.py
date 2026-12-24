@@ -61,7 +61,9 @@ def _client(session):
 
 @pytest.mark.anyio
 async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
+    from app.modules.product.model import SkuBundleComponent
     db, session = catalog
+    SkuBundleComponent.__table__.create(db.get_bind(), checkfirst=True)
     SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
     bath = Product(name='七巧浴桶【方形】', jst_style_code='3343ZYSG',
                    product_category_code='bath', style_category_code='bucket')

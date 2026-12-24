@@ -1,5 +1,6 @@
-"""销售套装的来源组成及按产品查询；不推算整套重量、体积或成本。"""
+"""销售套装的来源组成及按产品查询；按实际组成计算净重。"""
 from decimal import Decimal
+from .packing_links import overlays
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import or_, select
@@ -116,6 +117,7 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
     if not bundles:
         return page_data([], total, page, page_size)
     grouped = await _components_by_bundle(session, bundles)
+    packing = await overlays(session, bundles, grouped)
     ids = [sku.id for sku in bundles]
     prices = await effective_costs_for_skus(session, ids)
     price_states = await sku_cost_statuses(session, ids)
@@ -128,6 +130,7 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
         price = prices.get(sku.id) if price_state not in ('conflict', 'invalid') else None
         items.append({
             **serialize_sku(sku, product_name=owners.get(sku.product_id)),
+            **packing[sku.id],
             'components': grouped.get(sku.id, []),
             'sale_price': price.sale_price if price is not None else None,
             'factory_cost': price.factory_cost if price is not None and can_read_cost else None,
@@ -158,6 +161,7 @@ async def get_bundle(session, bundle_id: int):
     components = grouped.get(bundle.id, [])
     return {
         **serialize_sku(bundle, product_name=product_name),
+        **(await overlays(session, [bundle], grouped))[bundle.id],
         'components': components,
         'component_count': len(components),
     }
@@ -201,6 +205,7 @@ async def list_bundles(
     if not bundles:
         return page_data([], total, page, page_size)
     grouped = await _components_by_bundle(session, bundles)
+    packing = await overlays(session, bundles, grouped)
     products = list((await session.scalars(select(Product).where(
         Product.id.in_({sku.product_id for sku in bundles})
     ))).all())
@@ -213,6 +218,7 @@ async def list_bundles(
         {
             **serialize_sku(sku, product_name=product_names.get(sku.product_id)),
             # 列表显示组成数量，详情侧栏用完整 components。
+            **packing[sku.id],
             'components': grouped.get(sku.id, []),
             'component_count': len(grouped.get(sku.id, [])),
         }

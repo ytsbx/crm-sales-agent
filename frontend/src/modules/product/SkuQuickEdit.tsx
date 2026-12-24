@@ -1,6 +1,6 @@
+import { usePackingLinks, PackingChoices } from './PackingLinks'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { IconEdit } from '@douyinfe/semi-icons'
 import { Button, Modal, Popover, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
@@ -9,12 +9,6 @@ import type { SkuOverview } from '../../shared/types'
 import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhotoUpload'
 import { isSafeExternalUrl } from '../../shared/safe-url'
 import { useImageUrl } from './InsightImages'
-
-function useRefreshSku() {
-  const cache = useQueryClient()
-  return () => Promise.all(['sku-overview', 'product-skus', 'sku-images', 'business-files'].map(
-    key => cache.invalidateQueries({ queryKey: [key] })))
-}
 
 export function SkuPhoto({row}: {row: SkuOverview}) {
   const {can} = usePermissions()
@@ -50,7 +44,7 @@ export function SkuPhoto({row}: {row: SkuOverview}) {
 type Group = 'bulk' | 'carton' | 'carton_qty' | 'unit_gross_weight'
 export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;children:ReactNode}) {
   const {can} = usePermissions()
-  const refresh = useRefreshSku()
+  const links = usePackingLinks(row.id)
   const [edit,setEdit] = useState<{values:string[];original:(string|null)[]}|null>(null)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -69,6 +63,20 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
   }
   const hasSize = size && !!edit?.original.some(v => v !== null)
   const clearing = hasSize && edit?.values.every(v => !v.trim())
+  async function pick(plan:number[]) {
+    if (busy) return
+    const keys = ['carton_length','carton_width','carton_height','carton_qty'] as const
+    const fields = keys.filter(k=>row[k]==null)
+    const patch = Object.fromEntries(fields.map(k=>[k,plan[keys.indexOf(k)]]))
+    setBusy(true)
+    try {
+      await api.patch('/skus/'+row.id+'/packaging',{...patch,expected_fields:Object.fromEntries(fields.map(k=>[k,null]))})
+      setEdit(null)
+      await links.refresh()
+      Toast.success('装箱方案已保存')
+    } catch(e) {setError(e instanceof Error?e.message:'保存失败')}
+    finally {setBusy(false)}
+  }
   async function save() {
     if (!edit || busy) return
     const values = edit.values.map(v => v.trim())
@@ -84,7 +92,8 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     try {
       await api.patch('/skus/'+row.id+(restricted ? '' : '/packaging'), {...patch,expected_fields})
       setEdit(null)
-      await refresh()
+      await links.refresh()
+      if (group==='bulk' && !clearing) await links.suggest()
       Toast.success(clearing ? title + '已清空' : '已保存')
     } catch(e) { setError(e instanceof Error ? e.message : '保存失败，请刷新重试') }
     finally { setBusy(false) }
@@ -92,7 +101,8 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
   const title = {bulk:'内箱箱规', carton:'外箱箱规', carton_qty:'装箱数', unit_gross_weight:'单件毛重'}[group]
   const unit = size ? 'cm' : group === 'carton_qty' ? '件' : 'kg'
   const reference = group === 'unit_gross_weight' ? row.manual_fields?.packaging_reference : null
-  const hint = reference ? `标配重量 ${reference.standard_kg} kg · ${reference.sheet} 第 ${reference.row} 行` : ''
+  const source = row.packing_sources?.[group]
+  const hint = source ? '箱规来源 · '+source+'，单独修改后以当前商品为准' : reference ? `标配重量 ${reference.standard_kg} kg · ${reference.sheet} 第 ${reference.row} 行` : ''
   const empty = children === '—'
   if (restricted && !can('product:manage')) {
     return <span className={empty ? 'sku-muted' : ''} title={hint || '需要产品管理权限'}>{children}</span>
@@ -101,10 +111,10 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     <button type="button" className={'sku-quick-value' + (empty ? ' sku-muted' : '')}
       aria-label={`编辑${title} ${skuCodeLabel(row)}`} aria-expanded={!!edit}
       title={hint || `点击编辑${title}`} onClick={start}>
-      {children}<IconEdit size="small" />
+      {children}{source && <small style={{color:"var(--semi-color-primary)"}}>关联</small>}<IconEdit size="small" />
     </button>
   )
-  if (!edit) return trigger
+  if (!edit) return <>{trigger}{links.dialog(()=>{})}</>
   function cancel() { if (!busy) setEdit(null) }
   return (
     <Popover trigger="custom" visible position="bottom" showArrow={false} onClickOutSide={cancel}
@@ -116,6 +126,8 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
         }}>
           <strong>编辑{title}</strong>
           <div className="sku-edit-product" title={row.name || skuCodeLabel(row)}>{skuCodeLabel(row)} · {row.name}</div>
+          {source && <p>{hint}</p>}
+          {(group==='carton'||group==='carton_qty') && <PackingChoices sku={row} choose={pick}/>}
           <div className="sku-edit-fields">
             {fields.map((k,i) => <label key={k}>
               {size ? label[i] : group === 'carton_qty' ? '每箱数量' : '含包装重量'}

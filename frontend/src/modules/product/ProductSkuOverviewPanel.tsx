@@ -285,8 +285,8 @@ export default function ProductSkuOverviewPanel() {
       dataIndex: 'unit_net_weight',
       width: 116,
       className: 'sku-size-cell',
-      render: (value: number | null) => (
-        <span className={value == null ? 'sku-muted' : ''} title="聚水潭同步，只读">{numberText(value)}</span>
+      render: (value: number | null, row: SkuOverview) => (
+        <span className={value == null ? 'sku-muted' : ''} title={row.computed_net?"按单品净重和数量合计":"商品净重"}>{numberText(value)}{row.computed_net && <small> · 合计</small>}</span>
       ),
     },
     {

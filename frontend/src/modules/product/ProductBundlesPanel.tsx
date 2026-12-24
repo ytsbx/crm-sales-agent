@@ -90,7 +90,8 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
                 <dl className="bundle-card-metrics">
                   <div><dt>基本售价</dt><dd>{row.sale_price == null ? '未维护' : formatUnitPrice(row.sale_price, 'CNY')}</dd></div>
                   {can('price:manage') && <div><dt>出厂价</dt><dd>{row.factory_cost == null ? '未维护' : formatUnitPrice(row.factory_cost, 'CNY')}</dd></div>}
-                  <div><dt>聚水潭套装重量</dt><dd>{row.weight == null ? '未维护' : `${row.weight} kg`}</dd></div>
+                  {row.unit_net_weight != null && <div><dt>{row.computed_net?'组合净重（合计）':'组合净重'}</dt><dd>{Number(row.unit_net_weight)} kg</dd></div>}
+                  {row.weight != null && <div><dt>聚水潭套装重量</dt><dd>{row.weight == null ? '未维护' : `${row.weight} kg`}</dd></div>}
                   <div><dt>包装体积</dt><dd>{row.unit_package_volume == null ? '未维护' : `${row.unit_package_volume} m³`}</dd></div>
                 </dl>
                 {row.price_issue && <p className="bundle-card-remark">{row.price_issue === 'conflict' ? '当前价格版本有冲突，请在价格中心核对' : '当前价格币种异常，请在价格中心核对'}</p>}

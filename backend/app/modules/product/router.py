@@ -11,7 +11,7 @@
 import re
 from fastapi import Response, UploadFile
 from starlette.concurrency import run_in_threadpool
-from . import sku_sheet
+from . import sku_sheet, packing_links as packing
 from .history import card_history
 from decimal import Decimal, InvalidOperation
 
@@ -439,8 +439,9 @@ async def list_product_skus(
     # `unit_cost_visible` 让前端能区分「没填」和「你没权限看」。
     can_see_cost = "price:manage" in user.permissions
     items = []
+    packaging = await packing.overlays(session, rows)
     for sku in rows:
-        item = {**svc.serialize_sku(sku, product_name=product.name),
+        item = {**svc.serialize_sku(sku, product_name=product.name), **packaging[sku.id],
                 "cost_status": cost_statuses[sku.id],
                 "warehouses": warehouse_map.get(sku.id, {})}
         item["unit_cost_visible"] = can_see_cost
@@ -581,6 +582,7 @@ async def _overview_items(session, rows, user):
     costs = await effective_costs_for_skus(session, [sku.id for sku, _ in rows])
     warehouses = await warehouse_payloads(session, [sku.id for sku, _ in rows])
     items = []
+    packaging = await packing.overlays(session, [s for s, _ in rows])
     for sku, product in rows:
         detail = details.get(product.id, {})
         cost = costs.get(sku.id)
@@ -588,6 +590,7 @@ async def _overview_items(session, rows, user):
         remaining = [Decimal(w["remaining_qty"]) for w in stocks.values() if w.get("remaining_qty") is not None]
         items.append({
             **svc.serialize_sku(sku, product_name=product.name),
+            **packaging[sku.id],
             "product_sku_count": counts.get(product.id, 0),
             "product_display_name": detail.get("display_name") or product.name,
             "product_sku_summary": detail.get("sku_summary") or "",
@@ -643,16 +646,18 @@ async def import_packaging(file: UploadFile, request: Request,
     filled = overwritten = 0
     details = []
     labels = dict(zip(sku_sheet.FIELDS, sku_sheet.HEADER[7:14]))
+    packaging = await packing.overlays(session, rows)
     for sku in rows:
         baseline, values = records[sku.sku_code]
-        if sku_sheet.version(svc.serialize_sku(sku)) != baseline:
+        extra = packaging[sku.id]
+        if sku_sheet.version({**svc.serialize_sku(sku), **extra}) != baseline:
             raise AppError(ErrorCode.VERSION_CONFLICT, f"{sku.sku_code} 包装资料已变化，请重新导出", 409)
-        changes = {k:v for k,v in values.items() if getattr(sku, k) != v}
+        changes = packing.edit_values({k:v for k,v in values.items() if extra.get(k, getattr(sku, k)) != v}, extra)
         if changes:
             await _check_sku_editable(session, sku, changes)
             pending.append((sku, changes))
             for key, value in sorted(changes.items(), key=lambda pair: sku_sheet.FIELDS.index(pair[0])):
-                old = getattr(sku, key)
+                old = extra.get(key, getattr(sku, key))
                 if old is None:
                     filled += 1
                 else:
@@ -715,10 +720,48 @@ async def list_skus(
     ).all()
     from app.modules.pricing.service import sku_cost_statuses
     cost_statuses = await sku_cost_statuses(session, [row[0].id for row in rows])
-    items = [{**svc.serialize_sku(sku, product_name=name),
+    packaging = await packing.overlays(session, [row[0] for row in rows])
+    items = [{**svc.serialize_sku(sku, product_name=name), **packaging[sku.id],
               "reference_images": svc.reference_images(style, photo),
               "cost_status": cost_statuses[sku.id]} for sku, name, style, photo in rows]
     return ok(page_data(items, total, page, page_size))
+
+
+@router.post("/skus/{sku_id}/packing-links")
+async def packing_links(sku_id: int, request: Request, targets: list[int] | None = None,
+                        baseline: str | None = None,
+                        user: CurrentUser = Depends(require_permission("product:view")),
+                        session: AsyncSession = Depends(get_db)):
+    """预览或关联同款同规格的空白内箱。与包装维护使用相同权限。"""
+    source = await svc.get_sku_or_404(session, sku_id)
+    statement = packing.live().where(Sku.product_id == source.product_id).order_by(Sku.id)
+    if targets is not None:
+        if not targets or len(targets) > 500:
+            raise AppError(ErrorCode.PARAM_ERROR, "请选择 1 至 500 个商品", 422)
+        await session.execute(select(Product).where(Product.id == source.product_id).with_for_update())
+        statement = statement.where(Sku.id.in_([sku_id, *targets])).with_for_update(of=Sku).execution_options(populate_existing=True)
+    rows = (await session.scalars(statement)).all()
+    if source not in rows:
+        if targets is not None:
+            raise AppError(ErrorCode.VERSION_CONFLICT, "商品已停用，请刷新后重试", 409)
+        return ok(None)
+    matches = [s for s in rows if packing.eligible(source, s)]
+    version = sku_sheet.version(svc.serialize_sku(source))
+    if targets is None:
+        return ok({"baseline": version, "dims": packing.values(source, packing.INNER),
+                   "items": [{"id": s.id, "code": s.sku_code, "name": s.name, "color": s.color} for s in matches]})
+    if baseline != version or set(targets) != {s.id for s in matches}:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "箱规或商品资料已变化，请刷新后重新选择", 409)
+    for target in matches:
+        patch = dict(zip(packing.INNER, packing.values(source, packing.INNER)))
+        await _check_sku_editable(session, target, patch)
+        target.manual_fields = {**(target.manual_fields or {}), "packing_parent": source.id}
+        await write_audit(session, operator_id=user.id, action="update", business_type="sku",
+                          business_id=target.id, before=dict.fromkeys(patch),
+                          after={**{k: str(v) for k, v in patch.items()}, "packing_parent": source.sku_code},
+                          ip=client_ip(request))
+    await session.commit()
+    return ok(len(matches))
 
 
 @router.patch("/skus/{sku_id}/packaging")
@@ -759,7 +802,15 @@ async def update_sku(
     if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
     await _check_sku_editable(session, sku, data)
-    _check_edit_baseline(sku, data, payload.expected_fields)
+    if set(data).intersection(sku_sheet.FIELDS):
+        from types import SimpleNamespace
+        extra = (await packing.overlays(session, [sku]))[sku.id]
+        _check_edit_baseline(SimpleNamespace(**{**vars(sku), **extra}), data, payload.expected_fields)
+        data = packing.edit_values(data, extra)
+        changed_fields = [k for k,v in data.items() if getattr(sku,k) != v or k in extra]
+        await _check_sku_editable(session, sku, data)
+    else:
+        _check_edit_baseline(sku, data, payload.expected_fields)
     if "sku_code" in data:
         await svc.ensure_sku_code_unique(session, data["sku_code"], exclude_id=sku.id)
     before = svc.serialize_sku(sku)
@@ -974,7 +1025,7 @@ async def get_sku(
     """单条 SKU（03-API §15）。"""
     sku = await svc.get_sku_or_404(session, sku_id)
     product = await session.get(Product, sku.product_id)
-    return ok({**svc.serialize_sku(sku), "product_name": product.name if product else None})
+    return ok({**svc.serialize_sku(sku), **(await packing.overlays(session, [sku]))[sku.id], "product_name": product.name if product else None})
 
 
 @router.post("/skus")

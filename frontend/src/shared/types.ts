@@ -77,6 +77,9 @@ export interface Product {
 }
 
 export interface Sku {
+  computed_net?: boolean
+  packing_sources?: Record<string,string>
+  packing_choices?: number[][]
   crm_code?: string | null
   reference_images?: string[]
   jst_remark?: string | null

@@ -85,7 +85,10 @@ async def express_packaging(sku_id: int,
     from app.modules.product.service import require_available_sku
     from app.modules.pricing.express_freight import parcel_contract, parcel_adjustment
     sku = await require_available_sku(session, sku_id)
+    from app.modules.product.packing_links import view
+    sku = await view(session, sku)
     return ok({
+        'computed_net_kg': sku.unit_net_weight if getattr(sku, 'computed_net', False) else None,
         'length_cm': sku.express_length / 10 if sku.express_length is not None else None,
         'width_cm': sku.express_width / 10 if sku.express_width is not None else None,
         'height_cm': sku.express_height / 10 if sku.express_height is not None else None,

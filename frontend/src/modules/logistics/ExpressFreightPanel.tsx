@@ -28,7 +28,7 @@ type Packaging = Measurements & {
     routes: Record<string, {samples: number; max_bill: string}>
   } | null
   parcel_adjustment?: {origin: string; provider?: string; route_counts?: Record<string, number>; provinces: string[]; weight_kg: number; samples: number} | null
-  sku_weight_kg?: number | null; unit?: string | null; carton_qty?: number | null; carton?: Measurements}
+  computed_net_kg?: number | null; sku_weight_kg?: number | null; unit?: string | null; carton_qty?: number | null; carton?: Measurements}
 const fields = [{key:'length_cm',label:'外包装长（cm）'}, {key:'width_cm',label:'外包装宽（cm）'}, {key:'height_cm',label:'外包装高（cm）'}, {key:'weight_kg',label:'单包毛重（kg）'}] as const
 function validMeasurement(value: string, max: number) {
   return /^\d*(?:\.\d{0,3}0*)?$/.test(value.trim()) && Number(value) > 0 && Number(value) <= max
@@ -228,6 +228,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         {plan.full>0 && <><label>{mode==='carton'?'每整箱外包装与毛重':mode==='manual'?'每包实际包装与毛重':'每单件包裹外包装与毛重'}</label>
         <div className="freight-measures">{fields.map(({key,label})=><label key={key}>{label}<Input autoComplete="off" id={`${formId}-package-${key}`} aria-label={label} value={inputs[key]} onChange={v=>{setOverrides(current=>({...current,[key]:v}))}} placeholder="可补填" inputMode="decimal" /></label>)}</div>
         {mode === 'single' && <div className="freight-hint">
+          {single?.computed_net_kg && <div>组合净重 {Number(single.computed_net_kg)} kg（不含包装）</div>}
           {overrides.weight_kg != null ? <>
             本次试算使用手动填写的重量
             {Number(selectedPackaging?.weight_kg) > 0 && <Button size="small" theme="borderless"

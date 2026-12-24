@@ -1,7 +1,8 @@
+import { usePackingLinks, PackingChoices } from './PackingLinks'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useState } from 'react'
 import { Modal, Toast } from '@douyinfe/semi-ui'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { updateSku } from '../../shared/api/product'
 import type { Sku } from '../../shared/types'
 
@@ -12,7 +13,7 @@ const groups = [
 ] as const
 
 export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () => void }) {
-  const client = useQueryClient()
+  const links = usePackingLinks(sku.id)
   const [draft, setDraft] = useState<Record<string, string>>({})
   const save = useMutation({
     mutationFn: async () => {
@@ -35,15 +36,19 @@ export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () =
       }
       if (!Object.keys(patch).length) return false
       await updateSku(sku.id, { ...patch, expected_fields })
-      await Promise.all(['product-skus', 'sku-overview', 'product-inventory'].map(key =>
-        client.invalidateQueries({ queryKey: [key] })))
+      await links.refresh()
+      if(Object.keys(patch).some(k=>k.startsWith('bulk_')) && await links.suggest()) return 'preview'
       return true
     },
-    onSuccess: changed => { if (changed) Toast.success('包装资料已保存'); close() },
+    onSuccess: changed => { if (changed==="preview") return; if (changed) Toast.success('包装资料已保存'); close() },
     onError: error => Toast.error(error.message),
   })
+  const dialog = links.dialog(close)
+  if (dialog) return dialog
   return <Modal visible title={`编辑包装 · ${skuCodeLabel(sku)}`} width="min(480px, 94vw)"
     okText="保存" confirmLoading={save.isPending} onOk={() => save.mutate()} onCancel={() => { if (!save.isPending) close() }}>
+    <PackingChoices sku={sku} choose={plan=>setDraft({...draft,...Object.fromEntries(
+      (['carton_length','carton_width','carton_height','carton_qty'] as const).flatMap((k,i)=>sku[k]==null?[[k,String(Number(plan[i])/(i===3?1:10))]]:[]))})}/>
     {groups.map(([title, ...keys]) => <div key={title} style={{ marginBottom: 16 }}>
       {title}
       <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
