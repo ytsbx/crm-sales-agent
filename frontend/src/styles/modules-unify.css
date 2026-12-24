@@ -49,3 +49,33 @@
   border-color: var(--crm-hairline);
   border-radius: 10px;
 }
+/* ── 数据分析 · 经营概览顶部：筛选项与排行区不再挤成一团 ──────────── */
+/* 外层的 .analytics-view 本身就是白卡，筛选条不再在里面再套一层小框 */
+.analytics-view {
+  padding: 18px 24px 22px;
+}
+.analytics-view > .sales-period {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  gap: 10px 16px;
+}
+.analytics-view > .sales-period + .card-block {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--crm-hairline);
+}
+/* 筛选条右侧的「统计至 …」与左边的快捷时段之间留一口气 */
+.analytics-view > .sales-period > span:last-child {
+  margin-left: auto;
+  color: var(--crm-text-3);
+  white-space: nowrap;
+}
+/* 销售排行的标题行与下面的汇总数字之间再松一点 */
+.analytics-view .wb-rank__meta {
+  gap: 12px;
+}
+.analytics-view > .card-block .analytics-summary {
+  padding: 16px 0 18px;
+}
