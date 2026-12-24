@@ -135,7 +135,7 @@ export const MENU_GROUPS: MenuGroup[] = [
         label: '回收站',
         icon: IconDelete,
         ready: true,
-        permission: ['lead:view', 'product:view', 'customer:view', 'order:view'],
+        permission: ['lead:view', 'product:view', 'customer:view', 'order:view', 'quote:manage'],
       },
       {
         key: 'settings',

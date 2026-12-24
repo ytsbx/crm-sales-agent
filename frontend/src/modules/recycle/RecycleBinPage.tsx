@@ -974,6 +974,7 @@ export default function RecycleBinPage() {
   const tabs = useMemo(
     () =>
       [
+        can('quote:manage') ? { tab: '定制询价', itemKey: 'inquiries' } : null,
         can('lead:view') ? { tab: '线索', itemKey: 'leads' } : null,
         can('product:view') ? { tab: '产品', itemKey: 'products' } : null,
         can('customer:view') ? { tab: '客户', itemKey: 'customers' } : null,
@@ -992,7 +993,7 @@ export default function RecycleBinPage() {
     <div className="page-container">
       <PageHeader
         title="回收站"
-        subtitle="这里放的是删掉的东西，能捡回来；被合并掉的客户只做查看"
+        subtitle="查看和恢复已删除的记录，已合并客户仅支持查看"
       />
       {tabs.length === 0 ? (
         <SectionCard>你没有查看任何回收站分区的权限</SectionCard>
@@ -1004,6 +1005,7 @@ export default function RecycleBinPage() {
           <Tabs type="line" activeKey={activeKey} onChange={(key) => setPicked(key)} tabList={tabs} />
         </div>
       )}
+      {activeKey === 'inquiries' && <InquiriesPanel />}
       {activeKey === 'leads' && <LeadsPanel />}
       {activeKey === 'products' && <ProductsPanel />}
       {activeKey === 'customers' && <CustomersPanel />}
@@ -1012,4 +1014,54 @@ export default function RecycleBinPage() {
       {activeKey === 'samples' && <SamplesPanel />}
     </div>
   )
+}
+
+interface DeletedInquiry {
+  id: number
+  inquiry_no: string | null
+  title: string
+  version: number
+  deleted_at: string
+}
+
+function InquiriesPanel() {
+  const cache = useQueryClient()
+  const pager = usePageSize()
+  const query = useQuery({
+    queryKey: ['recycle', 'inquiries', pager.page, pager.pageSize, pager.keyword],
+    queryFn: () => api.get<PageResult<DeletedInquiry>>('/recycle-bin/inquiries', {
+      page: pager.page, page_size: pager.pageSize, keyword: pager.keyword,
+    }),
+  })
+  useClampPage(query.data?.total, pager.page, pager.pageSize, pager.setPage)
+  const restore = useMutation({
+    mutationFn: (id: number) => api.post(`/custom-inquiries/${id}/restore`),
+    onSuccess: () => {
+      Toast.success('询价已恢复')
+      for (const queryKey of [['recycle', 'inquiries'], ['custom-inquiries'], ['custom-inquiry-summary'], ['inquiry-history']]) {
+        void cache.invalidateQueries({ queryKey })
+      }
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+  const total = query.data?.total ?? 0
+  return <SectionCard style={HUG}>
+    <div className="list-search-row">
+      <Input showClear value={pager.input} onChange={pager.search} placeholder="搜索询价编号或产品名称" style={{ width: 320 }} />
+      <span className="list-search-note">共 {total} 条 · 恢复后以版本号最高的询价为当前版本</span>
+    </div>
+    <Table<DeletedInquiry> className="recycle-table" rowKey="id" dataSource={query.data?.items ?? []}
+      loading={query.isLoading} empty={emptyText(query, '暂无已删除的定制询价')}
+      columns={[
+        { title: '询价编号', dataIndex: 'inquiry_no' },
+        { title: '产品名称', dataIndex: 'title' },
+        { title: '版本', dataIndex: 'version', render: v => 'V' + v },
+        { title: '移入时间', dataIndex: 'deleted_at', render: fmt },
+        { title: '操作', render: (_, row) => <Popconfirm title="恢复此版本的询价？" onConfirm={() => restore.mutate(row.id)}>
+          <button type="button" disabled={restore.isPending} className="crm-text-action">恢复</button>
+        </Popconfirm> },
+      ]}
+      pagination={total <= pager.pageSize ? false : { currentPage: pager.page, pageSize: pager.pageSize,
+        total, showSizeChanger: true, onPageChange: pager.setPage, onPageSizeChange: pager.changePageSize }} />
+  </SectionCard>
 }

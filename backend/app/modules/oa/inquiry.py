@@ -322,6 +322,8 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
 
     # Lock the business row as well: two first submissions have no approval row to lock.
     await session.get(CustomInquiry, inquiry.id, with_for_update=True, populate_existing=True)
+    if getattr(inquiry, "deleted_at", None) is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "询价已移入回收站", 404)
     await require_submittable(session, inquiry)
     latest = await latest_inquiry_row(session, inquiry.id, for_update=True)
     if await review_stuck_submission(session, latest):

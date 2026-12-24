@@ -71,18 +71,9 @@ import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
 
 type TagColor = ComponentProps<typeof Tag>['color']
 const STATUS_TONE: Record<string, TagColor> = {
-  open: 'orange',
-  developing: 'blue',
-  converted: 'green',
-  archived: 'grey',
+  draft: 'grey', pending: 'blue', rejected: 'red', pricing: 'orange',
+  ready: 'indigo', quoted: 'green', archived: 'grey', check: 'amber', history: 'grey',
 }
-
-const STATUS_OPTIONS = [
-  { value: 'open', label: '待评估' },
-  { value: 'developing', label: '开发中' },
-  { value: 'converted', label: '已转出' },
-  { value: 'archived', label: '已归档' },
-]
 
 interface InquiryForm {
   title: string
@@ -251,7 +242,7 @@ export default function KnowledgePage() {
     queryKey: ['custom-inquiries', { statusFilter, keyword, page, pageSize, inquiryFilter }],
     refetchInterval: 15000,
     queryFn: () =>
-      listCustomInquiries({ status: statusFilter, keyword, page, page_size: pageSize,
+      listCustomInquiries({ stage: statusFilter, keyword, page, page_size: pageSize,
         inquiry_id: inquiryFilter }),
   })
   const refresh = () => {
@@ -357,7 +348,8 @@ export default function KnowledgePage() {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteCustomInquiry(id),
     onSuccess: () => {
-      Toast.success('已删除')
+      Toast.success('询价已移入回收站')
+      void queryClient.invalidateQueries({ queryKey: ['recycle', 'inquiries'] })
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -426,7 +418,7 @@ export default function KnowledgePage() {
   }
 
   const submissionOptions = useQuery({
-    queryKey: ['inquiry-oa-submission', submitTarget?.id ?? editing?.id ?? 'new'],
+    queryKey: ['inquiry-oa-submission', submitTarget?.id ?? editing?.id ?? 'new', editVisible, Boolean(submitTarget)],
     queryFn: () => getInquirySubmissionOptions(submitTarget?.id ?? editing?.id),
     enabled: canManage,
   })
@@ -631,13 +623,13 @@ export default function KnowledgePage() {
         ]),
     {
       title: '状态',
-      dataIndex: 'status',
+      dataIndex: 'progress',
       /* 90 放不下「● 已生成报价」四个字 + 圆点，一律截成「已生成报价…」——
          状态这一列被截，等于看不出这条需求走到哪一步。104 刚好。 */
-      width: compact ? 96 : 102,
+      width: 128,
       render: (v: string) => (
         <StatusDot
-          label={STATUS_OPTIONS.find((o) => o.value === v)?.label ?? v}
+          label={summaryQuery.data?.find(o => o.status === v)?.label ?? "—"}
           tone={(STATUS_TONE[v] ?? 'grey') as TagTone}
         />
       ),
@@ -696,9 +688,6 @@ export default function KnowledgePage() {
         if ((record.version ?? 1) > 1) {
           moreActions.push({ key: 'history', label: '历史', onClick: () => setHistoryTarget(record) })
         }
-        if (canManage && (!frozen || record.oa_price_approved) && record.status !== 'developing' && record.status !== 'converted') {
-          moreActions.push({ key: 'developing', label: '转开发中', onClick: () => changeStatus(record, 'developing') })
-        }
         if (canManage && (!frozen || record.oa_price_approved) && record.status !== 'archived' && !record.is_superseded) {
           moreActions.push({ key: 'archived', label: '归档', onClick: () => changeStatus(record, 'archived') })
         }
@@ -706,8 +695,6 @@ export default function KnowledgePage() {
         const moreMissing: string[] = []
         if (!can('sample:manage')) moreMissing.push('申请打样需具备「打样管理」权限')
         if (!((record.version ?? 1) > 1)) moreMissing.push('当前为初版，暂无历史版本')
-        if (record.status === 'developing') moreMissing.push(`询价已进入开发阶段`)
-        if (record.status === 'converted') moreMissing.push(`询价已转出，无法转为开发中`)
         if (record.status === 'archived') moreMissing.push(`询价已归档`)
         if (record.source_insight_id != null && record.status !== 'archived') {
           moreMissing.push(record.is_superseded
@@ -735,8 +722,8 @@ export default function KnowledgePage() {
                 {actionLabel(record)}
               </button>
             ) : null}
-            {canManage && !frozen && record.source_insight_id == null && <Popconfirm title="删除这条定制询价？" onConfirm={() => deleteMutation.mutate(record.id)}>
-              <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
+            {canManage && record.can_recycle && (!frozen || record.oa_price_approved) && !record.linked_quotes?.length && record.source_insight_id == null && <Popconfirm title="将此版本移入回收站？" content="可在回收站恢复，原审批记录将保留。" onConfirm={() => deleteMutation.mutate(record.id)}>
+              <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>移入回收站</button>
             </Popconfirm>}
             <Dropdown
               trigger="click"
@@ -790,8 +777,8 @@ export default function KnowledgePage() {
     {!only && submissionOptions.data?.message && <div style={{ color: 'var(--crm-text-3)' }}>{submissionOptions.data.message}</div>}
     {(!only || only === 'quoter') && submissionOptions.data?.quote_owner_required && <div>
       <FormLabel required>对接报价员</FormLabel>
-      <Select style={{ width: '100%' }} placeholder="请选择对接报价员"
-        disabled={submitMutation.isPending || saveMutation.isPending}
+      <Select style={{ width: '100%' }} placeholder={submissionOptions.data.quote_owners.length ? '请选择对接报价员' : '暂未获取 OA 报价员'}
+        disabled={!submissionOptions.data.quote_owners.length || submitMutation.isPending || saveMutation.isPending}
         value={selectedAllowedQuoteOwner}
         onChange={(value) => setSubmitQuoteOwner(value as string)}
         optionList={submissionOptions.data.quote_owners.map((item) => ({ value: item.user_id, label: item.name }))}
@@ -1150,13 +1137,14 @@ export default function KnowledgePage() {
           当前查看新品洞察转出的询价及其修订版
           <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
         </div>}
-        <div className="toolbar">
-          {summaryQuery.data?.map((item) => (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+          {summaryQuery.data?.filter(item => item.count || !['history', 'check'].includes(item.status)).map((item) => (
             <Tag key={item.status} color={STATUS_TONE[item.status] ?? 'grey'} type="light">
               {item.label} {item.count}
             </Tag>
           ))}
-          <div style={{ flex: 1 }} />
+        </div>
+        <div className="toolbar">
           <Input
             placeholder="输入需求名称或编号"
             value={keywordInput}
@@ -1172,7 +1160,7 @@ export default function KnowledgePage() {
               setStatusFilter(value as string | undefined)
               setPage(1)
             }}
-            optionList={STATUS_OPTIONS}
+            optionList={summaryQuery.data?.map(o => ({ value: o.status, label: o.label }))}
             style={{ width: 130 }}
             showClear
           />
@@ -1245,7 +1233,10 @@ export default function KnowledgePage() {
             {customerField}
           </div>}
           {nativeFields && submissionOptions.data?.message && (
-            <div className="inline-note" role="status">{submissionOptions.data.message}</div>
+            <div className="inline-note" role="status">{submissionOptions.data.message}{!submissionOptions.data.enabled && (
+              <Button size="small" theme="borderless" loading={submissionOptions.isFetching}
+                onClick={() => void submissionOptions.refetch()}>重新读取 OA 模板</Button>
+            )}</div>
           )}
           {nativeFields ? submitTarget && <>
             <div className="inq-review"><strong>{submitTarget.title} × {inquiryPieceInput(submitTarget.quantity_exact ?? submitTarget.quantity)}</strong>
@@ -1381,7 +1372,10 @@ export default function KnowledgePage() {
             <h3>审批信息</h3><div>提报人和部门可修改，仅用于本次询价</div>
             {nativeFields ? approvalControls(editing) : renderSubmissionFields(editing)}
             {submissionOptions.isError && <Button onClick={() => submissionOptions.refetch()}>重新加载审批信息</Button>}
-            {submissionOptions.data?.message && <div role="status">{submissionOptions.data.message}</div>}
+            {submissionOptions.data?.message && <div role="status">{submissionOptions.data.message}{!submissionOptions.data.enabled && (
+              <Button size="small" theme="borderless" loading={submissionOptions.isFetching}
+                onClick={() => void submissionOptions.refetch()}>重新读取 OA 模板</Button>
+            )}</div>}
           </div>
           {nativeFields && supplements(editing)}
           </>}

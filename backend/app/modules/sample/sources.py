@@ -41,6 +41,8 @@ async def load_source(session, user, *, quote_version_id=None, inquiry_id=None):
             CustomInquiry.id == (inquiry.root_id or inquiry.id)
         ).with_for_update())
         await session.refresh(inquiry)
+        if inquiry.deleted_at is not None:
+            raise AppError(ErrorCode.NOT_FOUND, "询价已移入回收站", 404)
         context = {'type': 'inquiry', 'id': inquiry.id, 'no': inquiry.inquiry_no,
                    'version': inquiry.version or 1, 'is_historical': inquiry.superseded_at is not None}
         customer_id, opportunity_id, contact_id = inquiry.customer_id, inquiry.opportunity_id, inquiry.contact_id
