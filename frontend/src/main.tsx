@@ -11,6 +11,8 @@ import '@douyinfe/semi-ui/react19-adapter'
 // 注意：Semi 的 package.json exports 没有导出 dist 目录，
 // 用裸包名引 CSS 会被 Vite 拒绝，所以这里直接指到 node_modules 里的文件。
 import '../node_modules/@douyinfe/semi-ui/dist/css/semi.min.css'
+// 全站统一中文字体：思源黑体可变字重（本地打包，不依赖外网 CDN）
+import '@fontsource-variable/noto-sans-sc/index.css'
 // 旧页面/模块样式：仍在逐模块清理
 import './index.css'
 // 新的设计系统（纯白简洁的 Semi Design 视觉）

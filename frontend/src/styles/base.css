@@ -18,13 +18,28 @@ body,
 body {
   background: var(--crm-bg);
   color: var(--crm-text);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
-    'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: var(--crm-font-sans);
   font-size: var(--crm-font-body);
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.5;
-  /* 不用 antialiased：macOS 上会把 PingFang 渲染得更细，整屏字看起来没力气 */
+  /* 不用 antialiased：macOS 上会把中文字体渲染得更细，整屏字看起来没力气 */
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+/* Semi 组件内部写死了一套 "Inter / PingFang SC" 字体栈，会绕过 body 继承；
+   这里统一压到同一套系统字体上，避免表格、按钮、弹窗字体各用各的。
+   代码/等宽区域单独放行，保留等宽字体。 */
+html body,
+html body *:not(code):not(pre):not(kbd):not(samp) {
+  font-family: var(--crm-font-sans) !important;
+}
+html body code,
+html body pre,
+html body kbd,
+html body samp {
+  font-family: var(--crm-font-mono) !important;
 }
 
 a {
