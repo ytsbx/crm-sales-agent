@@ -54,6 +54,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data
 from app.modules.customer.model import Customer
 from app.modules.erp import collection as collect_svc
+from app.modules.erp import mes_service
 from app.modules.erp import reconcile as recon_svc
 from app.modules.erp import service as svc
 from app.modules.erp.adapter import ErpError, ErpNotConfigured, ErpResultUnknown
@@ -779,6 +780,17 @@ async def _raw_event(request: Request) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else {"_raw": data}
 
 
+def _is_mes_event(payload: StatusWebhookRequest, raw_event: dict[str, Any] | None) -> bool:
+    """MES 的履约回调与旧聚水潭回调共用路径，但响应必须是顶层 result。
+
+    MES crm_outbound.py 固定 POST `/api/v1/webhooks/erp/order-status` 与
+    `/shipment-status`，所以只能在这里按 source 分流，不能另换 URL。
+    """
+    if (payload.source or "").strip().upper() == "MES":
+        return True
+    return isinstance(raw_event, dict) and str(raw_event.get("source") or "").strip().upper() == "MES"
+
+
 @router.post("/webhooks/erp/order-status")
 async def order_status_webhook(
     payload: StatusWebhookRequest,
@@ -788,17 +800,20 @@ async def order_status_webhook(
     """订单状态回调。
 
     需要 `X-ERP-Secret` 头与 `ERP_WEBHOOK_SECRET` 一致；未配置密钥则入口直接关闭。
-    只接受"能找到的订单 + 已知状态"，其余记一条失败日志（或进异常队列）并返回 200
-    —— 让对方别因为我们反复重试。
+    旧聚水潭回调沿用原逻辑；MES 回调按 source=MES 分流，返回 MES 要求的顶层 result。
     """
     _verify_webhook_secret(request)
+    raw_event = await _raw_event(request)
+    if _is_mes_event(payload, raw_event):
+        event = raw_event if isinstance(raw_event, dict) else payload.model_dump(exclude_none=True)
+        return await mes_service.apply_mes_webhook(session, event_type="order", payload=event)
     result = await svc.apply_status_webhook(
         session,
         order_no=payload.order_no,
         erp_order_id=payload.erp_order_id,
         raw_status=payload.status,
         remark=payload.remark,
-        raw_event=await _raw_event(request),
+        raw_event=raw_event,
     )
     return ok(result, result.get("message") or ("已处理" if result["matched"] else "未处理"))
 
@@ -809,14 +824,18 @@ async def shipment_status_webhook(
     request: Request,
     session: AsyncSession = Depends(get_db),
 ):
-    """发货状态回调：与订单状态共用处理逻辑（发货对应 shipped/delivered）。"""
+    """发货状态回调：旧聚水潭走共用处理；MES 走独立事件记录并返回顶层 result。"""
     _verify_webhook_secret(request)
+    raw_event = await _raw_event(request)
+    if _is_mes_event(payload, raw_event):
+        event = raw_event if isinstance(raw_event, dict) else payload.model_dump(exclude_none=True)
+        return await mes_service.apply_mes_webhook(session, event_type="shipment", payload=event)
     result = await svc.apply_status_webhook(
         session,
         order_no=payload.order_no,
         erp_order_id=payload.erp_order_id,
         raw_status=payload.status,
         remark=payload.remark or "ERP/MES 发货状态回调",
-        raw_event=await _raw_event(request),
+        raw_event=raw_event,
     )
     return ok(result, result.get("message") or ("已处理" if result["matched"] else "未处理"))

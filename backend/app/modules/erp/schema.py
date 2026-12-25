@@ -32,6 +32,11 @@ class StatusWebhookRequest(BaseModel):
     erp_order_id: str | None = None
     status: str
     remark: str | None = None
+    # 独立 MES 回调额外字段（MES apps/integration/crm_outbound.py）。
+    # 老聚水潭回调不传这些字段，保持原样。
+    source: str | None = None
+    event_id: str | None = None
+    shipment: dict | None = None
 
 
 # ---------------------------------------------------------------- §8.13 采集与对账

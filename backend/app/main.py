@@ -35,6 +35,7 @@ from app.modules.customer.contacts_router import router as contacts_router
 from app.modules.customer.io_router import router as customer_io_router
 from app.modules.customer.tags_router import router as customer_tags_router
 from app.modules.erp.router import router as erp_router
+from app.modules.erp.mes_router import router as mes_router
 from app.modules.followup.router import router as followup_router
 from app.modules.oa.product_code import router as product_code_router
 from app.modules.inquiry.router import router as inquiry_router
@@ -224,6 +225,7 @@ app.include_router(search_router, prefix=settings.api_prefix)
 app.include_router(agent_router, prefix=settings.api_prefix)
 app.include_router(wecom_router, prefix=settings.api_prefix)
 app.include_router(erp_router, prefix=settings.api_prefix)
+app.include_router(mes_router, prefix=settings.api_prefix)
 app.include_router(contract_customer_router, prefix=settings.api_prefix)
 app.include_router(contract_router, prefix=settings.api_prefix)
 app.include_router(library_router, prefix=settings.api_prefix)
