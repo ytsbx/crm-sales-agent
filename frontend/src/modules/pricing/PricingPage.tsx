@@ -244,7 +244,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
               ...(can('price:manage') ? [
                 { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
               ] : []),
-              { label: '公司保护价', help: '普通报价低于控价需审批；达到有效客户特殊价可免价格审批，绝对底价另行检查', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
+              { label: '公司保护价', help: '线下报价低于控价需审批；达到有效客户特殊价可免价格审批，绝对底价另行检查', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
             ].map(({ label, help, value }) => (
               <div key={label} style={{ minWidth: 0 }}>
                 <div className="crm-help-label" style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>

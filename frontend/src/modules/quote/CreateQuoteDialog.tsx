@@ -111,7 +111,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
   })
   return (
       <Modal
-        title={distributionPricing ? '新建分销报价' : '新建普通报价'}
+        title={distributionPricing ? '新建分销报价' : '新建线下报价'}
         width="min(860px, 96vw)"
         bodyStyle={{maxHeight:"70vh", overflowY:"auto"}}
         visible

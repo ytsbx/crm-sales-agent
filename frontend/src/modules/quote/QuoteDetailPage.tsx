@@ -1532,7 +1532,7 @@ export default function QuoteDetailPage() {
               </span>
               <span className="quote-meta-field">
                 <span className="quote-meta-label">报价类型</span>
-                <Tag size="small" color={distribution ? 'blue' : 'grey'}>{distribution ? '分销报价' : '普通报价'}</Tag>
+                <Tag size="small" color={distribution ? 'blue' : 'grey'}>{distribution ? '分销报价' : '线下报价'}</Tag>
               </span>
               {version.delivery_terms && <span className="quote-meta-field quote-meta-delivery">
                 <span className="quote-meta-label">交付条款</span>

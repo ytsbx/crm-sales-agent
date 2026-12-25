@@ -1757,7 +1757,7 @@ export default function CustomerDetailPage() {
               <div className="customer-quote-channel">
                 <RadioGroup type="button" buttonSize="small" value={activeQuoteChannel}
                   onChange={e => setQuoteChannel(e.target.value as 'ordinary' | 'distribution')}>
-                  <Radio value="ordinary">普通报价</Radio>
+                  <Radio value="ordinary">线下报价</Radio>
                   <Radio value="distribution">分销报价</Radio>
                 </RadioGroup>
               </div>
@@ -1765,7 +1765,7 @@ export default function CustomerDetailPage() {
             {can('quote:manage') && (
               <div className="toolbar">
                 {activeQuoteChannel === 'ordinary' ? <>
-                  <Button theme="solid" type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建普通报价</Button>
+                  <Button theme="solid" type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建线下报价</Button>
                   <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>
                 </> : (
                   <Button theme="solid" type="primary"
@@ -1813,7 +1813,7 @@ export default function CustomerDetailPage() {
                 onPageSizeChange: (size: number) => { setListPageSize(size); setQuotePage(1) },
               }}
               empty={emptyHint(quotesQuery.isError,
-                activeQuoteChannel === 'distribution' ? '该客户暂无分销报价' : '该客户暂无普通报价', quotesQuery.error)}
+                activeQuoteChannel === 'distribution' ? '该客户暂无分销报价' : '该客户暂无线下报价', quotesQuery.error)}
             />
             {activeQuoteChannel === 'distribution' && (
               <section className="customer-history">

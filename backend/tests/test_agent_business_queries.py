@@ -692,6 +692,8 @@ def test_guidance_for_current_sales_workflows(monkeypatch):
     assert "无需先设月度目标" in runtime.quick_usage_reply("一定要有月目标才有周目标？", user)
     assert "查看任务" in runtime.quick_usage_reply("销售目标怎么用", make_user(permissions=["customer:view"]))
     assert "分销客户" in runtime.quick_usage_reply("分销报价在哪里建？", user)
+    reply = runtime.quick_usage_reply("线下报价怎么建？", user)
+    assert "现货或定制" in reply and "线下客户" in reply
     assert "现货或定制" in runtime.quick_usage_reply("普通报价怎么建？", user)
     monkeypatch.setattr(settings, "scheduler_enabled", True)
     assert "无需人工确认" in runtime.quick_usage_reply("在哪里预览生成线索", user)

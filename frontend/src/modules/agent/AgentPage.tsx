@@ -44,7 +44,7 @@ const RISK_TONE: Record<string, TagTone> = { L1: 'green', L2: 'orange', L3: 'red
 
 const EXAMPLES = [
   '我有哪些客户需要尽快跟进？',
-  '普通报价怎么建？',
+  '线下报价怎么建？',
   '帮我核价，我需要提供哪些信息？',
   '分销报价在哪里建？',
 ]

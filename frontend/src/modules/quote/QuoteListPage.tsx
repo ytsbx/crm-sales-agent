@@ -36,7 +36,7 @@ const STATUS_OPTIONS = [
 const reasons = ['客户觉得价格高', '客户长期未回复', '客户暂无下单需求', '客户选择其他供应商', '其他']
 
 const QUOTE_TABS = [
-  { itemKey: 'ordinary', tab: '普通报价' },
+  { itemKey: 'ordinary', tab: '线下报价' },
   { itemKey: 'distribution', tab: '分销报价' },
   { itemKey: 'history', tab: '已归档报价' },
 ]
@@ -167,7 +167,7 @@ export default function QuoteListPage() {
       ),
     },
     ...(tab === 'history' ? [{ title: '报价类型', width: 110,
-      render: (_: unknown, row: Quote) => row.distribution_pricing ? '分销报价' : '普通报价' }] : []),
+      render: (_: unknown, row: Quote) => row.distribution_pricing ? '分销报价' : '线下报价' }] : []),
     {
       title: '客户名称', dataIndex: 'customer_name', width: 204,
       onCell: () => ({ className: 'quote-list-link-cell' }),
@@ -255,7 +255,7 @@ export default function QuoteListPage() {
       )}
       <PageHeader
         title="报价中心"
-        subtitle={tab === 'distribution' ? '分销报价从分销客户档案发起，单价含基础运费，仅用于核价' : tab === 'history' ? '按报价类型查找已归档的报价单' : '普通报价可包含现货和定制商品，客户接受后可下单'}
+        subtitle={tab === 'distribution' ? '分销报价从分销客户档案发起，单价含基础运费，仅用于核价' : tab === 'history' ? '按报价类型查找已归档的报价单' : '线下报价可包含现货和定制商品，客户接受后可下单'}
       />
 
       <SectionCard>
@@ -289,7 +289,7 @@ export default function QuoteListPage() {
           />
           {tab === 'history' && <Select placeholder="全部报价类型" showClear value={archiveType}
             style={{ width: 150 }} optionList={[
-              { value: 'ordinary', label: '普通报价' }, { value: 'distribution', label: '分销报价' },
+              { value: 'ordinary', label: '线下报价' }, { value: 'distribution', label: '分销报价' },
             ]} onChange={value => {
               setArchiveType(value === 'ordinary' || value === 'distribution' ? value : undefined)
               setSelection(undefined)
@@ -384,7 +384,7 @@ export default function QuoteListPage() {
             </> : <div>确认删除 {action.ids.length} 份报价草稿？历史记录将保留</div>}
             {Boolean(action.skipped) && <div>其余 {action.skipped} 份报价将保留</div>}
           </div>
-        ) : '按原类型恢复到普通报价或分销报价，原报价状态保持不变。'}
+        ) : '按原类型恢复到线下报价或分销报价，原报价状态保持不变。'}
       </Modal>}
       {createVisible && <CreateQuoteDialog customerFromLink={customerFromLink} onClose={() => {
         setCreateVisible(false)
