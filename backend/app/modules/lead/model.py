@@ -1,7 +1,7 @@
 """线索。
 
 线索必须独立存在：它是进入 CRM 的原始销售线索，不能直接跳到客户。
-状态：pending 待分配 / assigned 已分配 / following 跟进中 / converted 已转客户 / invalid 无效。
+状态：pending 待分配 / assigned 已分配 / following 跟进中 / converted 已转客户 / invalid 已归档。
 """
 
 from datetime import datetime

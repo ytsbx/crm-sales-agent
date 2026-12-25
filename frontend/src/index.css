@@ -6785,7 +6785,7 @@ table:not(.semi-table) td.cell-right {
   .analytics-page .analytics-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* 线索状态 / 废弃原因这两块原来没有排版规则：直接上下堆着，
+/* 线索状态 / 归档原因这两块原来没有排版规则：直接上下堆着，
    一行里左侧说明只占 160px、正文被挤成三行。给它们一个自适应栅格，
    只有一块时吃满整宽，两块时左右各一半。 */
 .analytics-status-summary {

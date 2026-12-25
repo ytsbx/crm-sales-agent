@@ -51,7 +51,15 @@ async def list_leads(
         owner_id = user.id
     stmt = await svc.apply_data_scope(
         svc.build_lead_stmt(
-            keyword=keyword, status=status, source=source, owner_id=owner_id, unassigned=unassigned
+            keyword=keyword,
+            status=status,
+            source=source,
+            owner_id=owner_id,
+            unassigned=unassigned,
+            # 归档线索按既有语义已软删进回收站；只在主动筛选「已归档」时带出，
+            # 默认首页不展示已转客户和已归档线索。
+            include_deleted=status == "invalid",
+            hide_closed=not status,
         ),
         user,
         session,
@@ -271,7 +279,7 @@ async def claim_lead(
     """领取线索。
 
     与公海页面的 `POST /public-pool/leads/{id}/claim` 走**同一个服务函数**
-    （`svc.claim_lead`）：行锁、可领取状态（已转客户/已废弃的不能领）、
+    （`svc.claim_lead`）：行锁、可领取状态（已转客户/已归档的不能领）、
     幂等、报错文案全部一致。此前两处各写一份，只判"有没有负责人"。
     """
     lead, claimed = await svc.claim_lead(session, user, lead_id, reason="线索池领取")
@@ -327,7 +335,7 @@ async def discard_lead(
 ):
     lead = await svc.lock_lead(session, user, lead_id)
     if lead.status == "converted":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已转化的线索不能废弃", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已转化的线索不能归档", 422)
     before_status, before_owner = lead.status, lead.owner_id
     svc.mark_discarded(lead, reason=payload.reason)
     await write_audit(
@@ -341,7 +349,7 @@ async def discard_lead(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(None, "线索已废弃")
+    return ok(None, "线索已归档")
 
 
 @router.post("/leads/{lead_id}/deduplicate")

@@ -354,7 +354,7 @@ async def set_user_status(
     await session.flush()
     if old_status == "active" and status in ("disabled", "archived"):
         # 2026-12-05：停用/离职当天把他从所有未结束线索的跟进人里移出，
-        # 还有别人跟的不动，移空了回公海；已转化/已废弃的线索保留历史。
+        # 还有别人跟的不动，移空了回公海；已转化/已归档的线索保留历史。
         from app.modules.lead.followers import offboard_user_from_leads
 
         reason = "员工离职归档" if status == "archived" else "员工账号停用"

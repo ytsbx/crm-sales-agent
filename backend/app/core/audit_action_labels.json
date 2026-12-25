@@ -58,7 +58,7 @@
   "dingtalk_provision_user": "用天初身份创建 CRM 账号",
   "dingtalk_sync_users": "钉钉同步成员",
   "disable": "停用",
-  "discard": "废弃",
+  "discard": "归档",
   "download": "下载",
   "download_blocked": "下载被拦（缺权限或已锁）",
   "download_original_missing": "原件缺失",

@@ -162,7 +162,7 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   inquiry_id: '定制需求',
   inquiry_no: '需求编号',
   inquiry_no_snapshot: '需求编号快照',
-  invalid_reason: '判无效原因',
+  invalid_reason: '归档原因',
   is_discount: '是否折扣',
   is_loss: '是否失单',
   is_primary: '是否主联系人',

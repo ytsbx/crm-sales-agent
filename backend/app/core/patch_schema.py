@@ -353,7 +353,7 @@ FIELD_LABELS: dict[str, str] = {
     "converted_customer_id": "转成的客户",
     "converted_contact_id": "转成的联系人",
     "converted_opportunity_id": "转成的商机",
-    "invalid_reason": "判无效原因",
+    "invalid_reason": "归档原因",
     # 商机 / 阶段
     "primary_contact_id": "主要联系人",
     "stage_id": "所处阶段",

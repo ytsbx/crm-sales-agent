@@ -1271,7 +1271,7 @@ async def request_quote_approval(
 
 @tool(
     "search_leads",
-    "按关键词搜索线索，可按状态过滤（pending 待分配 / assigned 已分配 / following 跟进中 / converted 已转客户 / invalid 无效）。",
+    "按关键词搜索线索，可按状态过滤（pending 待分配 / assigned 已分配 / following 跟进中 / converted 已转客户 / invalid 已归档）。",
     {
         "type": "object",
         "properties": {

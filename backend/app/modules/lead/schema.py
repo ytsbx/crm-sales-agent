@@ -106,6 +106,6 @@ class LeadBatchAssign(BaseModel):
 
 
 class LeadBatchIds(BaseModel):
-    """按 id 批量操作（导出 / 批量废弃等复用）。"""
+    """按 id 批量操作（导出 / 批量归档等复用）。"""
 
     lead_ids: list[int] = Field(min_length=1, max_length=500)

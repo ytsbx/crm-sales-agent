@@ -249,7 +249,7 @@ async def offboard_user_from_leads(
 
     返回 `(移出的跟进关系数, 因此退回公海的线索数)`。
     还有别的跟进人的线索不动；移空了才回公海（status=pending）。
-    已转化/已废弃的线索保留历史，不动。
+    已转化/已归档的线索保留历史，不动。
     """
     from datetime import UTC, datetime
 

@@ -11501,3 +11501,10 @@
 - 新增 `backend/scripts/backfill_jst_missing_orders.py`：循环调用 `_fetch_missing_supply` 与 `_fetch_missing_orders` 批处理历史缺口，每批打印供销/其他新增与剩余总数，支持 `--max-batches`、`--pause-ms`，无进展自动停止；已补快照自动跳过、每批独立提交，可重跑。不新增常驻定时器、不改数据库结构。
 - 隔离回归：`test_price_review.py`、`test_jst_order_read.py` 共 37 项通过；新增/更新用例覆盖 `so_ids` 优先、网页只接收 `so_ids`/`o_ids` 缺口、回放至无进展停止及批次数上限。`py_compile`、`git diff --check` 通过。
 - 尚未完成：未部署生产、未在生产跑历史回放脚本；生产现有缺快照仍为 31 张非供销Plus（另 7191327 已由日期窗口接口证实可查），后续需按渠道/日期窗口继续核实，生产发布需用户另行明确授权。
+
+### 2026-12-25 线索中心废弃改归档并默认隐藏已转客户/已归档
+
+- 用户要求“线索中心里面的废弃改成归档，点归档或者点转客户之后隐藏不在首页显示”。本次仅改线索展示与文案，不改变归档原有软删除进回收站语义（status=invalid + deleted_at），不改变回收站恢复、统计和审计动作码。
+- 后端：`STATUS_LABEL["invalid"]` 改为“已归档”；`build_lead_stmt` 新增 `hide_closed`，线索列表未传状态时默认排除 converted/invalid；主动筛选 status=invalid 时带出回收站里的归档线索（只匹配 status=invalid，不混入普通删除线索）。归档接口提示改为“线索已归档”，已转客户归档错误改为“已转化的线索不能归档”。
+- 前端：按钮/确认框/弹窗/Toast/状态筛选项统一改为“归档/已归档”，归档筛选行只显示已归档标签、不展示跟进/转客户等无效操作；分析页标题改为“线索归档原因”，审计字段与动作文案同步改为“归档原因/归档”，AI 线索状态说明同步。
+- 验证：新增 `backend/tests/test_lead_archive.py` 覆盖默认隐藏、显式筛选可见、归档文案及软删语义；lead/wecom/analytics/agent 相关回归 416 项通过；前端 `npm run build` 通过。`npm run check:copy` 报现有仓库多文件末尾句号问题（不含本次改动）且 `ops/check_audit_labels.py` 仍报既有缺失标签/字段产物，未扩大处理。未部署生产；分支 `codex/lead-archive-1225`。

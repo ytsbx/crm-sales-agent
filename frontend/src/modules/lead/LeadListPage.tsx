@@ -60,7 +60,7 @@ const STATUS_OPTIONS = [
   { value: 'assigned', label: '已分配' },
   { value: 'following', label: '跟进中' },
   { value: 'converted', label: '已转客户' },
-  { value: 'invalid', label: '无效' },
+  { value: 'invalid', label: '已归档' },
 ]
 
 const SOURCE_OPTIONS = ['展会', '官网', '企业微信', '老客户介绍', 'Excel 导入', '手工录入', '其他渠道'].map(
@@ -331,7 +331,7 @@ export default function LeadListPage() {
   const discardMutation = useMutation({
     mutationFn: () => discardLead(discardTarget!.id, discardReason.trim()),
     onSuccess: () => {
-      Toast.success('线索已废弃')
+      Toast.success('线索已归档')
       setDiscardTarget(null)
       setDiscardReason('')
       refresh()
@@ -390,12 +390,16 @@ export default function LeadListPage() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  const renderLeadActions = (record: Lead) => (
-    <div className={`lead-row-actions${compact && !mobile ? ' lead-row-actions-compact' : ''}`}>
+  const renderLeadActions = (record: Lead) => {
+    if (record.status === 'invalid') {
+      return <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>已归档</span>
+    }
+    return (
+      <div className={`lead-row-actions${compact && !mobile ? ' lead-row-actions-compact' : ''}`}>
       {/* 五个动作原来一样重（全是主色小字），扫一行看不出该点哪个。
           规则：一条线索当下只有一个"推进"动作 —— 还没人领就「领取」，
           已经在你名下就「跟进」；分配 / 转客户 / 释放是旁支，走文字按钮；
-          「废弃」是终止动作，单独红色。 */}
+          「归档」是终止动作，单独红色。 */}
       {(record.followers?.length ?? 0) === 0 && record.status === 'pending' && (
         <Popconfirm
           title={`确认参与线索「${record.name}」？`}
@@ -472,12 +476,13 @@ export default function LeadListPage() {
         </Popconfirm>
       )}
       {can('lead:assign') && (
-        <Popconfirm title="确认废弃这条线索？" onConfirm={() => setDiscardTarget(record)}>
-          <Button type="danger" theme="borderless" size="small">废弃</Button>
+        <Popconfirm title="确认归档这条线索？" onConfirm={() => setDiscardTarget(record)}>
+          <Button type="danger" theme="borderless" size="small">归档</Button>
         </Popconfirm>
       )}
     </div>
-  )
+    )
+  }
 
   const columns = [
     // 名称列收窄并允许省略：9 列加起来 1350，比内容区还宽，表格内部多出一条横向滚动条。
@@ -916,18 +921,18 @@ export default function LeadListPage() {
 
       <Modal
         width={520}
-        title={`废弃线索：${discardTarget?.name ?? ''}`}
+        title={`归档线索：${discardTarget?.name ?? ''}`}
         visible={Boolean(discardTarget)}
         onCancel={() => setDiscardTarget(null)}
         onOk={() => {
           if (!discardReason.trim()) {
-            Toast.warning('请填写废弃原因')
+            Toast.warning('请填写归档原因')
             return
           }
           discardMutation.mutate()
         }}
         confirmLoading={discardMutation.isPending}
-        okText="确认废弃"
+        okText="确认归档"
       >
         <Input
           value={discardReason}
