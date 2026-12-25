@@ -673,6 +673,49 @@ async def test_monthly_snapshot_missing_finance_labels_recovered_once(monkeypatc
     engine.dispose()
 
 
+def test_supply_browser_rows_normalize_like_standard_order():
+    raw = {
+        "oid": "6844040", "soId": "16155521", "shopId": "12877323",
+        "shopName": "【淘宝】巧乐熊旗舰店", "orderType": "普通订单,供销Plus",
+        "orderStatus": "Sent", "orderTime": "2026-09-30 13:07:02",
+        "payTime": "2026-09-30 13:07:06", "payAmount": 97.76, "paidAmount": 97.76,
+        "freight": 0, "freeAmount": 0, "rawSoId": "5127744564014017442",
+        "topDrpCoIdFrom": "11604452", "channelCoId": "11604452", "channelName": "巧乐熊",
+        "isSplit": False, "isMerge": False, "labels": ["月结（业务用）", "已开票（财务用）"],
+        "disInnerOrderGoodsViewList": [{
+            "itemCode": "99DZ6011602", "itemName": "夏日派对-四层1.8米【电泵】",
+            "itemCount": 1, "price": 97.76, "drpPrice": 97.76, "totalPrice": 97.76,
+            "oiId": "6825461", "skuType": "combine", "isGift": False,
+        }],
+    }
+    page = jst_order_read.parse_supply_rows([raw])
+    assert page["has_next"] is False
+    row, = page["items"]
+    assert (row["order_id"], row["online_order_no"], row["ordered_at"]) == (
+        "6844040", "16155521", "2026-09-30 13:07:02")
+    assert (row["shop_id"], row["shop"], row["status"], row["order_type"]) == (
+        "12877323", "【淘宝】巧乐熊旗舰店", "Sent", "普通订单,供销Plus")
+    assert (row["amount"], row["paid_amount"], row["freight"], row["free_amount"]) == (
+        "97.76", "97.76", "0", "0")
+    assert (row["distributor_id"], row["distributor_name"]) == (11604452, "巧乐熊")
+    assert row["labels"] == "月结（业务用）,已开票（财务用）"
+    assert row["source_group"] == "d6bf4e196f53e0e8e1214a1277daf5eb3eb0b356b475624b20093cf70b5e1485"
+    assert row["split_checked"] is True and row["is_split"] is False
+    assert row["buyer_id"] is None
+    assert row["fulfillment_lines"] == [{
+        "oi_id": 6825461, "unit": None, "sku": "99DZ6011602", "quantity": "1", "type": "combine"}]
+    assert row["items"] == [{
+        "sku": "99DZ6011602", "name": "夏日派对-四层1.8米【电泵】", "quantity": "1",
+        "price": "97.76", "amount": "97.76", "bundle": None, "gift": False}]
+
+
+def test_supply_browser_rows_reject_non_cny():
+    raw = {"oid": "1", "shopId": "2", "orderTime": "2026-10-01 00:00:00",
+           "currency": "USD", "disInnerOrderGoodsViewList": []}
+    with pytest.raises(ValueError, match="人民币"):
+        jst_order_read.parse_supply_rows([raw])
+
+
 @pytest.mark.parametrize("staff", [None, "销售乙", "创建甲"])
 def test_creator_is_not_evidence_of_sales_assignment(staff):
     row = dict(o_id=55, creator_name="创建甲", items=[])

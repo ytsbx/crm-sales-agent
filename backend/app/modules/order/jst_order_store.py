@@ -24,7 +24,7 @@ from app.modules.shipment.model import JstShipment
 from app.modules.user.model import User
 
 
-async def read_page(params, *, after_sales=False):
+async def read_page(params, *, after_sales=False, timeout=30):
     helper = Path(__file__).with_name("jst_order_read.py")
     process = await asyncio.create_subprocess_exec(
         settings.jst_product_reader_python, str(helper), settings.jst_product_bridge_root,
@@ -33,7 +33,7 @@ async def read_page(params, *, after_sales=False):
         env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
     )
     try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=timeout)
     except BaseException:
         if process.returncode is None:
             process.kill()

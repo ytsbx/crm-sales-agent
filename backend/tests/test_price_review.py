@@ -93,6 +93,74 @@ async def test_missing_supply_internal_number_only(ledger, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_missing_supply_falls_back_to_logged_in_browser(ledger, monkeypatch):
+    from app.modules.order import jst_order_sync as sync
+    db, session = await setup_case(ledger)
+    batch = db.query(JstShipment).first()
+    batch.order_type, batch.o_id, batch.so_id, batch.buyer_id = (
+        '普通订单,供销Plus', 999, '16155521', '60798713')
+    db.flush()
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    calls = []
+
+    async def page(params, **kwargs):
+        calls.append((params, kwargs))
+        if 'supply_browser_o_ids' in params:
+            return {'has_next': False, 'items': [{
+                'order_id': '999', 'online_order_no': '16155521', 'ordered_at': NOW.isoformat(),
+                'shop': '测试店', 'shop_id': '1001', 'status': 'Sent',
+                'order_type': '普通订单,供销Plus', 'labels': '月结（业务用）',
+                'amount': '26.5', 'paid_amount': '26.5', 'paid_at': '2026-10-01 15:23:15',
+                'freight': '0', 'free_amount': '0', 'items': [], 'unsupported_currency': False,
+                'buyer_id': None,
+            }]}
+        return {'has_next': False, 'items': []}
+
+    monkeypatch.setattr(sync, 'SessionLocal', type('Sessions', (), {
+        'begin': staticmethod(scope), '__call__': staticmethod(scope)})())
+    monkeypatch.setattr(sync, '_supply_cursor', 0)
+    monkeypatch.setattr(sync, 'read_page', page)
+    assert await sync._fetch_missing_supply({'1001'}) == 1
+    assert calls[0] == ({'o_ids': [999], 'page_index': 1, 'page_size': 100}, {})
+    assert calls[1] == ({'supply_browser_o_ids': [999]}, {'timeout': 50})
+    order = db.get(JstOrder, 999)
+    assert order.payload['channel'] == '供销分销'
+    assert order.payload['monthly_billing'] is True
+    assert order.payload['buyer_id'] == 60798713
+    assert await sync._fetch_missing_supply({'1001'}) == 0
+
+
+@pytest.mark.anyio
+async def test_missing_supply_browser_deferred_is_retried(ledger, monkeypatch):
+    from app.modules.order import jst_order_sync as sync
+    db, session = await setup_case(ledger)
+    batch = db.query(JstShipment).first()
+    batch.order_type, batch.o_id = '普通订单,供销Plus', 999
+    db.flush()
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    async def page(params, **kwargs):
+        if 'supply_browser_o_ids' in params:
+            return {'has_next': False, 'items': [], 'deferred': 'browser_busy'}
+        return {'has_next': False, 'items': []}
+
+    monkeypatch.setattr(sync, 'SessionLocal', type('Sessions', (), {
+        'begin': staticmethod(scope), '__call__': staticmethod(scope)})())
+    monkeypatch.setattr(sync, '_supply_cursor', 25)
+    monkeypatch.setattr(sync, 'read_page', page)
+    assert await sync._fetch_missing_supply({'1001'}) == 0
+    assert sync._supply_cursor == 25
+    assert db.get(JstOrder, 999) is None
+
+
+@pytest.mark.anyio
 async def test_daily_distribution_digest_uses_unit_not_total(ledger):
     from app.modules.order.distribution_alerts import review_distribution
     db, session = await setup_case(ledger)

@@ -86,34 +86,99 @@ async def _fetch_missing_quote_orders(shops: set[str]) -> int:
         ))["changed"]
 
 
+_SUPPLY_BATCH = 300
+_SUPPLY_OFFICIAL_BATCH = 100
+
+
+def _buyer_number(value):
+    text = str(value if value is not None else "").strip()
+    if text.isascii() and text.isdecimal():
+        number = int(text)
+        if 0 < number < 2**63:
+            return number
+    return None
+
+
+async def _fill_buyers_from_shipments(rows: list[dict]) -> None:
+    """供销网页接口不返回内部买家编号；用同单已确认出库记录补齐，不推测。"""
+    missing = [int(row["order_id"]) for row in rows if not row.get("buyer_id")]
+    if not missing:
+        return
+    async with SessionLocal() as session:
+        pairs = (await session.execute(
+            select(JstShipment.o_id, JstShipment.buyer_id)
+            .where(JstShipment.o_id.in_(missing)).order_by(JstShipment.id)
+        )).all()
+    buyers = {}
+    for oid, buyer in pairs:
+        number = _buyer_number(buyer)
+        if number:
+            buyers.setdefault(int(oid), number)
+    for row in rows:
+        if not row.get("buyer_id") and int(row["order_id"]) in buyers:
+            row["buyer_id"] = buyers[int(row["order_id"])]
+
+
 async def _fetch_missing_supply(shops: set[str]) -> int:
-    """One bounded internal-ID page per sync. The regular recovery pass retries omissions."""
+    """Batch internal-ID lookup; browser supply module is the fallback for gaps."""
     global _supply_cursor
+    previous_cursor = _supply_cursor
     async with SessionLocal() as session:
         ids = list(await session.scalars(
             select(JstShipment.o_id).where(
                 *confirmed_outbound_filters(), JstShipment.order_type.contains("供销Plus"),
                 JstShipment.o_id > _supply_cursor, JstShipment.o_id.not_in(_cooling_ids()),
                 ~exists(select(JstOrder.order_id).where(JstOrder.order_id == JstShipment.o_id)),
-            ).distinct().order_by(JstShipment.o_id).limit(100)
+            ).distinct().order_by(JstShipment.o_id).limit(_SUPPLY_BATCH)
         ))
-    _supply_cursor = ids[-1] if len(ids) == 100 else 0
+    _supply_cursor = ids[-1] if len(ids) == _SUPPLY_BATCH else 0
     if not ids:
         return 0
     captured = datetime.now(UTC)
-    response = await read_page({"o_ids": ids, "page_index": 1, "page_size": 100})
+    official_ids = ids[:_SUPPLY_OFFICIAL_BATCH]
+    response = await read_page({"o_ids": official_ids, "page_index": 1, "page_size": 100})
     rows = response["items"]
     received = [int(r["order_id"]) for r in rows]
-    if response["has_next"] or len(set(received)) != len(rows) or not set(received).issubset(ids):
+    if response["has_next"] or len(set(received)) != len(rows) or not set(received).issubset(official_ids):
         raise ValueError("供销原单批查返回不完整或单号不符")
-    # A partial internal-ID lookup cannot establish a parent-child relationship.
-    rows = [r for r in rows if "供销Plus" in (r.get("order_type") or "")
-            and not r.get("unsupported_currency") and r.get("currency") in (None, "", "RMB", "CNY")]
-    if not rows:
+
+    def usable(records: list[dict]) -> list[dict]:
+        # A partial internal-ID lookup cannot establish a parent-child relationship.
+        return [r for r in records if "供销Plus" in (r.get("order_type") or "")
+                and not r.get("unsupported_currency") and r.get("currency") in (None, "", "RMB", "CNY")]
+
+    collected = usable(rows)
+    received_set = set(received)
+    remaining = [oid for oid in ids if oid not in received_set]
+    if remaining and settings.jst_supply_browser_fallback_enabled:
+        try:
+            web = await read_page({"supply_browser_o_ids": remaining}, timeout=50)
+        except Exception:
+            logger.warning("供销订单网页补查失败，保留本批进度，稍后重试", exc_info=True)
+            _supply_cursor = previous_cursor
+            web = None
+        if web is not None:
+            if web.get("deferred"):
+                logger.info("供销订单网页补查暂跳过：%s", web["deferred"])
+                _supply_cursor = previous_cursor
+            elif web.get("error"):
+                logger.warning("供销订单网页补查失败：%s", web["error"])
+                _supply_cursor = previous_cursor
+            else:
+                web_rows = web.get("items") or []
+                received_web = [int(r["order_id"]) for r in web_rows]
+                if (web.get("has_next") or len(set(received_web)) != len(web_rows)
+                        or not set(received_web).issubset(set(remaining))):
+                    logger.warning("供销订单网页补查返回不完整或单号不符")
+                    _supply_cursor = previous_cursor
+                else:
+                    collected.extend(usable(web_rows))
+    if not collected:
         return 0
+    await _fill_buyers_from_shipments(collected)
     async with SessionLocal.begin() as session:
         return (await import_shipped_orders(
-            session, rows, captured_at=captured, offline_shop_ids=shops,
+            session, collected, captured_at=captured, offline_shop_ids=shops,
         ))["changed"]
 
 
