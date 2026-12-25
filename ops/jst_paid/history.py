@@ -16,8 +16,8 @@ import time
 
 
 def bounds(start, through, today):
-    if not date(2026, 11, 1) <= start <= through < today:
-        raise ValueError("请选择2026年11月1日至昨日的建单日期")
+    if not date(2026, 10, 1) <= start <= through < today:
+        raise ValueError("请选择2026年10月1日至昨日的建单日期")
     return datetime.combine(start, midnight.min), datetime.combine(through + timedelta(days=1), midnight.min)
 
 
