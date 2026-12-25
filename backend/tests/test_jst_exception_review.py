@@ -1,7 +1,10 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 import pytest
 from test_shipment_ledger import ledger, row
 from test_jst_receivables import MOMENT
+
+MONTHLY_ACTIVE = datetime(2026, 12, 20, 4, tzinfo=UTC)
 from app.modules.payment.jst_exceptions import zero_evidence, refund_evidence, save
 from app.modules.payment.jst_receivables import list_order_receivables
 from app.modules.shipment.service import upsert_shipment
@@ -111,7 +114,7 @@ async def test_verified_monthly_split_hides_repeated_payment(ledger):
         p = dict(shop_id='1001', status='Sent', is_split=True, monthly_billing=True,
                  amount='36.5', paid_amount='12998.7', sales_review=dict(ref='monthly'),
                  verified_sales=dict(amount='36.50',members=[1,2]))
-        db.add(JstOrder(order_id=oid,ordered_at=MOMENT,synced_at=MOMENT,payload=p))
+        db.add(JstOrder(order_id=oid,ordered_at=MONTHLY_ACTIVE,synced_at=MOMENT,payload=p))
         await upsert_shipment(session,row(oid,o_id=oid,order_type='普通订单,供销Plus',pay_amount='36.5'),now=MOMENT)
     db.commit()
     async def load(**kw):

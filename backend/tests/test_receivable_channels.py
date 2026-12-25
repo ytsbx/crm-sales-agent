@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 import pytest
 from app.modules.order.jst_order_store import JstOrder
@@ -8,6 +9,8 @@ from app.modules.shipment.service import upsert_shipment
 from test_shipment_ledger import ledger, row
 from test_jst_receivables import MOMENT
 
+MONTHLY_ACTIVE = datetime(2026, 12, 20, 4, tzinfo=UTC)
+
 
 @pytest.mark.anyio
 async def test_channel_monthly_review(ledger):
@@ -16,7 +19,7 @@ async def test_channel_monthly_review(ledger):
         model.__table__.create(session.get_bind(), checkfirst=True)
     db.add(JstDrpPartner(drp_co_id='31', name='测试分销商'))
     for oid in range(1,8):
-        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+        db.add(JstOrder(order_id=oid, ordered_at=MONTHLY_ACTIVE, synced_at=MOMENT,
                         payload=dict(amount=None if oid == 4 else '100', paid_amount='0',
                                      monthly_billing=oid != 6, finance_settled=oid==7)))
         await upsert_shipment(session,row(oid,o_id=oid,drp_co_id_from='31',
@@ -135,7 +138,7 @@ async def test_center_payment_statuses_and_scope(ledger):
     for model in (JstOrder, PaymentRecord, ReceivablePlan, AuditLog):
         model.__table__.create(session.get_bind(), checkfirst=True)
     for oid in range(1, 10):
-        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+        db.add(JstOrder(order_id=oid, ordered_at=MONTHLY_ACTIVE, synced_at=MOMENT,
                         payload=dict(amount="100", paid_amount={2:"20", 3:"0"}.get(oid,"100"),
                                      monthly_billing=oid in (4,5), finance_settled=oid == 5)))
         await upsert_shipment(session, row(oid, o_id=oid, shop_name="平台" if oid in (8,9) else "线下批发",
