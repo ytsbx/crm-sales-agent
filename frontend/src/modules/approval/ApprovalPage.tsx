@@ -354,20 +354,12 @@ export default function ApprovalPage() {
           activeKey !== 'rules' && (query.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined
         }
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
+        <div className="approval-tabs-row">
           <Tabs type="line" activeKey={activeKey} onChange={(key) => {
             setActiveKey(key)
             setPage(1)
           }} tabList={TABS_WITH_RULES} />
-          <div style={{ paddingBottom: 10 }}>
+          <div className="approval-tabs-type">
             <Select
               size="small"
               style={{ width: 150 }}

@@ -492,10 +492,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.jst-orders-table :is(.semi-table-row-head,.semi-table-row-cell) {
+/* 这张订单表沿用紧凑居中排法；全局表格默认左对齐的选择器更具体，
+   必须沿完整层级写才能让表头也居中，否则表头左、内容居中被拉歪（2026-12-25）。 */
+.jst-orders-table .semi-table-thead > .semi-table-row > .semi-table-row-head,
+.jst-orders-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   padding-inline: 8px !important;
   text-align: center;
   vertical-align: middle;
+}
+.jst-orders-table .semi-table-thead .jst-orders-column-title {
+  justify-content: center;
 }
 .jst-orders-table [style*="text-align: right"] .jst-orders-column-title {
   justify-content: flex-end;

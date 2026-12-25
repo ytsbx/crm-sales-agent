@@ -670,3 +670,52 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
   background: transparent;
   box-shadow: none !important;
 }
+
+/* 审批中心：页签和「全部类型」筛选同一行时，底线要拉通整张卡。
+   原来页签只在自身宽度下画一条线，到「规则配置」就断掉，右侧下拉孤零零挂着，
+   和客户中心页签行长得不一样（2026-12-25 线上截图）。 */
+.approval-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--crm-divider);
+}
+.approval-tabs-row .semi-tabs {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.approval-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top {
+  border-bottom: 0 !important;
+}
+.approval-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab {
+  padding: 10px 0;
+  margin-right: 26px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--crm-text-2);
+  border-bottom: 2px solid transparent;
+}
+.approval-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:last-of-type {
+  margin-right: 0;
+}
+.approval-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:hover {
+  color: var(--crm-primary);
+  border-bottom-color: transparent;
+}
+.approval-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active,
+.approval-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active:hover {
+  color: var(--crm-primary);
+  font-weight: 600;
+  border-bottom: 2px solid var(--crm-primary);
+}
+.approval-tabs-row .semi-tabs-content {
+  display: none;
+}
+.approval-tabs-type {
+  display: flex;
+  align-items: center;
+  padding-bottom: 6px;
+}
