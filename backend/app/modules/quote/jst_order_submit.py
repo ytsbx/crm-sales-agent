@@ -940,15 +940,16 @@ async def sync_external_cancellation(session, receipt, row):
         JstShipment.status == "Confirmed",
     ).limit(1)):
         return False
-    snapshot = await session.get(JstOrder, int(order_id))
-    if snapshot is None or snapshot.q_status not in CANCEL_STATUSES:
+    snapshot = (await session.execute(select(JstOrder.q_status, JstOrder.payload).where(
+        JstOrder.order_id == int(order_id)))).first()
+    if snapshot is None or snapshot[0] not in CANCEL_STATUSES:
         return False
-    payload = snapshot.payload or {}
+    status, payload = snapshot[0], snapshot[1] or {}
     await write_audit(
         session, operator_id=None, action=CANCELLED, business_type="quote", business_id=quote_id,
         source="SYSTEM", after={
             "order_id": order_id, "version_id": receipt["version_id"], "so_id": receipt["so_id"],
-            "status": snapshot.q_status, "paid_amount": payload.get("paid_amount"),
+            "status": status, "paid_amount": payload.get("paid_amount"),
             "paid_at": payload.get("paid_at"), "source": "jst_sync",
         },
     )
