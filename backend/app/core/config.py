@@ -262,6 +262,21 @@ class Settings(BaseSettings):
     #: 这两个回调会直接改订单状态（取消/签收/完成），不能匿名开放：
     #: 任何能访问到该端口的人都能伪造"已签收"。
     erp_webhook_secret: str = ""
+    # ---- 独立 MES 对接（CRM 推单/查单/物料只读）----------------------------
+    # 与聚水潭共用 ERP_PROVIDER 的旧适配器分开，不切换 ERP_PROVIDER。
+    # 留空即未配置，适配器在发请求前拒绝，不假装已接通。
+    mes_base_url: str = ""
+    mes_integration_key: str = ""
+    mes_integration_secret: SecretStr = SecretStr("")
+    mes_timeout_seconds: float = Field(default=10, gt=0, le=60)
+
+    @property
+    def mes_configured(self) -> bool:
+        return bool(
+            (self.mes_base_url or "").strip()
+            and (self.mes_integration_key or "").strip()
+            and self.mes_integration_secret.get_secret_value().strip()
+        )
 
     @property
     def requires_oa_login(self) -> bool:
