@@ -27,7 +27,6 @@ import { listDictionaries } from '../../shared/api/settings'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Customer } from '../../shared/types'
-import { BUSINESS_TIME_ZONE, formatBeijingDateTime, parseBusinessTime } from '../../shared/beijing-time'
 import CreateQuoteDialog from '../quote/CreateQuoteDialog'
 import SectionCard from '../../shared/components/SectionCard'
 import CustomerCreateModal from './CustomerCreateModal'
@@ -62,26 +61,6 @@ const CUSTOMER_EXPORT_PURPOSES: Array<{ value: CustomerExportPurpose; label: str
 const CUSTOMER_EXPORT_PERMISSION_REASON =
   '导出需要单独授权，请联系管理员开通「客户导出」权限'
 
-// 客户列表里的「最近跟进」按北京时间自然日算今天/昨天/N天前，超过 30 天显示日期。
-const BEIJING_DAY = new Intl.DateTimeFormat('en-CA', {
-  timeZone: BUSINESS_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
-})
-const beijingDayNumber = (date: Date) => {
-  const [year, month, day] = BEIJING_DAY.format(date).split('-').map(Number)
-  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
-}
-function formatFollowUpDay(value: string | null | undefined): string {
-  const date = parseBusinessTime(value)
-  if (!date) return '未跟进'
-  const diff = beijingDayNumber(new Date()) - beijingDayNumber(date)
-  if (diff <= 0) return '今天'
-  if (diff === 1) return '昨天'
-  if (diff <= 30) return `${diff}天前`
-  const day = BEIJING_DAY.format(date)
-  const today = BEIJING_DAY.format(new Date())
-  return day.slice(0, 4) === today.slice(0, 4) ? day.slice(5) : day
-}
-
 // 六阶段文字色（参考稿：阶段用纯色文字表达，不再加圆点/色块）
 const STAGE_TEXT_COLOR: Record<string, string> = {
   understanding: 'var(--crm-text-2)',
@@ -101,11 +80,10 @@ export default function CustomerListPage() {
 
   /* 1024 宽内容区只有约 700px，九列合计 975px，「标签 / 负责人 / 状态」
      全被推到卡片外。窄屏切紧凑档：负责人并进客户名称第二行，
-     「近12月项目 + 历史有效订单」并成一列两行，其余列宽收紧。
-     1340 以下切紧凑档：宽屏新增「商机 / 跟进」后，1280 笔记本也要避免横向挤压。 */
-  const [compact, setCompact] = useState(() => window.innerWidth < 1340)
+     「近12月项目 + 历史有效订单」并成一列两行，其余列宽收紧。 */
+  const [compact, setCompact] = useState(() => window.innerWidth < 1200)
   useEffect(() => {
-    const onResize = () => setCompact(window.innerWidth < 1340)
+    const onResize = () => setCompact(window.innerWidth < 1200)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -301,8 +279,8 @@ export default function CustomerListPage() {
     }
   }
 
-  // 计数格：有值主色加粗，0 用浅灰；带上量词，避免单列一个数字看起来太空。
-  const countCell = (value?: number, unit?: string) => {
+  // 计数格：有值主色加粗，0 用浅灰
+  const countCell = (value?: number) => {
     const count = value ?? 0
     return (
       <span
@@ -312,11 +290,6 @@ export default function CustomerListPage() {
         }}
       >
         {count}
-        {unit && (
-          <span style={{ marginLeft: 2, fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
-            {unit}
-          </span>
-        )}
       </span>
     )
   }
@@ -455,8 +428,8 @@ export default function CustomerListPage() {
           ),
           dataIndex: 'recent_order_count',
           align: 'center' as const,
-          width: 98,
-          render: (value: number | undefined) => countCell(value, '单'),
+          width: 90,
+          render: (value: number | undefined) => countCell(value),
         }]),
     {
       title: compact ? '项目 / 订单' : (
@@ -467,69 +440,28 @@ export default function CustomerListPage() {
       ),
       dataIndex: 'historical_order_count',
       align: 'center' as const,
-      width: compact ? 118 : 110,
+      width: compact ? 96 : 105,
       render: (value: number | undefined, record: Customer) =>
         compact ? (
           /* 窄屏把「近12月项目」并到这一列：上一行近12月、下一行历史 */
           <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              近12月 {countCell(record.recent_order_count, '单')}
+              近12月 {countCell(record.recent_order_count)}
             </span>
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              历史 {countCell(value, '单')}
+              历史 {countCell(value)}
             </span>
           </div>
         ) : (
-          countCell(value, '单')
+          countCell(value)
         ),
     },
-    ...(compact
-      ? []
-      : [{
-          // 订单数旁边补两行常用信息：当前开放商机数 + 最近一次跟进时间。
-          // 这两项接口本来就带，原来没展示，列表右侧只剩一串孤零零的数字显得很空。
-          title: (
-            <span className="crm-help-label">
-              商机 / 跟进
-              <HelpTip forLabel="商机 / 跟进" text="上行是当前仍开放的商机数量；下行是最近一次跟进时间，约定下次跟进已到期时会标为逾期" />
-            </span>
-          ),
-          key: 'opportunity-followup',
-          align: 'center' as const,
-          width: 112,
-          render: (_: unknown, record: Customer) => {
-            const opportunities = record.current_opportunity_count ?? 0
-            const followDate = parseBusinessTime(record.last_followup_at)
-            const nextDate = parseBusinessTime(record.next_followup_at)
-            const overdue = !!nextDate && beijingDayNumber(nextDate) < beijingDayNumber(new Date())
-            const lastText = followDate ? formatBeijingDateTime(record.last_followup_at) : '未跟进'
-            const nextText = nextDate
-              ? `；约定下次跟进：${formatBeijingDateTime(record.next_followup_at)}${overdue ? '（已到期）' : ''}`
-              : ''
-            return (
-              <div style={{ display: 'grid', gap: 2, justifyItems: 'center', lineHeight: '18px', whiteSpace: 'nowrap' }}>
-                <span title="当前仍开放的商机数量" style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
-                  商机 {countCell(opportunities)}
-                </span>
-                <span
-                  title={`最近跟进：${lastText}${nextText}`}
-                  style={{
-                    fontSize: 12,
-                    color: overdue ? 'var(--crm-warning)' : followDate ? 'var(--crm-text-2)' : 'var(--crm-text-3)',
-                  }}
-                >
-                  {formatFollowUpDay(record.last_followup_at)}{overdue ? ' · 逾期' : ''}
-                </span>
-              </div>
-            )
-          },
-        }]),
     {
       // PRD §6.1：客户列表要能直接看到标签
       title: '标签',
       dataIndex: 'tags',
       // 180 → 140：标签本来就会折行，收窄后空间让给客户名称
-      width: compact ? 110 : 125,
+      width: compact ? 110 : 140,
       render: (tags: Customer['tags']) => {
         const list = tags ?? []
         if (list.length === 0) {
@@ -557,7 +489,7 @@ export default function CustomerListPage() {
           title: '跟进人',
           dataIndex: 'follower_count',
           align: 'center' as const,
-          width: 115,
+          width: 130,
           render: (_v: unknown, record: Customer) => {
             if (record.pool_status === 'public') return '公海'
             const names = (record.followers ?? []).map((item) => item.name)
@@ -569,7 +501,7 @@ export default function CustomerListPage() {
       title: '状态',
       dataIndex: 'status',
       align: 'center' as const,
-      width: compact ? 66 : 85,
+      width: compact ? 66 : 90,
       render: (v: string) => (v === 'active' ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#0e8a56', flexShrink: 0 }} />
