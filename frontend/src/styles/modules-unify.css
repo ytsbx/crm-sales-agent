@@ -463,12 +463,11 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
 }
 .analytics-body > section:not([class]) { padding: 16px 20px 20px; min-width: 0; }
 
-/* ── 第二轮断层清理：工作台 / 系统设置 / 物流试算 / 生成合同 / 客户详情 / 产品详情 ──
+/* ── 第二轮断层清理：系统设置 / 物流试算 / 生成合同 / 客户详情 / 产品详情 ──
    统一原则：页头 + 正文共用一张连续白卡，正文内部用 1px 细线分段，
-   不再让每组内容各自成卡、彼此留缝。 */
+   不再让每组内容各自成卡、彼此留缝。工作台保留独立模块卡片，不整页包成一张卡。 */
 
 /* 页头接正文容器：圆角只留在顶部，底边收成直线 */
-.page-container > .page-header:has(+ .workbench-body),
 .page-container > .page-header:has(+ .settings-page-body),
 .page-container > .page-header:has(+ .contract-builder-body),
 .page-container > .page-header:has(+ .freight-estimator:not(.freight-estimator-in-quote)) {
@@ -480,7 +479,6 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
 }
 
 /* 通用正文外卡：与页头共用一张卡，上边不封口 */
-.page-container > .workbench-body,
 .page-container > .settings-page-body,
 .page-container > .contract-builder-body {
   min-width: 0;
@@ -492,82 +490,8 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
   box-shadow: var(--crm-shadow);
 }
 
-/* 工作台：概览指标、发货看板、待办与动态都收进同一张卡 */
-.workbench-body { padding: 0 0 18px; }
-.workbench-body > .semi-banner { margin: 12px 20px 0; }
-.workbench-body > .section-group-head {
-  margin: 0;
-  padding: 16px 20px 0;
-  border-top: 1px solid var(--crm-hairline);
-}
-.workbench-body > .section-group-head.primary {
-  padding-top: 16px;
-  border-top: 0;
-}
-.workbench-body > .kpi-grid.wb-overview {
-  margin: 12px 20px 14px !important;
-  gap: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.workbench-body > .kpi-grid.wb-overview .kpi-card {
-  margin: 0;
-  padding: 10px 14px !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.workbench-body > .kpi-grid.wb-overview .kpi-card:first-child { padding-left: 0 !important; }
-.workbench-body > .kpi-grid.wb-overview .kpi-card + .kpi-card {
-  padding-left: 16px !important;
-  border-left: 1px solid var(--crm-hairline) !important;
-}
-.workbench-body > .wb-board-wrap { margin: 0 !important; }
-.workbench-body > .wb-board-wrap > .card-block {
-  margin: 0;
-  padding: 0 20px 18px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.workbench-body > .wb-active-grid {
-  margin: 12px 0 0 !important;
-  gap: 0 !important;
-  border-top: 1px solid var(--crm-hairline);
-}
-.workbench-body > .wb-active-grid > .card-block {
-  margin: 0;
-  padding: 16px 20px 18px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.workbench-body > .wb-active-grid > .card-block + .card-block {
-  border-left: 1px solid var(--crm-hairline);
-}
-@media (max-width: 1100px) {
-  .workbench-body > .kpi-grid.wb-overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    row-gap: 12px;
-  }
-  .workbench-body > .kpi-grid.wb-overview .kpi-card + .kpi-card {
-    padding-left: 0 !important;
-    border-left: 0 !important;
-  }
-  .workbench-body > .kpi-grid.wb-overview .kpi-card:nth-child(even) {
-    padding-left: 16px !important;
-    border-left: 1px solid var(--crm-hairline) !important;
-  }
-  .workbench-body > .wb-active-grid > .card-block + .card-block {
-    border-left: 0;
-    border-top: 1px solid var(--crm-hairline);
-  }
-}
+/* 工作台 KPI：不保留卡片顶部强调短条（用户反馈像悬空的一根线） */
+.page-container .wb-overview .kpi-card::before { display: none; }
 
 /* 系统设置：彩色导航组嵌进正文卡顶部，内容区不再单独套一张卡 */
 .settings-page-body { padding: 0; }
