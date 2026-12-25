@@ -4,7 +4,6 @@ import {
   Banner, Button, Checkbox, DatePicker, Input, Popover, Table, Tabs,
 } from '@douyinfe/semi-ui'
 import { useQuery } from '@tanstack/react-query'
-import { IconInfoCircle } from '@douyinfe/semi-icons'
 import { Link } from 'react-router-dom'
 import './jst-orders.css'
 
@@ -152,12 +151,19 @@ export default function JstOrdersPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="订单中心" subtitle="查看截至昨日已出库的线下订单和报价转单，分销数据请到客户档案查看" />
+      <PageHeader
+        title={(
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            订单中心
+            <HelpTip
+              forLabel="订单中心展示规则"
+              text="订单中心仅展示截至昨日出库的订单；当天出库的订单次日自动进入列表，商品毛利也会在日结后显示。"
+            />
+          </span>
+        )}
+        subtitle="查看截至昨日已出库的线下订单和报价转单，分销数据请到客户档案查看"
+      />
       <SectionCard className="jst-orders-card auto-height">
-        <div className="jst-orders-notice" role="note">
-          <IconInfoCircle size="small" aria-hidden="true" />
-          <span>订单中心仅展示截至昨日出库的订单；当天出库的订单次日自动进入列表，商品毛利也会在日结后显示。</span>
-        </div>
         <Tabs activeKey={quoteTab} onChange={key => { setQuoteTab(key); setPage(1) }}>
           <Tabs.TabPane itemKey="matched" tab="已匹配报价" />
           <Tabs.TabPane itemKey="unmatched" tab="未匹配报价" />
