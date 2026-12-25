@@ -38,10 +38,84 @@ import { useAuthStore } from './shared/store/auth'
 // 提示条兜底闸：必须在任何页面渲染前装好，否则首批提示可能还是空白的
 installToastGuard()
 
+const APPROVAL_STATE_PREFIX = 'ar_'
+
+/** /sso/callback 同时承接 OA 登录和审批授权；审批授权标签页直接渲染轻量结果页。 */
+function renderApprovalStatus(title: string, detail: string) {
+  document.title = `${title} · 天初CRM`
+  const root = document.getElementById('root')
+  if (!root) return
+  root.replaceChildren()
+  const box = document.createElement('main')
+  box.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#fff;color:#1d2129;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif'
+  const card = document.createElement('div')
+  card.style.cssText = 'width:100%;max-width:420px;text-align:center'
+  const heading = document.createElement('h2')
+  heading.style.cssText = 'margin:0 0 10px;font-size:20px;font-weight:600'
+  heading.textContent = title
+  const text = document.createElement('p')
+  text.style.cssText = 'margin:0;color:#4e5969;font-size:14px;line-height:1.7'
+  text.textContent = detail
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.textContent = '关闭此页'
+  close.style.cssText = 'margin-top:20px;padding:7px 18px;border:1px solid #d9dce2;border-radius:6px;background:#fff;color:#1d2129;font:inherit;font-size:14px;cursor:pointer'
+  close.onclick = () => window.close()
+  card.append(heading, text, close)
+  box.append(card)
+  root.append(box)
+}
+
+async function finishApprovalCallback(params: URLSearchParams) {
+  const state = params.get('state') ?? ''
+  const single = (key: string) => params.getAll(key).length <= 1
+  const body: Record<string, string> = { state }
+  if (params.has('error') || !state || params.getAll('state').length !== 1 || !single('code') || !single('iss')) {
+    body.error = params.get('error') || 'authorization_failed'
+  } else if (!params.get('code')) {
+    body.error = 'authorization_failed'
+  } else {
+    body.code = params.get('code')!
+    if (params.get('iss')) body.iss = params.get('iss')!
+  }
+  window.history.replaceState({}, '', '/sso/callback')
+  renderApprovalStatus('正在完成 OA 授权', '请稍候，完成后会自动返回 CRM')
+  try {
+    const response = await fetch('/api/v1/oa/approval-read/exchange', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    let envelope: { code?: number; message?: string; data?: { authorized?: boolean } } | null = null
+    try {
+      envelope = await response.json()
+    } catch {
+      envelope = null
+    }
+    if (!response.ok || envelope?.code !== 0 || envelope.data?.authorized !== true) {
+      throw new Error(envelope?.message || 'OA 授权未完成，请返回 CRM 重试')
+    }
+    renderApprovalStatus('授权成功', '请返回 CRM 查看审批意见和报价评论')
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('crm-approval-read')
+      channel.postMessage('authorized')
+      channel.close()
+    }
+    window.setTimeout(() => window.close(), 300)
+  } catch (error) {
+    renderApprovalStatus('授权未完成', error instanceof Error ? error.message : 'OA 授权未完成，请返回 CRM 重试')
+  }
+}
+
 /** OA 软件内嵌打开时，URL 片段带一次性票据；先用它换登录凭证，再把票据从地址栏去掉。 */
 async function consumeOaTicket() {
   const params = new URLSearchParams(window.location.search)
   if (window.location.pathname === '/sso/callback') {
+    if ((params.get('state') ?? '').startsWith(APPROVAL_STATE_PREFIX)) {
+      await finishApprovalCallback(params)
+      return
+    }
     window.history.replaceState({}, '', '/login')
     const state = params.get('state')
     if (!state || params.getAll('state').length !== 1) {

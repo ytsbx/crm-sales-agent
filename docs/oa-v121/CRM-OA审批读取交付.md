@@ -1,17 +1,17 @@
 # CRM 读取 OA 审批表单与进度
 
-对接分支 `codex/oa-v121-crm`，候选基于 `c966b37`。该接口按 OA 审批读取契约返回员工本人和获授权代办的审批投影，范围限 OA 客户端登记的模板与字段。OA 原生提交和 CRM 发起后交给 OA 审批的单统一返回同一投影。
+对接分支 `codex/oa-v121-crm`，候选基于 `c966b37`。该接口按 OA 审批读取契约返回员工本人和获授权代办的审批投影，范围限 OA 应用登记的模板与字段。OA 原生提交和 CRM 发起后交给 OA 审批的单统一返回同一投影。
 
 ## 配置与迁移
 
-CRM 保持现有 OA OIDC 登录客户端和身份绑定。OA 单独登记一个 confidential 读取客户端，允许 `openid approvals.read`、PKCE S256、`client_secret_basic`，设置 `skip_authorization=false`，并登记模板及获准字段。配置 CRM：
+OA 开放平台现按统一应用登记：OA 登录和审批动态获取共用同一个应用 ID 与 Client Secret，开发者文档要求切换时保留各自回调处理并核验权限。CRM 的审批授权使用 `openid approvals.read` 联合 scope，并沿用统一应用的默认回调 `/sso/callback`；前端共享回调页按 state 前缀 `ar_` 区分 OA 登录与审批授权，审批授权由 `POST /oa/approval-read/exchange` 完成换码，不再使用独立审批客户端和独立回调。配置 CRM：
 
 | 环境变量 | 说明 |
 | --- | --- |
 | `OA_APPROVAL_READ_ENABLED` | 默认 `false`，在隔离环境验证时打开 |
-| `OA_APPROVAL_READ_CLIENT_ID` | OA 的独立读客户端，必须不同于 CRM 登录客户端 |
-| `OA_APPROVAL_READ_CLIENT_SECRET` | 读客户端私密配置 |
-| `OA_APPROVAL_READ_CALLBACK` | 浏览器可访问的完整 HTTPS 回调，默认路径见下表，须与 OA 登记完全一致 |
+| `OA_APPROVAL_READ_CLIENT_ID` | OA 统一应用 ID（与 OA 登录共用；OA 后台应用详情中的 client_id） |
+| `OA_APPROVAL_READ_CLIENT_SECRET` | OA 统一应用的 Client Secret |
+| `OA_APPROVAL_READ_CALLBACK` | 统一 HTTPS 回调，必须与 `OA_OIDC_CALLBACK` 一致，路径为 `/sso/callback` |
 | `OA_APPROVAL_READ_ENCRYPTION_KEY` | Fernet 密钥，由 `Fernet.generate_key()` 生成，所有 CRM worker 通过私密配置使用同一密钥 |
 
 在 CRM 数据库执行 `alembic upgrade head`。迁移 `0a121d17b001` 增加 `oa_approval_read_states` 表，外键对应现有 CRM 登录会话，历史数据无需回填。隔离环境可回退至 `0a121d17a001`，回退会删除读取授权记录。所有 worker 共用 CRM 数据库和密钥。反代对回调请求的访问日志只记录路径，省略查询串，浏览器响应禁止缓存。
@@ -25,7 +25,8 @@ CRM 普通登录仍请求 `openid`。员工按需同意读取，授权流程使�
 | 方法和路径 | 输入与输出 |
 | --- | --- |
 | POST `/api/v1/oa/approval-read/authorize` | 当前 CRM Bearer。返回 `data.authorization_url` 并设置流程 cookie。在同一浏览器打开 URL |
-| GET `/api/v1/oa/approval-read/callback` | OA 浏览器跳回，核对 cookie、一次性 state 及启动的 CRM 会话后交换授权。成功返回 `data.authorized=true` |
+| POST `/api/v1/oa/approval-read/exchange` | 共享回调页 `/sso/callback` 转交 `state`、`code` 等参数，核对 cookie、一次性 state 及启动的 CRM 会话后交换授权。成功返回 `data.authorized=true` |
+| GET `/api/v1/oa/approval-read/callback` | 旧独立审批客户端兼容入口；统一应用不再使用 |
 | GET `/api/v1/oa/approval-read/forms` | 当前 CRM Bearer。返回 `data.results`，包含模板 `id, code, name, version` 及字段 `id, label, type, required` |
 | GET `/api/v1/oa/approval-read/approvals` | 当前 CRM Bearer。可选 `template_code, page, page_size`。返回 `count, page, page_size, has_next, has_previous, results` |
 | GET `/api/v1/oa/approval-read/approvals/{approval_id}` | 当前 CRM Bearer，参数为 OA 审批 UUID。返回单条进度及 `fields` |

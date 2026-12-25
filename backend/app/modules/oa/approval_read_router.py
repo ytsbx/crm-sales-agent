@@ -1,5 +1,6 @@
 """CRM routes for an employee's read-only OA approvals."""
 
+import json
 from typing import Annotated
 from uuid import UUID
 
@@ -126,6 +127,41 @@ async def authorize(
     return ok({"authorization_url": url})
 
 
+def callback_body(raw: bytes) -> dict:
+    """解析共享回调页提交的 JSON，拒绝重复键和任何非授权回调字段。"""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise access.authorization_required()
+        return result
+
+    try:
+        data = json.loads(raw, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise access.authorization_required() from None
+    allowed = {"state", "code", "error", "error_description", "error_uri", "iss"}
+    if not isinstance(data, dict) or set(data) - allowed:
+        raise access.authorization_required()
+    state, code = data.get("state"), data.get("code")
+    if not isinstance(state, str) or not state or len(state) > 256:
+        raise access.authorization_required()
+    if code is not None and (not isinstance(code, str) or len(code) > 2048):
+        raise access.authorization_required()
+    return {key: value for key, value in data.items() if isinstance(value, str)}
+
+
+async def finish_callback(session: AsyncSession, query, cookie: str | None):
+    state, code = query["state"], query.get("code", "")
+    flow = await state_store.consume(session, state, cookie)
+    if "error" in query or not code or query.get("iss", flow.identity["issuer"]) != flow.identity["issuer"]:
+        raise access.authorization_required()
+    await live_flow(session, flow)
+    await session.rollback()
+    grant = await access.exchange(code, flow)
+    await live_flow(session, flow)
+    await state_store.save(session, state, grant)
+
+
 @router.get("/callback")
 async def callback(
     request: Request,
@@ -138,14 +174,7 @@ async def callback(
     state, code = query.get("state", ""), query.get("code", "")
     if not state or len(state) > 256 or len(code) > 2048:
         raise AppError(ErrorCode.PARAM_ERROR, "授权返回参数无效", 400)
-    flow = await state_store.consume(session, state, request.cookies.get(access.COOKIE))
-    if "error" in query or not code or query.get("iss", flow.identity["issuer"]) != flow.identity["issuer"]:
-        raise access.authorization_required()
-    await live_flow(session, flow)
-    await session.rollback()
-    grant = await access.exchange(code, flow)
-    await live_flow(session, flow)
-    await state_store.save(session, state, grant)
+    await finish_callback(session, query, request.cookies.get(access.COOKIE))
     if "text/html" in request.headers.get("accept", ""):
         page = HTMLResponse("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
         <title>OA 授权完成</title><body><h2>授权成功</h2><p>请返回 CRM 查看审批意见和报价评论。</p>
@@ -157,6 +186,20 @@ async def callback(
         window.close()</script></body></html>""")
         page.delete_cookie(access.COOKIE, secure=True, httponly=True, samesite="lax")
         return page
+    response.delete_cookie(access.COOKIE, secure=True, httponly=True, samesite="lax")
+    return ok({"authorized": True}, "审批读取已授权，可以返回 CRM")
+
+
+@router.post("/exchange")
+async def exchange_callback(
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_db),
+):
+    """接收 /sso/callback 共享回调页转交的授权码，返回 JSON 供页面关闭授权标签页。"""
+    access.require_config()
+    query = callback_body(await request.body())
+    await finish_callback(session, query, request.cookies.get(access.COOKIE))
     response.delete_cookie(access.COOKIE, secure=True, httponly=True, samesite="lax")
     return ok({"authorized": True}, "审批读取已授权，可以返回 CRM")
 

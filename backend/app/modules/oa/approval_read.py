@@ -21,7 +21,9 @@ SCOPE = "openid approvals.read"
 COOKIE = "__Host-crm-oa-approval-read"
 FLOW_TTL = 300
 TOKEN_TTL = 600
-CALLBACK_PATH = "/oa/approval-read/callback"
+# 统一应用后，审批授权与 OA 登录共用同一回调；前端 /sso/callback 按 state 前缀分流。
+SHARED_CALLBACK_PATH = "/sso/callback"
+APPROVAL_STATE_PREFIX = "ar_"
 
 
 def authorization_required():
@@ -36,18 +38,20 @@ def require_config():
     try:
         issuer = urlsplit(cfg.oa_oidc_issuer)
         callback = urlsplit(cfg.oa_approval_read_callback)
+        login_callback = urlsplit(cfg.oa_oidc_callback)
         valid_urls = all(
             url.scheme == "https" and url.hostname and not
             (url.username or url.password or url.query or url.fragment)
-            for url in (issuer, callback)
+            for url in (issuer, callback, login_callback)
         )
     except ValueError:
         valid_urls = False
     if not (
         cfg.oa_approval_read_enabled and cfg.oa_oidc_enabled and valid_urls
-        and callback.path == cfg.api_prefix + CALLBACK_PATH
+        and callback.path == SHARED_CALLBACK_PATH
+        and cfg.oa_approval_read_callback == cfg.oa_oidc_callback
+        # 不强制与 OA_OIDC_CLIENT_ID 相同：OA 切登录应用前，审批可先指向新的统一应用。
         and cfg.oa_approval_read_client_id
-        and cfg.oa_approval_read_client_id != cfg.oa_oidc_client_id
         and cfg.oa_approval_read_client_secret.get_secret_value()
     ):
         raise unavailable()
@@ -102,10 +106,11 @@ async def authorization_url(user) -> tuple[str, str, Flow]:
         raise authorization_required()
     identity = await read_identity(user.id, user.oa_identity)
     nonce, verifier = token_urlsafe(32), token_urlsafe(48)
+    state = APPROVAL_STATE_PREFIX + token_urlsafe(32)
     meta = await oidc.discovery()
     async with read_oauth() as client:
-        url, state = client.create_authorization_url(
-            meta["authorization_endpoint"], nonce=nonce, code_verifier=verifier, prompt="consent",
+        url, _ = client.create_authorization_url(
+            meta["authorization_endpoint"], state=state, nonce=nonce, code_verifier=verifier, prompt="consent",
         )
     return url, state, Flow(user.id, user.sid, user.token_id, dict(identity),
                             cfg.oa_approval_read_client_id, nonce, verifier)

@@ -41,13 +41,15 @@ async def candidate(monkeypatch):
         "oa_oidc_issuer": ISSUER,
         "oa_tenant_id": tenant,
         "oa_oidc_client_id": "crm-login",
+        "oa_oidc_client_secret": SecretStr("test-client-secret"),
+        "oa_oidc_callback": "https://crm.invalid/sso/callback",
         "oa_sso_service_token": SecretStr("s05-test"),
         "oa_oidc_bindings": {},
         "oa_approval_read_enabled": True,
-        "oa_approval_read_client_id": "crm-read",
+        "oa_approval_read_client_id": "crm-login",
         "oa_approval_read_client_secret": SecretStr("test-client-secret"),
         "oa_approval_read_encryption_key": SecretStr(Fernet.generate_key().decode()),
-        "oa_approval_read_callback": "https://crm.invalid" + BASE + "/callback",
+        "oa_approval_read_callback": "https://crm.invalid/sso/callback",
     }.items():
         monkeypatch.setattr(cfg, setting, value)
 
@@ -144,7 +146,7 @@ async def candidate(monkeypatch):
         now = int(time.time())
         claims = dict(sub=remote["claim_subject"], tenant_id=tenant, sid=str(uuid4()),
                       auth_version=remote["claim_version"], nonce=remote["query"]["nonce"][0],
-                      iss=ISSUER, aud="crm-read", iat=now, exp=now + 60)
+                      iss=ISSUER, aud="crm-login", iat=now, exp=now + 60)
         return httpx2.Response(200, json=dict(
             access_token=OA_BEARER, token_type="Bearer", scope=remote["scope"], expires_in=3600,
             id_token=jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test"}),
@@ -165,7 +167,8 @@ async def start(browser, headers, remote):
         assert part in cookie
     assert response.headers["cache-control"] == "no-store"
     query = parse_qs(urlsplit(response.json()["data"]["authorization_url"]).query)
-    assert query["client_id"] == ["crm-read"]
+    assert query["client_id"] == ["crm-login"]
+    assert query["redirect_uri"] == ["https://crm.invalid/sso/callback"]
     assert query["scope"] == ["openid approvals.read"]
     assert query["prompt"] == ["consent"]
     assert query["code_challenge_method"] == ["S256"]
@@ -216,6 +219,30 @@ async def test_shared_flow_and_employee_projection(candidate):
     previous_calls = remote["read_calls"]
     assert (await browser.get(url, headers=headers)).json()["code"] == 40304
     assert remote["read_calls"] == previous_calls
+
+
+async def test_shared_sso_callback_exchange(candidate):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    params = await start(browser, headers, remote)
+    assert params["state"].startswith(approval_read.APPROVAL_STATE_PREFIX)
+    response = await browser.post(BASE + "/exchange", json=params)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"authorized": True}
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert (await browser.post(BASE + "/exchange", json=params)).status_code == 403
+    listing = await browser.get(BASE + "/approvals?template_code=test-form", headers=headers)
+    assert listing.status_code == 200
+    assert [r["id"] for r in listing.json()["data"]["results"]] == [remote["native"], remote["crm"]]
+
+
+async def test_separate_approval_callback_is_rejected(candidate, monkeypatch):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    monkeypatch.setattr(cfg, "oa_approval_read_callback", "https://crm.invalid" + BASE + "/callback")
+    response = await browser.post(BASE + "/authorize", headers=headers)
+    assert response.status_code == 503
 
 
 @pytest.mark.parametrize("case", ["employee", "scope", "malformed_version"])
