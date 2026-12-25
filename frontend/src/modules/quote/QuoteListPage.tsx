@@ -140,7 +140,7 @@ export default function QuoteListPage() {
     </div>
   )
   const fields = [
-    { title: '预估运费', width: 120, render: (row: Quote) => row.estimated_freight?.length
+    { title: '预估运费', width: 90, render: (row: Quote) => row.estimated_freight?.length
       ? row.estimated_freight.map(({amount, payer}, index) => (
         <div key={index} className="quote-list-freight">
           {amount != null && <strong>{formatMoney(amount, 'CNY')}</strong>}
@@ -149,27 +149,29 @@ export default function QuoteListPage() {
           </small>
         </div>
       )) : null },
-    { title: '负责人', width: 124, render: (row: Quote) => cell(row.owner_name) },
-    { title: '有效期至', width: 116, render: (row: Quote) => cell(row.valid_until) },
-    { title: '创建日期', width: 116, render: (row: Quote) => cell(formatBeijingDate(row.created_at)) },
+    { title: '负责人', width: 84, render: (row: Quote) => cell(row.owner_name) },
+    { title: '有效期至', width: 112, render: (row: Quote) => cell(row.valid_until) },
   ]
   const columns = [
     {
-      title: '报价单号', dataIndex: 'quote_no', width: 194,
+      title: '报价单号', dataIndex: 'quote_no', width: 176,
       onCell: () => ({ className: 'quote-list-link-cell' }),
       render: (text: string, record: Quote) => (
         <div className="quote-list-reference">
-          <Link to={`/quotes/${record.id}`}>{text}</Link>
-          {record.current_version_no != null && (
-            <span className="quote-list-version" title={`第 ${record.current_version_no} 版`}>V{record.current_version_no}</span>
-          )}
+          <span className="quote-list-reference-main">
+            <Link to={`/quotes/${record.id}`}>{text}</Link>
+            {record.current_version_no != null && (
+              <span className="quote-list-version" title={`第 ${record.current_version_no} 版`}>V{record.current_version_no}</span>
+            )}
+          </span>
+          <small className="quote-list-created">创建 {formatBeijingDate(record.created_at)}</small>
         </div>
       ),
     },
     ...(tab === 'history' ? [{ title: '报价类型', width: 110,
       render: (_: unknown, row: Quote) => row.distribution_pricing ? '分销报价' : '普通报价' }] : []),
     {
-      title: '客户名称', dataIndex: 'customer_name', width: 204,
+      title: '客户名称', dataIndex: 'customer_name', width: 150,
       onCell: () => ({ className: 'quote-list-link-cell' }),
       render: (name: string | null, row: Quote) => {
         if (!name) return null
@@ -179,7 +181,7 @@ export default function QuoteListPage() {
       },
     },
     {
-      title: '产品及数量', width: 224,
+      title: '产品及数量', width: 214,
       render: (_: unknown, row: Quote) => {
         const [first, ...remaining] = row.product_summary ?? []
         if (!first) return null
@@ -194,7 +196,7 @@ export default function QuoteListPage() {
       },
     },
     {
-      title: '报价总额', dataIndex: 'current_version_amount', width: 142,
+      title: '报价总额', dataIndex: 'current_version_amount', width: 118,
       align: 'right' as const, className: 'cell-right',
       render: (v: number | null, record: Quote) => (
         <strong style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
@@ -205,7 +207,7 @@ export default function QuoteListPage() {
     {
       title: '报价状态',
       dataIndex: 'status_label',
-      width: 104,
+      width: 90,
       render: (value: string, record: Quote) => (
         <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
           <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
@@ -216,7 +218,7 @@ export default function QuoteListPage() {
       ),
     },
     ...(tab === 'distribution' ? [] : [{
-      title: '订单进度', width: 146,
+      title: '订单进度', width: 108,
       render: (_: unknown, row: Quote) => {
         const id = row.submitted_jst_order_id
         const label = row.order_progress ?? (row.distribution_pricing ? '仅分销核价' : row.status === 'accepted' ? '待下单' : null)
@@ -232,7 +234,7 @@ export default function QuoteListPage() {
       render: (_: unknown, row: Quote) => field.render(row),
     })),
     ...(listScope === 'history' ? [{title: '归档原因', width: 180, render: (_: unknown, row: Quote) => cell(row.archive_reason)}] : []),
-    ...(can('quote:manage') ? [{title: '操作', width: 136, fixed: 'right' as const, render: (_: unknown, row: Quote) => (
+    ...(can('quote:manage') ? [{title: '操作', width: 128, fixed: 'right' as const, render: (_: unknown, row: Quote) => (
       <>
         {(listScope === 'active' ? row.deletable : isAdmin) &&
           <Button size="small" theme="borderless" type="danger" disabled={!row.deletable}

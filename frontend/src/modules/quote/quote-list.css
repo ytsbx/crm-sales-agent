@@ -10,12 +10,24 @@
 }
 
 .quotes-table .quote-list-reference {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-grid;
+  justify-items: start;
+  gap: 2px;
   white-space: nowrap;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
+}
+
+.quotes-table .quote-list-reference-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quotes-table .quote-list-created {
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .quotes-table .quote-list-freight {

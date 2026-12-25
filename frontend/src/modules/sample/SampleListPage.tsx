@@ -952,10 +952,10 @@ export default function SampleListPage() {
   const columns = [
     {
       title: '客户',
-      width: compact ? 186 : undefined,
+      width: compact ? 186 : 220,
       dataIndex: 'customer_name',
       render: (value: string | null, record: SampleRequestRow) => record.customer_id
-        ? <span style={{ fontWeight: 600 }}>{value?.trim() || '客户名称未维护'}</span>
+        ? <span style={{ fontWeight: 600 }} title={value?.trim() || undefined}>{value?.trim() || '客户名称未维护'}</span>
         : <span style={{ color: 'var(--crm-text-3)' }}>未关联客户</span>,
     },
     {
@@ -966,7 +966,7 @@ export default function SampleListPage() {
         </span>
       ),
       dataIndex: 'status_label',
-      width: compact ? 128 : 144,
+      width: compact ? 128 : 136,
       render: (value: string, record: SampleRequestRow) => (
         // 十二行彩色 Tag 一屏下来像一面色块墙（打样草稿橙、已寄样青、已签收绿…），
         // 眼睛先被颜色吃掉。改成「圆点 + 状态文字」，与产品中心「● 在售」同一套语言。
@@ -984,51 +984,28 @@ export default function SampleListPage() {
     {
       title: compact ? '样品明细 / 快递' : '样品明细',
       dataIndex: 'items',
-      /* 非紧凑（列表页）也要给宽度：不给的话宽度被「客户」抢走，
-         明细只剩 ~200，「中空板箱 5mm（汽配线） · A ×3」第一行就被截。
-         编码单独一行后 250 够放一整条最长品名。 */
-      width: compact ? 186 : 240,
+      /* 列宽固定后长明细会省略号截断；把全文挂到 title，
+         鼠标停下能看全，不用为此再开一列。 */
+      width: compact ? 186 : 242,
       render: (items: SampleRequestRow['items'], record: SampleRequestRow) =>
         items.length === 0 ? (
           <span style={{ color: 'var(--crm-text-3)' }}>无明细</span>
         ) : (
-          // 列宽固定后长明细会省略号截断；把全文挂到 title，
-          // 鼠标停下能看全，不用为此再开一列。
-          // 2026-11-19：改「最多两行」—— 单行时整列都是「【验收草稿】预计工时提示 202…」，
-          // 一列全是省略号；两行能把产品名和编码都露出来，悬停仍可看全。
           <span
-            style={{
-              fontSize: 12,
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              /* 必须显式 normal：全站给表格文字挂了 nowrap，
-                 不覆盖掉的话 line-clamp 根本不换行（实测两行不生效）。 */
-              whiteSpace: 'normal',
-              lineHeight: 1.5,
-            }}
+            style={{ fontSize: 12, display: 'block', lineHeight: 1.5 }}
             title={items
               .map((item) => `${skuLabel({ name: item.sku_name, sku_code: item.sku_code ?? (item.sku_id != null ? String(item.sku_id) : undefined) })} ×${item.quantity}`)
               .join('、')}
           >
-            {/* 编码缺失时不要拼出「（编码：null）」：旧写法拿 String(sku_id) 兜底，
-                而演示数据里 sku_id 也是空的，于是列表上明晃晃写着 null（2026-11-19 实拍）。 */}
-            {/* 两行结构：第一行「产品名 ×数量」，第二行灰字只放编码。
-                原来挤成一行「EU 斜插周转箱 · A（编码：ZZX-0031） ×3」，
-                折行正好落在「（编 / 码：」中间，读起来像错字（2026-11-20 实拍）。
-                多明细时第一行接「等 N 项」，全文仍在 title 里。 */}
+            {/* 产品名允许折两行，长品名不再一律变成省略号；编码仍压成一行灰字。 */}
             {(() => {
               const first = items[0]
-              /* 第一行只要品名：skuLabel 会把「（编码：…）」一起拼进来，
-                 那样第一行被截、第二行又重复一遍编码（2026-11-20 r321 实拍）。
-                 没有品名时才退回编码当名字。 */
               const label = first.sku_name?.trim() || first.sku_code || '-'
               const code = first.sku_code ?? (first.sku_id != null ? String(first.sku_id) : null)
               const more = items.length > 1 ? ` 等 ${items.length} 项` : ''
               return (
                 <>
-                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                     {label} ×{first.quantity}
                     {more}
                   </div>
@@ -1070,7 +1047,7 @@ export default function SampleListPage() {
       ? []
       : [{
       title: '快递',
-      width: 192,
+      width: 160,
       render: (_: unknown, record: SampleRequestRow) => {
         const shipment = record.shipments[0]
         if (!shipment) return <span style={{ color: 'var(--crm-text-3)' }}>-</span>
@@ -1100,7 +1077,7 @@ export default function SampleListPage() {
     {
       title: '申请时间',
       dataIndex: 'requested_at',
-      width: compact ? 78 : 170,
+      width: compact ? 78 : 158,
       /* 窄屏拆两行：上行「11-18」、下行「14:14」，78px 才放得下整套时分 */
       render: compact
         ? (v: string) =>
@@ -1127,7 +1104,7 @@ export default function SampleListPage() {
           </Tooltip>
         </span>
       ),
-      width: compact ? 152 : 185,
+      width: compact ? 152 : 142,
       render: (_: unknown, record: SampleRequestRow) => {
         // 已删除的行只给「恢复」：后端对已删的单子查详情一律 404，
         // 摆一个「详情」也是死的，点了只会报错。

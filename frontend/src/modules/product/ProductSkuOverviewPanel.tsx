@@ -226,6 +226,7 @@ export default function ProductSkuOverviewPanel() {
       title: 'SKU 名称',
       dataIndex: 'name',
       width: 300,
+      fixed: 'left' as const,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
           <SkuPhoto key={JSON.stringify([row.id, row.has_crm_cover, row.main_image_url, row.display_photo_id, row.source_image_url, row.product_image_url])} row={row} />
@@ -541,6 +542,7 @@ export default function ProductSkuOverviewPanel() {
       </Modal>}
       <Table<SkuOverview>
         rowSelection={manage ? {
+          fixed: 'left' as const,
           selectedRowKeys: selected.map(r => r.id),
           onChange: keys => {
             const ids = new Set((keys ?? []).map(Number))

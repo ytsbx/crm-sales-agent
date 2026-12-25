@@ -494,7 +494,11 @@ export default function CustomerListPage() {
             if (record.pool_status === 'public') return '公海'
             const names = (record.followers ?? []).map((item) => item.name)
             if (!names.length) return '-'
-            return `${names.slice(0, 2).join('、')}${names.length > 2 ? ` +${names.length - 2}` : ''}`
+            return (
+              <span title={names.join('、')} style={{ whiteSpace: 'nowrap' }}>
+                {names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]}
+              </span>
+            )
           },
         }]),
     {
