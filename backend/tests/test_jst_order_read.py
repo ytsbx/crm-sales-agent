@@ -746,3 +746,39 @@ async def test_store_original_amount_for_discount_review():
         prices = priced_quantities([('S', 2000, '1.3950')])
         assert _discount_check(p, v, prices, True) == (None, False)
         assert _discount_check(dict(p, amount='2791.95'), v, prices, True) == (None, True)
+
+
+@pytest.mark.anyio
+async def test_order_center_excludes_today_first_outbound():
+    from app.core.timebase import business_day_start, today_business
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, JstShipmentItem, JstFreightBill, JstDrpLink, ExternalRecord):
+        model.__table__.create(engine, checkfirst=True)
+    today = today_business()
+    yesterday = today - timedelta(days=1)
+
+    def at(day):
+        return business_day_start(day.year, day.month, day.day) + timedelta(hours=4)
+
+    with Session(engine) as session:
+        db = SyncSessionAsAsync(session)
+        _quote_receipts(session)
+        await import_orders(db, [_business_order(301), _business_order(302)],
+                            captured_at=datetime.now(UTC), offline_shop_ids={"7"})
+        session.add_all([
+            JstShipment(io_id=401, o_id=301, shop_id="7", status="Confirmed", io_date=at(today),
+                        order_type="普通订单", sales_owner_id=2),
+            JstShipment(io_id=402, o_id=302, shop_id="7", status="Confirmed", io_date=at(yesterday),
+                        order_type="普通订单", sales_owner_id=2),
+        ])
+        session.commit()
+        user = SimpleNamespace(id=2, data_scope="all", has=lambda _: False)
+        listing = await list_jst_orders(None, None, page=1, page_size=20, online_no=None,
+                                        user=user, session=db)
+        assert [row["order_id"] for row in listing["data"]["items"]] == ["302"]
+        assert listing["data"]["total"] == 1
+        today_listing = await list_jst_orders(today, today, page=1, page_size=20, online_no=None,
+                                              user=user, session=db)
+        assert today_listing["data"]["items"] == []
+        assert today_listing["data"]["total"] == 0
+    engine.dispose()

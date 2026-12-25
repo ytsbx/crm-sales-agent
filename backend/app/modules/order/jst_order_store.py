@@ -16,7 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base
 from app.core.config import settings
-from app.core.timebase import BUSINESS_TZ, business_day_start, to_business
+from app.core.timebase import BUSINESS_TZ, business_day_start, to_business, today_business
 from app.modules.customer.model import Customer
 from app.modules.order.jst_order_read import assigned_orders_stmt, business_channel
 from app.modules.order.model import SalesOrder
@@ -452,6 +452,10 @@ async def read_orders(
                 linked_roots = select(JstOrder.order_id).where(JstOrder.quote_version_id.is_not(None))
                 matched = receipt | (func.max(batch_rows.c.quoted) == 1) | batch_rows.c.order_key.in_(linked_roots)
                 listing = listing.having(matched if quote_matched else ~matched)
+            # 订单中心只展示已关账日期（截至昨日首批出库）的订单，当天出库单不进入列表。
+            today = today_business()
+            today_start = business_day_start(today.year, today.month, today.day)
+            listing = listing.having(func.min(batch_rows.c.io_date) < today_start)
         if business_only or distribution or daily_fee:
             listing = listing.having(func.min(batch_rows.c.daily_fee) == int(daily_fee))
         if start_at is not None:

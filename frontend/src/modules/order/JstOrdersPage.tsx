@@ -151,7 +151,7 @@ export default function JstOrdersPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="订单中心" subtitle="查看已出库的线下订单和报价转单，分销数据请到客户档案查看" />
+      <PageHeader title="订单中心" subtitle="查看截至昨日已出库的线下订单和报价转单，分销数据请到客户档案查看" />
       <SectionCard className="jst-orders-card auto-height">
         <Tabs activeKey={quoteTab} onChange={key => { setQuoteTab(key); setPage(1) }}>
           <Tabs.TabPane itemKey="matched" tab="已匹配报价" />
