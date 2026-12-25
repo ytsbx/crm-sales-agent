@@ -42,23 +42,33 @@ def _text(value) -> str:
     return str(value or '').strip()
 
 
-def _company_of(contact: WeComExternalContact, remarks: list[str]) -> str:
-    """建议公司名：全称 > 简称 > 跟进人写的备注企业。
-
-    三个都是「草稿」：企微资料里的公司名常见简称、错字、甚至客户自己填的
-    淘宝店名，所以只填进 `suggested_company`，转客户时仍由人确认。
-    """
+def _company_fields(contact: WeComExternalContact, relations: list[WeComFollowRelationship]) -> list[str]:
+    """Company hints use only the dedicated enterprise fields from WeCom."""
     raw = contact.raw_data if isinstance(contact.raw_data, dict) else {}
-    full = _text(raw.get('corp_full_name'))
-    if full:
-        return full[:200]
-    short = _text(contact.corp_name)
-    if short and short != '未命名企业':
-        return short[:200]
-    for remark in remarks:
-        if remark:
-            return remark[:200]
-    return ''
+    values = (
+        raw.get('corp_full_name'),
+        contact.corp_name,
+        *(rel.remark_corp_name for rel in relations),
+    )
+    return [name[:200] for value in values
+            if (name := _text(value)) != '未命名企业' and any(ch.isalnum() for ch in name)]
+
+
+def _company_of(contact: WeComExternalContact, relations: list[WeComFollowRelationship]) -> str:
+    return next(iter(_company_fields(contact, relations)), '')
+
+
+def repair_company_hint(suggestion: str, contact: WeComExternalContact,
+                        relations: list[WeComFollowRelationship]) -> str | None:
+    """Repair only a demonstrably invalid or ordinary-contact-remark hint."""
+    companies = _company_fields(contact, relations)
+    if suggestion in companies:
+        return suggestion
+    invalid = not any(ch.isalnum() for ch in suggestion) or suggestion == '未命名企业'
+    from_contact_remark = any(_text(rel.remark)[:200] == suggestion for rel in relations)
+    if invalid or from_contact_remark:
+        return companies[0] if companies else None
+    return suggestion
 
 
 async def _snapshot(session: AsyncSession, *, lock: bool = False):
@@ -137,13 +147,11 @@ def _plan(snapshot):
                 follower_ids.append(crm_id)
 
         # 名字取添加人在企微里给别人写的备注，其次昵称 —— 备注是销售自己认得的称呼。
-        remarks = [_text(getattr(rel, 'remark', '')) for rel in relations]
-        remarks = [item for item in remarks if item]
         name = _text(getattr(owner_rel, 'remark', '')) or _text(row.name)
         if not name or len(name) > 64:
             held.append((row.id, HOLD_NAME))
             continue
-        company = _company_of(row, remarks)
+        company = _company_of(row, relations)
         mobile = _text(getattr(owner_rel, 'remark_mobile', ''))
         add_way = _text(getattr(owner_rel, 'add_way', ''))
         ready.append({
@@ -160,7 +168,8 @@ def _plan(snapshot):
         'rows': [[r.id, r.external_userid, r.name, r.corp_name, r.raw_data,
                   r.last_sync_at.isoformat() if r.last_sync_at else None] for r in rows],
         'users': [[u.id, u.wecom_userid, u.status] for u in users],
-        'followers': [[f.id, f.external_contact_id, f.wecom_userid, f.status,
+        'followers': [[f.id, f.external_contact_id, f.wecom_userid, f.status, f.remark,
+                       f.remark_corp_name, f.remark_mobile, f.add_way,
                        f.add_time.isoformat() if f.add_time else None] for f in followers],
         'leads': sorted(already),
     }
