@@ -1,3 +1,22 @@
+.jst-orders-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: var(--crm-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.jst-orders-notice .semi-icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--crm-primary);
+}
+
 .jst-orders-nav {
   display: flex;
   flex-wrap: wrap;
