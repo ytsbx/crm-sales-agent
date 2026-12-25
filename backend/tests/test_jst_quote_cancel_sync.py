@@ -138,5 +138,43 @@ async def test_missing_verified_snapshot_is_backfilled_and_cancelled(local, monk
     assert audit.after_data["paid_amount"] == "5950.00"
 
 
+@pytest.mark.anyio
+async def test_external_cancel_reads_snapshot_columns_without_orm_lazy_load(monkeypatch):
+    from app.modules.quote import jst_order_submit as q
+
+    class Result:
+        def first(self):
+            return ("Cancelled", {"paid_amount": "5950.00", "paid_at": "2026-12-23 11:35:33"})
+
+    class Session:
+        async def execute(self, stmt):
+            return Result()
+
+        async def scalar(self, stmt):
+            return None
+
+        async def get(self, *args, **kwargs):
+            raise AssertionError("不应通过 ORM 对象触发异步懒加载")
+
+    captured = {}
+    async def latest_submission(session, quote_id):
+        return q.VERIFIED, {"order_id": str(ORDER_ID)}
+
+    async def cancelled_receipt(session, quote_id, order_id):
+        return None
+
+    async def write_audit(session, **kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(q, "latest_submission", latest_submission)
+    monkeypatch.setattr(q, "cancelled_receipt", cancelled_receipt)
+    monkeypatch.setattr(q, "write_audit", write_audit)
+    receipt = {"quote_id": 20, "order_id": str(ORDER_ID), "version_id": 20, "so_id": SO_ID}
+    assert await q.sync_external_cancellation(Session(), receipt, {"status": "Cancelled"}) is True
+    assert captured["after"]["status"] == "Cancelled"
+    assert captured["after"]["paid_amount"] == "5950.00"
+    assert captured["after"]["source"] == "jst_sync"
+
+
 async def _ready(value):
     return value
