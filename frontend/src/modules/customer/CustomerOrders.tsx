@@ -132,9 +132,9 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
       </div>)}
       <div className="co-row"><strong>月度销售净额</strong><small>按出库单建单日统计 · 含待出库</small></div>
       <div className="co-trend">{d.months.map(m => <div key={m.month}>
-        <span>{money(m.value)}</span>
         <div><i style={{height:m.value == null ? 0 : Math.abs(Number(m.value)) / peak * 74, background:Number(m.value) < 0 ? 'var(--semi-color-danger)' : undefined}} /></div>
         <small>{m.month}</small>
+        <span className="co-trend-value">{money(m.value)}</span>
       </div>)}</div>
       <div className="co-row"><strong>采购产品 · {d.products.length} 款</strong>
         <Input showClear style={{width:220}} placeholder="搜索产品名称或编码" value={search} onChange={setSearch} /></div>

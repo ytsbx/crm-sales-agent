@@ -12,6 +12,8 @@
 .co-trend {display:flex;overflow-x:auto;gap:6px;padding-bottom:8px}
 .co-trend>div {flex:1 0 120px;text-align:center;font-size:13px;max-width:240px}
 .co-trend>div>div {display:flex;align-items:end;justify-content:center;height:80px;border-bottom:1px solid var(--semi-color-border);margin-bottom:6px}
+.co-trend>div>small {display:block}
+.co-trend-value {display:block;margin-top:3px;color:var(--semi-color-text-0);font-size:13px;font-variant-numeric:tabular-nums}
 .co-trend i {width:42px;background:var(--semi-color-primary);border-radius:5px 5px 0 0}
 .co-view .semi-table-wrapper {overflow:auto}
 .co-view table {min-width:780px}
