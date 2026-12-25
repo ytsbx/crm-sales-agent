@@ -81,6 +81,21 @@ a {
   outline-offset: 2px;
 }
 
+/* Semi 输入类控件的外框已经统一画焦点态（边框变主色 + 浅色光晕），
+   内部原生 input/textarea 不能再叠一层全局 outline，否则会出现双层蓝框。 */
+:is(
+  .semi-input-wrapper,
+  .semi-select,
+  .semi-input-textarea-wrapper,
+  .semi-datepicker-range-input,
+  .semi-input-number,
+  .semi-taginput,
+  .semi-cascader,
+  .semi-autocomplete
+) :is(input, textarea):focus-visible {
+  outline: none;
+}
+
 button,
 input,
 textarea,
