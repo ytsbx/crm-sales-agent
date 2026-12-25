@@ -1152,7 +1152,7 @@ export default function DocumentsPage() {
                 render: (_: unknown, record: ContractDocument) => {
                   if (record.preparation) {
                     const { draft_id, export_id } = record.preparation
-                    return <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+                    return <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 8 }}>
                       {draft_id && <button className="crm-text-action" type="button"
                         onClick={() => navigate('/documents/generate?draft=' + draft_id)}>继续编辑</button>}
                       {export_id && <>

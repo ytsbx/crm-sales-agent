@@ -207,7 +207,7 @@ export default function QuoteListPage() {
       dataIndex: 'status_label',
       width: 104,
       render: (value: string, record: Quote) => (
-        <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+        <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
           <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
           {record.approval_status === 'pending' && record.status !== 'pending_approval' && (
             <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>审批中</span>
@@ -220,7 +220,7 @@ export default function QuoteListPage() {
       render: (_: unknown, row: Quote) => {
         const id = row.submitted_jst_order_id
         const label = row.order_progress ?? (row.distribution_pricing ? '仅分销核价' : row.status === 'accepted' ? '待下单' : null)
-        return label ? <div style={{ display: 'grid', justifyItems: 'center', gap: 2 }}>
+        return label ? <div style={{ display: 'grid', justifyItems: 'start', gap: 2 }}>
           <span>{label}</span>
           {id && <OrderNumber id={id} linked={can('order:view')} />}
         </div> : null

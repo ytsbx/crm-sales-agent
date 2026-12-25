@@ -1105,7 +1105,7 @@ export default function SampleListPage() {
       render: compact
         ? (v: string) =>
             v ? (
-              <span title={formatBeijingTime(v)} style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+              <span title={formatBeijingTime(v)} style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
                 <span>{formatBeijingTime(v).slice(5, 10)}</span>
                 <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                   {formatBeijingTime(v).slice(11, 16)}

@@ -143,7 +143,7 @@ export default function ApprovalPage() {
         const isSample = record.business_type === 'sample_shipment'
         const no = isSample ? (record.sample_no ?? `打样单编号 ${record.business_id}`) : v
         return (
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+          <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               {no ?? '-'}
               <Tag size="small" color={isSample ? 'cyan' : 'blue'}>
@@ -163,7 +163,7 @@ export default function ApprovalPage() {
       width: compact ? 150 : 235,
       // 紧凑档把申请人并进这一格第二行，省掉一列，避免 1024 宽溢出
       render: (v: string | null, record: ApprovalRow) => (
-        <div style={{ display: 'grid', gap: 2, justifyItems: 'center', minWidth: 0 }}>
+        <div style={{ display: 'grid', gap: 2, justifyItems: 'start', minWidth: 0 }}>
           <span
             title={v ?? '-'}
             style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -185,15 +185,15 @@ export default function ApprovalPage() {
       title: '金额 / 运费',
       dataIndex: 'total_amount',
       width: compact ? 112 : 130,
-      // 金额走全站口径右对齐（.cell-right）：全站表格默认居中，
-      // 一列 ¥84,030.00 / ¥1.00 长短不一时居中读不出量级。
+      // 金额走全站口径右对齐（.cell-right）：数字按右边界对齐，
+      // 和表头共用同一条右边线，长短不一时才读得出量级。
       className: 'cell-right',
       // 报价总额是业务单据上的钱，按全站口径必须两位小数（¥84,030.00），
       // 不能像统计卡那样取整。
       render: (v: number | null, record: ApprovalRow) => {
         if (record.business_type === 'sample_shipment') {
           return (
-            <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+            <div style={{ display: 'grid', gap: 2, justifyItems: 'end' }}>
               <span>{record.shipping_fee ? formatMoney(toTwoDecimals(record.shipping_fee), 'CNY') : '-'}</span>
               {record.payer_label && (
                 <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{record.payer_label}</span>
@@ -228,9 +228,9 @@ export default function ApprovalPage() {
             ? '有审批原因'
             : record.status === 'pending' ? '未记录审批原因' : null
         return (
-          // 单元格里是块级 grid：全站表头/内容居中，块级内容要显式居中，
-          // 否则「状态」两个字在列中间、「● 待审批」贴着列左边起，上下错半格。
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+          // 单元格里是块级 grid：全站表格默认左对齐，块级内容要显式靠左，
+          // 否则「● 待审批」会被塞在列中间，和左对齐的「状态」表头错位。
+          <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
             <StatusDot
               label={String(value)}
               tone={value === '待审批' ? 'orange' : value === '已通过' ? 'green' : 'grey'}
@@ -289,7 +289,7 @@ export default function ApprovalPage() {
               gap: 4,
               flexWrap: 'wrap',
               alignItems: 'center',
-              justifyContent: 'center',
+              justifyContent: 'flex-start',
             }}
           >
             {isSample ? (

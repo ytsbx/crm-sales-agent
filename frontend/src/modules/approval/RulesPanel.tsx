@@ -276,7 +276,7 @@ export default function RulesPanel() {
       // 不为了一个偶尔出现的标签把整列常驻加宽 30px。
       width: 100,
       render: (_: unknown, row: ApprovalRuleRow) => (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', flexWrap: 'wrap', gap: 6 }}>
           <Switch
             checked={row.enabled}
             size="small"
@@ -305,10 +305,10 @@ export default function RulesPanel() {
       title: '操作',
       className: 'rules-col-ops',
       // 四个链接 4×24 + 3×4 间隙 = 108，加左右 8px 内边距（.rules-table）
-      // 124 正好；内容居中，和表头同一条中线。
+      // 124 正好；内容靠左，和左对齐的「操作」表头共用同一条左边线。
       width: 124,
       render: (_: unknown, row: ApprovalRuleRow) => (
-        <div style={{ display: 'flex', gap: 4, fontSize: 12, justifyContent: 'center', whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'flex', gap: 4, fontSize: 12, justifyContent: 'flex-start', whiteSpace: 'nowrap' }}>
           <button type="button" className="crm-text-action" style={{ color: 'var(--crm-primary)' }} onClick={() => toEdit(row)}>
             编辑
           </button>

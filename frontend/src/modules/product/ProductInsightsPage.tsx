@@ -452,9 +452,10 @@ export default function ProductInsightsPage() {
                   record.can_review ?? (canReview && record.status === 'under_review')
                 return (
                   /* 操作列原来是 inline-flex，按钮组按内容宽度贴左，
-                     表头「操作」却居中 —— 一行三四个动作时表头和数据错开十几像素。
-                     改成占满整格的 flex + 居中：动作多也始终压在表头下方。 */
-                  <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                     表头「操作」却随旧版全局样式居中 —— 一行三四个动作时表头和数据错开。
+                     全站表格统一左对齐后，操作列改成占满整格的 flex + 靠左：
+                     动作多也始终压在左对齐的表头下方。 */
+                  <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-start', alignItems: 'center' }}>
                     {editable && record.status !== 'converted' && record.status !== 'under_review' && (
                       <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>
                     )}

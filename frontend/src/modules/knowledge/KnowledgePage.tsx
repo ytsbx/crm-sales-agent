@@ -613,7 +613,7 @@ export default function KnowledgePage() {
               <Tag size="small" style={{ marginLeft: 6 }}>{`v${record.version}`}</Tag>
             )}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', display: 'flex', justifyContent: 'center', gap: 8, marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', display: 'flex', justifyContent: 'flex-start', gap: 8, marginTop: 2 }}>
             {record.inquiry_no && (
               <span style={{ fontFamily: 'monospace', flexShrink: 0 }}>{record.inquiry_no}</span>
             )}
@@ -657,7 +657,7 @@ export default function KnowledgePage() {
           width: 74,
           className: 'cell-money',
           render: (_: unknown, record: CustomInquiryRow) => (
-            <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+            <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
               <span>{record.quantity ?? '-'}</span>
               <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                 {record.target_price != null ? `¥${record.target_price}` : '-'}
@@ -709,7 +709,7 @@ export default function KnowledgePage() {
       width: compact ? 96 : 100,
       render: (v: string | null, record: CustomInquiryRow) =>
         compact ? (
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+          <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
             <span style={{ fontSize: 12 }}>{v ?? '-'}</span>
             <span style={{ fontSize: 11, color: 'var(--crm-text-3)' }}>
               {formatBeijingDate(record.created_at)}

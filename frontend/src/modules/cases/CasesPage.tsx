@@ -649,7 +649,7 @@ export default function CasesPage() {
                  现在：标题已经可点（详情去掉）；会推进状态的两个动作走主按钮（提交审核 / 通过），
                  驳回与撤下走红色文字按钮，编辑和开修订稿走普通文字按钮。 */
               render: (_: unknown, record: CaseRow) => (
-                <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                   {(record.status === 'draft' || record.status === 'rejected') && (
                     <>
                       <Button theme="borderless" size="small" onClick={() => openEdit(record)}>
