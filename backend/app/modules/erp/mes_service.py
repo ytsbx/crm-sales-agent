@@ -15,13 +15,13 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import AuditLog
+from app.core.audit import AuditLog, write_audit
 from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.timebase import BUSINESS_TZ
@@ -33,12 +33,24 @@ from app.modules.erp.mes_adapter import (
     MesNotConfigured,
     MesRejected,
     MesResultUnknown,
+    encode_order_body,
+)
+from app.modules.erp.mes_model import (
+    PLAN_APPROVED,
+    PLAN_NOT_REQUIRED,
+    PLAN_PENDING,
+    PLAN_PUSHED,
+    PLAN_STATUS_LABELS,
+    PLAN_SUBMITTED,
+    MesOrderPlan,
+    MesOrderShare,
 )
 from app.modules.integration.model import ExternalMapping, IntegrationLog
 from app.modules.product.model import Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.order.jst_order_store import JstOrder
 from app.modules.shipment.model import JstShipment
+from app.modules.user.model import User
 
 MES_SYSTEM = "MES"
 MES_LOG_TYPE = "mes"
@@ -171,37 +183,66 @@ async def load_active_verified_receipt(
     return {**receipt, "quote_id": quote_id}
 
 
-# ---------------------------------------------------------------- 报文生成
+# ---------------------------------------------------------------- 份额与计划
+
+SHARE_FIELDS = (
+    "external_qty",
+    "factory_qty",
+    "unassigned_qty",
+    "factory_stock_qty",
+    "factory_production_qty",
+)
+ZERO = Decimal("0")
+FOUR_PLACES = Decimal("0.0001")
 
 
-def _check_decimal_places(value: Decimal, places: int, label: str) -> None:
-    if not value.is_finite():
+def _fmt4(value: Decimal | None) -> str:
+    """四位小数字符串；只用于已校验的份额值，不做二次舍入。"""
+    return f"{Decimal(value or 0):.4f}"
+
+
+def _receiving_factory() -> str:
+    """当前 MES 连接所绑定的接收厂名称（一期只有一个）。"""
+    return (settings.mes_receiving_factory or "").strip() or "默认接收厂"
+
+
+def _quote_item_code(item: QuoteItem) -> str:
+    if item.sku_id:
+        return (item.sku_code_snapshot or "").strip()
+    return (item.fulfillment_sku_code or "").strip()
+
+
+def _quote_item_name(item: QuoteItem) -> str:
+    return (item.sku_name_snapshot or "").strip()
+
+
+def _decimal4(value: Any, label: str) -> Decimal:
+    """份额一律按 Decimal 解析并拒绝超过四位小数，不静默舍入。"""
+    try:
+        number = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise _invalid(f"{label}不是有效数字") from None
+    if not number.is_finite():
         raise _invalid(f"{label}不是有效数字")
-    if value != value.quantize(Decimal(1).scaleb(-places)):
-        raise _invalid(f"{label}最多保留 {places} 位小数")
+    if number != number.quantize(FOUR_PLACES):
+        raise _invalid(f"{label}最多保留四位小数")
+    return number.quantize(FOUR_PLACES)
 
 
-async def build_order_payload(
-    session: AsyncSession,
-    jst_order_id: int,
-    *,
-    promised_date: date,
-) -> dict[str, Any]:
-    """把已验证的 CRM 正式单转成 MES 接单报文。
-
-    生成前逐项卡住：有效回执、未出库聚水潭快照、人民币、客户、原行单位、
-    税价精度和连续行号。任何一项缺失都拒绝，不猜默认值。
-    """
-    if isinstance(promised_date, datetime) or not isinstance(promised_date, date):
-        raise _invalid("交期 promised_date 必须是日期（YYYY-MM-DD）")
-
+async def _load_source(session: AsyncSession, jst_order_id: int) -> dict[str, Any]:
+    """读取并核验一张可以进入 MES 待确认队列的正式单来源。"""
     receipt = await load_active_verified_receipt(session, jst_order_id)
     jst_order = await session.get(JstOrder, jst_order_id)
     if jst_order is None:
         raise _conflict("找不到聚水潭订单快照，不能默认按未出库推 MES")
     payload = jst_order.payload if isinstance(jst_order.payload, dict) else {}
     status = str(payload.get("status") or "")
-    if status in TERMINAL_JST_STATUSES or payload.get("is_split") or payload.get("is_merge") or payload.get("original_order_id"):
+    if (
+        status in TERMINAL_JST_STATUSES
+        or payload.get("is_split")
+        or payload.get("is_merge")
+        or payload.get("original_order_id")
+    ):
         raise _conflict(
             f"聚水潭订单当前状态/关系为「{status or '未知'}」，拆单、合单或已取消/已出库单不能推 MES"
         )
@@ -246,6 +287,281 @@ async def build_order_payload(
     )
     if not items:
         raise _conflict("报价版本没有可发 MES 的商品行")
+    if len(items) > 200:
+        raise _conflict("报价原行超过 MES 200 行限制，不能一单直推")
+
+    return {
+        "receipt": receipt,
+        "jst_order": jst_order,
+        "quote": quote,
+        "version": version,
+        "customer": customer,
+        "order_no": order_no,
+        "items": items,
+        "jst_status": status,
+    }
+
+
+async def _load_order_display(
+    session: AsyncSession, jst_order_id: int, receipt: dict[str, Any]
+) -> dict[str, Any]:
+    """订单已不可推时仍尽量带出原单展示，用于待确认队列的历史/阻塞展示。"""
+    jst_order = await session.get(JstOrder, jst_order_id)
+    version = await session.get(QuoteVersion, receipt.get("version_id"))
+    quote = await session.get(Quote, receipt["quote_id"]) if receipt.get("quote_id") else None
+    customer_id = receipt.get("customer_id") or (quote.customer_id if quote else None)
+    customer = await session.get(Customer, customer_id) if customer_id else None
+    items = []
+    if version is not None:
+        items = list(
+            (
+                await session.execute(
+                    select(QuoteItem)
+                    .where(QuoteItem.quote_version_id == version.id)
+                    .order_by(QuoteItem.id.asc())
+                )
+            ).scalars().all()
+        )
+    payload = jst_order.payload if jst_order and isinstance(jst_order.payload, dict) else {}
+    return {
+        "receipt": receipt,
+        "jst_order": jst_order,
+        "quote": quote,
+        "version": version,
+        "customer": customer,
+        "order_no": str(receipt.get("so_id") or "").strip(),
+        "items": items,
+        "jst_status": str(payload.get("status") or ""),
+    }
+
+
+async def _load_plan(
+    session: AsyncSession, jst_order_id: int, *, for_update: bool = False
+) -> MesOrderPlan | None:
+    stmt = select(MesOrderPlan).where(MesOrderPlan.jst_order_id == jst_order_id)
+    if for_update:
+        stmt = stmt.with_for_update()
+    return (await session.execute(stmt)).scalars().first()
+
+
+async def _load_shares(session: AsyncSession, plan_id: int) -> list[MesOrderShare]:
+    return list(
+        (
+            await session.execute(
+                select(MesOrderShare)
+                .where(MesOrderShare.plan_id == plan_id)
+                .order_by(MesOrderShare.line_no.asc(), MesOrderShare.id.asc())
+            )
+        ).scalars().all()
+    )
+
+
+def _effective_qty(item: QuoteItem, line_no: int) -> Decimal:
+    raw = Decimal(item.quantity or 0)
+    if not raw.is_finite() or raw <= 0:
+        raise _invalid(f"第 {line_no} 行有效应交量必须大于零")
+    if raw != raw.quantize(FOUR_PLACES):
+        raise _invalid(f"第 {line_no} 行有效应交量最多保留四位小数")
+    return raw.quantize(FOUR_PLACES)
+
+
+def _validate_share_rows(
+    items: list[QuoteItem], parsed: dict[int, dict[str, Decimal]]
+) -> list[dict[str, Any]]:
+    """校验逐原行份额并返回按报价原行顺序排列的标准行。"""
+    item_ids = [int(item.id) for item in items]
+    if set(parsed) != set(item_ids) or len(parsed) != len(item_ids):
+        raise _invalid("必须逐原行填写份额，不能漏行、多行或重复同一原行")
+    rows: list[dict[str, Any]] = []
+    for line_no, item in enumerate(items, 1):
+        item_id = int(item.id)
+        effective = _effective_qty(item, line_no)
+        values = parsed[item_id]
+        for field in SHARE_FIELDS:
+            if values[field] < 0:
+                raise _invalid(f"第 {line_no} 行{field}不能为负数")
+        external = values["external_qty"]
+        factory = values["factory_qty"]
+        unassigned = values["unassigned_qty"]
+        stock = values["factory_stock_qty"]
+        production = values["factory_production_qty"]
+        total = external + factory + unassigned
+        if total != effective:
+            label = _quote_item_code(item) or f"第 {line_no} 行"
+            raise _invalid(
+                f"第 {line_no} 行（{label}）外仓 {_fmt4(external)} + 工厂 {_fmt4(factory)}"
+                f" + 待分配 {_fmt4(unassigned)} = {_fmt4(total)}，必须等于有效应交量"
+                f" {_fmt4(effective)}"
+            )
+        if stock + production != factory:
+            label = _quote_item_code(item) or f"第 {line_no} 行"
+            raise _invalid(
+                f"第 {line_no} 行（{label}）工厂现货 {_fmt4(stock)} + 需生产"
+                f" {_fmt4(production)} = {_fmt4(stock + production)}，必须等于工厂份额"
+                f" {_fmt4(factory)}"
+            )
+        rows.append(
+            {
+                "quote_item_id": item_id,
+                "line_no": line_no,
+                "sku_code": _quote_item_code(item),
+                "sku_name": _quote_item_name(item) or None,
+                "unit": (item.unit_snapshot or "").strip(),
+                "effective_qty": effective,
+                "external_qty": external,
+                "factory_qty": factory,
+                "unassigned_qty": unassigned,
+                "factory_stock_qty": stock,
+                "factory_production_qty": production,
+            }
+        )
+    return rows
+
+
+def _parse_share_payload(
+    items: list[QuoteItem], lines: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    if not isinstance(lines, list):
+        raise _invalid("lines 必须是原行份额列表")
+    parsed: dict[int, dict[str, Decimal]] = {}
+    for index, line in enumerate(lines, 1):
+        if not isinstance(line, dict):
+            raise _invalid(f"第 {index} 条份额格式错误")
+        try:
+            item_id = int(line.get("quote_item_id"))
+        except (TypeError, ValueError):
+            raise _invalid(f"第 {index} 条份额缺少有效原行标识") from None
+        if item_id in parsed:
+            raise _invalid(f"原行 {item_id} 重复填写了份额")
+        parsed[item_id] = {
+            field: _decimal4(line.get(field, 0), f"第 {index} 条份额的 {field}")
+            for field in SHARE_FIELDS
+        }
+    return _validate_share_rows(items, parsed)
+
+
+def _stored_share_rows(items: list[QuoteItem], shares: list[MesOrderShare]) -> list[dict[str, Any]]:
+    if not shares:
+        raise _invalid("尚未填写原行份额，请先在待确认队列逐行分配外仓/工厂/待分配")
+    parsed: dict[int, dict[str, Decimal]] = {}
+    for share in shares:
+        item_id = int(share.quote_item_id)
+        if item_id in parsed:
+            raise _invalid(f"原行 {item_id} 存在重复份额记录")
+        parsed[item_id] = {
+            field: _decimal4(getattr(share, field), f"原行 {item_id} 的 {field}")
+            for field in SHARE_FIELDS
+        }
+    rows = _validate_share_rows(items, parsed)
+    by_item = {share.quote_item_id: share for share in shares}
+    for row, item in zip(rows, items):
+        share = by_item[int(item.id)]
+        if Decimal(share.effective_qty) != row["effective_qty"]:
+            raise _conflict(f"第 {row['line_no']} 行份额有效数量与当前报价原行不一致，请重新核对")
+        if (share.sku_code or "").strip() != row["sku_code"] or (share.unit or "").strip() != row["unit"]:
+            raise _conflict(f"第 {row['line_no']} 行商品编码或单位已变化，请重新核对份额")
+    return rows
+
+
+def _validate_factory_line_identity(row: dict[str, Any]) -> None:
+    if row["factory_qty"] <= 0:
+        return
+    line_no = row["line_no"]
+    code = row["sku_code"]
+    if not code:
+        raise _conflict(f"第 {line_no} 行缺少商品编码，发 MES 前需核实")
+    if len(code) > 30:
+        raise _conflict(f"第 {line_no} 行商品编码超过 MES 30 位限制")
+    unit = row["unit"]
+    if not unit:
+        raise _conflict(f"第 {line_no} 行报价缺少单位，发 MES 前需核实原行")
+    if len(unit) > 16:
+        raise _conflict(f"第 {line_no} 行单位超过 MES 16 位限制")
+
+
+def _validate_plan_ready(
+    source: dict[str, Any], plan: MesOrderPlan, shares: list[MesOrderShare]
+) -> list[dict[str, Any]]:
+    rows = _stored_share_rows(source["items"], shares)
+    if plan.promised_date is None:
+        raise _invalid("请填写整单交期 promised_date 后再提交审批")
+    if isinstance(plan.promised_date, datetime):
+        raise _invalid("交期必须是日期（YYYY-MM-DD）")
+    if not (plan.receiving_factory or "").strip():
+        raise _invalid("接收厂不能为空，请先配置当前 MES 连接绑定的接收厂")
+    pending_rows = [row for row in rows if row["unassigned_qty"] > 0]
+    if pending_rows:
+        first = pending_rows[0]
+        suffix = f"等 {len(pending_rows)} 行" if len(pending_rows) > 1 else ""
+        raise _invalid(
+            f"第 {first['line_no']} 行{suffix}还有待分配量 {_fmt4(first['unassigned_qty'])}，"
+            "需全部分配为外仓或工厂份额后才能提交审批"
+        )
+    for row in rows:
+        _validate_factory_line_identity(row)
+    return rows
+
+
+def _plan_snapshot(plan: MesOrderPlan, shares: list[MesOrderShare]) -> dict[str, Any]:
+    return {
+        "plan_id": plan.id,
+        "jst_order_id": plan.jst_order_id,
+        "order_no": plan.order_no,
+        "quote_id": plan.quote_id,
+        "quote_version_id": plan.quote_version_id,
+        "status": plan.status,
+        "receiving_factory": plan.receiving_factory,
+        "promised_date": plan.promised_date.isoformat() if plan.promised_date else None,
+        "decision_remark": plan.decision_remark,
+        "lines": [
+            {
+                "quote_item_id": int(share.quote_item_id),
+                "line_no": int(share.line_no),
+                "sku_code": share.sku_code,
+                "unit": share.unit,
+                "effective_qty": _fmt4(share.effective_qty),
+                "external_qty": _fmt4(share.external_qty),
+                "factory_qty": _fmt4(share.factory_qty),
+                "unassigned_qty": _fmt4(share.unassigned_qty),
+                "factory_stock_qty": _fmt4(share.factory_stock_qty),
+                "factory_production_qty": _fmt4(share.factory_production_qty),
+            }
+            for share in shares
+        ],
+    }
+
+
+# ---------------------------------------------------------------- 报文生成
+
+
+def _check_decimal_places(value: Decimal, places: int, label: str) -> None:
+    if not value.is_finite():
+        raise _invalid(f"{label}不是有效数字")
+    if value != value.quantize(Decimal(1).scaleb(-places)):
+        raise _invalid(f"{label}最多保留 {places} 位小数")
+
+
+async def _assemble_payload(
+    session: AsyncSession,
+    source: dict[str, Any],
+    plan: MesOrderPlan,
+    shares: list[MesOrderShare],
+) -> dict[str, Any]:
+    """按已冻结份额组装 MES 原协议报文；只输出工厂份额大于零的原行。"""
+    receipt = source["receipt"]
+    jst_order = source["jst_order"]
+    quote = source["quote"]
+    version = source["version"]
+    customer = source["customer"]
+    items = source["items"]
+    if plan.quote_id != int(quote.id) or plan.quote_version_id != int(version.id):
+        raise _conflict("待发计划关联的报价版本已变化，请重新核对原单")
+    if plan.order_no != source["order_no"]:
+        raise _conflict("待发计划的 CRM 下单号与当前正式回执不一致")
+    rows = _validate_plan_ready(source, plan, shares)
+    promised_date = plan.promised_date
+    if promised_date is None:
+        raise _invalid("交期 promised_date 缺失，不能生成 MES 报文")
 
     if version.invoice_type:
         percent = Decimal(version.invoice_tax_rate or 0)
@@ -259,30 +575,22 @@ async def build_order_payload(
     price_mode = "TAX_INCLUSIVE" if version.price_includes_tax else "TAX_EXCLUSIVE"
 
     lines: list[dict[str, Any]] = []
-    for line_no, item in enumerate(items, 1):
-        code = (
-            (item.sku_code_snapshot or "").strip()
-            if item.sku_id
-            else (item.fulfillment_sku_code or "").strip()
-        )
-        if not code:
-            raise _conflict(f"第 {line_no} 行缺少商品编码，发 MES 前需核实")
-        if len(code) > 30:
-            raise _conflict(f"第 {line_no} 行商品编码超过 MES 30 位限制")
+    for item, share_row in zip(items, rows):
+        if share_row["factory_qty"] <= 0:
+            continue
+        _validate_factory_line_identity(share_row)
+        line_no = len(lines) + 1
+        code = share_row["sku_code"]
         sku_id = item.sku_id or item.fulfillment_sku_id
         sku = await session.get(Sku, sku_id) if sku_id else None
-        unit = (item.unit_snapshot or "").strip()
-        if not unit:
-            raise _conflict(f"第 {line_no} 行报价缺少单位，发 MES 前需核实原行")
-        if len(unit) > 16:
-            raise _conflict(f"第 {line_no} 行单位超过 MES 16 位限制")
-        name = (item.sku_name_snapshot or (sku.name if sku else None) or code).strip()
+        unit = share_row["unit"]
+        name = (share_row["sku_name"] or (sku.name if sku else None) or code).strip()
         if len(name) > 200:
             raise _conflict(f"第 {line_no} 行品名超过 MES 200 位限制")
-        quantity = Decimal(item.quantity or 0)
-        _check_decimal_places(quantity, 4, f"第 {line_no} 行数量")
+        quantity = Decimal(share_row["factory_qty"])
+        _check_decimal_places(quantity, 4, f"第 {line_no} 行工厂数量")
         if quantity <= 0:
-            raise _conflict(f"第 {line_no} 行数量必须大于零")
+            raise _conflict(f"第 {line_no} 行工厂份额必须大于零")
         price = Decimal(item.quoted_price or 0)
         _check_decimal_places(price, 6, f"第 {line_no} 行单价")
         if price < 0:
@@ -303,6 +611,11 @@ async def build_order_payload(
             }
         )
 
+    if not lines:
+        raise _conflict("该订单全部为外仓或待分配份额，没有工厂份额，不需要推送 MES")
+    if len(lines) > 200:
+        raise _conflict("工厂份额原行超过 MES 200 行限制")
+
     ordered_at = jst_order.ordered_at
     if ordered_at is None:
         raise _conflict("聚水潭订单快照缺少下单时间，不能推 MES")
@@ -318,6 +631,7 @@ async def build_order_payload(
     if len(tax_no) > 100:
         raise _conflict("客户税号超过 MES 100 位限制")
 
+    order_no = source["order_no"]
     return {
         "order_no": order_no,
         "order_version": 1,
@@ -333,6 +647,244 @@ async def build_order_payload(
         },
         "lines": lines,
     }
+
+
+async def build_order_payload(
+    session: AsyncSession,
+    jst_order_id: int,
+    *,
+    promised_date: date | None = None,
+) -> dict[str, Any]:
+    """读取已审批冻结的原行份额并生成 MES 接单报文。
+
+    没有先完成逐行份额核对与主管审批的订单，不能生成或推送报文。
+    """
+    source = await _load_source(session, jst_order_id)
+    plan = await _load_plan(session, jst_order_id)
+    if plan is None:
+        raise _conflict("请先在 MES 待确认队列填写份额并提交主管审批，不能直接推送")
+    if plan.status not in (PLAN_APPROVED, PLAN_PUSHED):
+        label = PLAN_STATUS_LABELS.get(plan.status, plan.status)
+        raise _conflict(f"MES 份额尚未审批通过（当前：{label}），不能推 MES")
+    if promised_date is not None:
+        if isinstance(promised_date, datetime):
+            raise _invalid("交期 promised_date 必须是日期（YYYY-MM-DD）")
+        if plan.promised_date is None or plan.promised_date != promised_date:
+            raise _invalid("交期已由审批通过的份额计划固定，不能用推单参数改写")
+    shares = await _load_shares(session, plan.id)
+    return await _assemble_payload(session, source, plan, shares)
+
+
+# ---------------------------------------------------------------- 待确认队列与审批
+
+
+async def save_plan(
+    session: AsyncSession,
+    *,
+    jst_order_id: int,
+    promised_date: date | None,
+    lines: list[dict[str, Any]],
+    operator_id: int | None,
+    ip: str | None = None,
+) -> MesOrderPlan:
+    """保存待确认份额草稿；已提交或已通过的计划不能原地修改。"""
+    await session.execute(
+        select(JstOrder.order_id)
+        .where(JstOrder.order_id == jst_order_id)
+        .with_for_update()
+    )
+    source = await _load_source(session, jst_order_id)
+    if isinstance(promised_date, datetime) or (
+        promised_date is not None and not isinstance(promised_date, date)
+    ):
+        raise _invalid("交期 promised_date 必须是日期（YYYY-MM-DD）")
+    rows = _parse_share_payload(source["items"], lines)
+    plan = await _load_plan(session, jst_order_id, for_update=True)
+    if plan is not None and plan.status != PLAN_PENDING:
+        label = PLAN_STATUS_LABELS.get(plan.status, plan.status)
+        raise _conflict(f"当前分享计划状态为「{label}」，不能修改；需退回后才能重新确认")
+    if plan is None:
+        plan = MesOrderPlan(
+            jst_order_id=jst_order_id,
+            quote_id=int(source["quote"].id),
+            quote_version_id=int(source["version"].id),
+            order_no=source["order_no"],
+            status=PLAN_PENDING,
+            receiving_factory=_receiving_factory(),
+        )
+        session.add(plan)
+        await session.flush()
+    else:
+        if (
+            plan.quote_id != int(source["quote"].id)
+            or plan.quote_version_id != int(source["version"].id)
+            or plan.order_no != source["order_no"]
+        ):
+            raise _conflict("订单对应报价版本已变化，请刷新待确认队列后重新确认")
+        plan.receiving_factory = _receiving_factory()
+    plan.promised_date = promised_date
+    plan.decision_remark = None
+    await session.execute(delete(MesOrderShare).where(MesOrderShare.plan_id == plan.id))
+    for row in rows:
+        session.add(MesOrderShare(plan_id=plan.id, **row))
+    await session.flush()
+    shares = await _load_shares(session, plan.id)
+    await write_audit(
+        session,
+        operator_id=operator_id,
+        action="mes_allocation_saved",
+        business_type="order",
+        business_id=jst_order_id,
+        after=_plan_snapshot(plan, shares),
+        ip=ip,
+    )
+    await session.commit()
+    return plan
+
+
+async def submit_plan(
+    session: AsyncSession,
+    *,
+    jst_order_id: int,
+    operator_id: int | None,
+    ip: str | None = None,
+) -> MesOrderPlan:
+    """份额交主管审批；提交后份额与交期锁定。"""
+    await session.execute(
+        select(JstOrder.order_id)
+        .where(JstOrder.order_id == jst_order_id)
+        .with_for_update()
+    )
+    source = await _load_source(session, jst_order_id)
+    plan = await _load_plan(session, jst_order_id, for_update=True)
+    if plan is None:
+        raise _conflict("请先填写并保存原行份额，再提交审批")
+    if plan.status != PLAN_PENDING:
+        label = PLAN_STATUS_LABELS.get(plan.status, plan.status)
+        raise _conflict(f"当前分享计划状态为「{label}」，不能重复提交审批")
+    shares = await _load_shares(session, plan.id)
+    _validate_plan_ready(source, plan, shares)
+    now = datetime.now(UTC)
+    plan.status = PLAN_SUBMITTED
+    plan.submitted_by = operator_id
+    plan.submitted_at = now
+    plan.approved_by = None
+    plan.approved_at = None
+    plan.decision_remark = None
+    plan.request_payload = None
+    plan.request_bytes = None
+    plan.request_digest = None
+    plan.pushed_at = None
+    await write_audit(
+        session,
+        operator_id=operator_id,
+        action="mes_allocation_submitted",
+        business_type="order",
+        business_id=jst_order_id,
+        after=_plan_snapshot(plan, shares),
+        ip=ip,
+    )
+    await session.commit()
+    return plan
+
+
+async def reject_plan(
+    session: AsyncSession,
+    *,
+    jst_order_id: int,
+    remark: str,
+    operator_id: int | None,
+    ip: str | None = None,
+) -> MesOrderPlan:
+    """主管退回份额，退回后回到待确认可编辑。"""
+    text = (remark or "").strip()
+    if not text:
+        raise _invalid("退回时必须填写原因")
+    if len(text) > 500:
+        raise _invalid("退回原因最多 500 字")
+    plan = await _load_plan(session, jst_order_id, for_update=True)
+    if plan is None:
+        raise AppError(ErrorCode.NOT_FOUND, "待确认份额不存在", 404)
+    if plan.status != PLAN_SUBMITTED:
+        label = PLAN_STATUS_LABELS.get(plan.status, plan.status)
+        raise _conflict(f"当前分享计划状态为「{label}」，只有待审批计划可退回")
+    plan.status = PLAN_PENDING
+    plan.decision_remark = text
+    plan.approved_by = None
+    plan.approved_at = None
+    plan.request_payload = None
+    plan.request_bytes = None
+    plan.request_digest = None
+    plan.pushed_at = None
+    shares = await _load_shares(session, plan.id)
+    await write_audit(
+        session,
+        operator_id=operator_id,
+        action="mes_allocation_rejected",
+        business_type="order",
+        business_id=jst_order_id,
+        after={**_plan_snapshot(plan, shares), "decision_remark": text},
+        ip=ip,
+    )
+    await session.commit()
+    return plan
+
+
+async def approve_plan(
+    session: AsyncSession,
+    *,
+    jst_order_id: int,
+    operator_id: int | None,
+    ip: str | None = None,
+) -> MesOrderPlan:
+    """主管审批通过：冻结原行份额和 MES 原始字节，后续只按这一份报文投递。"""
+    await session.execute(
+        select(JstOrder.order_id)
+        .where(JstOrder.order_id == jst_order_id)
+        .with_for_update()
+    )
+    source = await _load_source(session, jst_order_id)
+    plan = await _load_plan(session, jst_order_id, for_update=True)
+    if plan is None:
+        raise AppError(ErrorCode.NOT_FOUND, "待确认份额不存在", 404)
+    if plan.status != PLAN_SUBMITTED:
+        label = PLAN_STATUS_LABELS.get(plan.status, plan.status)
+        raise _conflict(f"当前分享计划状态为「{label}」，只有待审批计划可通过")
+    shares = await _load_shares(session, plan.id)
+    _validate_plan_ready(source, plan, shares)
+    has_factory = any(Decimal(share.factory_qty or 0) > 0 for share in shares)
+    now = datetime.now(UTC)
+    if has_factory:
+        payload = await _assemble_payload(session, source, plan, shares)
+        raw = encode_order_body(payload)
+        plan.request_payload = payload
+        plan.request_bytes = raw
+        plan.request_digest = hashlib.sha256(raw).hexdigest()
+        plan.status = PLAN_APPROVED
+    else:
+        plan.request_payload = None
+        plan.request_bytes = None
+        plan.request_digest = None
+        plan.status = PLAN_NOT_REQUIRED
+    plan.approved_by = operator_id
+    plan.approved_at = now
+    plan.decision_remark = None
+    plan.pushed_at = None
+    await write_audit(
+        session,
+        operator_id=operator_id,
+        action="mes_allocation_approved",
+        business_type="order",
+        business_id=jst_order_id,
+        after={
+            **_plan_snapshot(plan, shares),
+            "needs_push": has_factory,
+            "request_digest": plan.request_digest,
+        },
+        ip=ip,
+    )
+    await session.commit()
+    return plan
 
 
 # ---------------------------------------------------------------- 映射与日志
@@ -414,14 +966,53 @@ def _bind_mapping(
 # ---------------------------------------------------------------- 推单
 
 
+def _validate_remote_matches_payload(remote: dict[str, Any], payload: dict[str, Any]) -> None:
+    """回查恢复时核对 MES 上的订单号与原行数量，不能只看有单号就认领。"""
+    remote_order_no = str(remote.get("order_no") or "").strip()
+    if remote_order_no and remote_order_no != payload["order_no"]:
+        raise _conflict(
+            f"MES 回查订单号不一致（CRM：{payload['order_no']}，MES：{remote_order_no}），需人工核对"
+        )
+    remote_lines = remote.get("lines")
+    if not isinstance(remote_lines, list) or not remote_lines:
+        return
+    remote_qty: dict[int, Decimal] = {}
+    for line in remote_lines:
+        if not isinstance(line, dict) or line.get("crm_line_id") is None:
+            continue
+        try:
+            crm_line_id = int(line["crm_line_id"])
+            qty = Decimal(str(line.get("qty") or "0"))
+        except (TypeError, ValueError, InvalidOperation):
+            raise _conflict("MES 回查原行格式异常，需人工核对") from None
+        remote_qty[crm_line_id] = qty
+    if not remote_qty:
+        return
+    expected = {
+        int(line["crm_line_id"]): Decimal(str(line["qty"])) for line in payload["lines"]
+    }
+    if set(remote_qty) != set(expected):
+        raise _conflict("MES 回查原行与 CRM 审批冻结的工厂份额原行不一致，需人工核对")
+    for crm_line_id, qty in expected.items():
+        if remote_qty[crm_line_id] != qty:
+            raise _conflict(
+                f"MES 回查原行 {crm_line_id} 数量为 {remote_qty[crm_line_id]}，"
+                f"与 CRM 审批工厂份额 {qty} 不一致，需人工核对"
+            )
+
+
 async def push_order(
     session: AsyncSession,
     *,
     jst_order_id: int,
-    promised_date: date,
+    promised_date: date | None = None,
     adapter: MesAdapter | None = None,
 ) -> dict[str, Any]:
-    """幂等推送一张 CRM 已核实的未出库正式单到 MES。"""
+    """推送一张已完成份额核对、主管审批且未出库的正式单到 MES。
+
+    没有审批通过的分享计划时拒绝；发送正文使用审批通过时冻结的原始字节，
+    同一订单的重复请求先查本地映射，结果未知时按原订单号回查 MES。
+    """
     adapter = adapter or MesAdapter()
     # 序列化同一订单的并发推送；SQLite 忽略 FOR UPDATE，生产 PostgreSQL 生效。
     jst_order = (
@@ -435,8 +1026,13 @@ async def push_order(
     if jst_order is None:
         raise _conflict("找不到聚水潭订单快照，不能推 MES")
 
+    plan = await _load_plan(session, jst_order_id, for_update=True)
     mapping = await _find_mapping(session, jst_order_id)
     if mapping is not None and (mapping.external_id or "").strip():
+        if plan is not None and plan.status != PLAN_PUSHED:
+            plan.status = PLAN_PUSHED
+            plan.pushed_at = plan.pushed_at or datetime.now(UTC)
+            await session.commit()
         latest = await _latest_outbound_log(session, jst_order_id)
         response = latest.response_data if latest is not None and isinstance(latest.response_data, dict) else {}
         return {
@@ -451,9 +1047,32 @@ async def push_order(
             "message": "订单已推送 MES，已返回原 MES 单号，不重复建单",
         }
 
-    payload = await build_order_payload(session, jst_order_id, promised_date=promised_date)
-    now = datetime.now(UTC)
+    if plan is None:
+        raise _conflict("请先在 MES 待确认队列填写原行份额，并经主管审批通过后再推送")
+    if plan.status == PLAN_NOT_REQUIRED:
+        raise _conflict("该订单全部为外仓或待分配份额，没有工厂份额，无需推送 MES")
+    if plan.status not in (PLAN_APPROVED, PLAN_PUSHED):
+        label = PLAN_STATUS_LABELS.get(plan.status, plan.status)
+        raise _conflict(f"MES 份额尚未审批通过（当前：{label}），不能推送")
 
+    payload = await build_order_payload(session, jst_order_id, promised_date=promised_date)
+    if isinstance(plan.request_payload, dict):
+        if plan.request_payload != payload:
+            raise _conflict("审批冻结的 MES 报文与当前份额不一致，请退回后重新审批")
+        payload = plan.request_payload
+    raw_body = bytes(plan.request_bytes) if plan.request_bytes else None
+    if raw_body is not None:
+        digest = hashlib.sha256(raw_body).hexdigest()
+        if plan.request_digest and digest != plan.request_digest:
+            raise _conflict("审批冻结的 MES 报文摘要不一致，拒绝发送，请重新审批")
+    else:
+        raw_body = encode_order_body(payload)
+        plan.request_payload = payload
+        plan.request_bytes = raw_body
+        plan.request_digest = hashlib.sha256(raw_body).hexdigest()
+        await session.flush()
+
+    now = datetime.now(UTC)
     # 上次结果未知：按 AGENTS 规则先按原订单号回查，找回就不重复推。
     inflight = await _latest_inflight_log(session, jst_order_id)
     if inflight is not None:
@@ -468,6 +1087,7 @@ async def push_order(
         except MesResultUnknown:
             raise
         if remote is not None:
+            _validate_remote_matches_payload(remote, payload)
             mes_order_id = str(remote.get("mes_order_id") or "").strip()
             if not mes_order_id:
                 raise MesResultUnknown("MES 回查响应缺少 mes_order_id，无法确认是否已落单")
@@ -489,6 +1109,8 @@ async def push_order(
                 "document_no": str(remote.get("document_no") or ""),
                 "state": str(remote.get("state") or ""),
             }
+            plan.status = PLAN_PUSHED
+            plan.pushed_at = now
             await session.commit()
             return {
                 "pushed": True,
@@ -520,7 +1142,7 @@ async def push_order(
     await session.flush()
 
     try:
-        result = await adapter.push_sales_order(payload)
+        result = await adapter.push_sales_order(payload, raw_body=raw_body)
     except MesRejected as error:
         log.status = "failed"
         log.error_message = str(error)
@@ -569,6 +1191,8 @@ async def push_order(
         "state": result["state"],
         "replayed": result["replayed"],
     }
+    plan.status = PLAN_PUSHED
+    plan.pushed_at = now
     await session.commit()
     return {
         "pushed": True,
@@ -831,6 +1455,401 @@ async def apply_mes_webhook(
         "message": "MES 状态已记录",
         "event_key": event_key,
         "order_id": int(mapping.internal_id),
+    }
+
+
+# ---------------------------------------------------------------- 待确认队列查询
+
+
+def _has_permission(user: Any, code: str) -> bool:
+    return "admin" in (getattr(user, "roles", None) or []) or user.has(code)
+
+
+def approval_denial(user: Any, plan: MesOrderPlan) -> str | None:
+    """审批资格检查：主管/管理员；非管理员不能审批自己提交的份额。"""
+    roles = set(getattr(user, "roles", None) or [])
+    if "admin" in roles:
+        return None
+    if "sales_manager" not in roles:
+        return "仅销售主管或管理员可审批 MES 待发份额"
+    if plan.submitted_by is not None and int(plan.submitted_by) == int(user.id):
+        return "不能审批自己提交的份额，请由其他销售主管或管理员审批"
+    return None
+
+
+def _status_label(status: str) -> str:
+    return PLAN_STATUS_LABELS.get(status, status)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _share_totals(shares: list[MesOrderShare], items: list[QuoteItem] | None = None) -> dict[str, str]:
+    if shares:
+        external = sum((Decimal(s.external_qty or 0) for s in shares), ZERO)
+        factory = sum((Decimal(s.factory_qty or 0) for s in shares), ZERO)
+        unassigned = sum((Decimal(s.unassigned_qty or 0) for s in shares), ZERO)
+        stock = sum((Decimal(s.factory_stock_qty or 0) for s in shares), ZERO)
+        production = sum((Decimal(s.factory_production_qty or 0) for s in shares), ZERO)
+        effective = sum((Decimal(s.effective_qty or 0) for s in shares), ZERO)
+    else:
+        effective = sum(
+            (Decimal(item.quantity or 0) for item in (items or [])), ZERO
+        )
+        external = factory = unassigned = stock = production = ZERO
+    return {
+        "effective_qty": _fmt4(effective),
+        "external_qty": _fmt4(external),
+        "factory_qty": _fmt4(factory),
+        "unassigned_qty": _fmt4(unassigned),
+        "factory_stock_qty": _fmt4(stock),
+        "factory_production_qty": _fmt4(production),
+    }
+
+
+def _push_summary(log: IntegrationLog | None) -> dict[str, Any] | None:
+    if log is None:
+        return None
+    data = log.response_data if isinstance(log.response_data, dict) else {}
+    return {
+        "status": log.status,
+        "message": log.error_message,
+        "created_at": _iso(getattr(log, "created_at", None)),
+        "state": data.get("state"),
+        "mes_order_id": data.get("mes_order_id"),
+        "document_no": data.get("document_no"),
+        "recovered_by_query": bool(data.get("recovered_by_query")),
+    }
+
+
+def _queue_entry(
+    *,
+    jst_order_id: int,
+    context: dict[str, Any],
+    plan: MesOrderPlan | None,
+    shares: list[MesOrderShare],
+    eligible: bool,
+    blocked_reason: str | None,
+    last_push: IntegrationLog | None = None,
+) -> dict[str, Any]:
+    quote = context.get("quote")
+    version = context.get("version")
+    customer = context.get("customer")
+    jst_order = context.get("jst_order")
+    items = context.get("items") or []
+    status = plan.status if plan is not None else PLAN_PENDING
+    ordered_at = getattr(jst_order, "ordered_at", None) if jst_order is not None else None
+    return {
+        "jst_order_id": jst_order_id,
+        "plan_id": plan.id if plan is not None else None,
+        "order_no": context.get("order_no") or "",
+        "quote_id": int(quote.id) if quote is not None else (plan.quote_id if plan else None),
+        "quote_no": quote.quote_no if quote is not None else "",
+        "version_id": int(version.id) if version is not None else (plan.quote_version_id if plan else None),
+        "version_no": version.version_no if version is not None else None,
+        "customer_id": int(customer.id) if customer is not None else None,
+        "customer_name": customer.name if customer is not None else "",
+        "jst_status": context.get("jst_status") or "",
+        "ordered_at": _iso(ordered_at),
+        "eligible": eligible,
+        "blocked_reason": blocked_reason,
+        "queue_status": status,
+        "status_label": _status_label(status),
+        "line_count": len(items) if items else len(shares),
+        "receiving_factory": plan.receiving_factory if plan is not None else _receiving_factory(),
+        "promised_date": plan.promised_date.isoformat()
+        if plan is not None and plan.promised_date
+        else None,
+        "shares_summary": _share_totals(shares, items),
+        "decision_remark": plan.decision_remark if plan is not None else None,
+        "submitted_at": _iso(plan.submitted_at) if plan is not None else None,
+        "approved_at": _iso(plan.approved_at) if plan is not None else None,
+        "pushed_at": _iso(plan.pushed_at) if plan is not None else None,
+        "last_push": _push_summary(last_push),
+    }
+
+
+async def list_queue(
+    session: AsyncSession,
+    user: Any,
+    *,
+    status: str | None = None,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    """CRM 待确认队列：已核实未出库正式单 + 已建分享计划的历史单。
+
+    没有 plan 的订单会以「待确认」出现，但在没有填写份额并审批前不能推 MES。
+    """
+    from app.modules.quote.jst_order_submit import receipt_for_order
+
+    plans = list((await session.execute(select(MesOrderPlan))).scalars().all())
+    plan_map = {int(plan.jst_order_id): plan for plan in plans}
+    candidate_ids: set[int] = set(plan_map)
+    pushable_ids = (
+        await session.execute(
+            select(JstOrder.order_id).where(
+                JstOrder.q_status.in_(tuple(sorted(PUSHABLE_JST_STATUSES)))
+            )
+        )
+    ).scalars().all()
+    candidate_ids.update(int(oid) for oid in pushable_ids if oid is not None)
+
+    entries: list[dict[str, Any]] = []
+    for oid in sorted(candidate_ids):
+        receipt = await receipt_for_order(session, user, oid)
+        if not receipt:
+            continue
+        plan = plan_map.get(oid)
+        eligible = True
+        blocked_reason: str | None = None
+        context: dict[str, Any]
+        try:
+            context = await _load_source(session, oid)
+        except AppError as error:
+            eligible = False
+            blocked_reason = error.message
+            if plan is None:
+                continue
+            context = await _load_order_display(session, oid, receipt)
+        shares = await _load_shares(session, plan.id) if plan is not None else []
+        last_push = None
+        if plan is not None and plan.status in (PLAN_APPROVED, PLAN_PUSHED):
+            last_push = await _latest_outbound_log(session, oid)
+        entry = _queue_entry(
+            jst_order_id=oid,
+            context=context,
+            plan=plan,
+            shares=shares,
+            eligible=eligible,
+            blocked_reason=blocked_reason,
+            last_push=last_push,
+        )
+        if keyword:
+            needle = keyword.strip().lower()
+            haystack = " ".join(
+                str(entry.get(key) or "")
+                for key in ("order_no", "quote_no", "customer_name")
+            ).lower()
+            if needle and needle not in haystack:
+                continue
+        entries.append(entry)
+
+    entries.sort(key=lambda item: (item.get("ordered_at") or "", item["jst_order_id"]), reverse=True)
+    counts: dict[str, int] = {PLAN_PENDING: 0, PLAN_SUBMITTED: 0, PLAN_APPROVED: 0, PLAN_PUSHED: 0, PLAN_NOT_REQUIRED: 0}
+    for entry in entries:
+        key = entry["queue_status"]
+        counts[key] = counts.get(key, 0) + 1
+    counts["all"] = len(entries)
+    if status and status != "all":
+        entries = [entry for entry in entries if entry["queue_status"] == status]
+    page = max(int(page or 1), 1)
+    page_size = min(max(int(page_size or 20), 1), 100)
+    total = len(entries)
+    start = (page - 1) * page_size
+    return {
+        "items": entries[start : start + page_size],
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "counts": counts,
+    }
+
+
+def _detail_line_rows(items: list[QuoteItem], shares: list[MesOrderShare]) -> list[dict[str, Any]]:
+    by_item = {int(share.quote_item_id): share for share in shares}
+    rows: list[dict[str, Any]] = []
+    for line_no, item in enumerate(items, 1):
+        effective = Decimal(item.quantity or 0).quantize(FOUR_PLACES)
+        share = by_item.get(int(item.id))
+        if share is not None:
+            values = {
+                "external_qty": Decimal(share.external_qty or 0),
+                "factory_qty": Decimal(share.factory_qty or 0),
+                "unassigned_qty": Decimal(share.unassigned_qty or 0),
+                "factory_stock_qty": Decimal(share.factory_stock_qty or 0),
+                "factory_production_qty": Decimal(share.factory_production_qty or 0),
+            }
+        else:
+            values = {
+                "external_qty": ZERO,
+                "factory_qty": ZERO,
+                "unassigned_qty": effective,
+                "factory_stock_qty": ZERO,
+                "factory_production_qty": ZERO,
+            }
+        rows.append(
+            {
+                "quote_item_id": int(item.id),
+                "line_no": line_no,
+                "sku_code": _quote_item_code(item),
+                "sku_name": _quote_item_name(item),
+                "unit": (item.unit_snapshot or "").strip(),
+                "effective_qty": _fmt4(effective),
+                "quoted_price": _fmt4(item.quoted_price or 0),
+                "remark": item.remark or "",
+                **{key: _fmt4(value) for key, value in values.items()},
+            }
+        )
+    return rows
+
+
+async def _events_for_order(session: AsyncSession, jst_order_id: int) -> list[dict[str, Any]]:
+    actions = (
+        "mes_allocation_saved",
+        "mes_allocation_submitted",
+        "mes_allocation_rejected",
+        "mes_allocation_approved",
+        "mes_push_order",
+    )
+    rows = (
+        await session.execute(
+            select(AuditLog, User.name)
+            .outerjoin(User, User.id == AuditLog.operator_id)
+            .where(
+                AuditLog.business_type == "order",
+                AuditLog.business_id == jst_order_id,
+                AuditLog.action.in_(actions),
+            )
+            .order_by(AuditLog.id.desc())
+            .limit(20)
+        )
+    ).all()
+    events = []
+    for audit, operator_name in rows:
+        after = audit.after_data if isinstance(audit.after_data, dict) else {}
+        events.append(
+            {
+                "id": audit.id,
+                "action": audit.action,
+                "operator_name": operator_name or "",
+                "created_at": _iso(audit.created_at),
+                "status_label": _status_label(str(after.get("status") or ""))
+                if after.get("status")
+                else "",
+                "decision_remark": after.get("decision_remark") or after.get("remark") or "",
+            }
+        )
+    return events
+
+
+async def get_plan_detail(session: AsyncSession, user: Any, jst_order_id: int) -> dict[str, Any]:
+    """返回单张订单的原行份额、计划状态、审批人和可执行动作。"""
+    from app.modules.quote.jst_order_submit import receipt_for_order
+
+    receipt = await receipt_for_order(session, user, jst_order_id)
+    if receipt is None:
+        raise AppError(ErrorCode.NOT_FOUND, "找不到该订单对应的报价/回执，或无权查看", 404)
+    plan = await _load_plan(session, jst_order_id)
+    eligible = True
+    blocked_reason: str | None = None
+    try:
+        context = await _load_source(session, jst_order_id)
+    except AppError as error:
+        eligible = False
+        blocked_reason = error.message
+        context = await _load_order_display(session, jst_order_id, receipt)
+    shares = await _load_shares(session, plan.id) if plan is not None else []
+    items = context.get("items") or []
+    lines = _detail_line_rows(items, shares)
+    quote = context.get("quote")
+    version = context.get("version")
+    customer = context.get("customer")
+    jst_order = context.get("jst_order")
+    last_push = None
+    if plan is not None and plan.status in (PLAN_APPROVED, PLAN_PUSHED):
+        last_push = await _latest_outbound_log(session, jst_order_id)
+
+    submitted_by_name = (
+        await session.scalar(select(User.name).where(User.id == plan.submitted_by))
+        if plan is not None and plan.submitted_by
+        else None
+    )
+    approved_by_name = (
+        await session.scalar(select(User.name).where(User.id == plan.approved_by))
+        if plan is not None and plan.approved_by
+        else None
+    )
+    plan_data = None
+    if plan is not None:
+        plan_data = {
+            "id": plan.id,
+            "status": plan.status,
+            "status_label": _status_label(plan.status),
+            "receiving_factory": plan.receiving_factory,
+            "promised_date": plan.promised_date.isoformat() if plan.promised_date else None,
+            "submitted_by": plan.submitted_by,
+            "submitted_by_name": submitted_by_name or "",
+            "submitted_at": _iso(plan.submitted_at),
+            "approved_by": plan.approved_by,
+            "approved_by_name": approved_by_name or "",
+            "approved_at": _iso(plan.approved_at),
+            "pushed_at": _iso(plan.pushed_at),
+            "decision_remark": plan.decision_remark,
+            "request_digest": plan.request_digest,
+            "last_push": _push_summary(last_push),
+        }
+
+    can_manage = _has_permission(user, "order:manage")
+    approver_denied = approval_denial(user, plan) if plan is not None and plan.status == PLAN_SUBMITTED else None
+    can_edit = bool(eligible and can_manage and (plan is None or plan.status == PLAN_PENDING))
+    can_submit = bool(eligible and can_manage and plan is not None and plan.status == PLAN_PENDING)
+    can_approve = bool(
+        eligible
+        and can_manage
+        and plan is not None
+        and plan.status == PLAN_SUBMITTED
+        and approver_denied is None
+    )
+    can_push = bool(
+        eligible
+        and can_manage
+        and plan is not None
+        and plan.status == PLAN_APPROVED
+    )
+    summary = {
+        "effective_qty": _fmt4(sum((Decimal(line["effective_qty"]) for line in lines), ZERO)),
+        "external_qty": _fmt4(sum((Decimal(line["external_qty"]) for line in lines), ZERO)),
+        "factory_qty": _fmt4(sum((Decimal(line["factory_qty"]) for line in lines), ZERO)),
+        "unassigned_qty": _fmt4(sum((Decimal(line["unassigned_qty"]) for line in lines), ZERO)),
+        "factory_stock_qty": _fmt4(sum((Decimal(line["factory_stock_qty"]) for line in lines), ZERO)),
+        "factory_production_qty": _fmt4(sum((Decimal(line["factory_production_qty"]) for line in lines), ZERO)),
+    }
+    return {
+        "order": {
+            "jst_order_id": jst_order_id,
+            "order_no": context.get("order_no") or "",
+            "jst_status": context.get("jst_status") or "",
+            "ordered_at": _iso(getattr(jst_order, "ordered_at", None)) if jst_order else None,
+            "quote_id": int(quote.id) if quote is not None else None,
+            "quote_no": quote.quote_no if quote is not None else "",
+            "version_id": int(version.id) if version is not None else None,
+            "version_no": version.version_no if version is not None else None,
+            "customer_id": int(customer.id) if customer is not None else None,
+            "customer_name": customer.name if customer is not None else "",
+            "delivery_terms": version.delivery_terms if version is not None else None,
+            "payment_terms": version.payment_terms if version is not None else None,
+            "price_includes_tax": bool(version.price_includes_tax) if version is not None else False,
+            "invoice_type": version.invoice_type if version is not None else None,
+            "invoice_tax_rate": str(version.invoice_tax_rate or "") if version is not None else "",
+        },
+        "eligible": eligible,
+        "blocked_reason": blocked_reason,
+        "receiving_factory": plan.receiving_factory if plan is not None else _receiving_factory(),
+        "lines": lines,
+        "summary": summary,
+        "plan": plan_data,
+        "permissions": {
+            "can_edit": can_edit,
+            "can_submit": can_submit,
+            "can_approve": can_approve,
+            "can_reject": can_approve,
+            "can_push": can_push,
+            "approver_denied_reason": approver_denied or "",
+        },
+        "events": await _events_for_order(session, jst_order_id),
     }
 
 

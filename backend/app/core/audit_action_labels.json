@@ -237,5 +237,10 @@
   "library_share": "创建分享链接",
   "library_revoke": "撤销分享链接",
   "sandbox_order_reserved": "发起测试下单",
-  "sandbox_order_verified": "测试下单成功"
+  "sandbox_order_verified": "测试下单成功",
+  "mes_allocation_saved": "保存 MES 份额",
+  "mes_allocation_submitted": "提交 MES 份额审批",
+  "mes_allocation_rejected": "退回 MES 份额",
+  "mes_allocation_approved": "审批通过 MES 份额",
+  "mes_push_order": "推送 MES 订单"
 }

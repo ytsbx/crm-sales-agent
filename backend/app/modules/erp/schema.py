@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class OrderPushRequest(BaseModel):
@@ -109,3 +109,32 @@ class DiffConfirmRequest(BaseModel):
     financial_adjustment_amount: Decimal | None = Field(
         default=None, ge=0, max_digits=16, decimal_places=2
     )
+
+
+# ---------------------------------------------------------------- 独立 MES 待确认队列
+
+
+class MesShareLineInput(BaseModel):
+    """一条报价原行的外仓/工厂/待分配份额与工厂内现货/需生产拆分。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quote_item_id: int
+    external_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    factory_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    unassigned_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    factory_stock_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+    factory_production_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=4)
+
+
+class MesPlanSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    promised_date: date | None = None
+    lines: list[MesShareLineInput] = Field(max_length=200)
+
+
+class MesRejectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    remark: str = Field(min_length=1, max_length=500)

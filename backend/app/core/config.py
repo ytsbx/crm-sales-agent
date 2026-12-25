@@ -269,6 +269,9 @@ class Settings(BaseSettings):
     mes_integration_key: str = ""
     mes_integration_secret: SecretStr = SecretStr("")
     mes_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    #: 一期单一接收厂。当前 MES 连接身份绑定哪一个厂，就在这里写厂名；
+    #: 本地联调先用默认名称，不自动猜真实厂名。请求里不新增字段。
+    mes_receiving_factory: str = "默认接收厂"
 
     @property
     def mes_configured(self) -> bool:

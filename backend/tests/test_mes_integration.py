@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -17,6 +18,15 @@ from app.core.errors import AppError
 from app.core.timebase import BUSINESS_TZ
 from app.modules.customer.model import Customer
 from app.modules.erp import mes_service
+from app.modules.erp.mes_model import (
+    PLAN_APPROVED,
+    PLAN_NOT_REQUIRED,
+    PLAN_PENDING,
+    PLAN_PUSHED,
+    PLAN_SUBMITTED,
+    MesOrderPlan,
+    MesOrderShare,
+)
 from app.modules.erp.mes_adapter import (
     MesAdapter,
     MesNotConfigured,
@@ -28,6 +38,7 @@ from app.modules.order.jst_order_store import JstOrder
 from app.modules.product.model import Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.shipment.model import JstShipment
+from app.modules.user.model import User
 from conftest import SyncSessionAsAsync, make_engine
 
 JST_ORDER_ID = 7209445
@@ -44,9 +55,57 @@ def _engine_with_mes_tables():
         JstShipment,
         ExternalMapping,
         IntegrationLog,
+        MesOrderPlan,
+        MesOrderShare,
     ):
         model.__table__.create(engine, checkfirst=True)
     return engine
+
+
+def _add_plan(
+    raw: Session,
+    *,
+    status: str = PLAN_APPROVED,
+    unit: str = "件",
+    factory: str = "10",
+    external: str = "0",
+    unassigned: str = "0",
+    stock: str = "10",
+    production: str = "0",
+    promised_date: date | None = PROMISED,
+    submitted_by: int | None = 2,
+):
+    plan = MesOrderPlan(
+        jst_order_id=JST_ORDER_ID,
+        quote_id=100,
+        quote_version_id=200,
+        order_no=ORDER_NO,
+        status=status,
+        receiving_factory="默认接收厂",
+        promised_date=promised_date,
+        submitted_by=submitted_by,
+        submitted_at=datetime.now(UTC) if submitted_by else None,
+    )
+    raw.add(plan)
+    raw.flush()
+    raw.add(
+        MesOrderShare(
+            plan_id=plan.id,
+            quote_item_id=11,
+            line_no=1,
+            sku_code="SKU0010101",
+            sku_name="测试成品",
+            unit=unit,
+            effective_qty=Decimal("10"),
+            external_qty=Decimal(external),
+            factory_qty=Decimal(factory),
+            unassigned_qty=Decimal(unassigned),
+            factory_stock_qty=Decimal(stock),
+            factory_production_qty=Decimal(production),
+        )
+    )
+    raw.flush()
+    return plan
 
 
 def _seed_order(
@@ -57,6 +116,8 @@ def _seed_order(
     price_includes_tax: bool = True,
     quoted_price: str = "119.0000",
     jst_order_exists: bool = True,
+    with_plan: bool = True,
+    plan_status: str = PLAN_APPROVED,
 ):
     raw.add(Customer(id=7, name="鑫瑞贸易", tax_no="91330782TEST", owner_id=1))
     raw.add(Sku(id=885, product_id=1, sku_code="SKU0010101", name="测试成品", unit="件"))
@@ -124,6 +185,8 @@ def _seed_order(
                 payload={"status": status, "is_split": False, "is_merge": False},
             )
         )
+    if with_plan:
+        _add_plan(raw, status=plan_status, unit=unit or "")
     raw.commit()
 
 
@@ -725,3 +788,482 @@ async def test_legacy_erp_webhook_path_still_returns_ok_wrapper(monkeypatch):
     assert body["code"] == 0
     assert body["data"]["matched"] is True
     assert "result" not in body
+
+
+# ---------------------------------------------------------------- 待确认队列/份额审批
+
+
+class _Actor:
+    """轻量当前用户替身；真实请求里由 CurrentUser 注入，这里只测业务服务。"""
+
+    def __init__(self, user_id: int, *, roles=(), permissions=()):
+        self.id = user_id
+        self.name = f"用户{user_id}"
+        self.roles = list(roles)
+        self.permissions = set(permissions)
+        self.department_id = None
+        self.data_scope = "all"
+
+    def has(self, code: str) -> bool:
+        return "admin" in self.roles or code in self.permissions
+
+
+def _share_line(
+    item_id: int = 11,
+    *,
+    effective: str = "10",
+    external: str = "0",
+    factory: str = "10",
+    unassigned: str | None = None,
+    stock: str = "10",
+    production: str = "0",
+):
+    if unassigned is None:
+        unassigned = str(Decimal(effective) - Decimal(external) - Decimal(factory))
+    return {
+        "quote_item_id": item_id,
+        "external_qty": external,
+        "factory_qty": factory,
+        "unassigned_qty": unassigned,
+        "factory_stock_qty": stock,
+        "factory_production_qty": production,
+    }
+
+
+@pytest.mark.anyio
+async def test_plan_save_validates_each_original_line_and_breakdown():
+    engine = _engine_with_mes_tables()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        session = SyncSessionAsAsync(raw)
+        actor = _Actor(1, permissions={"order:manage", "order:view", "quote:view"})
+        plan = await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[
+                _share_line(
+                    external="1",
+                    factory="8",
+                    unassigned="1",
+                    stock="3",
+                    production="5",
+                )
+            ],
+            operator_id=actor.id,
+        )
+        shares = raw.scalars(select(MesOrderShare).where(MesOrderShare.plan_id == plan.id)).all()
+
+        with pytest.raises(AppError, match="必须等于有效应交量"):
+            await mes_service.save_plan(
+                session,
+                jst_order_id=JST_ORDER_ID,
+                promised_date=PROMISED,
+                lines=[_share_line(external="1", factory="8", unassigned="0", stock="8")],
+                operator_id=actor.id,
+            )
+        with pytest.raises(AppError, match="必须等于工厂份额"):
+            await mes_service.save_plan(
+                session,
+                jst_order_id=JST_ORDER_ID,
+                promised_date=PROMISED,
+                lines=[
+                    _share_line(
+                        external="1",
+                        factory="8",
+                        unassigned="1",
+                        stock="3",
+                        production="4",
+                    )
+                ],
+                operator_id=actor.id,
+            )
+        with pytest.raises(AppError, match="最多保留四位小数"):
+            await mes_service.save_plan(
+                session,
+                jst_order_id=JST_ORDER_ID,
+                promised_date=PROMISED,
+                lines=[
+                    _share_line(
+                        external="1.00001",
+                        factory="7.99999",
+                        unassigned="1",
+                        stock="3",
+                        production="4.99999",
+                    )
+                ],
+                operator_id=actor.id,
+            )
+
+    assert plan.status == PLAN_PENDING
+    assert len(shares) == 1
+    assert shares[0].external_qty == Decimal("1.0000")
+    assert shares[0].factory_qty == Decimal("8.0000")
+    assert shares[0].unassigned_qty == Decimal("1.0000")
+    assert shares[0].factory_stock_qty == Decimal("3.0000")
+    assert shares[0].factory_production_qty == Decimal("5.0000")
+
+
+@pytest.mark.anyio
+async def test_submit_rejects_unassigned_share_until_fully_allocated():
+    engine = _engine_with_mes_tables()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        session = SyncSessionAsAsync(raw)
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[
+                _share_line(
+                    effective="10",
+                    external="1",
+                    factory="8",
+                    unassigned="1",
+                    stock="3",
+                    production="5",
+                )
+            ],
+            operator_id=1,
+        )
+        with pytest.raises(AppError, match="还有待分配量 1.0000"):
+            await mes_service.submit_plan(session, jst_order_id=JST_ORDER_ID, operator_id=1)
+        plan = await mes_service._load_plan(session, JST_ORDER_ID)
+        assert plan is not None and plan.status == PLAN_PENDING
+
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[
+                _share_line(
+                    effective="10",
+                    external="2",
+                    factory="8",
+                    unassigned="0",
+                    stock="3",
+                    production="5",
+                )
+            ],
+            operator_id=1,
+        )
+        await mes_service.submit_plan(session, jst_order_id=JST_ORDER_ID, operator_id=1)
+        plan_after = await mes_service._load_plan(session, JST_ORDER_ID)
+
+    assert plan_after is not None and plan_after.status == PLAN_SUBMITTED
+
+
+@pytest.mark.anyio
+async def test_all_external_approval_marks_not_required_without_calling_mes():
+    engine = _engine_with_mes_tables()
+    transport, calls, _ = _mes_stub_transport()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        session = SyncSessionAsAsync(raw)
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[_share_line(external="10", factory="0", stock="0", production="0")],
+            operator_id=1,
+        )
+        await mes_service.submit_plan(session, jst_order_id=JST_ORDER_ID, operator_id=1)
+        plan = await mes_service.approve_plan(session, jst_order_id=JST_ORDER_ID, operator_id=2)
+        with pytest.raises(AppError, match="无需推送"):
+            await mes_service.push_order(
+                session, jst_order_id=JST_ORDER_ID, adapter=_adapter(transport)
+            )
+
+    assert plan.status == PLAN_NOT_REQUIRED
+    assert plan.request_payload is None and plan.request_bytes is None
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_factory_share_only_payload_is_frozen_and_pushed_once():
+    engine = _engine_with_mes_tables()
+    transport, calls, orders = _mes_stub_transport()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        raw.add(
+            QuoteItem(
+                id=12,
+                quote_version_id=200,
+                sku_id=885,
+                sku_code_snapshot="SKU0020202",
+                sku_name_snapshot="外仓成品",
+                unit_snapshot="件",
+                quantity=Decimal("5"),
+                quoted_price=Decimal("100"),
+                remark="只走外仓",
+            )
+        )
+        raw.commit()
+        session = SyncSessionAsAsync(raw)
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[
+                _share_line(
+                    effective="10",
+                    external="2",
+                    factory="8",
+                    unassigned="0",
+                    stock="3",
+                    production="5",
+                ),
+                _share_line(
+                    item_id=12,
+                    effective="5",
+                    external="5",
+                    factory="0",
+                    unassigned="0",
+                    stock="0",
+                    production="0",
+                ),
+            ],
+            operator_id=1,
+        )
+        await mes_service.submit_plan(session, jst_order_id=JST_ORDER_ID, operator_id=1)
+        plan = await mes_service.approve_plan(session, jst_order_id=JST_ORDER_ID, operator_id=2)
+        approved_status = plan.status
+        frozen_digest = plan.request_digest
+        frozen_bytes = bytes(plan.request_bytes)
+        payload = await mes_service.build_order_payload(session, JST_ORDER_ID)
+        first = await mes_service.push_order(
+            session, jst_order_id=JST_ORDER_ID, adapter=_adapter(transport)
+        )
+        second = await mes_service.push_order(
+            session, jst_order_id=JST_ORDER_ID, adapter=_adapter(transport)
+        )
+        plan_after = await mes_service._load_plan(session, JST_ORDER_ID)
+
+    assert approved_status == PLAN_APPROVED
+    assert [line["crm_line_id"] for line in payload["lines"]] == [11]
+    assert payload["lines"][0]["qty"] == "8.0000"  # 工厂总份额，不是需生产 5，也不是整单 10
+    assert frozen_digest == hashlib.sha256(frozen_bytes).hexdigest()
+    assert calls and calls[0].content == frozen_bytes
+    assert len(payload["lines"]) == 1 and payload["lines"][0]["line_no"] == 1
+    assert first["pushed"] is True and len(orders) == 1
+    assert second["already_pushed"] is True and len(calls) == 1
+    assert plan_after.status == PLAN_PUSHED
+
+
+@pytest.mark.anyio
+async def test_submit_locks_shares_and_reject_returns_to_editable_pending():
+    engine = _engine_with_mes_tables()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        session = SyncSessionAsAsync(raw)
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[_share_line()],
+            operator_id=1,
+        )
+        await mes_service.submit_plan(session, jst_order_id=JST_ORDER_ID, operator_id=1)
+        with pytest.raises(AppError, match="不能修改"):
+            await mes_service.save_plan(
+                session,
+                jst_order_id=JST_ORDER_ID,
+                promised_date=PROMISED,
+                lines=[_share_line()],
+                operator_id=1,
+            )
+        with pytest.raises(AppError, match="必须填写原因"):
+            await mes_service.reject_plan(
+                session, jst_order_id=JST_ORDER_ID, remark=" ", operator_id=2
+            )
+        rejected = await mes_service.reject_plan(
+            session, jst_order_id=JST_ORDER_ID, remark="工厂份额要再核对", operator_id=2
+        )
+        rejected_status = rejected.status
+        rejected_remark = rejected.decision_remark
+        edited = await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[_share_line(external="2", factory="8", stock="8", production="0")],
+            operator_id=1,
+        )
+        edited_remark = edited.decision_remark
+
+    assert rejected_status == PLAN_PENDING
+    assert rejected_remark == "工厂份额要再核对"
+    assert edited_remark is None
+
+
+@pytest.mark.anyio
+async def test_direct_push_without_approved_plan_is_refused():
+    engine = _engine_with_mes_tables()
+    transport, calls, _ = _mes_stub_transport()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        session = SyncSessionAsAsync(raw)
+        with pytest.raises(AppError, match="待确认队列"):
+            await mes_service.push_order(
+                session, jst_order_id=JST_ORDER_ID, adapter=_adapter(transport)
+            )
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[_share_line()],
+            operator_id=1,
+        )
+        with pytest.raises(AppError, match="尚未审批通过"):
+            await mes_service.push_order(
+                session, jst_order_id=JST_ORDER_ID, adapter=_adapter(transport)
+            )
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_queue_detail_shows_default_unassigned_and_blocks_cancelled_order():
+    engine = _engine_with_mes_tables()
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        session = SyncSessionAsAsync(raw)
+        actor = _Actor(
+            1,
+            roles=["salesperson"],
+            permissions={"order:view", "order:manage", "quote:view"},
+        )
+        listed = await mes_service.list_queue(session, actor)
+        detail = await mes_service.get_plan_detail(session, actor, JST_ORDER_ID)
+        await mes_service.save_plan(
+            session,
+            jst_order_id=JST_ORDER_ID,
+            promised_date=PROMISED,
+            lines=[_share_line()],
+            operator_id=1,
+        )
+        await mes_service.submit_plan(session, jst_order_id=JST_ORDER_ID, operator_id=1)
+
+        manager = _Actor(
+            2,
+            roles=["sales_manager"],
+            permissions={"order:view", "order:manage", "quote:view"},
+        )
+        manager_detail = await mes_service.get_plan_detail(session, manager, JST_ORDER_ID)
+        self_manager = _Actor(
+            1,
+            roles=["sales_manager"],
+            permissions={"order:view", "order:manage", "quote:view"},
+        )
+        self_detail = await mes_service.get_plan_detail(session, self_manager, JST_ORDER_ID)
+
+        order = raw.get(JstOrder, JST_ORDER_ID)
+        order.payload = {**order.payload, "status": "Cancelled"}
+        raw.commit()
+        blocked_detail = await mes_service.get_plan_detail(session, manager, JST_ORDER_ID)
+        blocked_list = await mes_service.list_queue(session, manager)
+
+    assert listed["total"] == 1 and listed["counts"]["pending"] == 1
+    assert detail["lines"][0]["effective_qty"] == "10.0000"
+    assert detail["lines"][0]["unassigned_qty"] == "10.0000"
+    assert detail["lines"][0]["factory_qty"] == "0.0000"
+    assert detail["permissions"]["can_edit"] is True
+    assert manager_detail["permissions"]["can_approve"] is True
+    assert self_detail["permissions"]["can_approve"] is False
+    assert "不能审批自己提交的份额" in self_detail["permissions"]["approver_denied_reason"]
+    assert blocked_detail["eligible"] is False
+    assert "已取消" in blocked_detail["blocked_reason"] or "状态" in blocked_detail["blocked_reason"]
+    assert blocked_list["items"][0]["eligible"] is False
+
+
+@pytest.mark.anyio
+async def test_mes_queue_routes_save_submit_approve_and_auto_push(monkeypatch):
+    from app.core.database import get_db
+    from app.core.deps import get_current_user
+    from app.main import app
+
+    engine = _engine_with_mes_tables()
+    transport, calls, _ = _mes_stub_transport()
+    real_push = mes_service.push_order
+
+    async def push_with_stub(session, *, jst_order_id, promised_date=None, adapter=None):
+        return await real_push(
+            session,
+            jst_order_id=jst_order_id,
+            promised_date=promised_date,
+            adapter=adapter or _adapter(transport),
+        )
+
+    monkeypatch.setattr(mes_service, "push_order", push_with_stub)
+    with Session(engine) as raw:
+        _seed_order(raw, with_plan=False)
+        raw.add(
+            User(
+                id=1,
+                name="业务员",
+                username="sales1",
+                password_hash="x",
+                status="active",
+            )
+        )
+        raw.add(
+            User(
+                id=2,
+                name="销售主管",
+                username="manager1",
+                password_hash="x",
+                status="active",
+            )
+        )
+        raw.commit()
+        session = SyncSessionAsAsync(raw)
+        sales = _Actor(
+            1,
+            roles=["salesperson"],
+            permissions={"order:view", "order:manage", "quote:view"},
+        )
+        manager = _Actor(
+            2,
+            roles=["sales_manager"],
+            permissions={"order:view", "order:manage", "quote:view"},
+        )
+        app.dependency_overrides[get_db] = lambda: session
+        app.dependency_overrides[get_current_user] = lambda: manager
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                app.dependency_overrides[get_current_user] = lambda: sales
+                saved = await client.put(
+                    f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}",
+                    json={
+                        "promised_date": PROMISED.isoformat(),
+                        "lines": [_share_line()],
+                    },
+                )
+                submitted = await client.post(
+                    f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}/submit"
+                )
+                app.dependency_overrides[get_current_user] = lambda: sales
+                forbidden = await client.post(
+                    f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}/approve"
+                )
+                app.dependency_overrides[get_current_user] = lambda: manager
+                approved = await client.post(
+                    f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}/approve"
+                )
+                listed = await client.get("/api/v1/integrations/mes/queue?status=pushed")
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            app.dependency_overrides.pop(get_current_user, None)
+
+    assert saved.status_code == 200
+    assert saved.json()["data"]["plan"]["status"] == PLAN_PENDING
+    assert submitted.status_code == 200
+    assert submitted.json()["data"]["plan"]["status"] == PLAN_SUBMITTED
+    assert forbidden.status_code == 403
+    assert approved.status_code == 200
+    approved_data = approved.json()["data"]
+    assert approved_data["push"]["pushed"] is True
+    assert approved_data["detail"]["plan"]["status"] == PLAN_PUSHED
+    assert len(calls) == 1
+    assert listed.status_code == 200
+    assert listed.json()["data"]["counts"]["pushed"] == 1

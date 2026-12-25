@@ -83,6 +83,8 @@ export const MENU_GROUPS: MenuGroup[] = [
       // 样品是下单前的动作（进展会回写商机），排在报价与订单之间，顺着业务链路走。
       { key: 'samples', path: '/samples', label: '样品管理', icon: IconGift, ready: true, permission: 'sample:view' },
       { key: 'orders', path: '/orders', label: '订单中心', icon: IconBox, ready: true, permission: 'order:view' },
+      // 订单确认后、工厂排产前的供货份额核对入口：聚水潭未出库正式单先在这里拆外仓/工厂/待分配。
+      { key: 'mes-orders', path: '/mes-orders', label: 'MES 待发', icon: IconSend, ready: true, permission: 'order:view' },
       { key: 'receivables', path: '/receivables', label: '回款中心', icon: IconCreditCard, ready: true, permission: 'payment:view' },
     ],
   },
@@ -268,6 +270,7 @@ export const MENU_ACCENT: Record<string, MenuAccent> = {
   quotes: { fg: '#0369a1', bg: '#e6f3fb' },
   samples: { fg: '#c2417a', bg: '#fdeef4' },
   orders: { fg: '#15803d', bg: '#e9f7ee' },
+  'mes-orders': { fg: '#0f766e', bg: '#e5f5f3' },
   receivables: { fg: '#b45309', bg: '#fdf1e3' },
   products: { fg: '#3f7d20', bg: '#eef7e6' },
   prices: { fg: '#a16207', bg: '#fdf5e4' },

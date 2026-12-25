@@ -40,11 +40,13 @@ from app.core.deps import CurrentUser, get_current_user  # noqa: E402
 from app.core.timebase import BUSINESS_TZ  # noqa: E402
 from app.main import app  # noqa: E402
 from app.modules.customer.model import Customer, CustomerFollower  # noqa: E402
+from app.modules.erp.mes_model import MesOrderPlan, MesOrderShare  # noqa: E402
 from app.modules.integration.model import ExternalMapping, IntegrationLog  # noqa: E402
 from app.modules.order.jst_order_store import JstOrder  # noqa: E402
 from app.modules.product.model import Sku  # noqa: E402
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion  # noqa: E402
 from app.modules.shipment.model import JstShipment  # noqa: E402
+from app.modules.user.model import User  # noqa: E402
 from check_mes_interface import KEY, SECRET, STATE, StubHandler  # noqa: E402
 
 JST_ORDER_ID = 7209445
@@ -116,6 +118,9 @@ def build_engine():
         JstShipment,
         ExternalMapping,
         IntegrationLog,
+        MesOrderPlan,
+        MesOrderShare,
+        User,
     ):
         model.__table__.create(engine, checkfirst=True)
     return engine
@@ -228,20 +233,77 @@ async def run_flow(port: int) -> list[str]:
             assert ready.status_code == 200, ready.text
             ready_data = ready.json()["data"]
             assert ready_data["configured"] is True and ready_data["webhook_configured"] is True
-            steps.append("readiness：MES 地址/密钥与回调密钥均已配置")
+            assert ready_data["receiving_factory"]
+            steps.append("readiness：MES 地址/密钥、回调密钥与接收厂配置均已就绪")
 
-            pushed = await client.post(
-                f"/api/v1/integrations/mes/orders/{JST_ORDER_ID}/push",
-                json={"promised_date": "2026-12-31"},
+            queue = await client.get("/api/v1/integrations/mes/queue")
+            assert queue.status_code == 200, queue.text
+            queue_data = queue.json()["data"]
+            assert queue_data["total"] == 1
+            assert queue_data["items"][0]["queue_status"] == "pending"
+            assert queue_data["items"][0]["eligible"] is True
+            steps.append("MES 待确认队列：未出库正式单进入待确认，未审批前不会推送")
+
+            detail = await client.get(f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}")
+            assert detail.status_code == 200, detail.text
+            line = detail.json()["data"]["lines"][0]
+            assert line["effective_qty"] == "10.0000"
+            assert line["unassigned_qty"] == "10.0000"
+            assert line["factory_qty"] == "0.0000"
+            steps.append("打开待确认详情：默认全部留在待分配，不自动猜工单归属")
+
+            blocked = await client.post(
+                f"/api/v1/integrations/mes/orders/{JST_ORDER_ID}/push", json={}
             )
-            assert pushed.status_code == 200, pushed.text
-            push_data = pushed.json()["data"]
-            assert push_data["pushed"] is True and push_data["mes_order_id"] == "mes-0001"
-            steps.append("CRM 接口推单：签名校验通过，模拟 MES 返回 MES 单号并保存映射")
+            assert blocked.status_code == 409, blocked.text
+            assert "待确认队列" in blocked.json()["message"] or "审批" in blocked.json()["message"]
+            steps.append("未填写份额直接推单：被 409 拒绝，旧直推入口已堵住")
+
+            saved = await client.put(
+                f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}",
+                json={
+                    "promised_date": "2026-12-31",
+                    "lines": [{
+                        "quote_item_id": 11,
+                        "external_qty": "2",
+                        "factory_qty": "8",
+                        "unassigned_qty": "0",
+                        "factory_stock_qty": "3",
+                        "factory_production_qty": "5",
+                    }],
+                },
+            )
+            assert saved.status_code == 200, saved.text
+            saved_data = saved.json()["data"]
+            assert saved_data["plan"]["status"] == "pending"
+            assert saved_data["summary"]["factory_qty"] == "8.0000"
+            assert saved_data["summary"]["factory_production_qty"] == "5.0000"
+            steps.append("保存原行份额：外仓 2 + 工厂 8 = 应交 10，工厂内现货 3 + 需生产 5")
+
+            submitted = await client.post(
+                f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}/submit"
+            )
+            assert submitted.status_code == 200, submitted.text
+            assert submitted.json()["data"]["plan"]["status"] == "submitted"
+            steps.append("提交审批：份额与交期锁定，等待主管审批")
+
+            approved = await client.post(
+                f"/api/v1/integrations/mes/queue/{JST_ORDER_ID}/approve"
+            )
+            assert approved.status_code == 200, approved.text
+            approved_data = approved.json()["data"]
+            assert approved_data["push"]["pushed"] is True
+            assert approved_data["push"]["mes_order_id"] == "mes-0001"
+            assert approved_data["detail"]["plan"]["status"] == "pushed"
+            post_requests = [r for r in STATE.requests if r["method"] == "POST"]
+            assert len(post_requests) == 1
+            sent_lines = STATE.mes_orders["mes-0001"]["lines"]
+            assert len(sent_lines) == 1 and sent_lines[0]["crm_line_id"] == 11
+            assert sent_lines[0]["qty"] == "8.0000"
+            steps.append("主管审批并自动推 MES：只发送工厂份额 8 件，不是整单 10 件也不是生产 5 件")
 
             again = await client.post(
-                f"/api/v1/integrations/mes/orders/{JST_ORDER_ID}/push",
-                json={"promised_date": "2026-12-31"},
+                f"/api/v1/integrations/mes/orders/{JST_ORDER_ID}/push", json={}
             )
             assert again.status_code == 200, again.text
             assert again.json()["data"]["already_pushed"] is True
@@ -295,7 +357,7 @@ async def run_flow(port: int) -> list[str]:
                         "mes_shipment_id": "sh-2", "document_no": "SH-2",
                         "dispatched_at": "2026-12-28T10:00:00+08:00",
                         "carrier_name": "顺丰", "tracking_no": "SF002",
-                        "lines": [{"crm_line_id": 11, "qty": "6.0000"}],
+                        "lines": [{"crm_line_id": 11, "qty": "4.0000"}],
                     },
                 }),
                 ("/api/v1/webhooks/erp/order-status", {
@@ -326,9 +388,9 @@ async def run_flow(port: int) -> list[str]:
             assert status_data["mapped"] is True
             assert status_data["order_status"] == "DELIVERED"
             assert status_data["shipment_status"] == "SHIPPED"
-            assert status_data["shipped_lines"] == [{"crm_line_id": 11, "qty": "10.0000"}]
+            assert status_data["shipped_lines"] == [{"crm_line_id": 11, "qty": "8.0000"}]
             assert len(status_data["events"]) == 6
-            steps.append("CRM 本地 MES 状态：已映射、已交货、累计已发 10 件")
+            steps.append("CRM 本地 MES 状态：已映射、已交货、累计已发 8 件（仅工厂份额）")
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)

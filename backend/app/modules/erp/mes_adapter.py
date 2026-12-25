@@ -229,14 +229,22 @@ class MesAdapter:
             f"MES 返回 HTTP {response.status_code}（无法确认是否已处理）：{message}"
         )
 
-    async def push_sales_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def push_sales_order(
+        self,
+        payload: dict[str, Any],
+        *,
+        raw_body: bytes | None = None,
+    ) -> dict[str, Any]:
         """推送一张 CRM 订单到 MES 统一订单池。
 
         返回 `mes_order_id`、`document_no`、`state`、`replayed`。
         MES 明确拒绝会抛 `MesRejected`；超时/5xx 抛 `MesResultUnknown`，
         调用方必须用同一 `idempotency_key` 原样重试。
+
+        `raw_body` 是审批通过时冻结的原始 JSON 字节；传入时发送与签名
+        都只用这一份字节，保证重试不改写正文。未传时按当前报文重新编码。
         """
-        body = encode_order_body(payload)
+        body = raw_body if raw_body is not None else encode_order_body(payload)
         response = await self._request(
             "POST",
             "/api/v1/integration/crm/sales-orders",
