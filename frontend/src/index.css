@@ -3750,7 +3750,10 @@ table:not(.semi-table) td {
   font-size: 12px;
   color: var(--crm-danger, #f5222d);
 }
-.agent-page {
+/* 这里必须带上 .page-container 前缀：styles/base.css 给通用 .page-container
+   设了 flex 纵向布局且加载更晚，单类名 .agent-page 的 grid 会被它压掉，
+   导致左侧会话栏和右侧对话区被迫上下堆叠，撑出两大块空白。 */
+.page-container.agent-page {
   display: grid;
   grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
   gap: 16px;
@@ -4106,7 +4109,7 @@ table:not(.semi-table) td {
 }
 
 @media (max-width: 768px) {
-  .agent-page { grid-template-columns: minmax(0, 1fr); }
+  .page-container.agent-page { grid-template-columns: minmax(0, 1fr); }
   .agent-examples { grid-template-columns: minmax(0, 1fr); }
   .agent-empty { margin: 28px auto; }
 }

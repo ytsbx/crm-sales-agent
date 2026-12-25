@@ -497,6 +497,10 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
 .wb-active-grid { align-items: start; }
 .wb-active-grid > .card-block + .card-block { margin-top: 0; }
 
+/* AI 助手左右两栏：左会话、右对话。去掉全局卡片相邻 16px 上间距，避免右栏比左栏低一截；
+   两栏等高铺满一屏，页面本身不滚动，只有会话列表/消息区内部按需滚动。 */
+.page-container.agent-page > .card-block + .card-block { margin-top: 0; }
+
 /* 系统设置：彩色导航组嵌进正文卡顶部，内容区不再单独套一张卡 */
 .settings-page-body { padding: 0; }
 .settings-page-body > .settings-shell { gap: 0; }
