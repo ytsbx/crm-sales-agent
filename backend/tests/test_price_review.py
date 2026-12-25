@@ -277,24 +277,55 @@ async def test_backfill_missing_orders_replays_until_no_progress():
 
 
 @pytest.mark.anyio
-async def test_backfill_missing_orders_respects_max_batches():
+async def test_backfill_missing_orders_stops_when_changed_but_remaining_unchanged():
     from scripts.backfill_jst_missing_orders import replay_missing
 
     async def counter():
-        return {'total': 1, 'supply': 0, 'other': 1}
+        return {'total': 31, 'supply': 0, 'other': 31}
 
     async def supply_fetcher(shops):
         return 0
 
     async def orders_fetcher(shops):
+        return 20
+
+    batches = []
+    result = await replay_missing(
+        max_batches=10, supply_fetcher=supply_fetcher,
+        orders_fetcher=orders_fetcher, counter=counter, on_batch=batches.append,
+    )
+    assert result['batches'] == 1
+    assert result['orders_changed'] == 20
+    assert result['remaining'] == {'total': 31, 'supply': 0, 'other': 31}
+    assert result['stopped'] == 'no_progress'
+    assert len(batches) == 1
+
+
+@pytest.mark.anyio
+async def test_backfill_missing_orders_respects_max_batches():
+    from scripts.backfill_jst_missing_orders import replay_missing
+
+    counts = iter([
+        {'total': 2, 'supply': 1, 'other': 1},
+        {'total': 1, 'supply': 0, 'other': 1},
+    ])
+
+    async def counter():
+        return next(counts)
+
+    async def supply_fetcher(shops):
         return 1
+
+    async def orders_fetcher(shops):
+        return 0
 
     result = await replay_missing(
         max_batches=1, supply_fetcher=supply_fetcher,
         orders_fetcher=orders_fetcher, counter=counter,
     )
     assert result['batches'] == 1
-    assert result['orders_changed'] == 1
+    assert result['supply_changed'] == 1
+    assert result['remaining'] == {'total': 1, 'supply': 0, 'other': 1}
     assert result['stopped'] == 'max_batches'
 
 

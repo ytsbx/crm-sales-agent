@@ -70,6 +70,7 @@ async def replay_missing(
 
     supply_total = orders_total = batches = 0
     remaining = await counter()
+    previous_total = remaining["total"]
     stopped = "max_batches"
     for index in range(1, max_batches + 1):
         batches = index
@@ -86,9 +87,12 @@ async def replay_missing(
         }
         if on_batch:
             on_batch(item)
-        if supply_changed + orders_changed == 0:
+        # `_fetch_missing_orders` 会刷新已有快照的 synced_at，changed 不代表新增了快照；
+        # 只有缺快照总数下降才算有进展，否则会在不完整老快照上空转。
+        if remaining["total"] >= previous_total:
             stopped = "no_progress"
             break
+        previous_total = remaining["total"]
         if pause_seconds:
             await asyncio.sleep(pause_seconds)
     return {
