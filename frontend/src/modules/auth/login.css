@@ -1,8 +1,8 @@
 .crm-login {
-  --login-blue: var(--crm-primary, #215ce5);
-  --login-ink: #151a23;
-  --login-muted: #6a7385;
-  --login-line: #dfe3ea;
+  --login-blue: #2d64ce;
+  --login-ink: #172b46;
+  --login-muted: #6b7d97;
+  --login-line: #dce6f4;
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: 100vh;
@@ -20,9 +20,12 @@
   min-width: 0;
   min-height: 700px;
   padding: clamp(36px, 5vh, 56px) clamp(32px, 4.8vw, 80px) 32px;
-  /* 纯白简洁：左栏不再铺大面积淡蓝渐变，和全站白底一致，只留中间一条细线分栏 */
-  background: var(--crm-surface, #fff);
-  border-right: 1px solid var(--crm-hairline, #eceff4);
+  /* 原来是一整块 #143568 深藏蓝，与全站"天空蓝 + 留白"的基调冲突。
+     改成极浅的天空蓝竖向渐变：左栏仍有层次和光感，但不再抢右侧表单。 */
+  background:
+    radial-gradient(120% 78% at 76% 14%, #ffffff 0%, #f0f6ff 40%, transparent 72%),
+    linear-gradient(172deg, #f8fbff 0%, #e6f0ff 52%, #d3e3fb 100%);
+  border-right: 1px solid #d9e5f7;
   color: #16243a;
   overflow: hidden;
 }
@@ -70,12 +73,12 @@
 .crm-login-orbit-outer { width: 308px; height: 308px; left: calc(50% - 154px); top: -39px; opacity: .55; }
 .crm-login-orb { position: absolute; width: 135px; height: 135px; left: calc(50% - 67.5px); top: 40px; border-radius: 50%; background: radial-gradient(circle at 30% 24%, #ffffff 4%, #d3e6ff 40%, #86b1e8 88%);
   box-shadow: 0 22px 46px #2d64ce33, inset -12px -16px 34px #4d79b52e; }
-.crm-login-flow { position: absolute; display: flex; align-items: center; gap: 12px; min-width: 150px; padding: 15px; background: #fff; border: 1px solid #dfe3ea; border-radius: 13px; color: #151a23; box-shadow: 0 8px 20px rgba(16, 24, 40, .07); }
+.crm-login-flow { position: absolute; display: flex; align-items: center; gap: 12px; min-width: 150px; padding: 15px; background: #fff; border: 1px solid #cfdff6; border-radius: 13px; color: #16304f; box-shadow: 0 14px 30px #2d64ce21; }
 .crm-login-flow small { display: block; margin-bottom: 4px; color: #7c93b1; font-size: 11px; line-height: 1.4; }
 .crm-login-flow strong { font-size: 15px; font-weight: 500; letter-spacing: 1px; }
 .crm-login-flow-icon { display: flex; align-items: center; justify-content: center; width: 33px; height: 33px; border-radius: 9px; background: #e8f1ff; color: #2d64ce; }
 .crm-login-flow-customer { top: 8px; left: 0; transform: rotate(-5deg); }
-.crm-login-flow-quote { top: 91px; right: 0; min-width: 199px; transform: rotate(4deg); background: #fff; border-color: #dfe3ea; color: #151a23; }
+.crm-login-flow-quote { top: 91px; right: 0; min-width: 199px; transform: rotate(4deg); background: #eaf3ff; border-color: #b9d3f6; color: #173f76; }
 .crm-login-flow-quote small { color: #5d7a9f; }
 .crm-login-flow-quote .crm-login-flow-icon { background: #d6e8fe; color: #2d64ce; }
 /* 三张卡的小图标各给一个色：客户蓝、报价绿、订单橙——只有 33px 见方，不抢整体蓝调 */
@@ -104,7 +107,7 @@
 .crm-login-description { margin-top: 13px; color: var(--login-muted); font-size: 13px; line-height: 1.8; }
 .crm-login-form { display: grid; margin-top: 37px; }
 .crm-login-form > label { margin-bottom: 10px; font-size: 13px; font-weight: 500; }
-.crm-login-input { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 14px; background: #fff; border: 1px solid var(--login-line); border-radius: 9px; color: var(--login-muted); transition: border-color .2s, box-shadow .2s; }
+.crm-login-input { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 14px; background: #f9fbff; border: 1px solid var(--login-line); border-radius: 9px; color: var(--login-muted); transition: border-color .2s, box-shadow .2s; }
 .crm-login-input + label { margin-top: 25px; }
 .crm-login-input:focus-within { border-color: var(--login-blue); box-shadow: 0 0 0 3px #2d64ce14; }
 .crm-login-input input { width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--login-ink); font-size: 14px; }
@@ -112,8 +115,8 @@
 .crm-login-input input:disabled { opacity: .65; cursor: wait; }
 .crm-login-password-toggle { display: flex; align-items: center; justify-content: center; width: 38px; height: 44px; flex-shrink: 0; margin-right: -7px; padding: 0; border: 0; background: transparent; color: var(--login-muted); cursor: pointer; border-radius: 5px; }
 .crm-login-password-toggle:hover { color: var(--login-blue); }
-.crm-login-submit { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 50px; margin-top: 26px; padding: 0 16px; border: 1px solid var(--crm-primary, #215ce5); border-radius: 9px; background: var(--crm-surface, #fff); color: var(--crm-primary, #215ce5); font-size: 15px; font-weight: 600; letter-spacing: .5px; cursor: pointer; transition: background .2s; }
-.crm-login-submit:hover:not(:disabled) { background: var(--crm-primary-softer, #f1f6ff); }
+.crm-login-submit { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 50px; margin-top: 26px; padding: 0 16px; border: 0; border-radius: 9px; background: var(--login-blue); color: #fff; font-size: 15px; font-weight: 500; letter-spacing: .5px; cursor: pointer; transition: background .2s; }
+.crm-login-submit:hover:not(:disabled) { background: #2358bd; }
 .crm-login-submit:disabled { opacity: .75; cursor: wait; }
 .crm-login button:focus-visible { outline: 2px solid var(--login-blue); outline-offset: 4px; }
 .crm-login-admin-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 27px; color: var(--login-muted); font-size: 12px; line-height: 1.6; }
@@ -123,7 +126,7 @@
 .crm-login-divider { display: flex; align-items: center; gap: 12px; margin-top: 30px; color: #93a5bd; font-size: 12px; }
 .crm-login-divider::before, .crm-login-divider::after { content: ""; flex: 1; height: 1px; background: var(--login-line); }
 .crm-login-dingtalk { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; height: 50px; margin-top: 20px; padding: 0 16px; border: 1px solid var(--login-line); border-radius: 9px; background: #fff; color: var(--login-ink); font-size: 15px; font-weight: 500; letter-spacing: .3px; cursor: pointer; transition: border-color .2s, box-shadow .2s, background .2s; }
-.crm-login-dingtalk:hover:not(:disabled) { border-color: var(--login-blue); background: #f7f8fa; }
+.crm-login-dingtalk:hover:not(:disabled) { border-color: var(--login-blue); background: #f6f9ff; }
 .crm-login-dingtalk:disabled { opacity: .75; cursor: wait; }
 .crm-login-dingtalk-icon { width: 19px; height: 19px; flex-shrink: 0; fill: none; stroke: var(--login-blue); stroke-width: 1.6; stroke-linecap: round; }
 .crm-login-footer { color: var(--login-muted); font-size: 11px; letter-spacing: .4px; }
