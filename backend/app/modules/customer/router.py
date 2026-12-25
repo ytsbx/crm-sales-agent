@@ -1015,6 +1015,7 @@ async def customer_quotes(
                 "valid_until": row.valid_until,
                 "current_version_id": row.current_version_id,
                 "current_version_no": version.version_no if version else None,
+                "distribution_pricing": bool(version and version.distribution_pricing),
                 "current_version_amount": version.total_amount if version else None,
                 "current_version_amount_exact": str(version.total_amount) if version else None,
                 # 币种跟着金额一起给（第九批 §9.9）：前端不能假设是人民币。

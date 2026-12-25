@@ -566,7 +566,7 @@ export default function CustomerListPage() {
       <SectionCard>
         <div className="customer-tabs-row">
           <Tabs type="line" activeKey={isDistributor ? 'distribution' : 'ordinary'}
-            tabList={[{ tab: '普通客户', itemKey: 'ordinary' }, { tab: '分销客户', itemKey: 'distribution' }]}
+            tabList={[{ tab: '线下客户', itemKey: 'ordinary' }, { tab: '分销客户', itemKey: 'distribution' }]}
             onChange={key => {
               setPage(1)
               setSelectedIds([])

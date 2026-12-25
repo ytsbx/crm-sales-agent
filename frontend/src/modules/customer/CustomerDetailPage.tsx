@@ -7,7 +7,7 @@ import { displayCustomerSource } from '../../shared/customer-source'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Radio, RadioGroup, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import { IconAIEditLevel1, IconFile, IconHistogram, IconMore, IconRefresh } from '@douyinfe/semi-icons'
 
 import {
@@ -21,6 +21,7 @@ import {
   detachCustomerTag,
   getCustomer,
   getCustomerMergePreview,
+  getCustomerTransactionPrices,
   listContacts,
   listTags,
   mergeCustomers,
@@ -37,6 +38,7 @@ import {
   updateCustomer,
   type ContactDuplicateMatch,
   type CustomerPayload,
+  type HistoricalTransactionPrice,
   type DocumentTransfer,
 } from '../../shared/api/customer'
 import { listWeComCompanyContacts, listWeComLinkedContacts, unlinkWeComCustomer, type WeComLinkedContact } from '../../shared/api/wecom'
@@ -74,6 +76,7 @@ import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/compon
 import EmptyState from '../../shared/components/EmptyState'
 import PageLoading from '../../shared/components/PageLoading'
 import './customer-followers.css'
+import './customer-quote-history.css'
 
 /** 货值副行：没核价时直说是哪种情况（无/待核/异常），有语义色但不占一整列。 */
 const AMOUNT_LABEL_TEXT: Record<string, string> = {
@@ -590,12 +593,53 @@ export default function CustomerDetailPage() {
     enabled: Number.isFinite(customerId) && activeKey === 'logs',
   })
 
-  const [distributionCustomer, setDistributionCustomer] = useState<number>()
+  const [quoteChannel, setQuoteChannel] = useState<'ordinary' | 'distribution'>('ordinary')
+  const [quoteDialog, setQuoteDialog] = useState<{
+    token: number
+    lines: Array<{ sku_id: number; unit_price: string }>
+  } | null>(null)
+  const [historySelection, setHistorySelection] = useState<string[]>([])
+  const [historyOrders, setHistoryOrders] = useState<HistoricalTransactionPrice | null>(null)
+  const customerChannels = customerQuery.data?.channels
+  const channels = {
+    ordinary: Boolean(customerChannels?.ordinary),
+    distribution: Boolean(customerChannels?.distribution),
+  }
+  const activeQuoteChannel: 'ordinary' | 'distribution' =
+    channels.distribution && !channels.ordinary ? 'distribution'
+      : channels.ordinary && channels.distribution && quoteChannel === 'distribution' ? 'distribution'
+        : 'ordinary'
+  useEffect(() => {
+    setQuotePage(1)
+    setQuoteChannel('ordinary')
+    setHistorySelection([])
+    setHistoryOrders(null)
+    setQuoteDialog(null)
+  }, [customerId])
+  useEffect(() => {
+    setQuotePage(1)
+    setHistorySelection([])
+  }, [activeQuoteChannel])
   const quotesQuery = useQuery({
-    queryKey: ['customer-quotes', customerId, quotePage],
-    queryFn: () => listQuotes({ customer_id: customerId, page: quotePage, page_size: listPageSize }),
-    // 概览页签也要读它的 total（业务全景四个数字之一），所以 overview 时同样要取
-    enabled: Number.isFinite(customerId) && (activeKey === 'quotes' || activeKey === 'overview'),
+    queryKey: ['customer-quotes', customerId, activeQuoteChannel, quotePage, listPageSize],
+    queryFn: () => listQuotes({
+      customer_id: customerId, quote_type: activeQuoteChannel, page: quotePage, page_size: listPageSize,
+    }),
+    enabled: Number.isFinite(customerId) && activeKey === 'quotes',
+  })
+  const quotesSummaryQuery = useQuery({
+    queryKey: ['customer-quotes', customerId, 'summary'],
+    queryFn: () => listQuotes({ customer_id: customerId, page: 1, page_size: 1 }),
+    // 概览页签读取全部报价的 total（业务全景四个数字之一）
+    enabled: Number.isFinite(customerId) && activeKey === 'overview',
+  })
+  const transactionPricesQuery = useQuery({
+    queryKey: ['customer-transaction-prices', customerId],
+    queryFn: () => getCustomerTransactionPrices(customerId),
+    enabled: Number.isFinite(customerId) && activeKey === 'quotes'
+      && activeQuoteChannel === 'distribution' && channels.distribution && can('order:view'),
+    staleTime: 60000,
+    retry: false,
   })
   // 订单明细按聚水潭出库批次显示，一笔订单可以对应多个批次。
   const [batchView, setBatchView] = useState(false)
@@ -661,6 +705,14 @@ export default function CustomerDetailPage() {
     )
   }
 
+  const historyRowKey = (row: HistoricalTransactionPrice) =>
+    `${row.sku_code}|${row.unit_price}|${row.freight_basis}|${row.extra_freight ?? ''}`
+  const historyItems = transactionPricesQuery.data?.items ?? []
+  const selectedHistory = historyItems.filter(row => historySelection.includes(historyRowKey(row)))
+  const historyFreightLabel = (row: HistoricalTransactionPrice) =>
+    row.freight_basis === 'included' ? '含基础运费'
+      : row.freight_basis === 'extra' ? `另收运费 ${formatMoney(row.extra_freight, 'CNY')}`
+        : '待核实'
   const canEditContact = can('customer:update')
   // 删除入口：主管/管理员按数据范围；业务员只能删**只有自己一位跟进人**的客户。
   const followerIds = (customer.followers ?? []).map((item) => item.user_id)
@@ -1303,7 +1355,7 @@ export default function CustomerDetailPage() {
                       只做小块淡彩，标签同色加粗，数字深色；不再全白一片。 */}
                   {([
                     { key: 'contacts', label: '联系人', value: contactsQuery.data?.length, tone: 'tone-primary' },
-                    { key: 'quotes', label: '报价', value: quotesQuery.data?.total, tone: 'tone-caution' },
+                    { key: 'quotes', label: '报价', value: quotesSummaryQuery.data?.total, tone: 'tone-caution' },
                     { key: 'orders', label: '订单', value: can('order:view') ? customer.historical_order_count : undefined, tone: 'tone-success' },
                   ] as const).map((tile) => {
                     const jump = () => openTab(tile.key)
@@ -1701,16 +1753,28 @@ export default function CustomerDetailPage() {
 
           {activeKey === 'quotes' && (
             <>
+            {channels.ordinary && channels.distribution && (
+              <div className="customer-quote-channel">
+                <RadioGroup type="button" buttonSize="small" value={activeQuoteChannel}
+                  onChange={e => setQuoteChannel(e.target.value as 'ordinary' | 'distribution')}>
+                  <Radio value="ordinary">普通报价</Radio>
+                  <Radio value="distribution">分销报价</Radio>
+                </RadioGroup>
+              </div>
+            )}
             {can('quote:manage') && (
               <div className="toolbar">
-                {customer.channels?.ordinary && <Button theme="solid" type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建普通报价</Button>}
-                {customer.channels?.distribution && <Button theme={customer.channels.ordinary ? 'outline' : 'solid'} type="primary"
-                  onClick={() => setDistributionCustomer(customerId)}>新建分销报价</Button>}
-                {customer.channels?.distribution && distributionCustomer === customerId && customer.id === customerId && (
-                  <CreateQuoteDialog fixedCustomer={{value: customerId, label: customer.name}}
-                    onClose={() => setDistributionCustomer(undefined)} />
+                {activeQuoteChannel === 'ordinary' ? <>
+                  <Button theme="solid" type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建普通报价</Button>
+                  <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>
+                </> : (
+                  <Button theme="solid" type="primary"
+                    onClick={() => setQuoteDialog({ token: Date.now(), lines: [] })}>新建分销报价</Button>
                 )}
-                {customer.channels?.ordinary && <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>}
+                {quoteDialog && customer.id === customerId && (
+                  <CreateQuoteDialog key={quoteDialog.token} fixedCustomer={{ value: customerId, label: customer.name }}
+                    initialLines={quoteDialog.lines} onClose={() => setQuoteDialog(null)} />
+                )}
               </div>
             )}
             <Table<Quote>
@@ -1725,7 +1789,6 @@ export default function CustomerDetailPage() {
                     </Link>
                   ),
                 },
-                { title: '报价类型', dataIndex: 'distribution_pricing', width: 110, render: (v: boolean) => v ? '分销报价' : '普通报价' },
                 { title: '版本', dataIndex: 'current_version_no', width: 80, render: (v: number | null) => (v ? `V${v}` : '-') },
                 {
                   title: '金额',
@@ -1749,14 +1812,124 @@ export default function CustomerDetailPage() {
                 onPageChange: (nextPage: number) => setQuotePage(nextPage),
                 onPageSizeChange: (size: number) => { setListPageSize(size); setQuotePage(1) },
               }}
-              empty={emptyHint(quotesQuery.isError, '该客户暂无报价', quotesQuery.error)}
+              empty={emptyHint(quotesQuery.isError,
+                activeQuoteChannel === 'distribution' ? '该客户暂无分销报价' : '该客户暂无普通报价', quotesQuery.error)}
             />
+            {activeQuoteChannel === 'distribution' && (
+              <section className="customer-history">
+                <div className="customer-history-head">
+                  <div>
+                    <strong>历史成交价</strong>
+                    <small>已确认分销出库 · 按商品、单价、运费口径去重 · 勾选可带入分销报价草稿</small>
+                  </div>
+                  {can('quote:manage') && selectedHistory.length > 0 && (
+                    <Button theme="solid" type="primary" size="small"
+                      onClick={() => setQuoteDialog({
+                        token: Date.now(),
+                        lines: selectedHistory.filter(row => row.sku_id != null)
+                          .map(row => ({ sku_id: row.sku_id!, unit_price: row.unit_price })),
+                      })}>
+                      按所选历史价新建分销报价{selectedHistory.length > 1 ? `（${selectedHistory.length} 款）` : ''}
+                    </Button>
+                  )}
+                </div>
+                {!can('order:view') ? <p role="status">没有查看订单的权限，无法读取历史成交价</p>
+                  : transactionPricesQuery.isLoading ? <p role="status">正在整理历史成交价</p>
+                  : transactionPricesQuery.isError ? (
+                    <Button onClick={() => void transactionPricesQuery.refetch()}>历史成交价加载失败，重试</Button>
+                  ) : !historyItems.length ? <p role="status">暂无已确认的分销出库成交记录</p> : (
+                    <>
+                      <Table<HistoricalTransactionPrice>
+                        size="small"
+                        scroll={{ x: 760 }}
+                        rowKey={row => row ? historyRowKey(row) : ''}
+                        dataSource={historyItems}
+                        pagination={historyItems.length > 10 ? { pageSize: 10 } : false}
+                        rowSelection={can('quote:manage') ? {
+                          selectedRowKeys: historySelection,
+                          getCheckboxProps: row => ({ disabled: row.sku_id == null }),
+                          onChange: keys => {
+                            const next = new Set((keys ?? []).map(String))
+                            const added = [...next].filter(key => !historySelection.includes(key))
+                            for (const key of added) {
+                              const row = historyItems.find(item => historyRowKey(item) === key)
+                              if (!row) continue
+                              if (!row.sku_id) {
+                                next.delete(key)
+                                Toast.warning('该商品未匹配商品档案，不能带入报价')
+                                continue
+                              }
+                              for (const otherKey of [...next]) {
+                                if (otherKey === key) continue
+                                const other = historyItems.find(item => historyRowKey(item) === otherKey)
+                                if (other?.sku_id === row.sku_id) next.delete(otherKey)
+                              }
+                            }
+                            setHistorySelection([...next])
+                          },
+                        } : undefined}
+                        columns={[
+                          {
+                            title: '商品',
+                            render: (_: unknown, row: HistoricalTransactionPrice) => (
+                              <span>{row.sku_name}<small>{row.sku_code}{row.sku_id == null ? ' · 未匹配商品档案' : ''}</small></span>
+                            ),
+                          },
+                          {
+                            title: '历史成交价',
+                            dataIndex: 'unit_price',
+                            align: 'right',
+                            render: (value: string) => <strong>{formatUnitPrice(value, 'CNY')}</strong>,
+                          },
+                          {
+                            title: '运费口径',
+                            render: (_: unknown, row: HistoricalTransactionPrice) => historyFreightLabel(row),
+                          },
+                          { title: '成交次数', dataIndex: 'count', width: 90 },
+                          { title: '最近成交', dataIndex: 'last_date', width: 110 },
+                          {
+                            title: '最近订单',
+                            width: 150,
+                            render: (_: unknown, row: HistoricalTransactionPrice) => (
+                              <span>
+                                <Link to={`/orders/jst/${row.last_order_id}`}>{row.last_order_id}</Link>
+                                {row.count > 1 && <>
+                                  {' '}<button type="button" className="co-link"
+                                    onClick={() => setHistoryOrders(row)}>全部 {row.count} 单</button>
+                                </>}
+                              </span>
+                            ),
+                          },
+                        ]}
+                      />
+                      <small className="customer-history-note">
+                        共 {historyItems.length} 个价格档，来自 {transactionPricesQuery.data?.order_count ?? 0} 笔已确认分销出库订单；仅人民币，按订单明示单价展示
+                      </small>
+                    </>
+                  )}
+              </section>
+            )}
+            {historyOrders && (
+              <Modal visible width={520} title={`${historyOrders.sku_name} · 历史成交订单`} footer={null}
+                onCancel={() => setHistoryOrders(null)}>
+                <Table rowKey="id" size="small" pagination={false} dataSource={historyOrders.orders}
+                  columns={[
+                    { title: '成交日期', dataIndex: 'date' },
+                    {
+                      title: '原订单号',
+                      render: (_: unknown, row: { id: string }) => (
+                        <Link to={`/orders/jst/${row.id}`} onClick={() => setHistoryOrders(null)}>{row.id}</Link>
+                      ),
+                    },
+                  ]} />
+              </Modal>
+            )}
             </>
           )}
 
           {showShipments && !can('order:view') && <div role="status">没有查看订单的权限</div>}
           {showShipments && can('order:view') && !showBatches && (
-            <CustomerOrders key={customerId} customerId={customerId} batches={() => setBatchView(true)} />
+            <CustomerOrders key={customerId} customerId={customerId} batches={() => setBatchView(true)} channels={customer.channels} />
           )}
           {showBatches && can('order:view') && (
             <>

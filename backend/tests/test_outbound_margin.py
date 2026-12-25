@@ -515,7 +515,10 @@ async def test_customer_order_view(board):
     from app.modules.shipment.model import JstShipment
     db.query(JstShipment).filter_by(io_id=1).update({'order_type': '普通订单,供销Plus'})
     db.commit()
-    assert (await view())['orders'] == mixed['orders']
+    dist = await view()
+    assert dist['orders'][0]['channel'] == 'distribution'
+    strip = lambda row: {k: v for k, v in row.items() if k != 'channel'}
+    assert [strip(row) for row in dist['orders']] == [strip(row) for row in mixed['orders']]
     original.quote_version_id = None
     db.commit()
     summary = await view()
@@ -523,7 +526,8 @@ async def test_customer_order_view(board):
     assert Decimal(summary['product_gross']) == 40 and summary['gross'] is None
     assert summary['products'][0]['count'] == 1
     assert summary['products'][0]['product_gross'] is None
-    assert summary['orders'] == [] and summary['order_count'] == 1
+    assert len(summary['orders']) == 1 and summary['orders'][0]['channel'] == 'distribution'
+    assert summary['order_count'] == 1
     for key in ('products', 'months', 'net_sales', 'gross', 'latest'):
         assert summary[key] == mixed[key]
     original.payload = {'amount': '200', 'items': [{'sku': 'SKU-1', 'price': '50', 'quantity': 4}]}
@@ -535,7 +539,8 @@ async def test_customer_order_view(board):
     extra.customer_id = 71
     db.commit()
     both = await view()
-    assert both['order_count'] == 2 and [o['id'] for o in both['orders']] == ['3']
+    assert both['order_count'] == 2
+    assert {o['id']: o['channel'] for o in both['orders']} == {'3': 'offline', '1': 'distribution'}
     assert not (await view(72))['has_sales']
 
 
@@ -773,3 +778,73 @@ async def test_chained_free_service(board, monkeypatch, change, expected):
         costs, _, _ = await shipment_costs(session, [parent], service_links=links)
         assert costs[parent.id] == expected
         assert len(links[parent.id]) == (2 if expected is None else expected // 20 - 1)
+
+
+@pytest.mark.anyio
+async def test_customer_transaction_prices_dedup_and_freight_basis(board):
+    from app.modules.analytics.customer_orders import customer_transaction_prices
+    from app.modules.customer.model import Customer
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.product.model import Product, Sku
+
+    db, session = board
+    for model in (Product, Sku, Customer, JstOrder):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add_all([
+        Product(id=100, name='测试商品'),
+        Sku(id=101, product_id=100, sku_code='SKU-1', name='桶'),
+        Customer(id=71, name='分销客户'),
+    ])
+
+    def order(oid, price, *, freight='0', items=None, channel='普通订单,供销Plus'):
+        db.add(JstOrder(
+            order_id=oid, ordered_at=NOW, synced_at=NOW,
+            payload={
+                'shop_id': '1001', 'status': 'Sent', 'currency': 'CNY',
+                'amount': '100', 'freight': freight,
+                'items': items if items is not None else [
+                    {'sku': 'SKU-1', 'price': price, 'quantity': 1}],
+            },
+        ))
+        return oid, channel, freight
+
+    specs = [
+        order(1, '50'),
+        order(2, '50'),
+        order(3, '50', freight='10'),
+        order(4, '55'),
+        order(5, '0', items=[
+            {'sku': 'SKU-1', 'price': '50', 'quantity': 1, 'gift': True},
+            {'sku': 'SKU-2', 'price': '20', 'quantity': 1, 'bundle': 'B1'},
+        ]),
+        order(6, '99', channel='普通订单'),
+    ]
+    for idx, (_oid, order_type, freight) in enumerate(specs, 1):
+        data = dict(outbound(idx, 40), order_type=order_type, freight=freight)
+        if idx == 2:
+            data['created'] = '2026-12-09 10:00:00'
+            data['io_date'] = '2026-12-09 10:00:00'
+        ship, _ = await upsert_shipment(session, data, now=NOW)
+        ship.customer_id = 71
+    db.commit()
+
+    result = await customer_transaction_prices(
+        session, customer_id=71,
+        user=SimpleNamespace(data_scope='all', id=1, has=lambda k: True),
+    )
+    assert {r['sku_code'] for r in result['items']} == {'SKU-1'}
+    assert len(result['items']) == 3
+    sku = next(r for r in result['items']
+               if r['unit_price'] == '50' and r['freight_basis'] == 'included')
+    assert sku['sku_id'] == 101 and sku['sku_name'] == '桶'
+    assert sku['count'] == 2 and sku['last_date'] == '2026-12-09'
+    assert sku['last_order_id'] == '2'
+    assert [o['id'] for o in sku['orders']] == ['2', '1']
+    assert not any(r['freight_basis'] == 'unknown' for r in result['items'])
+
+    extra = next(r for r in result['items'] if r['freight_basis'] == 'extra')
+    assert extra['unit_price'] == '50' and extra['extra_freight'] == '10'
+    assert extra['count'] == 1 and extra['last_order_id'] == '3'
+    high = next(r for r in result['items'] if r['unit_price'] == '55')
+    assert high['count'] == 1 and high['last_order_id'] == '4'
+    assert result['order_count'] == 4

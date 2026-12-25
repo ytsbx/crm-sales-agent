@@ -25,3 +25,9 @@
 .co-freight {display:grid;gap:8px}
 .co-freight .co-metrics {background:transparent;border:1px solid var(--semi-color-border)}
 .co-freight .co-metrics b {font-size:17px;margin-bottom:4px}
+
+.co-channel-empty {
+  margin: 8px 0 4px;
+  color: var(--crm-text-3);
+  font-size: 13px;
+}

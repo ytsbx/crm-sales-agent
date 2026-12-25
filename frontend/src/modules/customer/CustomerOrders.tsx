@@ -2,7 +2,7 @@ import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Input, Modal, Select, Table } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Radio, RadioGroup, Select, Table } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { formatMoney, formatUnitPrice } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -18,7 +18,8 @@ type PriceCheck = {
   differences: PricePair[]
 }
 type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
-type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; estimated?: Amount; estimated_gross?: Amount; batches: number }
+type Channel = 'ordinary' | 'distribution'
+type Order = Figures & { id: string; channel?: Channel; date: string; products: Product[]; freight: Amount; estimated?: Amount; estimated_gross?: Amount; batches: number }
 type Report = Figures & { no_logistics_pending?: number; provisional_freight_count?: number; kit_checks?: Pick<Summary, "name" | "code" | "price_check">[]; distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
 const freightMoney = (n?: Amount) => n == null ? '—' : '¥' + n
@@ -80,10 +81,15 @@ function startDate(today: string, months: number) {
   return date.toISOString().slice(0, 10)
 }
 
-export default function CustomerOrders({ customerId, batches }: { customerId: number; batches: () => void }) {
+export default function CustomerOrders({ customerId, batches, channels }: {
+  customerId: number
+  batches: () => void
+  channels?: { ordinary: boolean; distribution: boolean }
+}) {
   const [period, setPeriod] = useState(0)
   const [selected, select] = useState<Summary | null>(null)
   const [search, setSearch] = useState('')
+  const [channel, setChannel] = useState<Channel | null>(null)
   const { can } = usePermissions()
   const quotes = can('quote:view')
   const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
@@ -97,9 +103,23 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
   const d = query.data
   const peak = Math.max(1, ...(d?.months ?? []).map(m => Math.abs(Number(m.value))))
   const products = d?.products.filter(p => [p.code,p.name].some(v => v.toLowerCase().includes(search.trim().toLowerCase()))) ?? []
-  const detailCodes = new Set(d?.orders.flatMap(o => o.products.map(p => p.code)))
+  const recordChannels: Channel[] = []
+  const hasChannel = (name: Channel) => channels ? Boolean(channels[name]) : (
+    d?.orders.some(o => (o.channel === 'distribution' ? 'distribution' : 'ordinary') === name)
+    || (name === 'distribution' ? Boolean(d?.has_distribution) : !d?.has_distribution)
+  )
+  if (hasChannel('ordinary')) recordChannels.push('ordinary')
+  if (hasChannel('distribution')) recordChannels.push('distribution')
+  const offlineOrders = d?.orders.filter(o => o.channel !== 'distribution') ?? []
+  const activeChannel: Channel = channel && recordChannels.includes(channel) ? channel
+    : recordChannels.includes('ordinary') && (offlineOrders.length > 0 || !recordChannels.includes('distribution'))
+      ? 'ordinary' : (recordChannels[0] ?? 'ordinary')
+  const channelOrders = (d?.orders ?? []).filter(o =>
+    (o.channel === 'distribution' ? 'distribution' : 'ordinary') === activeChannel)
+  const detailCodes = new Set(channelOrders.flatMap(o => o.products.map(p => p.code)))
   const active = selected && detailCodes.has(selected.code) ? selected : null
-  const orders = active ? d?.orders.filter(o => o.products.some(p => p.code === active.code)) : d?.orders
+  const orders = active ? channelOrders.filter(o => o.products.some(p => p.code === active.code)) : channelOrders
+  const channelLabel = activeChannel === 'distribution' ? '分销' : '线下'
   return <div className="co-view">
     <div className="co-row">
       <strong>客户采购概览</strong>
@@ -167,10 +187,19 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
         ? <>商品毛利为销售净额减去商品成本，未扣实际运费。多款商品同单时，无法分摊的金额只计入总览。
           {quotes && ' 分销只核对含基础运费的单价，另收运费不计。优先展示最近低于报价的一单，同价时展示最近核对的一单。'}</>
         : <>多款商品同单时，销售净额和毛利计入总览{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</>}</small>
-      {!!d.orders.length && <>
-      <div className="co-row" id="co-records"><strong>{d.has_distribution ? '非分销订单记录' : '订单记录'}{active && ' · '+active.name}</strong>
-        {active && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}</div>
-      <Table<Order> scroll={{ x: 1080 }} key={period+'-'+active?.code} size="small" rowKey="id" dataSource={orders} pagination={(orders?.length ?? 0)>10 ? {pageSize:10}:false}
+      {!!recordChannels.length && <>
+      <div className="co-row" id="co-records">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <strong>{channelLabel}订单记录{active && ' · '+active.name}</strong>
+          {recordChannels.length > 1 && <RadioGroup type="button" buttonSize="small" value={activeChannel}
+            onChange={e => { setChannel(e.target.value as Channel); select(null) }}>
+            <Radio value="ordinary">线下订单{offlineOrders.length ? ` ${offlineOrders.length}` : ''}</Radio>
+            <Radio value="distribution">分销订单{d.orders.filter(o => o.channel === 'distribution').length ? ` ${d.orders.filter(o => o.channel === 'distribution').length}` : ''}</Radio>
+          </RadioGroup>}
+        </div>
+        {active && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}
+      </div>
+      {orders.length ? <Table<Order> scroll={{ x: 1080 }} key={period+'-'+activeChannel+'-'+active?.code} size="small" rowKey="id" dataSource={orders} pagination={orders.length > 10 ? {pageSize:10}:false}
         columns={[
           {title:'首批建单日',dataIndex:'date'},
           {title:'原订单号',render:(_,o) => o.id.startsWith('io-') ? '出库单 '+o.id.slice(3) : <Link to={'/orders/jst/'+o.id}>{o.id}</Link>},
@@ -182,7 +211,7 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
           {title:'预估毛利',dataIndex:'estimated_gross',render:freightMoney,align:'right'},
           {title:'实际运费',dataIndex:'freight',render:v => v == null ? '待对账' : freightMoney(v),align:'right'},
           {title:(period ? '期间' : '订单')+'实际毛利',render:(_,o) => o.freight == null && o.product_gross != null ? '待对账' : freightMoney(o.gross),align:'right'},
-        ]} />
+        ]} /> : <p className="co-channel-empty">所选期间暂无{channelLabel}订单记录</p>}
       </>}
     </>}
   </div>

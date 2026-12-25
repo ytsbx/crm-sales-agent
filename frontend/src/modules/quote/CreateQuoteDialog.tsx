@@ -22,15 +22,21 @@ const blankLine = () => ({ custom:false, prices:[] as FactoryPrice[], spec:'', i
 
 type Props = {
   onClose: () => void
+  initialLines?: Array<{ sku_id: number; unit_price: string }>
 } & ({ fixedCustomer: {label:string; value:number}; customerFromLink?: never }
   | { fixedCustomer?: never; customerFromLink?: number })
 
-export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onClose: closeCreate }: Props) {
+export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, initialLines, onClose: closeCreate }: Props) {
   const distributionPricing = Boolean(fixedCustomer)
   const { can } = usePermissions()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [lines, setLines] = useState([blankLine()])
+  const [lines, setLines] = useState(() => {
+    const seeds = initialLines?.filter(line => line.sku_id > 0 && Number(line.unit_price) > 0) ?? []
+    return seeds.length
+      ? seeds.map(line => ({ ...blankLine(), sku: line.sku_id, price: line.unit_price }))
+      : [blankLine()]
+  })
   const canViewCustomers = can('customer:view')
   const [selectedCustomer, setSelectedCustomer] = useState<{ label: string; value: number } | null>(null)
   const [quoteOwnerId, setQuoteOwnerId] = useState<number | undefined>(undefined)

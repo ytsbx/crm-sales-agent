@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core.database import get_db
-from app.core.deps import CurrentUser, client_ip, require_permission
+from app.core.deps import CurrentUser, client_ip, ensure_permission, require_permission
 from app.core.errors import AppError, ErrorCode
 # 业务时间基准（第九批 §9.10）：判定"期间有没有过完"也走北京时间
 from app.core.timebase import month_key, now_business, today_business
@@ -609,6 +609,21 @@ async def customer_orders_report(
     from app.modules.analytics.customer_margin import margin_report
     return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user,
                                   customer_id=customer_id, order_view=True))
+
+
+@live_router.get("/customer-transaction-prices")
+async def customer_transaction_prices_report(
+    customer_id: int = Query(..., gt=0),
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """客户历史成交价（分销报价参考价，只读汇总已确认分销出库）。"""
+    from app.modules.analytics.customer_orders import customer_transaction_prices
+    from app.modules.customer.service import get_visible_customer
+
+    ensure_permission(user, "order:view")
+    await get_visible_customer(session, user, customer_id)
+    return ok(await customer_transaction_prices(session, customer_id=customer_id, user=user))
 
 
 @live_router.get("/customer-margin")

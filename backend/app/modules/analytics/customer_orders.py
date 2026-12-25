@@ -33,6 +33,15 @@ def total(rows, key):
     return str(sum(Decimal(r[key]) for r in rows))
 
 
+def is_distribution_shipment(ship) -> bool:
+    """分销/供销渠道判定，与客户渠道统计保持同一口径。"""
+    from app.core.config import settings
+
+    drp_key = str(ship.drp_co_id_from or "").strip()
+    return (settings.jst_shipment_drp_keyword in (ship.order_type or "")
+            or drp_key not in ("", "0"))
+
+
 async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_candidates=None):
     actual, quoted, single = {}, {}, {}
     linked, supply = set(), set()
@@ -127,6 +136,7 @@ async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_c
             if counts and len(counts) == 1:
                 single[root] = next(iter(counts))
             actual[root] = prices(goods)
+            rates[str(root)] = distribution_rates(items)
             ref = lines.get(order.quote_version_id)
             if (ref and order.quote_customer_id == customer_id and actual[root]
                     and quantities((k, n) for k, n, _ in goods) == quantities((k, n) for k, n, _ in ref)):
@@ -168,11 +178,17 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
     records = []
     attributable = set()
     by_io = {str(s.io_id): s.id for s in by_id.values()}
+    distribution_roots = set()
     codes = await fee_codes(session)
     zero_sales = [s for s in by_id.values() if has_zero_cost_sale(s, codes)] if hidden or charges else []
     verified = await actual_web_totals(session, zero_sales) if zero_sales else {}
     unverified = {s.id for s in zero_sales if s.id not in verified}
     for root, rows in orders.items():
+        channel = ("distribution" if any(
+            is_distribution_shipment(by_id[by_io[r['io_id']]]) for r in rows
+        ) else "offline")
+        if channel == "distribution":
+            distribution_roots.add(str(root))
         products = defaultdict(list)
         for r in rows:
             for line in items[by_io[r['io_id']]]:
@@ -217,7 +233,9 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             no_logistics_pending += 1
         estimated_gross = (str(Decimal(product_gross) - Decimal(estimated))
                            if product_gross is not None and estimated is not None else None)
-        records.append(dict(id=str(root), extra=extra, estimated=estimated, estimated_gross=estimated_gross, product_gross=product_gross, date=min(r['created'] for r in rows)[:10], batches=len(rows),
+        records.append(dict(id=str(root), channel=channel, extra=extra, estimated=estimated,
+                            estimated_gross=estimated_gross, product_gross=product_gross,
+                            date=min(r['created'] for r in rows)[:10], batches=len(rows),
                             products=goods, **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
     records.sort(key=lambda r: (r['date'], r['id']), reverse=True)
     grouped = defaultdict(list)
@@ -259,5 +277,182 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
                 months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
                 product_gross=total(records, 'product_gross'),
                 order_count=sum(isinstance(k, int) for k in orders),
-                has_sales=bool(records), has_distribution=bool(hidden),
-                orders=[r for r in records if r["id"] not in hidden])
+                has_sales=bool(records),
+                has_distribution=bool(hidden) or bool(distribution_roots),
+                orders=records)
+
+
+def _amount_text(value: Decimal) -> str:
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _freight_basis(extra):
+    """运费口径：单价含基础运费 / 另收运费X / 待核实，不猜缺失金额。"""
+    if extra is None or str(extra).strip() == "":
+        return "unknown", None
+    try:
+        value = Decimal(str(extra))
+    except Exception:
+        return "unknown", None
+    if not value.is_finite() or value < 0:
+        return "unknown", None
+    if value == 0:
+        return "included", Decimal(0)
+    return "extra", value
+
+
+async def customer_transaction_prices(session, *, customer_id, user):
+    """客户历史成交价：仅已确认分销出库，按 SKU + 单价 + 运费口径去重。
+
+    单价只取订单/核价凭证里的明示 SKU 单价，不使用赠品、套装子件或分摊金额；
+    同一 SKU 多档价分别保留，同一订单同价只计一次。
+    """
+    from collections import defaultdict
+    from datetime import datetime
+    from sqlalchemy import and_, func, or_, select
+
+    from app.core.config import settings
+    from app.core.data_scope import scoped_owner_ids
+    from app.core.timebase import to_business
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.product.model import Sku
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
+    from app.modules.shipment.service import _board_filters, daily_fee_ids
+
+    owners = await scoped_owner_ids(session, user)
+    drp_key = settings.jst_shipment_drp_keyword
+    distribution = or_(
+        func.coalesce(JstShipment.order_type, "").contains(drp_key),
+        and_(
+            JstShipment.drp_co_id_from.is_not(None),
+            func.trim(func.coalesce(JstShipment.drp_co_id_from, "")).notin_(("", "0")),
+        ),
+    )
+    ships = (await session.scalars(select(JstShipment).where(
+        *_board_filters(owners),
+        JstShipment.customer_id == customer_id,
+        distribution,
+    ).order_by(JstShipment.id))).all()
+    excluded = await daily_fee_ids(session, ships) if ships else set()
+    ships = [ship for ship in ships if ship.id not in excluded]
+    if not ships:
+        return dict(items=[], order_count=0)
+
+    oids = {ship.o_id for ship in ships if ship.o_id}
+    payloads = {}
+    if oids:
+        payloads = dict((await session.execute(
+            select(JstOrder.order_id, JstOrder.payload).where(JstOrder.order_id.in_(oids))
+        )).all())
+
+    by_root = defaultdict(list)
+    for ship in ships:
+        payload = payloads.get(ship.o_id) or {}
+        parent = payload.get("original_order_id") or ship.o_id
+        try:
+            root = int(parent) if parent is not None else None
+        except (TypeError, ValueError):
+            root = None
+        if root:
+            by_root[root].append(ship)
+    roots = list(by_root)
+    if not roots:
+        return dict(items=[], order_count=0)
+
+    # 复用订单页的金额/凭证口径：已过滤范围、取消、拆分、非人民币与未确认单据。
+    *_, charges, times, rates = await order_prices(session, roots, customer_id, owners, True)
+
+    names, sku_ids = {}, {}
+    codes = {str(code).strip() for root in roots
+             for code in (rates.get(str(root)) or {}) if str(code).strip()}
+    ship_ids = [ship.id for ship in ships]
+    if ship_ids:
+        for pos in range(0, len(ship_ids), 1000):
+            for code, name in await session.execute(select(
+                JstShipmentItem.sku_id, JstShipmentItem.name
+            ).where(JstShipmentItem.shipment_id.in_(ship_ids[pos:pos + 1000]))):
+                code = str(code or "").strip()
+                if code and name and code not in names:
+                    names[code] = name
+    if codes:
+        for sku_id, sku_code, name in await session.execute(select(
+            Sku.id, Sku.sku_code, Sku.name
+        ).where(Sku.deleted_at.is_(None), Sku.sku_code.in_(codes))):
+            code = str(sku_code or "").strip()
+            if not code:
+                continue
+            sku_ids.setdefault(code, sku_id)
+            if name and code not in names:
+                names[code] = name
+
+    groups = {}
+    priced_orders = set()
+    for root in roots:
+        root_rates = rates.get(str(root)) or {}
+        if not root_rates:
+            continue
+        priced_orders.add(root)
+        extra, _estimated = charges.get(root, (None, None))
+        basis, extra_amount = _freight_basis(extra)
+        extra_text = (str(extra) if basis == "extra" else None)
+        extra_key = _amount_text(extra_amount) if extra_amount is not None else ""
+
+        order_date = ""
+        dates = [
+            str((ship.raw or {}).get("created") or "").strip()[:10]
+            for ship in by_root[root]
+            if len(str((ship.raw or {}).get("created") or "").strip()) >= 10
+            and str((ship.raw or {}).get("created") or "").strip()[4:5] == "-"
+        ]
+        if dates:
+            order_date = min(dates)
+        if not order_date:
+            payload = payloads.get(by_root[root][0].o_id) or {}
+            if payload.get("ordered_at"):
+                try:
+                    order_date = to_business(datetime.fromisoformat(
+                        str(payload["ordered_at"]))).date().isoformat()
+                except ValueError:
+                    pass
+        if not order_date:
+            io_date = by_root[root][0].io_date
+            order_date = to_business(io_date).date().isoformat() if io_date else ""
+
+        for code, prices in root_rates.items():
+            code = str(code or "").strip()
+            if not code:
+                continue
+            for price in prices:
+                if price is None or price <= 0:
+                    continue
+                price_text = _amount_text(price)
+                key = (code, price_text, basis, extra_key)
+                group = groups.setdefault(key, dict(
+                    sku_code=code,
+                    sku_name=names.get(code) or code,
+                    sku_id=sku_ids.get(code),
+                    unit_price=price_text,
+                    extra_freight=extra_text,
+                    freight_basis=basis,
+                    orders={},
+                ))
+                group["orders"][str(root)] = order_date
+
+    items = []
+    for group in groups.values():
+        orders = group.pop("orders")
+        order_list = sorted(
+            (dict(id=oid, date=date) for oid, date in orders.items()),
+            key=lambda item: (item["date"], item["id"]),
+            reverse=True,
+        )
+        group.update(
+            count=len(order_list),
+            last_date=order_list[0]["date"],
+            last_order_id=order_list[0]["id"],
+            orders=order_list,
+        )
+        items.append(group)
+    items.sort(key=lambda row: (row["last_date"], row["sku_code"], Decimal(row["unit_price"])), reverse=True)
+    return dict(items=items, order_count=len(priced_orders))

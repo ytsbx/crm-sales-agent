@@ -1,0 +1,42 @@
+.customer-quote-channel {
+  margin: 0 0 12px;
+}
+
+.customer-history {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--crm-border, #e5e7eb);
+}
+
+.customer-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.customer-history-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.customer-history-head small,
+.customer-history-note {
+  color: var(--crm-text-3, #8a8f99);
+  font-size: 12px;
+}
+
+.customer-history-note {
+  display: block;
+  margin-top: 8px;
+}
+
+.customer-history .semi-table-row-cell span > small {
+  display: block;
+  margin-top: 2px;
+  color: var(--crm-text-3, #8a8f99);
+}
