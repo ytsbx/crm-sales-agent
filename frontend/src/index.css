@@ -1902,17 +1902,15 @@ button.notice-item-main {
   }
 }
 
-/* 线索中心列表：八列合计 1066px > 1024 宽内容区 699px，
-   「状态 / 负责人 / 操作」被裁。窄屏已并列，这里强制固定布局。 */
-@media (max-width: 1200px) {
-  .leads-table .semi-table {
-    width: 100% !important;
-    table-layout: fixed;
-  }
-  .leads-table .semi-table-row-head,
-  .leads-table .semi-table-row-cell {
-    overflow: hidden;
-  }
+/* 线索中心列表：固定列宽并按内容区满宽排布，避免宽屏列距忽大忽小、
+   1440 下 8 列超出内容区裁掉「操作」列。窄屏卡片视图仍走自带布局。 */
+.leads-table .semi-table {
+  width: 100% !important;
+  table-layout: fixed;
+}
+.leads-table .semi-table-row-head,
+.leads-table .semi-table-row-cell {
+  overflow: hidden;
 }
 .lead-row-actions {
   display: flex;

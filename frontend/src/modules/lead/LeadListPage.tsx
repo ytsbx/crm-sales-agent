@@ -486,7 +486,8 @@ export default function LeadListPage() {
     {
       title: '线索名称',
       dataIndex: 'name',
-      width: compact ? 140 : 200,
+      // 非紧凑列宽合计 1158，正好铺满 1440 桌面（含侧栏）内容区，不裁操作列。
+      width: compact ? 140 : 190,
       ellipsis: !compact,
       render: (text: string, record: Lead) =>
         compact ? (
@@ -502,19 +503,17 @@ export default function LeadListPage() {
             </div>
           </div>
         ) : (
-          text
+          <span title={text}>{text}</span>
         ),
     },
     {
       title: '公司',
       dataIndex: 'company_name',
-      /* 130 → 150：企业名叫「青岛电子有限公司」这种七到九字是常态，
-         130 下整列全是「天津电子有限公…」，一列省略号等于没有这一列。
-         从操作列里让出来的空间（见下）补给这里。 */
-      width: compact ? 100 : 150,
+      width: compact ? 100 : 144,
       ellipsis: true,
       render: (v: string | null, record: Lead) => v
-        ?? (record.suggested_company
+        ? <span title={v}>{v}</span>
+        : (record.suggested_company
           ? (
             <span
               title={`企微资料里写的公司名「${record.suggested_company}」，尚未核实；转客户时会带到名称里供确认`}
@@ -528,27 +527,24 @@ export default function LeadListPage() {
     },
     ...(compact
       ? []
-      : [{ title: '姓名 / 联系人', dataIndex: 'contact_name', width: 96, render: (v: string | null) => v ?? '-' }]),
-    // 手机号 11 位：130（2026-11-19 复测）—— 118 时公司列刚加到 150、操作列加到 240，
-    // 整表被压，11 位数字又截成「138269363…」。130 减掉单元格左右 32 的内边距，
-    // 剩 98 刚好装下 11 位等宽数字。
-    { title: '手机', dataIndex: 'mobile', width: compact ? 126 : 130, render: (v: string | null) => <MaskedContact value={v} /> },
-    /* 「来源」和「地区」各占一列、内容都只有两三个字。并成一列「来源 · 地区」：
-       两列 190 变一列 150，信息一点没少，正好把表格从 1150 收回到内容区里。 */
+      : [{ title: '姓名 / 联系人', dataIndex: 'contact_name', width: 112,
+          render: (v: string | null) => <span title={v ?? undefined}>{v ?? '-'}</span> }]),
+    // 手机列按完整打码格式「156＊＊＊＊4678」预留宽度，避免 11 位号码截断。
+    { title: '手机', dataIndex: 'mobile', width: compact ? 126 : 146, render: (v: string | null) => <MaskedContact value={v} /> },
+    /* 「来源」和「地区」并成一列，保留完整展示宽度。 */
     {
       title: compact ? '来源' : '来源 · 地区',
       dataIndex: 'source',
-      /* 126 是实测的刚好值（2026-11-19）：内容是「客户介绍 · 华东」这种 4+3 字
-         外加两个空格，约 103px，再减掉单元格左右 32 的内边距 —— 120 会截成
-         「客户介绍 · 华…」，136 才完整。多出来的 16px 从名称列（弹性）让。 */
-      width: compact ? 84 : 136,
-      render: (_: string | null, record: Lead) =>
-        [record.source, record.region].filter((v) => v && v !== '-').join(' · ') || '-',
+      width: compact ? 84 : 126,
+      render: (_: string | null, record: Lead) => {
+        const text = [record.source, record.region].filter((v) => v && v !== '-').join(' · ') || '-'
+        return <span title={text}>{text}</span>
+      },
     },
     {
       title: '状态',
       dataIndex: 'status',
-      width: compact ? 96 : 86,
+      width: compact ? 96 : 98,
       render: (value: string, record: Lead) => (
         <StatusDot label={record.status_label} tone={(STATUS_COLOR[value] ?? 'grey') as TagTone} />
       ),
@@ -558,7 +554,7 @@ export default function LeadListPage() {
       : [{
           title: '跟进人',
           dataIndex: 'followers',
-          width: 150,
+          width: 116,
           render: (_: unknown, record: Lead) => {
             const followers = record.followers ?? []
             if (!followers.length) {
@@ -574,14 +570,8 @@ export default function LeadListPage() {
         }]),
     {
       title: '操作',
-      // 操作最多同时出现五个文字链（领取/跟进/分配/转客户/释放/废弃里取五）。
-      // 220 那会儿总宽 1140 > 内容区 1100：表格先挂横滚条，操作列又被压窄，
-      // 于是「释放/废弃」折到第二行、行高一格一格不一样。
-      // 现在把 公司 150→130、联系人 90→80、来源 150→110、状态 100→96 让出 74px，
-      // 操作列仍是 220，五个链接一行放完、横滚条也不出现了（合计 1066 < 内容区 1070）。
-      /* 220 → 240、链接间距 8 → 12：五个动作词（跟进 / 分配 / 转客户 / 释放 / 废弃）
-         挤在 8px 里读成一串，"转客户"和"释放"尤其容易看混（2026-11-19 巡检）。 */
-      width: compact ? 154 : 258,
+      width: compact ? 154 : 226,
+      align: 'center' as const,
       render: (_: unknown, record: Lead) => renderLeadActions(record),
     },
   ]
