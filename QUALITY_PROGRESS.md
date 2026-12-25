@@ -11480,3 +11480,9 @@
 - 生产只读验证（临时目录脚本，未改生产服务、未写入生产库）：对当前 3,016 张十月供销Plus缺快照单分 11 批网页实测，3,016/3,016 全部规范化成功、0 错误、0 跳过，总耗时 31.4 秒；单批 300 张约 3.1 秒、输出 318KB（低于读取器 2MB 上限）；样例 6844040 映射后除 `buyer_id` 外与标准快照字段一致。
 - 隔离回归：`test_jst_order_read.py`、`test_price_review.py`、`test_shipment_ledger.py` 共 80 项通过（含新增映射、人民币拒绝、网页回退导入、deferred 重试用例）；`node --check`、`py_compile`、`git diff --check` 通过。未部署生产；分支 `codex/jst-supply-browser-1225`。
 - 残余：68 张补发 + 2 张换货供销单的供销接口原始行不含可核 `link_o_id/as_id`，快照的 `service_parent_id/service_case_id` 仍为空，后续按既有单号补查流程处理；另 12 张拼多多月结普通订单不在供销模块范围，仍需单独核实；能力依赖服务器浏览器登录态和共享锁，正式发布前需统一走发布入口并核验版本。
+
+### 2026-12-25 供销订单缺快照自动网页补查生产发布与生效验证
+
+- 用户以“做”明确授权生产发布。核对线上真实基线为 `6edfbb7e`（DEPLOYED_COMMIT、WEB_DEPLOYED_COMMIT、RELEASE.json 一致），从 `db73b75c` 构建发布包（包 SHA256 `0e1b680075eca785dbc55d644eb51a001f0118fb7ae2ddf881cbc24829d65eb3`）；发布工具测试 38 项通过，服务器只读预检通过后执行 `--apply`，返回 `verified`，备份为 `/opt/crm-sales-agent/backup/unified-db73b75c8811-ha5gkuiz`。发布后 DEPLOYED_COMMIT/WEB_DEPLOYED_COMMIT/RELEASE.json 均为 `db73b75c`，`crm-sales.service` active、`/health` 正常、公网首页和登录页 200，`ops/jst_relay/check_versions.py` 27 项一致。
+- 发布后实际验证自动同步：部署后 16:35:17 首轮定时任务自动运行，16:35:40 将缺失的 300 张供销Plus订单写入 `jst_orders`，缺快照总数由 13,450 降至 13,150；16:39:48 服务重启后第二轮再次自动补入约 300 张，16:41:54 同步完成（拉取 607、更新 496、售后同步成功）。截至 16:42 缺快照总数为 12,851，其中供销Plus 12,820（期间新增 1 张出库单），自动补查无 deferred/error；首轮写入的供销快照 `buyer_id`、`source_group`、商品行齐全，0 空商品行、0 非人民币。
+- 生产按 300 张/5 分钟自动消化剩余供销缺口，预计约 3.5 小时补齐供销Plus存量；31 张非供销Plus缺快照不在供销模块范围（另行按普通/拼多多路径核实），70 张补发/换货的售后关联字段仍待既有补查流程。发布后观察到一次售后接口既有间歇错误（14:41 部署前已有同样报错），第二轮售后同步已恢复成功，不属于本次改动引入。
