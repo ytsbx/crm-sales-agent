@@ -1,9 +1,10 @@
 """按现有缺快照补查路径批量回放历史订单。
 
-日常同步每 5 分钟只补一批（供销Plus 最多 300 张、其他订单最多 20 张），适合日常小缺口；
+日常同步每 5 分钟只补一批（供销Plus 最多 300 张、普通缺快照网页兜底最多 50 张、其他补查 20 张），适合日常小缺口；
 历史积压上万张时需要连续跑多批。本脚本不拉「修改时间」窗口，只循环调用现有补查函数：
 供销Plus 先按线上单号走正式订单接口，再用内部编号，最后才用已登录网页兜底；其他订单
-沿用原有的线上单号/内部编号补查。每批独立提交，中断可重跑，已补快照会自动跳过（幂等）。
+先走「真正缺快照」的正式接口优先 + 已登录订单页兜底，再沿用原有的线上单号/内部编号补查。
+每批独立提交，中断可重跑，已补快照会自动跳过（幂等）。
 
 跑法（worktree backend 目录下，显式指定目标库）：
     DATABASE_URL=postgresql+asyncpg://crm:***@127.0.0.1:5432/库名 \
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 
 from sqlalchemy import exists, func, select
@@ -27,6 +29,8 @@ from app.core.database import SessionLocal, engine
 from app.modules.order import jst_order_sync as sync
 from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters
 from app.modules.shipment.model import JstShipment
+
+logger = logging.getLogger(__name__)
 
 
 async def missing_counts() -> dict[str, int]:
@@ -64,7 +68,17 @@ async def replay_missing(
     if pause_seconds < 0:
         raise ValueError("pause-seconds 不能为负数")
     supply_fetcher = supply_fetcher or sync._fetch_missing_supply
-    orders_fetcher = orders_fetcher or sync._fetch_missing_orders
+    if orders_fetcher is None:
+        async def default_orders_fetcher(shops: set[str]) -> int:
+            # 真正缺快照的非供销Plus订单先走网页兜底，失败不挡原有补查。
+            try:
+                changed = int(await sync._fetch_missing_web_orders(shops) or 0)
+            except Exception:
+                logger.exception("网页订单兜底失败")
+                changed = 0
+            return changed + int(await sync._fetch_missing_orders(shops) or 0)
+
+        orders_fetcher = default_orders_fetcher
     counter = counter or missing_counts
     shops = {item.strip() for item in settings.jst_order_offline_shop_ids.split(",") if item.strip()}
 

@@ -47,6 +47,10 @@ SUPPLY_BROWSER_LOGIN_MARKER = Path("/var/lib/crm-jst-paid-retry/login-required")
 SUPPLY_BROWSER_GUARD = Path("/opt/crm-jst-browser-login/resource_guard.py")
 SUPPLY_BROWSER_USER = "crm-jst-browser"
 
+# 普通订单网页补查（只读）：标准订单接口不返回的拼多多/天猫等订单，由同步任务走订单页兜底。
+ORDER_WEB_BROWSER_MAX_IDS = 50
+ORDER_WEB_BROWSER_SCRIPT = Path(__file__).with_name("jst_order_web_browser.cjs")
+
 
 def _positive_int(value):
     text = str(value if value is not None else "").strip()
@@ -150,6 +154,91 @@ def parse_supply_rows(raw_rows):
     return {"items": parsed, "has_next": False}
 
 
+def parse_web_order_rows(raw_rows):
+    """把已登录订单页的原始行转换为现有订单快照结构，不补造任何缺失字段。"""
+    if not isinstance(raw_rows, list) or len(raw_rows) > ORDER_WEB_BROWSER_MAX_IDS:
+        raise ValueError("网页订单返回行数不合法")
+    official_rows = []
+    seen = set()
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            raise ValueError("网页订单返回格式错误")
+        oid = _positive_int(raw.get("o_id"))
+        if not oid or oid in seen:
+            raise ValueError("网页订单单号不合法或重复")
+        seen.add(oid)
+        ordered_at = _timestamp(raw.get("order_date"))
+        if not ordered_at:
+            raise ValueError("网页订单缺少下单时间")
+        currency = str(raw.get("currency") or "").strip().upper()
+        if currency not in ("", "CNY", "RMB"):
+            raise ValueError("网页订单不是人民币，拒绝导入")
+        shop_id = _positive_int(raw.get("shop_id"))
+        if not shop_id:
+            raise ValueError("网页订单缺少店铺编号")
+        status = str(raw.get("src_status") or "").strip()
+        if not status:
+            raise ValueError("网页订单缺少原始状态")
+        raw_items = raw.get("items")
+        if not isinstance(raw_items, list):
+            raise ValueError("网页订单缺少商品明细字段")
+        items = []
+        for item in raw_items:
+            if not isinstance(item, dict):
+                raise ValueError("网页订单商品行格式错误")
+            oi_id = _positive_int(item.get("oi_id"))
+            items.append({
+                "sku_id": item.get("sku_id"),
+                "name": item.get("name"),
+                "qty": item.get("qty"),
+                "price": item.get("price"),
+                "amount": item.get("amount"),
+                "src_combine_sku_id": item.get("src_combine_sku_id"),
+                "is_gift": item.get("is_gift") is True,
+                "sku_type": item.get("sku_type") or "normal",
+                **({"raw_so_id": item["raw_so_id"]} if item.get("raw_so_id") else {}),
+                **({"oi_id": oi_id} if oi_id else {}),
+            })
+        official_rows.append({
+            "o_id": str(oid),
+            "so_id": raw.get("so_id"),
+            "shop_name": raw.get("shop_name"),
+            "shop_id": str(shop_id),
+            "order_date": ordered_at,
+            "status": status,
+            "type": raw.get("type"),
+            "labels": _supply_labels(raw),
+            "currency": currency or "CNY",
+            "pay_amount": raw.get("pay_amount"),
+            "freight": raw.get("freight"),
+            "free_amount": raw.get("free_amount"),
+            "shop_free_amount": raw.get("shop_free_amount"),
+            "platform_free_amount": raw.get("platform_free_amount"),
+            "paid_amount": raw.get("paid_amount"),
+            "pay_date": raw.get("pay_date"),
+            "buyer_id": _positive_int(raw.get("buyer_id")),
+            "drp_co_id_from": _positive_int(raw.get("drp_co_id_from")),
+            "drp_from": raw.get("drp_from"),
+            "order_staff_name": raw.get("order_staff_name"),
+            "is_split": raw.get("is_split") is True,
+            "is_merge": raw.get("is_merge") is True,
+            "wms_co_id": raw.get("wms_co_id"),
+            "outer_pay_id": raw.get("outer_pay_id"),
+            "node": raw.get("node"),
+            "link_o_id": raw.get("link_o_id"),
+            "as_id": raw.get("as_id"),
+            "items": items,
+        })
+    parsed = []
+    for offset in range(0, len(official_rows), 100):
+        chunk = official_rows[offset:offset + 100]
+        parsed.extend(parse_page({
+            "code": 0,
+            "data": {"page_index": 1, "has_next": False, "orders": chunk},
+        }, 1)["items"])
+    return {"items": parsed, "has_next": False}
+
+
 def _supply_deferred(reason):
     return {"items": [], "has_next": False, "deferred": reason}
 
@@ -232,6 +321,89 @@ def _supply_browser_fetch(oid_list):
         if any(not isinstance(item, dict) or str(item.get("oid")) not in set(ids) for item in raw_items):
             return {"items": [], "has_next": False, "error": "供销订单网页返回了未请求的单号"}
         return parse_supply_rows(raw_items)
+
+
+def _order_web_browser_fetch(oid_list):
+    """在受限临时 systemd 单元里启动已登录浏览器，读取普通订单页原始行并规范化。"""
+    if not isinstance(oid_list, list) or not 1 <= len(oid_list) <= ORDER_WEB_BROWSER_MAX_IDS:
+        raise ValueError("网页订单补查单号数量不合法")
+    ids = []
+    for value in oid_list:
+        oid = _positive_int(value)
+        if not oid:
+            raise ValueError("网页订单补查单号不合法")
+        ids.append(str(oid))
+    if len(set(ids)) != len(ids):
+        raise ValueError("网页订单补查单号重复")
+    if not Path("/usr/bin/systemd-run").exists() or not Path("/run/systemd/system").is_dir():
+        return _supply_deferred("browser_unavailable")
+    import fcntl
+    if not ORDER_WEB_BROWSER_SCRIPT.is_file():
+        raise RuntimeError("网页订单读取脚本缺失")
+    if SUPPLY_BROWSER_LOGIN_MARKER.exists():
+        return _supply_deferred("login_required")
+    if SUPPLY_BROWSER_GUARD.is_file():
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("_crm_jst_resource_guard", SUPPLY_BROWSER_GUARD)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.check_capacity(browser=False)
+        except Exception as exc:
+            if exc.__class__.__name__ in ("HighLoad", "RuntimeError"):
+                return _supply_deferred("capacity")
+            raise
+    SUPPLY_BROWSER_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with SUPPLY_BROWSER_LOCK.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return _supply_deferred("browser_busy")
+        if SUPPLY_BROWSER_LOGIN_MARKER.exists():
+            return _supply_deferred("login_required")
+        unit = f"crm-jst-order-web-read-{os.getpid()}-{int(time.time() * 1000)}"
+        argv = [
+            "/usr/bin/systemd-run", f"--unit={unit}", "--collect", "--wait", "--pipe", "--quiet",
+            "--property=Type=oneshot", "--property=MemoryMax=2G",
+            "--property=TimeoutStartSec=75", "--property=RuntimeMaxSec=80",
+            "--property=WorkingDirectory=/opt/crm-jst-browser-login",
+            "/usr/sbin/runuser", "-u", SUPPLY_BROWSER_USER, "--",
+            "/usr/bin/env", "HOME=/var/lib/crm-jst-browser",
+            "CRM_JST_PLAYWRIGHT=/opt/crm-jst-browser-login/playwright",
+            "CRM_JST_PROFILE=/var/lib/crm-jst-browser/profile",
+            "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "TZ=Asia/Shanghai",
+            "/usr/bin/node", str(ORDER_WEB_BROWSER_SCRIPT),
+        ]
+        try:
+            completed = subprocess.run(
+                argv, input=json.dumps({"oid_list": ids}, ensure_ascii=False),
+                capture_output=True, text=True, timeout=82,
+            )
+        except subprocess.TimeoutExpired:
+            return _supply_deferred("timeout")
+        stderr = (completed.stderr or "").strip()
+        if "CRM_PROFILE_BUSY" in stderr:
+            return _supply_deferred("browser_busy")
+        if "CRM_LOGIN_REQUIRED" in stderr:
+            return _supply_deferred("login_required")
+        if completed.returncode != 0:
+            detail = stderr.splitlines()[-1] if stderr else f"exit {completed.returncode}"
+            return {"items": [], "has_next": False, "error": detail[:300]}
+        try:
+            payload = json.loads(completed.stdout)
+        except (TypeError, ValueError):
+            return {"items": [], "has_next": False, "error": "网页订单返回不是 JSON"}
+        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            return {"items": [], "has_next": False, "error": "网页订单返回格式错误"}
+        raw_items = payload["items"]
+        if len(raw_items) > len(ids):
+            return {"items": [], "has_next": False, "error": "网页订单返回数量异常"}
+        if any(not isinstance(item, dict) or str(item.get("o_id")) not in set(ids) for item in raw_items):
+            return {"items": [], "has_next": False, "error": "网页订单返回了未请求的单号"}
+        try:
+            return parse_web_order_rows(raw_items)
+        except ValueError as exc:
+            return {"items": [], "has_next": False, "error": str(exc)[:300]}
 
 
 def service_order_filter(column):
@@ -563,6 +735,13 @@ if __name__ == "__main__":
             page = _supply_browser_fetch(params["supply_browser_o_ids"])
         except Exception as exc:
             page = {"items": [], "has_next": False, "error": (str(exc) or "供销网页补查失败")[:300]}
+        print(json.dumps(page, ensure_ascii=False, default=str))
+        raise SystemExit(0)
+    if "order_web_o_ids" in params:
+        try:
+            page = _order_web_browser_fetch(params["order_web_o_ids"])
+        except Exception as exc:
+            page = {"items": [], "has_next": False, "error": (str(exc) or "网页订单补查失败")[:300]}
         print(json.dumps(page, ensure_ascii=False, default=str))
         raise SystemExit(0)
     sys.path.insert(0, str(bridge_root))

@@ -716,6 +716,70 @@ def test_supply_browser_rows_reject_non_cny():
         jst_order_read.parse_supply_rows([raw])
 
 
+def test_order_web_rows_normalize_like_standard_order():
+    raw = {
+        "o_id": "6849600", "so_id": "261004-443558141561189", "shop_id": 16095653,
+        "shop_name": "【拼多多】漫多拉MANDLA天初专卖店", "src_status": "Sent",
+        "type": "普通订单", "labels": "月结（业务用）",
+        "order_date": "2026-10-04 13:38:33", "pay_date": "2026-10-04 13:38:33",
+        "pay_amount": 59.8, "paid_amount": 59.8, "freight": 0, "free_amount": 0,
+        "buyer_id": 4304361, "drp_co_id_from": None, "drp_from": None,
+        "is_split": False, "is_merge": False, "wms_co_id": 13673110,
+        "outer_pay_id": "NO-ID:-8584105145580255839", "node": None,
+        "link_o_id": None, "as_id": None,
+        "items": [{
+            "oi_id": 6832231, "sku_id": "DZ3343LY-B-mt",
+            "name": "定制七巧浴桶【G版保温—棉条款】70#确幸黄",
+            "qty": 1, "price": 59.8, "amount": 59.8, "is_gift": False,
+            "sku_type": "normal", "raw_so_id": "16095653:261004-443558141561189",
+            "src_combine_sku_id": None,
+        }],
+    }
+    page = jst_order_read.parse_web_order_rows([raw])
+    assert page["has_next"] is False
+    row, = page["items"]
+    assert (row["order_id"], row["online_order_no"], row["ordered_at"]) == (
+        "6849600", "261004-443558141561189", "2026-10-04 13:38:33")
+    assert (row["shop_id"], row["shop"], row["status"], row["order_type"]) == (
+        "16095653", "【拼多多】漫多拉MANDLA天初专卖店", "Sent", "普通订单")
+    assert (row["labels"], row["amount"], row["paid_amount"], row["freight"]) == (
+        "月结（业务用）", "59.8", "59.8", "0")
+    assert row["paid_at"] == "2026-10-04 13:38:33" and row["buyer_id"] == 4304361
+    assert row["is_split"] is False and "split_checked" not in row
+    assert row["source_group"]
+    assert row["fulfillment_lines"] == [{
+        "oi_id": 6832231, "unit": None, "sku": "DZ3343LY-B-mt",
+        "quantity": "1", "type": "normal"}]
+    assert row["items"] == [{
+        "sku": "DZ3343LY-B-mt", "name": "定制七巧浴桶【G版保温—棉条款】70#确幸黄",
+        "quantity": "1", "price": "59.8", "amount": "59.8", "bundle": None, "gift": False}]
+
+
+def test_order_web_rows_keep_service_link_and_reject_non_cny():
+    raw = {
+        "o_id": "7214286", "so_id": "5127647078188090644", "shop_id": 15724467,
+        "shop_name": "【天猫】中古居家日用旗舰店", "src_status": "Sent",
+        "type": "补发订单", "labels": "快递丢件,月结（业务用）",
+        "order_date": "2026-12-25 11:29:55", "pay_date": "2026-12-25 11:29:55",
+        "pay_amount": 0, "paid_amount": 0, "freight": None, "free_amount": 49.9,
+        "buyer_id": 4497962, "is_split": False, "is_merge": False,
+        "link_o_id": 7200603, "as_id": 1481291956,
+        "items": [{"oi_id": 7406713, "sku_id": "00B20101", "name": "泡脚桶配件",
+                   "qty": 1, "price": 2.18, "amount": 2.18, "is_gift": False,
+                   "sku_type": "normal", "raw_so_id": "15724467:5127647078188090644"}],
+    }
+    row, = jst_order_read.parse_web_order_rows([raw])["items"]
+    assert (row["service_parent_id"], row["service_case_id"]) == ("7200603", "1481291956")
+    assert row["paid_at"] is None and row["labels"] == "快递丢件,月结（业务用）"
+    raw["currency"] = "USD"
+    with pytest.raises(ValueError, match="人民币"):
+        jst_order_read.parse_web_order_rows([raw])
+    raw["currency"] = "CNY"
+    raw.pop("src_status")
+    with pytest.raises(ValueError, match="原始状态"):
+        jst_order_read.parse_web_order_rows([raw])
+
+
 @pytest.mark.parametrize("staff", [None, "销售乙", "创建甲"])
 def test_creator_is_not_evidence_of_sales_assignment(staff):
     row = dict(o_id=55, creator_name="创建甲", items=[])

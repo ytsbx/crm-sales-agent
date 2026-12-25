@@ -20,6 +20,7 @@ def manifests():
     direct = {
         **helpers,
         BACKEND / 'app/modules/order/jst_supply_browser.cjs': ROOT / 'backend/app/modules/order/jst_supply_browser.cjs',
+        BACKEND / 'app/modules/order/jst_order_web_browser.cjs': ROOT / 'backend/app/modules/order/jst_order_web_browser.cjs',
         Path('/usr/local/bin/crm-jst-client'): ROOT / 'ops/jst_relay/direct.py',
         Path('/usr/local/bin/crm-jst-writer'): ROOT / 'ops/jst_relay/direct.py',
         Path('/usr/local/lib/crm-jst-direct/reader.py'): ROOT / 'ops/jst_relay/reader.py',

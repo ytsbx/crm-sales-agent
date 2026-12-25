@@ -242,6 +242,148 @@ async def test_missing_supply_browser_deferred_is_retried(ledger, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_missing_web_orders_official_first_then_browser(monkeypatch):
+    from datetime import UTC, datetime
+    from sqlalchemy.orm import Session
+    from conftest import SyncSessionAsAsync, make_engine
+    from app.modules.order import jst_order_sync as sync
+
+    engine = make_engine()
+    for model in (JstOrder, JstShipment):
+        model.__table__.create(engine, checkfirst=True)
+    stamp = datetime(2026, 12, 25, 10, tzinfo=UTC)
+    with Session(engine) as raw:
+        raw.add_all([
+            JstShipment(io_id=1, o_id=9001, so_id='261004-443558141561189', shop_id='16095653',
+                        status='Confirmed', io_date=stamp, order_type='普通订单',
+                        labels='月结（业务用）', buyer_id='4304361'),
+            JstShipment(io_id=2, o_id=9002, so_id='S261216160745201', shop_id='18441363',
+                        status='Confirmed', io_date=stamp, order_type='普通订单'),
+        ])
+        raw.commit()
+        db = SyncSessionAsAsync(raw)
+
+        @asynccontextmanager
+        async def scope():
+            yield db
+            raw.commit()
+
+        calls = []
+
+        async def page(params, **kwargs):
+            calls.append((params, kwargs))
+            if 'o_ids' in params:
+                assert params['o_ids'] == [9001, 9002]
+                return {'has_next': False, 'items': [{
+                    'order_id': '9002', 'online_order_no': 'S261216160745201',
+                    'ordered_at': '2026-12-16 16:06:49', 'shop': '线下批发-木棉（阿福）',
+                    'shop_id': '18441363', 'status': 'Sent', 'order_type': '普通订单',
+                    'amount': '12', 'paid_amount': '12', 'items': [], 'unsupported_currency': False,
+                }]}
+            if 'order_web_o_ids' in params:
+                assert params['order_web_o_ids'] == [9001]
+                return {'has_next': False, 'items': [{
+                    'order_id': '9001', 'online_order_no': '261004-443558141561189',
+                    'ordered_at': '2026-10-04 13:38:33', 'shop': '【拼多多】漫多拉MANDLA天初专卖店',
+                    'shop_id': '16095653', 'status': 'Sent', 'order_type': '普通订单',
+                    'labels': '月结（业务用）', 'amount': '59.8', 'paid_amount': '59.8',
+                    'paid_at': '2026-10-04 13:38:33', 'free_amount': '0',
+                    'items': [], 'unsupported_currency': False, 'buyer_id': None,
+                }]}
+            raise AssertionError(params)
+
+        monkeypatch.setattr(sync, 'SessionLocal', type('Sessions', (), {
+            'begin': staticmethod(scope), '__call__': staticmethod(scope)})())
+        monkeypatch.setattr(sync, '_web_order_cursor', 0)
+        monkeypatch.setattr(sync, '_recent_misses', {})
+        monkeypatch.setattr(sync, 'read_page', page)
+        assert await sync._fetch_missing_web_orders({'18441363'}) == 2
+        assert calls[0][0] == {'o_ids': [9001, 9002], 'page_index': 1, 'page_size': 100}
+        assert calls[1] == ({'order_web_o_ids': [9001]}, {'timeout': 85})
+        first = raw.get(JstOrder, 9001)
+        second = raw.get(JstOrder, 9002)
+        assert first.payload['channel'] == '业务月结' and first.payload['monthly_billing'] is True
+        assert first.payload['buyer_id'] == 4304361 and first.payload['paid_amount'] == '59.8'
+        assert second.payload['channel'] == '线下批发' and second.payload['paid_amount'] == '12'
+        assert await sync._fetch_missing_web_orders({'18441363'}) == 0
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_missing_web_orders_deferred_keeps_cursor(monkeypatch):
+    from datetime import UTC, datetime
+    from sqlalchemy.orm import Session
+    from conftest import SyncSessionAsAsync, make_engine
+    from app.modules.order import jst_order_sync as sync
+
+    engine = make_engine()
+    for model in (JstOrder, JstShipment):
+        model.__table__.create(engine, checkfirst=True)
+    stamp = datetime(2026, 12, 25, 10, tzinfo=UTC)
+    with Session(engine) as raw:
+        raw.add(JstShipment(io_id=1, o_id=9001, so_id='261004-443558141561189', shop_id='16095653',
+                            status='Confirmed', io_date=stamp, order_type='普通订单',
+                            labels='月结（业务用）'))
+        raw.commit()
+        db = SyncSessionAsAsync(raw)
+
+        @asynccontextmanager
+        async def scope():
+            yield db
+            raw.commit()
+
+        async def page(params, **kwargs):
+            if 'o_ids' in params:
+                return {'has_next': False, 'items': []}
+            if 'order_web_o_ids' in params:
+                return {'has_next': False, 'items': [], 'deferred': 'browser_busy'}
+            raise AssertionError(params)
+
+        monkeypatch.setattr(sync, 'SessionLocal', type('Sessions', (), {
+            'begin': staticmethod(scope), '__call__': staticmethod(scope)})())
+        monkeypatch.setattr(sync, '_web_order_cursor', 12)
+        monkeypatch.setattr(sync, '_recent_misses', {})
+        monkeypatch.setattr(sync, 'read_page', page)
+        assert await sync._fetch_missing_web_orders({'16095653'}) == 0
+        assert sync._web_order_cursor == 12
+        assert raw.get(JstOrder, 9001) is None
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_backfill_missing_orders_default_includes_web_fallback(monkeypatch):
+    from scripts.backfill_jst_missing_orders import replay_missing
+    from app.modules.order import jst_order_sync as sync
+
+    events = []
+
+    async def web(shops):
+        events.append('web')
+        return 1
+
+    async def old(shops):
+        events.append('old')
+        return 0
+
+    monkeypatch.setattr(sync, '_fetch_missing_web_orders', web)
+    monkeypatch.setattr(sync, '_fetch_missing_orders', old)
+    counts = iter([
+        {'total': 1, 'supply': 0, 'other': 1},
+        {'total': 0, 'supply': 0, 'other': 0},
+    ])
+
+    async def counter():
+        return next(counts)
+
+    async def supply(shops):
+        return 0
+
+    result = await replay_missing(max_batches=1, supply_fetcher=supply, counter=counter)
+    assert events == ['web', 'old']
+    assert result['orders_changed'] == 1 and result['remaining']['total'] == 0
+
+
+@pytest.mark.anyio
 async def test_backfill_missing_orders_replays_until_no_progress():
     from scripts.backfill_jst_missing_orders import replay_missing
 

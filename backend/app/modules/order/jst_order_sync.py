@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.timebase import BUSINESS_TZ
 from app.modules.order.jst_after_sales import import_after_sales
-from app.modules.order.jst_order_read import with_original_orders
+from app.modules.order.jst_order_read import ORDER_WEB_BROWSER_MAX_IDS, with_original_orders
 from app.modules.order.jst_order_store import (
     JstOrder, confirmed_outbound_filters, import_shipped_orders, original_order_id, read_page,
 )
@@ -34,6 +34,7 @@ _last_after_sale_success_at: datetime | None = None
 _quote_cursor = 0
 _missing_order_cursor = 0
 _supply_cursor = 0
+_web_order_cursor = 0
 _sync_lock = asyncio.Lock()
 # Only supplementary ID searches use this cooldown. Modified orders bypass it.
 _recent_misses: dict[int, float] = {}
@@ -45,6 +46,13 @@ def _cooling_ids():
         if _recent_misses[oid] <= now:
             del _recent_misses[oid]
     return tuple(_recent_misses)
+
+
+def _remember_miss(oid: int) -> None:
+    if len(_recent_misses) >= 300:
+        del _recent_misses[next(iter(_recent_misses))]
+    _recent_misses[oid] = time.monotonic() + 3600
+
 
 def _sync_window(now: datetime) -> tuple[datetime, datetime]:
     """本次同步的时间窗（北京时间，聚水潭接口只认本地时间字符串）。"""
@@ -231,6 +239,83 @@ async def _fetch_missing_supply(shops: set[str]) -> int:
             session, collected, captured_at=captured, offline_shop_ids=shops,
         ))["changed"]
 
+
+_WEB_ORDER_BATCH = ORDER_WEB_BROWSER_MAX_IDS
+
+
+async def _fetch_missing_web_orders(shops: set[str]) -> int:
+    """补齐真正缺快照的非供销Plus订单：正式订单接口优先，查不到走已登录订单页兜底。
+
+    这条路径直接按「还没有 jst_orders 快照」选单，不和不完整老快照刷新队列抢游标，
+    因此拼多多/天猫等标准订单接口不返回的历史缺单不用再排几万条队。
+    """
+    global _web_order_cursor
+    previous_cursor = _web_order_cursor
+    async with SessionLocal() as session:
+        batches = (await session.scalars(
+            select(JstShipment.o_id)
+            .where(*confirmed_outbound_filters(),
+                   ~func.coalesce(JstShipment.order_type, "").contains("供销Plus"),
+                   JstShipment.o_id > _web_order_cursor,
+                   JstShipment.o_id.not_in(_cooling_ids()),
+                   ~exists(select(JstOrder.order_id).where(JstOrder.order_id == JstShipment.o_id)))
+            .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(_WEB_ORDER_BATCH)
+        )).all()
+    ids = [int(oid) for oid in batches]
+    _web_order_cursor = ids[-1] if len(ids) == _WEB_ORDER_BATCH else 0
+    if not ids:
+        return 0
+    captured = datetime.now(UTC)
+    collected = []
+    try:
+        response = await read_page({"o_ids": ids, "page_index": 1, "page_size": 100})
+        rows = response.get("items") or []
+        received = [int(row["order_id"]) for row in rows]
+        if (response.get("has_next") or len(set(received)) != len(rows)
+                or not set(received).issubset(set(ids))):
+            raise ValueError("网页订单补查正式接口返回不完整或单号不符")
+        collected.extend(rows)
+    except Exception:
+        logger.warning("网页订单补查正式接口查询失败，转订单页兜底", exc_info=True)
+    found = {int(row["order_id"]) for row in collected}
+    remaining = [oid for oid in ids if oid not in found]
+    if remaining and settings.jst_order_web_fallback_enabled:
+        try:
+            web = await read_page({"order_web_o_ids": remaining}, timeout=85)
+        except Exception:
+            logger.warning("网页订单兜底查询失败，保留游标稍后重试", exc_info=True)
+            _web_order_cursor = previous_cursor
+            web = None
+        if web is not None:
+            if web.get("deferred"):
+                logger.info("网页订单兜底暂跳过：%s", web["deferred"])
+                _web_order_cursor = previous_cursor
+            elif web.get("error"):
+                logger.warning("网页订单兜底失败：%s", web["error"])
+                _web_order_cursor = previous_cursor
+            else:
+                web_rows = web.get("items") or []
+                received_web = [int(row["order_id"]) for row in web_rows]
+                if (web.get("has_next") or len(set(received_web)) != len(web_rows)
+                        or not set(received_web).issubset(set(remaining))):
+                    logger.warning("网页订单兜底返回不完整或单号不符")
+                    _web_order_cursor = previous_cursor
+                else:
+                    collected.extend(web_rows)
+                    matched = set(received_web)
+                    for oid in remaining:
+                        if oid not in matched:
+                            _remember_miss(oid)
+    collected = list({int(row["order_id"]): row for row in collected}.values())
+    if not collected:
+        return 0
+    await _fill_buyers_from_shipments(collected)
+    async with SessionLocal.begin() as session:
+        return (await import_shipped_orders(
+            session, collected, captured_at=captured, offline_shop_ids=shops,
+        ))["changed"]
+
+
 async def _fetch_missing_orders(shops: set[str]) -> int:
     """Recover delayed orders and verify the source relationships of split shipments."""
     from app.modules.order.jst_order_read import service_order_filter
@@ -338,9 +423,7 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
             ))["changed"]
     # Bound the SQL exclusion list even if the scheduler is invoked manually.
     for oid in sorted(empty.intersection(row.o_id for row in batches)):
-        if len(_recent_misses) >= 300:
-            del _recent_misses[next(iter(_recent_misses))]
-        _recent_misses[oid] = time.monotonic() + 3600
+        _remember_miss(oid)
     _missing_order_cursor = batches[-1].o_id if len(batches) == 20 else 0
     return changed
 
@@ -419,6 +502,10 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
         changed += await _fetch_missing_supply(shops)
     except Exception:
         logger.exception("供销原单批查失败，保留原有逐笔补查")
+    try:
+        changed += await _fetch_missing_web_orders(shops)
+    except Exception:
+        logger.exception("聚水潭网页订单兜底补查失败")
     try:
         changed += await _fetch_missing_orders(shops)
     except Exception:
