@@ -1162,6 +1162,8 @@ async def test_queue_detail_shows_default_unassigned_and_blocks_cancelled_order(
         blocked_list = await mes_service.list_queue(session, manager)
 
     assert listed["total"] == 1 and listed["counts"]["pending"] == 1
+    assert listed["items"][0]["shares_summary"]["unassigned_qty"] == "10.0000"
+    assert listed["items"][0]["shares_summary"]["effective_qty"] == "10.0000"
     assert detail["lines"][0]["effective_qty"] == "10.0000"
     assert detail["lines"][0]["unassigned_qty"] == "10.0000"
     assert detail["lines"][0]["factory_qty"] == "0.0000"

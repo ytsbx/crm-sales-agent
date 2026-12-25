@@ -1497,7 +1497,9 @@ def _share_totals(shares: list[MesOrderShare], items: list[QuoteItem] | None = N
         effective = sum(
             (Decimal(item.quantity or 0) for item in (items or [])), ZERO
         )
-        external = factory = unassigned = stock = production = ZERO
+        # 未保存份额的待确认单，默认全部视为待分配，不能显示成 0。
+        external = factory = stock = production = ZERO
+        unassigned = effective
     return {
         "effective_qty": _fmt4(effective),
         "external_qty": _fmt4(external),
