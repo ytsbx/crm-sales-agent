@@ -1498,6 +1498,7 @@ export default function SettingsPage() {
             showClear value={settingSearch} onChange={setSettingSearch} />
         )}
       />
+      <div className="settings-page-body">
       <div className={`settings-shell${hasManagementTabs ? '' : ' is-personal'}`}>
           {hasManagementTabs && searchTerms.length > 0 && (
             <div className="settings-search-results">
@@ -2650,6 +2651,7 @@ export default function SettingsPage() {
         )}
       </Modal>
     </div>
+      </div>
   )
 }
 

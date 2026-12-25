@@ -323,6 +323,7 @@ export default function ProductDetailPage() {
         }
       />
 
+      <div className="product-detail-body">
       <Tabs type="line" activeKey={activeTab} onChange={tab => changeTab(tab)}>
       <Tabs.TabPane tab="产品信息卡" itemKey="card">
         {skuQuery.isError ? (
@@ -387,6 +388,7 @@ export default function ProductDetailPage() {
             skuLabel={cardSku ? skuCodeLabel(cardSku) : undefined} styleLabel={product.jst_style_code || product.name} />
         </SectionCard>
       )}
+      </div>
 
       <Modal
         title={`聚水潭备注${remarkSku ? ` · ${skuCodeLabel(remarkSku)}` : ''}`}

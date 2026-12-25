@@ -220,6 +220,7 @@ export default function WorkbenchPage() {
         }
       />
 
+      <div className="workbench-body">
       {!canViewCustomers && <Banner closeIcon={null} type="info"
         description="当前账号无客户查看权限"
       />}
@@ -357,6 +358,7 @@ export default function WorkbenchPage() {
           </div>
         </SectionCard>)}
       </div></>}
+      </div>
       {/* 待跟进客户清单（审查指出：卡片只报数、点进去看不到是哪几个）。
           口径与卡片数字**同源**（同一个 `/dashboard/stale-customers` 背后的条件），
           所以不会出现"卡片说 2 个、这里列出 3 个"。 */}

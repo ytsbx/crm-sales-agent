@@ -462,3 +462,283 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
   box-shadow: none;
 }
 .analytics-body > section:not([class]) { padding: 16px 20px 20px; min-width: 0; }
+
+/* ── 第二轮断层清理：工作台 / 系统设置 / 物流试算 / 生成合同 / 客户详情 / 产品详情 ──
+   统一原则：页头 + 正文共用一张连续白卡，正文内部用 1px 细线分段，
+   不再让每组内容各自成卡、彼此留缝。 */
+
+/* 页头接正文容器：圆角只留在顶部，底边收成直线 */
+.page-container > .page-header:has(+ .workbench-body),
+.page-container > .page-header:has(+ .settings-page-body),
+.page-container > .page-header:has(+ .contract-builder-body),
+.page-container > .page-header:has(+ .freight-estimator:not(.freight-estimator-in-quote)) {
+  margin-bottom: 0 !important;
+  padding-bottom: 6px;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: none;
+}
+
+/* 通用正文外卡：与页头共用一张卡，上边不封口 */
+.page-container > .workbench-body,
+.page-container > .settings-page-body,
+.page-container > .contract-builder-body {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+
+/* 工作台：概览指标、发货看板、待办与动态都收进同一张卡 */
+.workbench-body { padding: 0 0 18px; }
+.workbench-body > .semi-banner { margin: 12px 20px 0; }
+.workbench-body > .section-group-head {
+  margin: 0;
+  padding: 16px 20px 0;
+  border-top: 1px solid var(--crm-hairline);
+}
+.workbench-body > .section-group-head.primary {
+  padding-top: 16px;
+  border-top: 0;
+}
+.workbench-body > .kpi-grid.wb-overview {
+  margin: 12px 20px 14px !important;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workbench-body > .kpi-grid.wb-overview .kpi-card {
+  margin: 0;
+  padding: 10px 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.workbench-body > .kpi-grid.wb-overview .kpi-card:first-child { padding-left: 0 !important; }
+.workbench-body > .kpi-grid.wb-overview .kpi-card + .kpi-card {
+  padding-left: 16px !important;
+  border-left: 1px solid var(--crm-hairline) !important;
+}
+.workbench-body > .wb-board-wrap { margin: 0 !important; }
+.workbench-body > .wb-board-wrap > .card-block {
+  margin: 0;
+  padding: 0 20px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workbench-body > .wb-active-grid {
+  margin: 12px 0 0 !important;
+  gap: 0 !important;
+  border-top: 1px solid var(--crm-hairline);
+}
+.workbench-body > .wb-active-grid > .card-block {
+  margin: 0;
+  padding: 16px 20px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workbench-body > .wb-active-grid > .card-block + .card-block {
+  border-left: 1px solid var(--crm-hairline);
+}
+@media (max-width: 1100px) {
+  .workbench-body > .kpi-grid.wb-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    row-gap: 12px;
+  }
+  .workbench-body > .kpi-grid.wb-overview .kpi-card + .kpi-card {
+    padding-left: 0 !important;
+    border-left: 0 !important;
+  }
+  .workbench-body > .kpi-grid.wb-overview .kpi-card:nth-child(even) {
+    padding-left: 16px !important;
+    border-left: 1px solid var(--crm-hairline) !important;
+  }
+  .workbench-body > .wb-active-grid > .card-block + .card-block {
+    border-left: 0;
+    border-top: 1px solid var(--crm-hairline);
+  }
+}
+
+/* 系统设置：彩色导航组嵌进正文卡顶部，内容区不再单独套一张卡 */
+.settings-page-body { padding: 0; }
+.settings-page-body > .settings-shell { gap: 0; }
+.settings-page-body .settings-nav {
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.settings-page-body .settings-nav-compact {
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.settings-page-body .settings-content {
+  padding: clamp(16px, 2vw, 24px);
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 物流试算：左栏发货信息 + 右栏试算结果同属一张卡，用竖线分栏 */
+.page-container > .freight-estimator:not(.freight-estimator-in-quote) {
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  margin: 0;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+.page-container > .freight-estimator:not(.freight-estimator-in-quote) > .card-block {
+  margin: 0 !important;
+  padding: 18px 20px 20px;
+  border: 0;
+  border-right: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.page-container > .freight-estimator:not(.freight-estimator-in-quote) > .freight-results {
+  gap: 16px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+}
+.page-container > .freight-estimator:not(.freight-estimator-in-quote) .freight-card {
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.page-container > .freight-estimator:not(.freight-estimator-in-quote) .freight-results > .freight-card + .freight-card {
+  padding-top: 16px;
+  border-top: 1px solid var(--crm-hairline);
+}
+.page-container > .freight-estimator:not(.freight-estimator-in-quote) .freight-card .freight-history {
+  margin: 0;
+  padding-block-end: 0;
+  border-bottom: 0;
+}
+@media (max-width: 1100px) {
+  .page-container > .freight-estimator:not(.freight-estimator-in-quote) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-container > .freight-estimator:not(.freight-estimator-in-quote) > .card-block {
+    border-right: 0;
+    border-bottom: 1px solid var(--crm-hairline);
+  }
+}
+
+/* 生成合同：草稿条 + 各步骤卡压平成同一张卡里的连续分区 */
+.contract-builder-body .contract-builder-drafts {
+  margin: 0;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--crm-hairline);
+  background: #fafbfd;
+}
+.contract-builder-body .contract-builder-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.contract-builder-body .contract-builder-steps > .card-block {
+  margin: 0;
+  padding: 16px 20px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.contract-builder-body .contract-builder-steps > .card-block + .card-block {
+  border-top: 1px solid var(--crm-hairline);
+}
+
+/* 客户 / 产品详情：详情页头 + 页签 + 正文接成一张连续卡 */
+.page-container > .detail-header-card:has(+ .product-detail-body),
+.page-container > .detail-header-card:has(+ .customer-detail-body) {
+  flex: 0 0 auto !important;
+  margin-bottom: 0 !important;
+  padding-bottom: 8px;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: none;
+}
+.page-container > .product-detail-body,
+.page-container > .customer-detail-body {
+  flex: 1 0 auto;
+  min-width: 0;
+  margin: 0 !important;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+.customer-detail-body > .card-block {
+  margin: 0 !important;
+  padding: 14px 20px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.customer-detail-body > .card-block + .card-block {
+  padding-top: 16px;
+  border-top: 1px solid var(--crm-hairline);
+}
+.customer-detail-body .semi-tabs-bar { margin: 0; }
+
+.product-detail-body { padding: 0; }
+.product-detail-body > .semi-tabs { display: block; }
+.product-detail-body > .semi-tabs > .semi-tabs-bar {
+  margin: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--crm-hairline);
+}
+.product-detail-body > .semi-tabs > .semi-tabs-content { padding: 0; }
+.product-detail-body > .semi-tabs .semi-tabs-pane { padding: 0; }
+.product-detail-body .product-sales-page { padding: 0; }
+.product-detail-body .product-sales-card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.product-detail-body .semi-tabs-pane > .card-block,
+.product-detail-body > .card-block {
+  margin: 0 !important;
+  padding: 16px 20px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.product-detail-body > .card-block { border-top: 1px solid var(--crm-hairline); }
+.product-detail-body .pa-panel {
+  margin: 0 !important;
+  padding: 16px 20px 20px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent;
+  box-shadow: none !important;
+}

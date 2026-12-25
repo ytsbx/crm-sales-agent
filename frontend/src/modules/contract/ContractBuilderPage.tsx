@@ -626,9 +626,10 @@ export default function ContractBuilderPage() {
         }
       />
 
+      <div className="contract-builder-body">
       {/* 草稿入口：只有真的存过才显示，避免新单子上来一堆空控件 */}
       {(draftsQuery.data?.items.length ?? 0) > 0 && (
-        <div className="card-block" style={{ marginBottom: 12, padding: '10px 16px' }}>
+        <div className="contract-builder-drafts">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>已有草稿</span>
             <Select
@@ -654,7 +655,7 @@ export default function ContractBuilderPage() {
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="contract-builder-steps">
         <SectionCard title={<StepHead step={1} tone="blue" title="合同抬头" />}>
           <div style={GRID_2}>
             <Field label="客户" required>
@@ -1185,6 +1186,7 @@ export default function ContractBuilderPage() {
             />
           </SectionCard>
         )}
+      </div>
       </div>
     </div>
   )

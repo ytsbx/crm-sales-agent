@@ -1156,6 +1156,7 @@ export default function CustomerDetailPage() {
         <p>客户归属保持原样，由有权限的人员核对证据后裁定</p>
       </Modal>
 
+      <div className="customer-detail-body">
       <SectionCard>
         <Tabs
           type="line"
@@ -1966,6 +1967,7 @@ export default function CustomerDetailPage() {
           />
         </SectionCard>
       )}
+      </div>
 
       {/* 新建 / 编辑共用一个弹窗：字段完全一样，分成两个弹窗只会让两边慢慢走散 */}
       <Modal
