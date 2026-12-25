@@ -299,8 +299,14 @@
 }
 
 .jst-order-detail-page > .jst-order-page-header {
-  margin-bottom: 18px !important;
-  padding: 0;
+  margin-bottom: 16px !important;
+  padding: 16px 20px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(63, 118, 240, 0.08) 0%, rgba(63, 118, 240, 0.025) 55%, rgba(255, 255, 255, 0) 100%),
+    var(--crm-surface);
+  box-shadow: var(--crm-shadow);
 }
 
 .jst-order-detail-page > .semi-banner {
@@ -308,16 +314,16 @@
 }
 
 .jst-order-detail-page .card-block {
-  border: 1px solid #e3e7ee;
-  border-radius: 14px;
-  background: #fff;
-  padding: 16px 18px 18px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03), 0 10px 24px -18px rgba(16, 24, 40, 0.18);
+  border: 1px solid var(--crm-card-border);
+  border-radius: 12px;
+  background: var(--crm-surface);
+  padding: 20px;
+  box-shadow: var(--crm-shadow);
 }
 .jst-order-detail-page .card-block + .card-block {
-  margin-top: 14px;
-  border-top: 1px solid #e3e7ee;
-  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--crm-card-border);
+  padding-top: 20px;
 }
 
 /* 与成交报价相关的两段提示（JstQuoteLink 直接返回的 <p>）：单独做一条虚线提示，不和卡片抢线条 */

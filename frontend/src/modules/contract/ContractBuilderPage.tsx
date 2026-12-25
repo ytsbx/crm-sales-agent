@@ -608,6 +608,7 @@ export default function ContractBuilderPage() {
     <div className="page-container">
       <PageHeader
         title="生成合同"
+        accentKey="documents"
         subtitle="蓝色字段自动填入，灰色字段需手动填写，保存并核对后可导出 Word"
         extra={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

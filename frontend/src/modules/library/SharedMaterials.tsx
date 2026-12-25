@@ -1,5 +1,6 @@
 import { uploadInBackground } from '../../shared/components/UploadProgress'
 import { ProductChoice } from '../../shared/components/ProductChoice'
+import PageHeader from '../../shared/components/PageHeader'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -436,10 +437,13 @@ export function LibraryHome({ internal: old }: { internal: ReactNode }) {
   const current = data?.rows.find(r => r.id === Number(params.get('shared')))
   const rows = data?.rows.filter(r => (!category || category === r.category) && match(r, query)) ?? []
   const tabs = [['shared','共享资料'], ...(can('order:view') ? [['internal','内部资料']] : []), ['shares','分享管理']]
-  return <div className="page-container"><section className="lib-home">
-    <header className="lib-line"><h2>资料库</h2>
-      {data && tab === 'shared' && <Button theme="solid" icon={<IconPlus />} onClick={() => add('new')}>上传资料</Button>}
-    </header>
+  return <div className="page-container">
+    <PageHeader
+      title="资料库"
+      subtitle="共享资料、内部资料与分享管理"
+      extra={data && tab === 'shared' ? <Button theme="solid" icon={<IconPlus />} onClick={() => add('new')}>上传资料</Button> : undefined}
+    />
+    <section className="lib-home">
     <nav>{tabs.map(([k,label]) => <button key={k} aria-pressed={tab === k} onClick={() => {choose(0); search(''); navigate({tab:k})}}>{label}</button>)}</nav>
     {tab === 'internal' ? can('order:view') ? old : '无内部资料权限' : tab === 'shares' ? <Shares /> :
       !data ? <div className="lib-empty">{isError ? <Button onClick={() => refetch()}>资料加载失败，重试</Button> : '正在加载…'}</div> : <>

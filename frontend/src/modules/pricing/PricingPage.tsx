@@ -8,6 +8,7 @@ import { Banner, Button, Input, Select, Table, Tag, Toast } from '@douyinfe/semi
 
 import { getCustomer, listCustomers } from '../../shared/api/customer'
 import PageHeader from '../../shared/components/PageHeader'
+import { IconPriceTag } from '@douyinfe/semi-icons'
 import SectionCard from '../../shared/components/SectionCard'
 import { formatUnitPrice, formatMoney, toTwoDecimals } from '../../shared/components/money'
 import {
@@ -519,6 +520,8 @@ export default function PricingPage() {
     <div className="page-container">
       <PageHeader
         title="算价"
+        icon={IconPriceTag}
+        accentKey="prices"
         subtitle="填客户、产品、数量，系统按价格中心的成本和价格规则算出建议价与最低允许价"
       />
       <PricingTool />
