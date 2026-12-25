@@ -126,7 +126,7 @@ select {
   flex: 0 0 auto !important;
 }
 
-/* 页面头：与线上最新版一致，包成白卡（浅蓝渐变顶 + 模块图标），
+/* 页面头：与线上最新版一致，包成白卡（纯白底 + 模块图标），
    下面紧接内容卡时拼成一整张卡；不再把标题压成一行纯文字。 */
 .page-header {
   display: flex;
@@ -141,9 +141,7 @@ select {
   padding: 16px 20px;
   border: 1px solid var(--crm-card-border);
   border-radius: 12px;
-  background:
-    linear-gradient(180deg, rgba(63, 118, 240, 0.08) 0%, rgba(63, 118, 240, 0.025) 55%, rgba(255, 255, 255, 0) 100%),
-    var(--crm-surface);
+  background: var(--crm-surface);
   box-shadow: var(--crm-shadow);
 }
 

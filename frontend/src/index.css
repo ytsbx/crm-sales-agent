@@ -2584,7 +2584,7 @@ button.notice-item-main {
   padding: 11px 15px;
   border: 1px solid var(--crm-primary-soft);
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--crm-primary-soft), var(--crm-surface) 72%);
+  background: var(--crm-primary-soft);
 }
 .order-plan-kicker {
   color: var(--crm-primary);
@@ -8025,7 +8025,7 @@ table:not(.semi-table) td.cell-right {
   background: transparent;
 }
 .semi-modal-header {
-  background: linear-gradient(180deg, rgba(47, 109, 246, .045), rgba(47, 109, 246, 0));
+  background: none;
   border-bottom: 1px solid rgba(17, 24, 39, .06);
   padding-bottom: 14px;
 }
@@ -9517,7 +9517,7 @@ table:not(.semi-table) td.cell-right {
 }
 .semi-modal-content:has(.qie) .semi-modal-header {
   padding: 20px 26px 6px;
-  background: linear-gradient(180deg, #f7faff 0%, #fff 100%);
+  background: var(--crm-surface);
 }
 .semi-modal-content:has(.qie) .semi-modal-body {
   padding: 14px 22px 18px;

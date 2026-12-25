@@ -381,12 +381,12 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
   border: 0;
   border-bottom: 1px solid var(--crm-hairline);
   border-radius: 0;
-  background: linear-gradient(90deg, rgba(63, 118, 240, 0.055), rgba(63, 118, 240, 0) 65%);
+  background: var(--crm-surface);
 }
 .tasks-body > .sales-personal-goal:hover {
   border-color: transparent;
   border-bottom-color: var(--crm-hairline);
-  background: linear-gradient(90deg, rgba(63, 118, 240, 0.09), rgba(63, 118, 240, 0.012) 70%);
+  background: var(--crm-surface-low);
 }
 .tasks-body > .card-block {
   margin: 0 !important;

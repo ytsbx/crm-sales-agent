@@ -303,9 +303,7 @@
   padding: 16px 20px;
   border: 1px solid var(--crm-card-border);
   border-radius: 12px;
-  background:
-    linear-gradient(180deg, rgba(63, 118, 240, 0.08) 0%, rgba(63, 118, 240, 0.025) 55%, rgba(255, 255, 255, 0) 100%),
-    var(--crm-surface);
+  background: var(--crm-surface);
   box-shadow: var(--crm-shadow);
 }
 
