@@ -11507,4 +11507,10 @@
 - 用户要求“线索中心里面的废弃改成归档，点归档或者点转客户之后隐藏不在首页显示”。本次仅改线索展示与文案，不改变归档原有软删除进回收站语义（status=invalid + deleted_at），不改变回收站恢复、统计和审计动作码。
 - 后端：`STATUS_LABEL["invalid"]` 改为“已归档”；`build_lead_stmt` 新增 `hide_closed`，线索列表未传状态时默认排除 converted/invalid；主动筛选 status=invalid 时带出回收站里的归档线索（只匹配 status=invalid，不混入普通删除线索）。归档接口提示改为“线索已归档”，已转客户归档错误改为“已转化的线索不能归档”。
 - 前端：按钮/确认框/弹窗/Toast/状态筛选项统一改为“归档/已归档”，归档筛选行只显示已归档标签、不展示跟进/转客户等无效操作；分析页标题改为“线索归档原因”，审计字段与动作文案同步改为“归档原因/归档”，AI 线索状态说明同步。
-- 验证：新增 `backend/tests/test_lead_archive.py` 覆盖默认隐藏、显式筛选可见、归档文案及软删语义；lead/wecom/analytics/agent 相关回归 416 项通过；前端 `npm run build` 通过。`npm run check:copy` 报现有仓库多文件末尾句号问题（不含本次改动）且 `ops/check_audit_labels.py` 仍报既有缺失标签/字段产物，未扩大处理。未部署生产；分支 `codex/lead-archive-1225`。
+- 验证：新增 `backend/tests/test_lead_archive.py` 覆盖默认隐藏、显式筛选可见、归档文案及软删语义；lead/wecom/analytics/agent 相关回归 416 项通过；前端 `npm run build` 通过。`npm run check:copy` 报现有仓库多文件末尾句号问题（不含本次改动）且 `ops/check_audit_labels.py` 仍报既有缺失标签/字段产物，未扩大处理。分支 `codex/lead-archive-1225`。
+
+### 2026-12-25 线索归档生产发布
+
+- 用户回复“可以把你这个部署”。核对生产新机 47.116.120.224 实际基线：DEPLOYED_COMMIT、WEB_DEPLOYED_COMMIT、RELEASE.json 均为 `6c8e0abd1f82acdda26287922c66e086b511126b` 且状态 verified，`crm-sales.service` active。目标分支 `7dae7de1` 基于基线之上提交（含 `0c39a2ba` 非应用脚本修正），无迁移、无依赖变更。
+- 构建：`python3 ops/deploy/release.py build --ref 7dae7de1 --baseline 6c8e0abd1f82acdda26287922c66e086b511126b --output /tmp/crm-lead-archive-7dae7de1.tar.gz`，关键回归 627 项通过，前端构建通过，包 SHA256 `a5d96007255805034f5ec436d58b92c2bec6beb434d258f0cb3a47ba11b86b0b`；发布工具 38 项测试通过。
+- 部署：上传工具及包并核对 SHA256 一致，服务器预检返回 `preflight_only`；正式执行 `release.py deploy --apply` 返回 `verified`，备份 `/opt/crm-sales-agent/backup/unified-7dae7de19f02-z4mjnaty`。发布后 DEPLOYED_COMMIT、WEB_DEPLOYED_COMMIT 与 RELEASE.json 均为 `7dae7de19f02e16c4bb4f1d68e4204d6260dc0d1`，服务 active，`/health` 返回 app up/database ok，公网首页 200；公网 LeadListPage 资源含“线索已归档/归档线索/确认归档/已归档”文案，后端文件含 `hide_closed` 与“线索已归档”。本次未改表结构、未跑迁移、未改生产配置，未修改旧 rag 服务器。
