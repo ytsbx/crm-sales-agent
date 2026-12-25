@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
-from app.core.deps import CurrentUser, require_permission
+from app.core.deps import CurrentUser, ensure_permission, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
 from app.modules.customer.model import Customer
@@ -136,6 +136,34 @@ async def save_drp_link(
                                      drp_name=body.drp_name, operator_id=user.id)
     await session.commit()
     return ok({"id": link.id})
+
+
+@router.get("/shipments/links/drp/pending")
+async def list_pending_drp_links(
+    user: CurrentUser = Depends(require_permission("customer:assign")),
+    session: AsyncSession = Depends(get_db),
+    page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+):
+    from app.modules.shipment.drp_archive import pending_partner_links
+
+    ensure_permission(user, "customer:view")
+    ensure_permission(user, "order:view")
+    return ok(await pending_partner_links(session, user, page=page, page_size=page_size))
+
+
+@router.post("/shipments/links/drp/confirm")
+async def confirm_pending_drp_link(
+    body: DrpLinkIn,
+    user: CurrentUser = Depends(require_permission("customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.shipment.drp_archive import confirm_partner_link
+
+    ensure_permission(user, "customer:view")
+    ensure_permission(user, "order:view")
+    result = await confirm_partner_link(session, drp_co_id=body.drp_co_id, customer_id=body.customer_id, user=user)
+    await session.commit()
+    return ok(result)
 
 
 @router.get("/shipments")

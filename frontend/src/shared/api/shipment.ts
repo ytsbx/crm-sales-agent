@@ -315,3 +315,26 @@ export function shipmentDailyBoard(date?: string, includeRankings?: boolean, sku
     date, end_day: endDay, include_rankings: includeRankings, sku_status: skuStatus,
   })
 }
+
+export interface PendingDistributorLink {
+  drp_co_id: string
+  name: string
+  pending_shipments: number
+  candidates: Array<{
+    id: number
+    name: string
+    short_name: string | null
+    region: string | null
+    conflicting_shipments: number
+  }>
+}
+
+export function listPendingDistributorLinks(page: number) {
+  return api.get<PageResult<PendingDistributorLink>>('/shipments/links/drp/pending', { page, page_size: 20 })
+}
+
+export function confirmPendingDistributorLink(drpCoId: string, customerId: number) {
+  return api.post<{ customer_id: number; linked_shipments: number }>('/shipments/links/drp/confirm', {
+    drp_co_id: drpCoId, customer_id: customerId,
+  })
+}

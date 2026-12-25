@@ -14,6 +14,7 @@ from app.core.audit import AuditLog
 from app.modules.lead.model import Lead, LeadFollower
 from app.modules.lead.router import convert_lead
 from app.modules.lead.schema import LeadConvert
+from app.modules.shipment.model import JstDrpLink
 from app.modules.settings.model import SystemSetting
 from app.modules.user.model import User
 from app.modules.wecom.lead_import import execute_lead_import, preview_lead_import
@@ -76,10 +77,9 @@ async def test_wecom_preview_then_execute_creates_lead_and_follower():
 @pytest.mark.anyio
 async def test_wecom_lead_convert_to_customer_writes_mirror_back():
     engine = make_engine()
-    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser):
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser, JstDrpLink, SystemSetting):
         model.__table__.create(engine)
     AuditLog.__table__.create(engine, checkfirst=True)
-    SystemSetting.__table__.create(engine, checkfirst=True)
     with Session(engine) as raw:
         raw.add_all([
             User(
@@ -124,4 +124,41 @@ async def test_wecom_lead_convert_to_customer_writes_mirror_back():
         preview = await preview_lead_import(session)
         assert preview['pending_contacts'] == 0
         assert preview['import_leads'] == 0
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_wecom_convert_cannot_create_another_exact_distributor_company():
+    from app.core.errors import AppError
+    from app.modules.customer.model import Customer
+    from app.modules.lead.router import deduplicate_lead
+
+    engine = make_engine()
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser, JstDrpLink, SystemSetting):
+        model.__table__.create(engine, checkfirst=True)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(id=101, name="测试销售", username="lead-fixture", password_hash="!", status="active"),
+            Customer(id=7, name="星航商贸有限公司", customer_type="企业", pool_status="public"),
+            JstDrpLink(drp_co_id="500", customer_id=7),
+            Lead(id=1, name="张总", contact_name="张总", status="following",
+                 source="企业微信", suggested_company="星航商贸有限公司"),
+        ])
+        raw.commit()
+        session = SyncSessionAsAsync(raw)
+        from app.modules.lead.followers import add_lead_followers
+
+        await add_lead_followers(session, 1, [101], source="wecom")
+        raw.commit()
+        user = make_user(101, permissions={"lead:convert", "lead:view", "customer:create", "customer:view"})
+        candidates = (await deduplicate_lead(1, user, session))["data"]["candidates"]
+        assert [(c["id"], c["distribution"]) for c in candidates] == [(7, True)]
+        with pytest.raises(AppError, match="已有同名分销客户"):
+            await convert_lead(
+                1, LeadConvert(customer_type="企业", customer_name="星航商贸 有限公司",
+                               create_contact=False, duplicate_confirmed=True),
+                Request({"type": "http", "headers": []}), user, session,
+            )
+        assert raw.query(Customer).count() == 1
+        assert raw.get(Lead, 1).status == "following"
     engine.dispose()
