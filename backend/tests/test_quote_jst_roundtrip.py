@@ -170,7 +170,10 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
         assert receipt["order_id"] == "12345"
         now = datetime.now(UTC)
         status = {"later_cancel": "Cancelled", "later_split": "Split", "later_merge": "Merged"}[scenario]
-        db.add(formal.JstOrder(order_id=12345, ordered_at=now, synced_at=now, payload={"status": status}))
+        snapshot = db.get(formal.JstOrder, 12345)
+        assert snapshot is not None  # 下单核实成功后已经立即保留订单快照
+        snapshot.synced_at = now
+        snapshot.payload = {"status": status}
         db.commit()
         assert (await formal.order_progress(session, {20: 20}))[20] == (
             None, formal.STATUS_LABELS[status] + " · 12345")
