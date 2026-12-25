@@ -1,6 +1,7 @@
 """Bounded supply price recovery. No ERP mutations, no payment or stock writes."""
 import asyncio
 from collections import Counter, defaultdict, deque
+from datetime import date, timedelta
 import re
 import fcntl
 import json
@@ -17,6 +18,37 @@ BATCH = 20
 MAX_BATCHES = 6
 EXPORT_TIMEOUT = 205
 RESERVE = EXPORT_TIMEOUT + 45
+DEFAULT_START = date(2026, 11, 1)
+
+
+def range_bounds(start=None, end=None, *, today):
+    """把含首尾的业务日转换为北京时间半开区间；无参数时沿用每日范围。"""
+    from app.core.timebase import business_day_start
+    if (start is None) != (end is None):
+        raise ValueError('历史补算须同时指定开始日期和结束日期')
+    history = start is not None
+    if not history:
+        start, end = DEFAULT_START, today - timedelta(days=1)
+    elif start > end or end >= today:
+        raise ValueError('日期范围须为已结束的业务日，且开始日期不晚于结束日期')
+    stop = end + timedelta(days=1)
+    return (business_day_start(start.year, start.month, start.day),
+            business_day_start(stop.year, stop.month, stop.day), history)
+
+
+def parse_args(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--start', type=date.fromisoformat,
+                        help='历史补算开始业务日（含），须与 --end 同时提供')
+    parser.add_argument('--end', type=date.fromisoformat,
+                        help='历史补算结束业务日（含），须早于今天')
+    args = parser.parse_args(argv)
+    if (args.start is None) != (args.end is None):
+        parser.error('--start 和 --end 必须同时提供')
+    if args.start is not None and args.start > args.end:
+        parser.error('--start 不能晚于 --end')
+    return args
 
 
 async def acquire_writer(lock, deadline):
@@ -310,12 +342,22 @@ async def verified_api_ids(session, ids):
     return verified
 
 
-async def refresh(factory, dry, deadline):
+async def refresh(factory, dry, deadline, start=None, end=None):
     from sqlalchemy import text
     from app.modules.order.distribution_evidence import ingest
-    # Cool down only batches that reached the end of verification.
-    cursor = RETRY_DIR/'pricing-position.json'
-    state = json.loads(cursor.read_text()) if cursor.exists() else {}
+    from app.core.timebase import today_business
+    lower, upper, history = range_bounds(start, end, today=today_business())
+    if history:
+        print('历史补算区间', start, end, flush=True)
+        # 历史补算使用独立重试队列，避免裁剪每日任务的续查组或改写其冷却状态。
+        cursor = None
+        state = {}
+        retry_path = RETRY_DIR / f'pricing-history-{start.isoformat()}-{end.isoformat()}-retry.json'
+    else:
+        # Cool down only batches that reached the end of verification.
+        cursor = RETRY_DIR/'pricing-position.json'
+        state = json.loads(cursor.read_text()) if cursor.exists() else {}
+        retry_path = RETRY_DIR / 'pricing-retry.json'
     now = int(time.time())
     state = {key:until for key,until in state.items() if until>now}
     async with factory() as session:
@@ -341,11 +383,10 @@ async def refresh(factory, dry, deadline):
                   WHERE p.system_type='jushuitan' AND p.object_type='supply_order_paid_export'
                   AND p.shop_id='*' AND p.dedupe_key=s.o_id::text AND p.currency='CNY'))
             GROUP BY s.o_id HAVING count(*)=1
-              AND max(s.io_date) >= TIMESTAMPTZ '2026-11-01 00:00:00+08'
-              AND max(s.io_date) < (((now() AT TIME ZONE 'Asia/Shanghai')::date)::timestamp
-                                    AT TIME ZONE 'Asia/Shanghai')
+              AND max(s.io_date) >= :start
+              AND max(s.io_date) < :end
             ORDER BY max(s.io_date) DESC, s.o_id DESC
-        """)))
+        """), {'start': lower, 'end': upper}))
         # 供销原单同步已通过聚水潭接口取数。完整核验后从新任务及重试队列同时排除。
         candidates = [row[0] for row in rows if row[3] and str(row[0]) not in state]
         verified = await verified_api_ids(session, candidates) if candidates else set()
@@ -358,8 +399,7 @@ async def refresh(factory, dry, deadline):
             split_children.add(oid)
         if str(oid) not in state:
             (recent if is_recent else backlog).append(oid)
-    # Resume only IDs still allowed by today's query and cooldown.
-    retry_path = RETRY_DIR / 'pricing-retry.json'
+    # Resume only IDs still allowed by this query and cooldown.
     previous = json.loads(retry_path.read_text()) if retry_path.exists() else []
     eligible = set(recent + backlog)
     retries = []
@@ -439,10 +479,11 @@ async def refresh(factory, dry, deadline):
                 else:
                     await session.commit()
                     # Only completed, committed checks should enter the daily cooldown.
-                    state.update({str(k): int(time.time()) + 86400 for k in keys})
-                    tmp = cursor.with_suffix('.tmp')
-                    tmp.write_text(json.dumps(state))
-                    os.replace(tmp, cursor)
+                    if cursor is not None:
+                        state.update({str(k): int(time.time()) + 86400 for k in keys})
+                        tmp = cursor.with_suffix('.tmp')
+                        tmp.write_text(json.dumps(state))
+                        os.replace(tmp, cursor)
                     if retry_path.exists():
                         save_groups(retry_path, retries)
             print('只读核验' if dry else '已保存',len(saved),'本批',len(keys),'利润明细',len(estimates),flush=True)
@@ -465,9 +506,12 @@ def freight_window(timestamp):
     return datetime.fromtimestamp(timestamp, ZoneInfo("Asia/Shanghai")).hour in (0, 1, 3, 4, 5, 6)
 
 
-async def main():
+async def main(start=None, end=None):
     from app.core.database import SessionLocal, engine
     from app.main import app  # register ORM models
+    from app.core.timebase import today_business
+    range_bounds(start, end, today=today_business())
+    history = start is not None or end is not None
     dry = Path('/proc/self/cgroup').read_text().strip().endswith('/crm-jst-pricing-probe.service')
     deadline = time.monotonic() + min(675, 1800 - time.time() % 1800 - 30)
     try:
@@ -478,16 +522,17 @@ async def main():
             return
         with (RETRY_DIR/'writer.lock').open('a') as lock:
             await acquire_writer(lock, deadline)
-            if not dry and freight_window(time.time()):
+            if not history and not dry and freight_window(time.time()):
                 try:
                     await refresh_freight(SessionLocal, deadline)
                 except Exception as exc:
                     print('运费查询失败，下轮重试',type(exc).__name__,flush=True)
-            await refresh(SessionLocal, dry, deadline)
-        if not dry:
+            await refresh(SessionLocal, dry, deadline, start, end)
+        if not dry and not history:
             (RETRY_DIR / 'pricing-failures').unlink(missing_ok=True)
     except Exception:
-        if not dry:
+        # 历史补算失败不写入每日任务的连续失败标记，避免误告警或影响定时轮次。
+        if not dry and not history:
             await record_failure(SessionLocal)
         raise
     finally:
@@ -495,5 +540,6 @@ async def main():
 
 
 if __name__=='__main__':
+    args = parse_args()
     load_crm_environment()
-    asyncio.run(main())
+    asyncio.run(main(args.start, args.end))

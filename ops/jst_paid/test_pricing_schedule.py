@@ -380,6 +380,81 @@ class PricingSchedule(unittest.IsolatedAsyncioTestCase):
         self.session.rollback.assert_awaited_once()
         self.assertFalse(list(self.folder.iterdir()))
 
+    def test_history_range_bounds_and_cli(self):
+        from datetime import date
+        p = self.p
+        today = date(2026, 12, 25)
+        lower, upper, history = p.range_bounds(today=today)
+        self.assertFalse(history)
+        self.assertEqual(lower.isoformat(), '2026-10-31T16:00:00+00:00')
+        self.assertEqual(upper.isoformat(), '2026-12-24T16:00:00+00:00')
+        lower, upper, history = p.range_bounds(date(2026, 10, 1), date(2026, 10, 31), today=today)
+        self.assertTrue(history)
+        self.assertEqual(lower.isoformat(), '2026-09-30T16:00:00+00:00')
+        self.assertEqual(upper.isoformat(), '2026-10-31T16:00:00+00:00')
+        for start, end in ((None, date(2026, 10, 1)), (date(2026, 10, 1), None),
+                           (date(2026, 10, 2), date(2026, 10, 1)),
+                           (date(2026, 10, 1), today)):
+            with self.assertRaises(ValueError):
+                p.range_bounds(start, end, today=today)
+        args = p.parse_args(['--start', '2026-10-01', '--end', '2026-10-31'])
+        self.assertEqual((args.start, args.end), (date(2026, 10, 1), date(2026, 10, 31)))
+        for argv in (['--start', '2026-10-01'],
+                     ['--end', '2026-10-31'],
+                     ['--start', '2026-10-31', '--end', '2026-10-01']):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                p.parse_args(argv)
+
+    async def test_history_range_uses_bounds_and_isolated_state(self):
+        from datetime import date
+        p = self.p
+        sys.modules['sqlalchemy'].text.side_effect = lambda sql: sql
+        self.session.execute.return_value = [(1, True, False, False), (2, False, False, False)]
+        await p.refresh(self.db.SessionLocal, False, 675, date(2026, 10, 1), date(2026, 10, 31))
+        stmt, params = self.session.execute.await_args.args[:2]
+        self.assertIn('max(s.io_date) >= :start', str(stmt))
+        self.assertIn('max(s.io_date) < :end', str(stmt))
+        self.assertEqual(params['start'].isoformat(), '2026-09-30T16:00:00+00:00')
+        self.assertEqual(params['end'].isoformat(), '2026-10-31T16:00:00+00:00')
+        self.assertEqual([c.args[1] for c in p.asyncio.to_thread.await_args_list], [[1, 2]])
+        self.session.commit.assert_awaited_once()
+        self.assertFalse((self.folder / 'pricing-position.json').exists())
+        self.assertFalse((self.folder / 'pricing-retry.json').exists())
+
+    async def test_history_range_failure_does_not_prune_daily_retry(self):
+        from datetime import date
+        p = self.p
+        (self.folder / 'pricing-retry.json').write_text('[[99]]')
+        self.session.execute.return_value = [(1, True, False, False)]
+        p.asyncio.to_thread.side_effect = p.ScopeMismatch('范围')
+        with self.assertRaises(p.ScopeMismatch):
+            await p.refresh(self.db.SessionLocal, False, 675, date(2026, 10, 1), date(2026, 10, 31))
+        self.assertEqual((self.folder / 'pricing-retry.json').read_text(), '[[99]]')
+        history_retry = self.folder / 'pricing-history-2026-10-01-2026-10-31-retry.json'
+        self.assertEqual(json.loads(history_retry.read_text()), [[1]])
+        self.assertFalse((self.folder / 'pricing-position.json').exists())
+
+    async def test_history_main_skips_daily_maintenance(self):
+        from datetime import date
+        p = self.p
+        p.refresh = AsyncMock()
+        p.refresh_freight = AsyncMock()
+        p.record_failure = AsyncMock()
+        with patch.object(Path, 'read_text', autospec=True, side_effect=self.read_file), \
+             patch('app.core.timebase.today_business', return_value=date(2026, 12, 25)):
+            await p.main(date(2026, 10, 1), date(2026, 10, 31))
+        p.refresh_freight.assert_not_awaited()
+        self.assertEqual(p.refresh.await_args.args[3:], (date(2026, 10, 1), date(2026, 10, 31)))
+        p.record_failure.assert_not_awaited()
+        p.refresh = AsyncMock(side_effect=RuntimeError('历史失败'))
+        (self.folder / 'pricing-failures').write_text('1')
+        with patch.object(Path, 'read_text', autospec=True, side_effect=self.read_file), \
+             patch('app.core.timebase.today_business', return_value=date(2026, 12, 25)):
+            with self.assertRaisesRegex(RuntimeError, '历史失败'):
+                await p.main(date(2026, 10, 1), date(2026, 10, 31))
+        p.record_failure.assert_not_awaited()
+        self.assertEqual((self.folder / 'pricing-failures').read_text(), '1')
+
 
 class ApiPricing(unittest.IsolatedAsyncioTestCase):
     async def test_ordinary_supply_api_must_cover_all_lines(self):
