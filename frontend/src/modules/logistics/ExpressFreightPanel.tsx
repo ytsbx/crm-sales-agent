@@ -185,8 +185,8 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
           }))}
           onChange={v=>{setSkuId(v as number|undefined);setOverrides({});setTail({});setCartonQtyOverride(undefined);const item=quoteItems?.find(i=>i.sku_id===v);if(item)setCount(item.quantity)}} style={{width:'100%'}} />
         {quoteItems && quoteItems.length>1 && <p className="freight-hint">仅试算所选商品，多商品订单请核对后手动填写整单运费</p>}
-        <div className="freight-locations">
-          <label>发货方式<Select aria-label="发货方式" value={mode} optionList={[{value:'single',label:'单件发货（每件1包）'},{value:'carton',label:'整箱发货'},{value:'manual',label:'手动填写包裹'}]}
+        <div className="freight-locations freight-mode-row">
+          <label>发货方式<Select aria-label="发货方式" value={mode} optionList={[{value:'single',label:'单件发货（1件/包）'},{value:'carton',label:'整箱发货'},{value:'manual',label:'手动填写包裹'}]}
             onChange={v=>{setMode(v as FreightMode);setOverrides({});setTail({})}}/></label>
           <label>{`商品数量（${unit}）`}<Input autoComplete="off" aria-label="发货数量" value={count} onChange={v=>{setCount(v);setTail({})}} inputMode="numeric"/></label>
           {mode==='manual' && <label>相同包装包数<Input autoComplete="off" value={manualPackages} onChange={setManualPackages} inputMode="numeric" /></label>}

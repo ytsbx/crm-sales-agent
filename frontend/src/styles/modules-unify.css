@@ -505,12 +505,19 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
 .settings-page-body { padding: 0; }
 .settings-page-body > .settings-shell { gap: 0; }
 .settings-page-body .settings-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
   padding: 12px 14px;
   border: 0;
   border-bottom: 1px solid var(--crm-hairline);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+@media (max-width: 1100px) {
+  .settings-page-body .settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .settings-page-body .settings-nav-compact {
   padding: 10px 16px;

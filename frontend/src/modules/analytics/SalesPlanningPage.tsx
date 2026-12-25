@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Modal, Toast } from '@douyinfe/semi-ui'
+import { IconCalendar } from '@douyinfe/semi-icons'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import { formatMoney } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -162,14 +163,20 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
             {goals.data.supply.missing_date_count > 0 && ` · 缺日期 ${goals.data.supply.missing_date_count} 张`}</span></div>}
       </>}
       {tab === 'weeks' && <>
-        <div className="sales-plan-toolbar"><label>计划所在周<input aria-label="计划所在周" type="date" value={week} onChange={event => event.target.value && setWeek(weekOf(event.target.value))} /></label>
-          <span>{week} 至 {endOfWeek(week)}</span>
+        <div className="sales-plan-toolbar sales-plan-week-toolbar"><label>计划所在周<input aria-label="计划所在周" type="date" value={week} onChange={event => event.target.value && setWeek(weekOf(event.target.value))} /></label>
+          <span className="sales-week-range">{week} 至 {endOfWeek(week)}</span>
           <label>计划员工<select aria-label="计划员工" value={owner} onChange={event => setOwner(event.target.value)}>{goals.data.people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
           {can('task:manage') && !selectedPlan && <Button theme="solid" disabled={!owner || !plans.isSuccess} loading={generate.isPending} onClick={() => generate.mutate(undefined)}>制定周计划</Button>}</div>
-        <p><span className="sales-plan-basis">周目标可单独填写。已设置个人月目标时，每周一自动生成草稿。</span></p>
         {plans.isError && <Banner type="danger" description="周计划读取失败" closeIcon={null}><Button onClick={() => void plans.refetch()}>重试</Button></Banner>}
         {plans.isPending && <p role="status">正在读取周计划…</p>}
-        {plans.isSuccess && !selectedPlan && <p className="sales-plan-empty">{can('task:manage') ? '所选员工本周还没有计划。点击「制定周计划」，添加任务后提交主管确认，派发后可在「任务列表」查看。' : '所选员工本周暂无计划'}</p>}
+        {plans.isSuccess && !!plans.data?.length && <p className="sales-plan-week-basis"><span className="sales-plan-basis">周目标可单独填写。已设置个人月目标时，每周一自动生成草稿。</span></p>}
+        {plans.isSuccess && !selectedPlan && <div className="sales-plan-week-empty">
+          <span className="sales-plan-week-empty-icon" aria-hidden="true"><IconCalendar size="large" /></span>
+          <strong>本周还没有周计划</strong>
+          <p>{can('task:manage')
+            ? '周目标可单独填写；已设置个人月目标时，每周一自动生成草稿。点击右上角「制定周计划」，添加任务并提交主管确认后即可派发。'
+            : '所选员工本周暂无计划，可等待主管安排或稍后再查看。'}</p>
+        </div>}
         {plans.data?.slice().sort((a, b) => Number(b === selectedPlan) - Number(a === selectedPlan)).map(plan => <article className="sales-week-card" key={plan.id}>
           <div className="sales-plan-heading"><h3>{goals.data.people.find(person => person.id === plan.owner_id)?.name ?? `员工 ${plan.owner_id}`} · {statusLabels[plan.status]}</h3><span>第 {plan.version} 版 · 已完成 {plan.completed_count} 项</span></div>
           {plan.target_changed && <Banner type="warning" closeIcon={null} description="月目标已修改，需要更新计划依据并重新确认。原派发任务保留" />}

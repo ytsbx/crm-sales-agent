@@ -509,6 +509,12 @@ export default function AgentPage() {
             </Popconfirm>
           </div>
         ))}
+        {(sessionsQuery.isSuccess && !(sessions ?? []).length) && (
+          <div className="agent-session-empty">
+            暂无历史对话
+            <span>发送问题后自动保存</span>
+          </div>
+        )}
         {sessionsQuery.isError && (
           <Button size="small" theme="borderless" onClick={() => void sessionsQuery.refetch()}>
             会话加载失败，点击重试

@@ -3836,6 +3836,8 @@ table:not(.semi-table) td {
 }
 /* 会话列表原来没有任何悬停反馈，鼠标划过去不知道能不能点。 */
 .agent-session-item:hover { background: var(--crm-surface-low) !important; }
+.agent-session-empty { display: grid; gap: 4px; margin: 20px 4px; padding: 22px 12px; border: 1px dashed var(--crm-border); border-radius: 10px; color: var(--crm-text-3); font-size: 12px; line-height: 1.7; text-align: center; }
+.agent-session-empty span { color: var(--crm-text-3); opacity: .82; }
 
 .agent-examples {
   display: grid;
