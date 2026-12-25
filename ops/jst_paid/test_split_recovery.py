@@ -80,3 +80,80 @@ def test_partial_web_scope_stops_before_export(monkeypatch):
     with pytest.raises(ValueError, match="非合并拆单"):
         recovery.collect_payments([11, 12], {}, Path("export.cjs"), "browser",
                                   lambda **kw: None, float("inf"))
+
+
+@pytest.mark.parametrize("variant", ["same", "amount", "shop", "other", "duplicate"])
+def test_repeated_child_is_never_evidence_of_a_parent(variant):
+    child = order(11, "Sent", True, ref="child")
+
+    async def reader(params):
+        rows = [child.copy()]
+        if params["so_ids"] == ["original"]:
+            if variant == "duplicate":
+                rows.append(child.copy())
+            elif variant != "same":
+                rows[0].update({"amount": {"amount": "0"}, "other": {"order_id": "99"},
+                                "shop": {"shop_id": "9"}}[variant])
+        return dict(items=rows, has_next=False)
+
+    blocked = set()
+    action = recover({11: ("4", "child")}, reader=reader, blocked=blocked,
+                     browser=lambda _: {11: "original"}, check=lambda **_: None)
+    if variant != "same":
+        with pytest.raises(ValueError):
+            asyncio.run(action)
+    else:
+        assert asyncio.run(action) == ({}, {11: "original"})
+        assert blocked == {11}
+
+
+@pytest.mark.parametrize("case", ["empty", "match", "wrong_shop", "wrong_payment", "wrong_status", "ambiguous"])
+def test_parent_export_fallback_requires_verified_source(case):
+    child = order(11, "Sent", True, ref="child")
+    parent = order(10, "Split", False, ref="original")
+    if case == "wrong_shop":
+        parent["shop_id"] = "9"
+    if case == "wrong_payment":
+        parent["source_payment_id"] = "different"
+    if case == "wrong_status":
+        parent["status"] = "Sent"
+    parents = [parent, dict(parent, order_id="12")] if case == "ambiguous" else [parent]
+    attempted = []
+
+    async def reader(params):
+        if "so_ids" in params:
+            return dict(items=[child], has_next=False)
+        assert set(params["verify_o_ids"]) == {int(p["order_id"]) for p in parents}
+        return dict(items=parents, has_next=False, checked_ids=params["verify_o_ids"])
+
+    def export(refs):
+        attempted.append(refs)
+        return set() if case == "empty" else {int(p["order_id"]) for p in parents}
+
+    found, _ = asyncio.run(recover({11: ("4", "child")}, reader=reader, browser=lambda _: {11: "original"},
+                                   check=lambda **_: None, parent_search=export))
+    assert attempted == [{"original"}]
+    if case == "match":
+        assert found[11][0]["original_order_id"] == 10
+        assert found[11][0]["online_order_no"] == "child"
+        assert found[11][0]["amount"] == child["amount"]
+    else:
+        assert not found
+
+
+@pytest.mark.parametrize("ids", [[10], [10, 99], [99]])
+def test_parent_workbook_must_keep_exact_export_scope(tmp_path, ids):
+    from openpyxl import Workbook
+    from split_recovery import read_parent_export
+    path = tmp_path / "parent.xlsx"
+    book = Workbook()
+    book.active.append(["内部订单号", "订单状态", "币种"])
+    for oid in ids:
+        book.active.append([str(oid), "被拆分", "CNY"])
+    book.save(path)
+    book.close()
+    if ids == [10]:
+        read_parent_export(path, {10})
+    else:
+        with pytest.raises(ValueError, match="范围"):
+            read_parent_export(path, {10})

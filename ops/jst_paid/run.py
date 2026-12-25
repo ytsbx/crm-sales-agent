@@ -27,7 +27,7 @@ RETRY_DIR = Path("/var/lib/crm-jst-paid-retry")
 class RetryQueue:
     """Only the scheduled writer owns this checkpoint. Never store payment data."""
 
-    def __init__(self, folder, today=None):
+    def __init__(self, folder, today=None, *, wait_seconds=0):
         self.today = today
         self.attempts = {}
         import fcntl
@@ -38,7 +38,15 @@ class RetryQueue:
         self.lock = None
         try:
             self.lock = (folder / "writer.lock").open("a")
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            deadline = time.monotonic() + wait_seconds
+            while True:
+                try:
+                    fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(1)
             self.data = {"confirmed": [], "pending": []}
             if self.path.exists():
                 data = json.loads(self.path.read_text())
@@ -414,7 +422,7 @@ async def main():
             ids &= {args.verify}
         if not (readonly or args.plan or args.through):
             try:
-                queue = RetryQueue(RETRY_DIR, today=today)
+                queue = RetryQueue(RETRY_DIR, today=today, wait_seconds=0 if args.hourly else 300)
             except BlockingIOError:
                 if not args.hourly:
                     raise
@@ -487,12 +495,15 @@ async def main():
                     print(f"线下原单待续查 {len(queue.data['offline'])} 笔", flush=True)
                 if ids and time.monotonic() + 105 < started + budget:
                     from app.modules.order.jst_order_store import read_page as read_split_page
-                    from split_recovery import daily as recover_splits, web_hints, collect_payments
+                    from split_recovery import daily as recover_splits, web_hints, collect_payments, web_parent_ids
                     try:
                         await recover_splits(SessionLocal, scope, queue, reader=read_split_page,
                                              browser=lambda ids: web_hints(ids, EXPORTER, OWNER),
                                              payments=lambda keys, hints: collect_payments(
                                                  keys, hints, EXPORTER, OWNER, wait_capacity, started + budget),
+                                             parent_search=lambda refs: web_parent_ids(
+                                                 refs, EXPORTER, OWNER, wait_capacity, started + budget,
+                                                 login_error=LoginRequired),
                                              check=wait_capacity)
                     except (ValueError, TimeoutError, subprocess.TimeoutExpired) as exc:
                         pending_failed = True
@@ -597,9 +608,9 @@ async def main():
                     # Require independent web evidence even if the workbook lacks status columns.
                     wait_capacity(browser=True)
                     checked_web = await asyncio.to_thread(pending_web_scope, eligible)
-                    eligible &= (checked_web & dues.keys()) - replacements
+                    eligible = verified_scope(eligible, checked_web, dues, amounts, replacements)
                     deferred += len(batch) - len(eligible)
-                    print(f"网页确认普通供销 {len(eligible)} 笔，其余保留待查", flush=True)
+                    print(f"网页确认非拆合供销 {len(eligible)} 笔，其余保留待查", flush=True)
                 cached = {}
                 remaining = await unresolved(eligible, cached=cached)
                 if not remaining:
@@ -696,6 +707,13 @@ async def main():
         if queue:
             queue.close()
         await engine.dispose()
+
+
+def verified_scope(batch, checked_web, dues, amounts, replacements):
+    """补发也需通过供销网页非拆合核验，且实付和应付均明确、相等。"""
+    return {oid for oid in batch if oid in checked_web and dues.get(oid) is not None
+            and amounts.get(oid) is not None
+            and (oid not in replacements or amounts[oid] == dues[oid])}
 
 
 def pending_web_scope(expected):

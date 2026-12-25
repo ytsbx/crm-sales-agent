@@ -9,9 +9,12 @@ const pricing = process.argv.includes('--pricing')
 const costMode = process.argv.includes('--cost')
 const labelMode = process.argv.includes('--special-labels')
 const splitReferences = process.argv.includes('--split-references')
-const orders = process.argv.slice(2).filter(arg => !['--special-labels','--check-only','--cost','--pricing','--split-references'].includes(arg))
-if (!orders.length || orders.length > 50 || new Set(orders).size !== orders.length || orders.some(id => !/^\d{1,16}$/.test(id))) {
-  console.error('Provide 1–50 distinct internal order IDs')
+const parentMode = process.argv.includes('--split-parents')
+const orders = process.argv.slice(2).filter(arg => !['--special-labels','--check-only','--cost','--pricing','--split-references','--split-parents'].includes(arg))
+const validOrder = parentMode ? /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/ : /^\d{1,16}$/
+if (!orders.length || orders.length > (parentMode ? 12 : 50) || new Set(orders).size !== orders.length ||
+    orders.some(id => !validOrder.test(id)) || (parentMode && (splitReferences || labelMode || pricing || costMode))) {
+  console.error('订单查询范围无效')
   process.exit(2)
 }
 
@@ -48,6 +51,46 @@ async function scope(page, values, timeout) {
   await need(page,text(new RegExp(`^(?:${values.join('|')})$`)),'对应的可见内部订单号',5000)
   // The table virtualizes rows. The importer checks every order ID in the downloaded file.
 }
+async function parentQuery(page, references) {
+  const label = await need(page, frame=>frame.locator('label[for="status_split"]:visible'), '被拆分', 6000)
+  const frame = await (await label.elementHandle()).ownerFrame()
+  const status = frame.locator('#status_split')
+  const filter = frame.locator('#so_id:visible')
+  const exact = frame.locator('#so_id_match_btn.on:visible')
+  const search = frame.locator('.btn_search:visible').filter({hasText:/^组合查询$/})
+  if (await filter.count() !== 1 || await exact.count() !== 1 || await search.count() !== 1)
+    throw Error('原单号精确组合查询入口不明确')
+  if (!await status.isChecked()) await label.click()
+  await filter.fill(references.join(','))
+  const read = async () => {
+    if (!await status.isChecked() || await filter.inputValue() !== references.join(',') ||
+        await exact.count() !== 1) throw Error('原单号或被拆分筛选条件发生变化')
+    const grid = await need(page, f=>f.locator('#_jt_body:visible'), '订单结果', 6000)
+    const owner = await (await grid.elementHandle()).ownerFrame()
+    return owner.evaluate(() => {
+      const pages = [...document.body.innerText.matchAll(/总共\s*1\s*页\s*(\d+)\s*条记录/g)]
+      const rows = [...document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id')]
+        .filter(node=>node.getClientRects().length)
+        .map(node=>[node.innerText.trim(), !!node.closest('._jt_row').querySelector('._jt_cell_o_id [title="拆分单"]')])
+      return {count:pages.length===1 ? Number(pages[0][1]) : null, rows}
+    })
+  }
+  await page.setViewportSize({width:1800,height:Math.min(4400,620+references.length*160)})
+  await search.click()
+  await page.waitForTimeout(4500)
+  const first = await read()
+  const ids = first.rows.map(([id])=>id)
+  if (first.count !== ids.length || first.count > references.length || new Set(ids).size !== ids.length ||
+      first.rows.some(([id,split])=>!/^\d{1,16}$/.test(id) || split))
+    throw Error('网页未返回完整且独立的父单范围')
+  const assertScope = async () => {
+    if (JSON.stringify(await read()) !== JSON.stringify(first))
+      throw Error('父单导出范围发生变化')
+  }
+  await assertScope()
+  return {ids, assertScope}
+}
+
 async function hideIntro(page) {
   const intro = await firstVisible(page,text('说明'),1800)
   if (!intro) return
@@ -122,31 +165,40 @@ async function splitOrderReferences(page, values) {
     await need(page,text('订单操作'),'订单菜单')
     await page.mouse.click(121,67)
     await need(page,text('内部订单号'),'订单表')
-    const filter=await orderFilter(page)
-    await filter.fill(orders.join(','))
-    await filter.press('Enter')
-    try {
-      await scope(page,orders,pricing ? 12000 : undefined)
-    } catch (error) {
-      // Only a scheduling hint. Never download a partial grid.
-      if (!pricing || error.message !== '未找到：指定订单的结果数') throw error
-      const current = await orderFilter(page)
-      if ((await current.inputValue()).trim() !== orders.join(',')) throw error
-      await page.setViewportSize({width:1700,height:4200})
-      await page.waitForTimeout(900)
-      const grids = await Promise.all(page.frames().map(frame => frame.evaluate(() => ({
-        ids: Array.from(document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id'))
-          .filter(e=>e.getClientRects().length).map(e=>e.innerText.trim()),
-        counts: Array.from(document.body.innerText.matchAll(/总共\s*1\s*页\s*(\d+)\s*条记录/g),m=>Number(m[1]))
-      })).catch(()=>null)))
-      const visible = grids.filter(g=>g && g.ids.length)
-      if (visible.length !== 1) throw error
-      const {ids,counts} = visible[0]
-      if (counts.length === 1 && counts[0] === ids.length && ids.length && ids.length < orders.length &&
-          new Set(ids).size === ids.length && ids.every(id=>orders.includes(id))) {
-        throw Error('CRM_SCOPE_PARTIAL:'+ids.join(','))
+    let parentScope
+    if (parentMode) {
+      parentScope = await parentQuery(page, orders)
+      if (!parentScope.ids.length) {
+        console.log(JSON.stringify({ids:[]}))
+        return
       }
-      throw error
+    } else {
+      const filter=await orderFilter(page)
+      await filter.fill(orders.join(','))
+      await filter.press('Enter')
+      try {
+        await scope(page,orders,pricing ? 12000 : undefined)
+      } catch (error) {
+        // Only a scheduling hint. Never download a partial grid.
+        if (!pricing || error.message !== '未找到：指定订单的结果数') throw error
+        const current = await orderFilter(page)
+        if ((await current.inputValue()).trim() !== orders.join(',')) throw error
+        await page.setViewportSize({width:1700,height:4200})
+        await page.waitForTimeout(900)
+        const grids = await Promise.all(page.frames().map(frame => frame.evaluate(() => ({
+          ids: Array.from(document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id'))
+            .filter(e=>e.getClientRects().length).map(e=>e.innerText.trim()),
+          counts: Array.from(document.body.innerText.matchAll(/总共\s*1\s*页\s*(\d+)\s*条记录/g),m=>Number(m[1]))
+        })).catch(()=>null)))
+        const visible = grids.filter(g=>g && g.ids.length)
+        if (visible.length !== 1) throw error
+        const {ids,counts} = visible[0]
+        if (counts.length === 1 && counts[0] === ids.length && ids.length && ids.length < orders.length &&
+            new Set(ids).size === ids.length && ids.every(id=>orders.includes(id))) {
+          throw Error('CRM_SCOPE_PARTIAL:'+ids.join(','))
+        }
+        throw error
+      }
     }
     if (splitReferences) {
       console.log(JSON.stringify(await splitOrderReferences(page,orders)))
@@ -199,9 +251,11 @@ async function splitOrderReferences(page, values) {
       await page.setViewportSize({width:1280,height:840})
       await page.waitForTimeout(500)
     }
+    if (parentScope) await parentScope.assertScope()
     await page.mouse.click(793,105)
     await hideIntro(page)
-    await scope(page,orders)
+    if (parentScope) await parentScope.assertScope()
+    else await scope(page,orders)
     const option=await need(page,text('导出所有符合条件的订单',false),'导出已筛订单')
     await option.click({timeout:8000})
     await need(page,text(/正在操作导出订单/,false),'导出确认说明')
@@ -240,6 +294,7 @@ async function splitOrderReferences(page, values) {
     if (!/^订单_[\d_]+\.xlsx$/.test(name)) throw Error('导出文件名异常')
     const target=path.join(downloads,name)
     await file.saveAs(target)
-    console.log(pricing ? JSON.stringify({target,estimates}) : target)
+    console.log(parentScope ? JSON.stringify({target,ids:parentScope.ids}) :
+      pricing ? JSON.stringify({target,estimates}) : target)
   }finally{await context.close()}
 })().catch(e=>{console.error(e.message.split('\n')[0]);process.exitCode=1})

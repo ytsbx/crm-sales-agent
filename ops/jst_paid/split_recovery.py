@@ -2,6 +2,7 @@
 import asyncio
 from datetime import UTC, datetime
 import json
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -66,17 +67,25 @@ def web_hints(ids, exporter, owner):
     return found
 
 
-async def query_groups(references, reader, check):
+async def query_groups(references, reader, check, *, known_children=None):
     if not references:
         return []
     found = {}
+    seen = set()
     for page_no in range(1, 6):
         check()
         page = await reader(dict(so_ids=sorted(references), page_index=page_no, page_size=100))
         for row in page["items"]:
             key = int(row["order_id"])
-            if row.get("online_order_no") not in references or key in found:
-                raise ValueError("拆单接口返回了本批之外或重复的订单")
+            if key in seen:
+                raise ValueError("拆单接口重复返回同一订单")
+            seen.add(key)
+            if row.get("online_order_no") not in references:
+                # 按原始线上单号查询时，聚水潭可能只回显刚查过的拆分子单。
+                # 仅忽略整条相同的子单，不产生父单关联，也不解除付款核验限制。
+                if known_children and known_children.get(key) == row:
+                    continue
+                raise ValueError("拆单接口返回了本批之外的订单")
             found[key] = row
         if not page["has_next"]:
             return list(found.values())
@@ -110,7 +119,104 @@ def matched_groups(rows, anchors):
     return result
 
 
-async def recover(anchors, *, reader, browser, check, blocked=None):
+def read_parent_export(path, expected):
+    from openpyxl import load_workbook
+
+    book = load_workbook(path, read_only=True, data_only=False)
+    seen = set()
+    try:
+        for sheet in book.worksheets:
+            rows = sheet.values
+            headers = list(next(rows, ()))
+            if headers.count("内部订单号") != 1 or any(
+                    headers.count(key) > 1 for key in ("订单状态", "订单类型", "币种")):
+                raise ValueError("父单导出表头不明确")
+            for row in rows:
+                if not any(value is not None for value in row):
+                    continue
+                fields = dict(zip(headers, row))
+                key = str(fields["内部订单号"] or "").strip()
+                if (not key.isascii() or not key.isdecimal() or int(key) not in expected
+                        or ("订单状态" in fields and fields["订单状态"] not in ("被拆分", "已拆分"))
+                        or str(fields.get("币种") or "").strip().upper() not in ("", "CNY", "RMB", "人民币")
+                        or any(label in str(fields.get("订单类型") or "") for label in ("退货", "换货", "补发", "合并"))):
+                    raise ValueError("父单导出范围或状态不匹配")
+                seen.add(int(key))
+        if seen != expected:
+            raise ValueError("父单导出范围不完整")
+    finally:
+        book.close()
+
+
+def web_parent_ids(references, exporter, owner, check, deadline, *, login_error=RuntimeError):
+    check(browser=True)
+    if time.monotonic() + 215 >= deadline:
+        return set()
+    proc = subprocess.run(
+        ["/usr/sbin/runuser", "-u", owner, "--", "env", "HOME=/var/lib/crm-jst-browser",
+         "/usr/bin/node", str(exporter), "--split-parents", *sorted(references)],
+        capture_output=True, text=True, timeout=180,
+    )
+    if proc.returncode:
+        if "登录已失效" in proc.stderr or "短信验证" in proc.stderr:
+            raise login_error("聚水潭网页父单导出需要重新登录或短信验证")
+        if "导出冷却中" in proc.stderr:
+            return set()
+        raise ValueError("网页父单范围或导出未通过核验")
+    result = json.loads(proc.stdout)
+    ids = result.get("ids")
+    if ids == [] and not result.get("target"):
+        return set()
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= len(references)
+            or any(not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]{0,15}", key) for key in ids)
+            or len(set(ids)) != len(ids) or not isinstance(result.get("target"), str)):
+        raise ValueError("网页父单导出回执不完整")
+    path = Path(result["target"])
+    if (path.parent != Path("/var/lib/crm-jst-browser/exports")
+            or not re.fullmatch(r"订单_[\d_]+\.xlsx", path.name) or path.is_symlink()):
+        raise ValueError("网页父单导出文件路径异常")
+    expected = set(map(int, ids))
+    try:
+        read_parent_export(path, expected)
+    finally:
+        path.unlink(missing_ok=True)
+    return expected
+
+
+async def verify_exported_parents(ids, children, hints, reader, check):
+    if not ids:
+        return {}
+    if set(ids) & children.keys():
+        raise ValueError("网页选中的父单与子单编号重叠")
+    parents = {}
+    ordered = sorted(ids)
+    for offset in range(0, len(ordered), 6):
+        batch = ordered[offset:offset+6]
+        check()
+        page = await reader({"verify_o_ids": batch})
+        if page.get("checked_ids") != batch or page.get("has_next") is not False:
+            raise ValueError("父单未完成内部单号复查")
+        for row in page["items"]:
+            key = int(row["order_id"])
+            if key not in batch or key in parents:
+                raise ValueError("父单内部单号复查返回范围异常")
+            parents[key] = row
+    result = {}
+    for oid, child in children.items():
+        matches = [p for p in parents.values()
+                   if p.get("online_order_no") == hints[oid] and p.get("shop_id") == child.get("shop_id")]
+        if len(matches) != 1:
+            continue
+        # The website explicitly maps the child to the original online reference.
+        # Check the original payment identity independently, preserving the child's own number.
+        probe = dict(child, online_order_no=hints[oid], original_order_id=None)
+        pair = matched_groups([probe, *matches], {oid: (child["shop_id"], hints[oid])}).get(oid)
+        if pair:
+            result[oid] = (dict(child, original_order_id=pair[0]["original_order_id"], split_checked=True), pair[1])
+    return result
+
+
+async def recover(anchors, *, reader, browser, check, blocked=None, parent_search=None):
     target_refs = {ref for _, ref in anchors.values() if ref and REFERENCE.fullmatch(ref)}
     api_rows = await query_groups(target_refs, reader, check)
     if blocked is not None:
@@ -124,7 +230,16 @@ async def recover(anchors, *, reader, browser, check, blocked=None):
         check(browser=True)
         hints = await asyncio.to_thread(browser, sorted(missing))
         new_refs = set(hints.values()) - target_refs
-        web_rows = await query_groups(new_refs, reader, check)
+        known_children = {}
+        for row in api_rows:
+            oid = int(row["order_id"])
+            if (hints.get(oid) and oid in missing
+                    and anchors[oid] == (row.get("shop_id"), row.get("online_order_no"))
+                    and row.get("is_split") is True and row.get("status") == "Sent"
+                    and row.get("order_type") == "普通订单,供销Plus"
+                    and not any(row.get(k) for k in ("is_merge", "merged_split", "unsupported_currency"))):
+                known_children[oid] = row
+        web_rows = await query_groups(new_refs, reader, check, known_children=known_children)
         if blocked is not None:
             returned = {r["online_order_no"] for r in web_rows + api_rows}
             blocked.update(k for k, ref in hints.items() if ref in returned)
@@ -134,10 +249,22 @@ async def recover(anchors, *, reader, browser, check, blocked=None):
             newly_verified = matched_groups(web_rows, remaining)
             verified.update({oid: pair for oid,pair in newly_verified.items()
                              if pair[0]["online_order_no"] == hints[oid]})
+        if parent_search:
+            # Existing API rows for that same shop and reference are reviewed by
+            # normal matching. Do not override competing or incomplete parent evidence.
+            children = {oid: row for oid, row in known_children.items()
+                        if oid not in verified and not any(
+                            not p.get("is_split") and p.get("shop_id") == row.get("shop_id")
+                            and p.get("online_order_no") == hints[oid] for p in web_rows + api_rows)}
+            if children:
+                ids = await asyncio.to_thread(parent_search, {hints[oid] for oid in children})
+                linked = await verify_exported_parents(ids, children, hints, reader, check)
+                print(f"网页父单筛选 {len(children)} 笔，导出 {len(ids)} 笔，已核验 {len(linked)} 笔", flush=True)
+                verified.update(linked)
     return verified, hints
 
 
-async def daily(factory, scope, queue, *, reader, browser, check, payments=None):
+async def daily(factory, scope, queue, *, reader, browser, check, payments=None, parent_search=None):
     from app.core.config import settings
     from app.modules.order.jst_order_store import import_shipped_orders
 
@@ -159,7 +286,8 @@ async def daily(factory, scope, queue, *, reader, browser, check, payments=None)
     captured = datetime.now(UTC)
     # An incomplete or conflicting API group cannot be bypassed with a web log.
     blocked = set()
-    groups, hints = await recover(anchors, reader=reader, browser=browser, check=check, blocked=blocked)
+    groups, hints = await recover(anchors, reader=reader, browser=browser, check=check,
+                                  blocked=blocked, parent_search=parent_search)
     records = {int(row["order_id"]): row for pair in groups.values() for row in pair}
     if records:
         offline_shops = {s.strip() for s in settings.jst_order_offline_shop_ids.split(",") if s.strip()}

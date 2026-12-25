@@ -27,7 +27,7 @@ def manifests():
         PAID / 'jst_paid_preflight.py': ROOT / 'backend/scripts/jst_paid_preflight.py',
         FREIGHT / 'jst_freight_report.py': ROOT / 'backend/scripts/jst_freight_report.py',
     }
-    for name in ('resource_guard.py', 'run.py', 'pending_scope.cjs', 'sales_report.cjs', 'check_cost.py', 'outbound_cost.cjs'):
+    for name in ('resource_guard.py', 'run.py', 'split_recovery.py', 'export.cjs', 'pending_scope.cjs', 'sales_report.cjs', 'check_cost.py', 'outbound_cost.cjs'):
         direct[PAID / name] = ROOT / 'ops/jst_paid' / name
     for name in ('run.py', 'report.cjs'):
         direct[FREIGHT / name] = ROOT / 'ops/jst_freight' / name
