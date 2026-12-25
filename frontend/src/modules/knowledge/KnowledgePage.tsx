@@ -1204,27 +1204,32 @@ export default function KnowledgePage() {
         subtitle="管理客户定制需求，跟踪询价审批与报价进度"
       />
 
-      {/* 审批暂停要**在页面上先说**，不能等点了提交失败才弹一句 toast。
-          两种情况分开写：
-          · 明确暂停（configured/enabled 由后端下发）→ 说清"能做什么、不能做什么"；
-          · 接口取不到 → 只说"不确定"，不擅自判定暂停，也不挡草稿保存。 */}
-      {submissionOptions.isError && (
-        <div className="inline-note" role="status">
-          暂时无法确认询价审批是否可用；保存需求和内部报价草稿不受影响，请稍后重试
-        </div>
-      )}
-      {submissionOptions.data && !submissionOptions.data.configured && (
-        <div className="inline-note" role="status">
-          {submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
-        </div>
-      )}
-      {submissionOptions.data && submissionOptions.data.configured && !submissionOptions.data.enabled && (
-        <div className="inline-note" role="status">
-          {submissionOptions.data.message || '询价审批暂未启用，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
-        </div>
-      )}
-
       <SectionCard>
+        {/* 审批暂停要**在页面上先说**，不能等点了提交失败才弹一句 toast。
+            两种情况分开写：
+            · 明确暂停（configured/enabled 由后端下发）→ 说清"能做什么、不能做什么"；
+            · 接口取不到 → 只说"不确定"，不擅自判定暂停，也不挡草稿保存。
+            提示条放进内容卡顶部，页头和内容卡保持连成一张卡。 */}
+        {(submissionOptions.isError
+          || (submissionOptions.data && (!submissionOptions.data.configured || !submissionOptions.data.enabled))) && (
+          <div style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
+            {submissionOptions.isError && (
+              <div className="inline-note" role="status" style={{ margin: 0 }}>
+                暂时无法确认询价审批是否可用；保存需求和内部报价草稿不受影响，请稍后重试
+              </div>
+            )}
+            {submissionOptions.data && !submissionOptions.data.configured && (
+              <div className="inline-note" role="status" style={{ margin: 0 }}>
+                {submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
+              </div>
+            )}
+            {submissionOptions.data && submissionOptions.data.configured && !submissionOptions.data.enabled && (
+              <div className="inline-note" role="status" style={{ margin: 0 }}>
+                {submissionOptions.data.message || '询价审批暂未启用，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
+              </div>
+            )}
+          </div>
+        )}
         <Tabs type="line" activeKey={archived ? 'history' : 'active'}
           tabList={[{itemKey:'active', tab:'定制需求'}, {itemKey:'history', tab:'已归档需求'}]}
           onChange={key => {

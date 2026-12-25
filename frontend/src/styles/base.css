@@ -135,10 +135,145 @@ select {
 .page-container > .page-header .page-title { margin-bottom: 4px; }
 .page-container > .page-header .page-subtitle { margin-bottom: 0; }
 
-/* 所有页面统一：页头始终是独立白卡，下面隔 16px 再放内容卡。
-   不再让部分页面把页头和表格拼成一张卡、部分页面又分开。 */
-.page-container > .page-header {
+/* 全站统一：页头不是孤立卡片，而是和下面的第一块内容拼成一张连续白卡。
+   客户中心/定制需求等直接接内容卡的页面直接咬合；产品中心、数据分析、销售任务、
+   回收站、资料库、算价这些中间带页签/导航/顶条的页面，按各自结构把页头、
+   页签条和首块内容接成同一张卡，避免出现「页头一张卡、页签飘着、内容又一张卡」的断层。 */
+.page-container > .page-header:has(+ .card-block),
+.page-container > .page-header:has(+ .semi-tabs),
+.page-container > .page-header:has(+ .analytics-view-nav),
+.page-container > .page-header:has(+ .wecom-sync-status),
+.page-container > .page-header:has(+ .panel-tabs),
+.page-container > .page-header:has(+ .lib-home),
+.page-container > .page-header:has(+ .pricing-grid) {
+  margin-bottom: 0 !important;
+}
+
+/* ① 页头 + 内容卡（客户中心、定制需求、合同管理、报价、样品、线索等） */
+.page-container > .page-header:has(+ .card-block) {
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding-bottom: 6px;
+  box-shadow: none;
+}
+.page-container > .page-header:has(+ .card-block) + .card-block {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+
+/* ② 页头 + 外层 Tabs（产品中心：页签和下面的列表同属一张卡） */
+.page-container > .page-header:has(+ .semi-tabs) {
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding-bottom: 2px;
+  box-shadow: none;
+}
+.page-container > .page-header + .semi-tabs {
+  margin-top: 0;
+  padding-bottom: 2px;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+.page-container > .page-header + .semi-tabs > .semi-tabs-bar {
+  padding: 0 20px;
+  margin-bottom: 0;
+}
+.page-container > .page-header + .semi-tabs .semi-tabs-content {
+  padding: 0;
+}
+.page-container > .page-header + .semi-tabs .semi-tabs-pane > .card-block,
+.page-container > .page-header + .semi-tabs .semi-tabs-pane > .pa-panel {
+  margin: 0;
+  padding: 12px 20px 18px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ③ 页头 + 导航条（数据分析、销售任务的「任务列表/周计划/月度目标」） */
+.page-container > .page-header:has(+ .analytics-view-nav),
+.page-container > .page-header:has(+ .wecom-sync-status),
+.page-container > .page-header:has(+ .panel-tabs),
+.page-container > .page-header:has(+ .lib-home),
+.page-container > .page-header:has(+ .pricing-grid) {
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: none;
+}
+.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav {
+  padding: 0 20px 6px;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+.page-container > .page-header + .analytics-view-nav {
+  margin-bottom: 14px;
+}
+
+/* 企业微信：页头 + 最近同步结果连成一张卡 */
+.page-container > .page-header:has(+ .wecom-sync-status) {
+  padding-bottom: 6px;
+}
+.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
+  padding: 12px 20px 14px;
   margin-bottom: 16px !important;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+
+/* 回收站：页头 + 分区页签 + 列表同属一张卡 */
+.page-container > .page-header:has(+ .panel-tabs) {
+  padding-bottom: 4px;
+}
+.page-container > .page-header + .panel-tabs {
+  margin: 0;
+  padding: 0 20px;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-bottom: 0;
+  background: var(--crm-surface);
+}
+.page-container > .page-header + .panel-tabs + .card-block {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+
+/* 资料库：页头 + 资料卡拼成一张卡 */
+.page-container > .page-header:has(+ .lib-home) {
+  padding-bottom: 6px;
+}
+.page-container > .page-header:has(+ .lib-home) + .lib-home {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+
+/* 算价：页头 + 第一张表单卡拼成一张卡 */
+.page-container > .page-header:has(+ .pricing-grid) {
+  padding-bottom: 6px;
+}
+.page-container > .page-header:has(+ .pricing-grid) + .pricing-grid {
+  margin-top: 0;
+}
+.page-container > .page-header + .pricing-grid > .card-block:first-child {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
 }
 
 .page-header-title {

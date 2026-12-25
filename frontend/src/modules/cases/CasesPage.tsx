@@ -442,12 +442,12 @@ export default function CasesPage() {
           )
         }
       />
-      {linkedCaseStatus && <Banner type="info" closeIcon={null} description={<>
-        {linkedCaseStatus}<Button theme="borderless" onClick={clearCaseLink}>关闭提示</Button>
-      </>} />}
       <SectionCard
         className={(casesQuery.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined}
       >
+        {linkedCaseStatus && <div style={{ marginBottom: 12 }}><Banner type="info" closeIcon={null} description={<>
+          {linkedCaseStatus}<Button theme="borderless" onClick={clearCaseLink}>关闭提示</Button>
+        </>} /></div>}
         <div className="toolbar" style={{ marginBottom: 10 }}>
           {isReviewer && !onlyPendingReview && (
             <Button theme="outline" onClick={() => resetFilters('pending_review')}>查看待审核</Button>
