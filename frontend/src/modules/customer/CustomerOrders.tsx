@@ -19,7 +19,7 @@ type PriceCheck = {
 }
 type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
 type Channel = 'ordinary' | 'distribution'
-type SaleItem = { code: string; name: string; qty: Amount; price: Amount }
+type SaleItem = { code: string; name: string; qty: Amount; price: Amount; combo?: boolean }
 type Order = Figures & { id: string; channel?: Channel; date: string; products: Product[]; sale_items?: SaleItem[]; freight: Amount; estimated?: Amount; estimated_gross?: Amount; batches: number }
 type Report = Figures & { no_logistics_pending?: number; provisional_freight_count?: number; kit_checks?: Pick<Summary, "name" | "code" | "price_check">[]; distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
@@ -207,10 +207,14 @@ export default function CustomerOrders({ customerId, batches, channels }: {
           {title:'产品 × 数量',render:(_,o) => {
             const lines = o.products.filter(p=>!active || p.code===active.code)
             const showPrices = active || d.has_distribution
+            const saleItems = showPrices ? (o.sale_items ?? []) : []
+            if (saleItems.some(item => item.combo)) return <>
+              {saleItems.map((item, index) => <div key={item.code + '-' + item.price + '-' + index} className={item.combo ? 'co-combo-line' : undefined}>
+                {item.name} × {qty(item.qty)}　下单 <b>{price(item.price)}</b>
+              </div>)}
+            </>
             const pricedCodes = new Set(lines.filter(p => p.price != null).map(p => p.code))
-            const saleLines = showPrices
-              ? (o.sale_items ?? []).filter(s => !pricedCodes.has(s.code))
-              : []
+            const saleLines = saleItems.filter(s => !pricedCodes.has(s.code))
             return <>
               {lines.map(p => <div key={p.code}>
                 {p.name} × {qty(p.qty)}

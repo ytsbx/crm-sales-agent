@@ -863,6 +863,7 @@ async def test_customer_order_combo_prices_and_sale_items(board):
     db.add(Customer(id=75, name='组合装分销客户'))
     db.add(JstOrder(order_id=11, ordered_at=NOW, synced_at=NOW, payload={
         'amount': '50.7', 'channel': '供销分销', 'status': 'Sent', 'currency': 'CNY',
+        'fulfillment_lines': [{'sku': '99COMBO-1', 'quantity': '1', 'type': 'combine'}],
         'items': [{'sku': '99COMBO-1', 'name': '组合浴桶', 'price': '50.7', 'quantity': '1'}],
     }))
     db.add(JstOrder(order_id=12, ordered_at=NOW, synced_at=NOW, payload={
@@ -891,8 +892,10 @@ async def test_customer_order_combo_prices_and_sale_items(board):
                                user=user, customer_id=75, order_view=True)
     orders = {o['id']: o for o in data['orders']}
     assert orders['11']['sale_items'] == [
-        {'code': '99COMBO-1', 'name': '组合浴桶', 'qty': '1', 'price': '50.7'}
+        {'code': '99COMBO-1', 'name': '组合浴桶', 'qty': '1', 'price': '50.7', 'combo': True}
     ]
     assert all(p['price'] is None for p in orders['11']['products'])
     assert {p['code']: p['price'] for p in orders['12']['products']} == {'SKU-1': '30', 'SKU-2': '30'}
-    assert {s['code'] for s in orders['12']['sale_items']} == {'SKU-1', 'SKU-2'}
+    assert orders['12']['sale_items'] == [
+        {'code': '99COMBO-2', 'name': '组合浴桶含配件', 'qty': '1', 'price': '60', 'combo': True}
+    ]

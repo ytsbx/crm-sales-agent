@@ -39,11 +39,75 @@ def display_prices(items):
     return {k: next(iter(v)) for k, v in result.items() if len(v) == 1}
 
 
-def order_sale_items(items):
-    """原单商品行，供组合装商品在没有同 SKU 出库行时展示成交价。"""
-    result = []
-    for item in items or []:
-        if item.get('gift') not in (False, 0, '0', None):
+def _number(value):
+    try:
+        parsed = Decimal(str(value))
+    except Exception:
+        return None
+    return parsed if parsed.is_finite() and parsed >= 0 else None
+
+
+def _combo_quantity(parent, children):
+    """组合装件数：优先取原单组合装数量，为 0 时按子件数量最大公约数还原。"""
+    from math import gcd
+    values = []
+    for item in [parent, *children]:
+        if not item:
+            continue
+        qty = _number(item.get('quantity'))
+        if qty is not None and qty > 0 and qty == qty.to_integral_value():
+            values.append(int(qty))
+    if not values:
+        return Decimal(0)
+    value = values[0]
+    for other in values[1:]:
+        value = gcd(value, other)
+    return Decimal(value)
+
+
+def order_sale_items(items, fulfillment_lines=None):
+    """原单实际售出的商品行：组合装按原单组合装 SKU 与成交价整体展示，不拆子件。"""
+    from collections import defaultdict
+
+    items = list(items or [])
+    combine_codes = {
+        str(line.get('sku') or '').strip()
+        for line in (fulfillment_lines or [])
+        if str(line.get('type') or '').strip().lower() == 'combine'
+    }
+    bundles = defaultdict(list)
+    for index, item in enumerate(items):
+        parent = str(item.get('bundle') or '').strip()
+        if parent:
+            bundles[parent].append((index, item))
+    skipped, result = set(), []
+    for parent_code, entries in bundles.items():
+        parent_entry = next((
+            (index, item) for index, item in enumerate(items)
+            if str(item.get('sku') or '').strip() == parent_code and not item.get('bundle')
+        ), None)
+        children = [item for _, item in entries]
+        if parent_entry:
+            skipped.add(parent_entry[0])
+        skipped.update(index for index, _ in entries)
+        parent = parent_entry[1] if parent_entry else None
+        qty = _combo_quantity(parent, children)
+        price = _number(parent.get('price')) if parent else None
+        if not price:
+            child_total = Decimal(0)
+            for child in children:
+                child_price = _number(child.get('price'))
+                child_qty = _number(child.get('quantity'))
+                if child_price is not None and child_qty is not None:
+                    child_total += child_price * child_qty
+            price = child_total / qty if qty and child_total else None
+        if qty <= 0 or price is None or price <= 0:
+            continue
+        name = (parent or children[0]).get('name') or parent_code
+        result.append(dict(code=parent_code, name=str(name), qty=format(qty, 'f'),
+                           price=format(price, 'f'), combo=True))
+    for index, item in enumerate(items):
+        if index in skipped or item.get('gift') not in (False, 0, '0', None):
             continue
         line = (item.get('sku'), item.get('quantity'), item.get('price'))
         priced = priced_quantities([line])
@@ -51,7 +115,8 @@ def order_sale_items(items):
             continue
         (code, unit), qty = next(iter(priced.items()))
         result.append(dict(code=code, name=str(item.get('name') or code),
-                           qty=format(qty, 'f'), price=format(unit, 'f')))
+                           qty=format(qty, 'f'), price=format(unit, 'f'),
+                           combo=code in combine_codes))
     return result
 
 
@@ -264,11 +329,13 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
             no_logistics_pending += 1
         estimated_gross = (str(Decimal(product_gross) - Decimal(estimated))
                            if product_gross is not None and estimated is not None else None)
+        payload = root_payloads.get(root) or {}
         records.append(dict(id=str(root), channel=channel, extra=extra, estimated=estimated,
                             estimated_gross=estimated_gross, product_gross=product_gross,
                             date=min(r['created'] for r in rows)[:10], batches=len(rows),
                             products=goods,
-                            sale_items=order_sale_items((root_payloads.get(root) or {}).get('items') or []),
+                            sale_items=order_sale_items(payload.get('items') or [],
+                                                        payload.get('fulfillment_lines') or []),
                             **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
     records.sort(key=lambda r: (r['date'], r['id']), reverse=True)
     grouped = defaultdict(list)
