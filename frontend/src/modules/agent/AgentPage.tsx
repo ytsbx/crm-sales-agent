@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { Button, Card, Modal, Popconfirm, Tag, Toast } from '@douyinfe/semi-ui'
+import { IconComment } from '@douyinfe/semi-icons'
 
 import {
   clearAgentSessions,
@@ -511,8 +512,8 @@ export default function AgentPage() {
         ))}
         {(sessionsQuery.isSuccess && !(sessions ?? []).length) && (
           <div className="agent-session-empty">
-            暂无历史对话
-            <span>发送问题后自动保存</span>
+            <span className="agent-session-empty-icon" aria-hidden="true"><IconComment size="small" /></span>
+            <span>暂无历史对话</span>
           </div>
         )}
         {sessionsQuery.isError && (
