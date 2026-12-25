@@ -125,13 +125,94 @@ async def test_missing_supply_falls_back_to_logged_in_browser(ledger, monkeypatc
     monkeypatch.setattr(sync, '_supply_cursor', 0)
     monkeypatch.setattr(sync, 'read_page', page)
     assert await sync._fetch_missing_supply({'1001'}) == 1
-    assert calls[0] == ({'o_ids': [999], 'page_index': 1, 'page_size': 100}, {})
-    assert calls[1] == ({'supply_browser_o_ids': [999]}, {'timeout': 50})
+    assert calls[0] == ({'so_ids': ['16155521'], 'page_index': 1, 'page_size': 100}, {})
+    assert calls[1] == ({'o_ids': [999], 'page_index': 1, 'page_size': 100}, {})
+    assert calls[2] == ({'supply_browser_o_ids': [999]}, {'timeout': 50})
     order = db.get(JstOrder, 999)
     assert order.payload['channel'] == '供销分销'
     assert order.payload['monthly_billing'] is True
     assert order.payload['buyer_id'] == 60798713
     assert await sync._fetch_missing_supply({'1001'}) == 0
+
+
+def _official_supply_row(order_id: str, online_no: str, shop_id: str = '1001'):
+    return {
+        'order_id': order_id, 'online_order_no': online_no, 'ordered_at': NOW.isoformat(),
+        'shop': '测试店', 'shop_id': shop_id, 'status': 'Sent',
+        'order_type': '普通订单,供销Plus', 'labels': '月结（业务用）',
+        'amount': '26.5', 'paid_amount': '26.5', 'paid_at': '2026-11-01 12:00:00',
+        'freight': '0', 'free_amount': '0', 'items': [], 'unsupported_currency': False,
+        'buyer_id': None,
+    }
+
+
+@pytest.mark.anyio
+async def test_missing_supply_prefers_official_so_ids(ledger, monkeypatch):
+    from app.modules.order import jst_order_sync as sync
+    db, session = await setup_case(ledger)
+    batch = db.query(JstShipment).first()
+    batch.order_type, batch.o_id, batch.so_id, batch.buyer_id = (
+        '普通订单,供销Plus', 999, '28909237', '60798713')
+    db.flush()
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    calls = []
+    async def page(params, **kwargs):
+        calls.append((params, kwargs))
+        assert 'supply_browser_o_ids' not in params
+        return {'has_next': False, 'items': [_official_supply_row('999', '28909237')]}
+
+    monkeypatch.setattr(sync, 'SessionLocal', type('Sessions', (), {
+        'begin': staticmethod(scope), '__call__': staticmethod(scope)})())
+    monkeypatch.setattr(sync, '_supply_cursor', 0)
+    monkeypatch.setattr(sync, 'read_page', page)
+    assert await sync._fetch_missing_supply({'1001'}) == 1
+    assert calls == [({'so_ids': ['28909237'], 'page_index': 1, 'page_size': 100}, {})]
+    order = db.get(JstOrder, 999)
+    assert order.payload['channel'] == '供销分销'
+    assert order.payload['buyer_id'] == 60798713
+    assert order.payload['split_checked'] is True
+
+
+@pytest.mark.anyio
+async def test_missing_supply_browser_only_gets_so_ids_gaps(ledger, monkeypatch):
+    from app.modules.order import jst_order_sync as sync
+    db, session = await setup_case(ledger)
+    first = db.query(JstShipment).first()
+    first.order_type, first.o_id, first.so_id, first.buyer_id = (
+        '普通订单,供销Plus', 999, '28909237', '60798713')
+    db.add(JstShipment(
+        io_id=10001, o_id=1000, so_id='28909999', shop_id='1001', status='Confirmed',
+        io_date=NOW, order_type='普通订单,供销Plus', buyer_id='60798713'))
+    db.flush()
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    calls = []
+    async def page(params, **kwargs):
+        calls.append((params, kwargs))
+        if 'so_ids' in params:
+            assert params['so_ids'] == ['28909237', '28909999']
+            return {'has_next': False, 'items': [_official_supply_row('999', '28909237')]}
+        if 'supply_browser_o_ids' in params:
+            return {'has_next': False, 'items': [_official_supply_row('1000', '28909999')]}
+        assert params['o_ids'] == [1000]
+        return {'has_next': False, 'items': []}
+
+    monkeypatch.setattr(sync, 'SessionLocal', type('Sessions', (), {
+        'begin': staticmethod(scope), '__call__': staticmethod(scope)})())
+    monkeypatch.setattr(sync, '_supply_cursor', 0)
+    monkeypatch.setattr(sync, 'read_page', page)
+    assert await sync._fetch_missing_supply({'1001'}) == 2
+    assert [list(params)[0] for params, _ in calls] == ['so_ids', 'o_ids', 'supply_browser_o_ids']
+    assert calls[2] == ({'supply_browser_o_ids': [1000]}, {'timeout': 50})
+    assert db.get(JstOrder, 999) is not None
+    assert db.get(JstOrder, 1000) is not None
 
 
 @pytest.mark.anyio
@@ -158,6 +239,63 @@ async def test_missing_supply_browser_deferred_is_retried(ledger, monkeypatch):
     assert await sync._fetch_missing_supply({'1001'}) == 0
     assert sync._supply_cursor == 25
     assert db.get(JstOrder, 999) is None
+
+
+@pytest.mark.anyio
+async def test_backfill_missing_orders_replays_until_no_progress():
+    from scripts.backfill_jst_missing_orders import replay_missing
+
+    events = []
+    counts = iter([
+        {'total': 3, 'supply': 2, 'other': 1},
+        {'total': 1, 'supply': 0, 'other': 1},
+        {'total': 1, 'supply': 0, 'other': 1},
+    ])
+
+    async def counter():
+        return next(counts)
+
+    async def supply_fetcher(shops):
+        events.append(('supply', shops))
+        return 2 if len(events) == 1 else 0
+
+    async def orders_fetcher(shops):
+        events.append(('orders', shops))
+        return 1 if len(events) == 2 else 0
+
+    batches = []
+    result = await replay_missing(
+        max_batches=10, supply_fetcher=supply_fetcher,
+        orders_fetcher=orders_fetcher, counter=counter, on_batch=batches.append,
+    )
+    assert result == {
+        'batches': 2, 'supply_changed': 2, 'orders_changed': 1,
+        'remaining': {'total': 1, 'supply': 0, 'other': 1}, 'stopped': 'no_progress',
+    }
+    assert [item['batch'] for item in batches] == [1, 2]
+    assert events[0][1] == events[1][1] == events[2][1] == events[3][1]
+
+
+@pytest.mark.anyio
+async def test_backfill_missing_orders_respects_max_batches():
+    from scripts.backfill_jst_missing_orders import replay_missing
+
+    async def counter():
+        return {'total': 1, 'supply': 0, 'other': 1}
+
+    async def supply_fetcher(shops):
+        return 0
+
+    async def orders_fetcher(shops):
+        return 1
+
+    result = await replay_missing(
+        max_batches=1, supply_fetcher=supply_fetcher,
+        orders_fetcher=orders_fetcher, counter=counter,
+    )
+    assert result['batches'] == 1
+    assert result['orders_changed'] == 1
+    assert result['stopped'] == 'max_batches'
 
 
 @pytest.mark.anyio

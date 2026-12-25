@@ -119,37 +119,86 @@ async def _fill_buyers_from_shipments(rows: list[dict]) -> None:
             row["buyer_id"] = buyers[int(row["order_id"])]
 
 
+_SUPPLY_SO_CHUNK = 100
+_SUPPLY_SO_MAX_PAGES = 5
+
+
+def _usable_supply_rows(records: list[dict]) -> list[dict]:
+    """只接收正式接口/网页返回的供销Plus人民币行，不完整或外币留待后续重试/拒绝。"""
+    return [r for r in records if "供销Plus" in (r.get("order_type") or "")
+            and not r.get("unsupported_currency") and r.get("currency") in (None, "", "RMB", "CNY")]
+
+
+async def _fetch_supply_by_so_ids(online_nos: list[str], target_ids: set[int]) -> list[dict]:
+    """按线上单号批量走正式订单接口；只有完整分页才建立拆单父子关系。"""
+    numbers = sorted({str(value).strip() for value in online_nos if str(value or "").strip()})
+    records = {}
+    for offset in range(0, len(numbers), _SUPPLY_SO_CHUNK):
+        chunk = numbers[offset:offset + _SUPPLY_SO_CHUNK]
+        chunk_set = set(chunk)
+        group = []
+        complete = False
+        for page in range(1, _SUPPLY_SO_MAX_PAGES + 1):
+            try:
+                response = await read_page({"so_ids": chunk, "page_index": page, "page_size": 100})
+            except (ValueError, TimeoutError):
+                logger.warning("供销线上单号批量查询失败，转内部编号或网页补查", exc_info=True)
+                break
+            group.extend(row for row in response["items"]
+                         if str(row.get("online_order_no") or "").strip() in chunk_set
+                         or int(row["order_id"]) in target_ids)
+            if not response["has_next"]:
+                group = with_original_orders(group)
+                complete = True
+                break
+        if not complete:
+            logger.warning("供销线上单号批量查询未完整返回，留待后续补查")
+            continue
+        for row in group:
+            records[int(row["order_id"])] = row
+    return list(records.values())
+
+
 async def _fetch_missing_supply(shops: set[str]) -> int:
-    """Batch internal-ID lookup; browser supply module is the fallback for gaps."""
+    """供销Plus缺快照补查：线上单号正式接口优先，内部编号次之，网页只兜底。"""
     global _supply_cursor
     previous_cursor = _supply_cursor
     async with SessionLocal() as session:
-        ids = list(await session.scalars(
-            select(JstShipment.o_id).where(
-                *confirmed_outbound_filters(), JstShipment.order_type.contains("供销Plus"),
-                JstShipment.o_id > _supply_cursor, JstShipment.o_id.not_in(_cooling_ids()),
-                ~exists(select(JstOrder.order_id).where(JstOrder.order_id == JstShipment.o_id)),
-            ).distinct().order_by(JstShipment.o_id).limit(_SUPPLY_BATCH)
-        ))
+        batches = (await session.execute(
+            select(JstShipment.o_id,
+                   func.min(func.nullif(func.trim(JstShipment.so_id), "")).label("online_no"))
+            .where(*confirmed_outbound_filters(), JstShipment.order_type.contains("供销Plus"),
+                   JstShipment.o_id > _supply_cursor, JstShipment.o_id.not_in(_cooling_ids()),
+                   ~exists(select(JstOrder.order_id).where(JstOrder.order_id == JstShipment.o_id)))
+            .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(_SUPPLY_BATCH)
+        )).all()
+    ids = [int(oid) for oid, _ in batches]
+    online_nos = sorted({str(no).strip() for _, no in batches if no and str(no).strip()})
     _supply_cursor = ids[-1] if len(ids) == _SUPPLY_BATCH else 0
     if not ids:
         return 0
     captured = datetime.now(UTC)
-    official_ids = ids[:_SUPPLY_OFFICIAL_BATCH]
-    response = await read_page({"o_ids": official_ids, "page_index": 1, "page_size": 100})
-    rows = response["items"]
-    received = [int(r["order_id"]) for r in rows]
-    if response["has_next"] or len(set(received)) != len(rows) or not set(received).issubset(official_ids):
-        raise ValueError("供销原单批查返回不完整或单号不符")
-
-    def usable(records: list[dict]) -> list[dict]:
-        # A partial internal-ID lookup cannot establish a parent-child relationship.
-        return [r for r in records if "供销Plus" in (r.get("order_type") or "")
-                and not r.get("unsupported_currency") and r.get("currency") in (None, "", "RMB", "CNY")]
-
-    collected = usable(rows)
-    received_set = set(received)
-    remaining = [oid for oid in ids if oid not in received_set]
+    collected = []
+    if online_nos:
+        try:
+            collected.extend(_usable_supply_rows(
+                await _fetch_supply_by_so_ids(online_nos, set(ids))
+            ))
+        except (ValueError, TimeoutError):
+            logger.warning("供销线上单号批量查询失败，转内部编号或网页补查", exc_info=True)
+    found = {int(row["order_id"]) for row in collected}
+    remaining = [oid for oid in ids if oid not in found]
+    if remaining:
+        official_ids = remaining[:_SUPPLY_OFFICIAL_BATCH]
+        response = await read_page({"o_ids": official_ids, "page_index": 1, "page_size": 100})
+        rows = response["items"]
+        received = [int(r["order_id"]) for r in rows]
+        if (response["has_next"] or len(set(received)) != len(rows)
+                or not set(received).issubset(set(official_ids))):
+            raise ValueError("供销原单批查返回不完整或单号不符")
+        collected.extend(_usable_supply_rows(rows))
+        found.update(int(row["order_id"]) for row in collected)
+        remaining = [oid for oid in remaining if oid not in found]
     if remaining and settings.jst_supply_browser_fallback_enabled:
         try:
             web = await read_page({"supply_browser_o_ids": remaining}, timeout=50)
@@ -172,7 +221,8 @@ async def _fetch_missing_supply(shops: set[str]) -> int:
                     logger.warning("供销订单网页补查返回不完整或单号不符")
                     _supply_cursor = previous_cursor
                 else:
-                    collected.extend(usable(web_rows))
+                    collected.extend(_usable_supply_rows(web_rows))
+    collected = list({int(row["order_id"]): row for row in collected}.values())
     if not collected:
         return 0
     await _fill_buyers_from_shipments(collected)
@@ -180,7 +230,6 @@ async def _fetch_missing_supply(shops: set[str]) -> int:
         return (await import_shipped_orders(
             session, collected, captured_at=captured, offline_shop_ids=shops,
         ))["changed"]
-
 
 async def _fetch_missing_orders(shops: set[str]) -> int:
     """Recover delayed orders and verify the source relationships of split shipments."""
