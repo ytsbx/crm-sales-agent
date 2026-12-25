@@ -1,4 +1,4 @@
-"""Read-only deployment check for both JST hosts. Run from the checkout being released."""
+"""Read-only deployment check for the direct JST host. Run from the checkout being released."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -17,24 +17,27 @@ FREIGHT = Path('/opt/crm-jst-freight')
 def manifests():
     helpers = {BACKEND / 'app/modules' / group / name: ROOT / 'backend/app/modules' / group / name
                for name, group in READERS.items()}
-    reader = {**helpers, Path('/usr/local/bin/crm-jst-read'): ROOT / 'ops/jst_relay/reader.py'}
-    reader[Path('/opt/jst-erp-bridge/crm_jst_budget.py')] = ROOT / 'ops/jst_relay/crm_jst_budget.py'
-    crm = {
+    direct = {
         **helpers,
-        Path('/usr/local/bin/crm-jst-client'): ROOT / 'ops/jst_relay/client.py',
+        Path('/usr/local/bin/crm-jst-client'): ROOT / 'ops/jst_relay/direct.py',
+        Path('/usr/local/bin/crm-jst-writer'): ROOT / 'ops/jst_relay/direct.py',
+        Path('/usr/local/lib/crm-jst-direct/reader.py'): ROOT / 'ops/jst_relay/reader.py',
+        Path('/opt/jst-erp-bridge/crm_jst_budget.py'): ROOT / 'ops/jst_relay/crm_jst_budget.py',
         BACKEND / 'scripts/import_jst_orders.py': ROOT / 'backend/scripts/import_jst_orders.py',
         PAID / 'jst_paid_preflight.py': ROOT / 'backend/scripts/jst_paid_preflight.py',
         FREIGHT / 'jst_freight_report.py': ROOT / 'backend/scripts/jst_freight_report.py',
     }
     for name in ('resource_guard.py', 'run.py', 'pending_scope.cjs', 'sales_report.cjs', 'check_cost.py', 'outbound_cost.cjs'):
-        crm[PAID / name] = ROOT / 'ops/jst_paid' / name
+        direct[PAID / name] = ROOT / 'ops/jst_paid' / name
     for name in ('run.py', 'report.cjs'):
-        crm[FREIGHT / name] = ROOT / 'ops/jst_freight' / name
+        direct[FREIGHT / name] = ROOT / 'ops/jst_freight' / name
     for name in ('crm-jst-freight.service', 'crm-jst-freight.timer'):
-        crm[Path('/etc/systemd/system') / name] = ROOT / 'ops/jst_freight' / name
+        direct[Path('/etc/systemd/system') / name] = ROOT / 'ops/jst_freight' / name
     for name in ('crm-jst-paid-hourly.service', 'crm-jst-paid-hourly.timer'):
-        crm[Path('/etc/systemd/system') / name] = ROOT / 'ops/jst_paid' / name
-    return reader, crm
+        direct[Path('/etc/systemd/system') / name] = ROOT / 'ops/jst_paid' / name
+    legacy_reader = {**helpers, Path('/usr/local/bin/crm-jst-read'): ROOT / 'ops/jst_relay/reader.py'}
+    legacy_reader[Path('/opt/jst-erp-bridge/crm_jst_budget.py')] = ROOT / 'ops/jst_relay/crm_jst_budget.py'
+    return direct, legacy_reader
 
 
 def check(host, files, identity=None):
@@ -60,10 +63,12 @@ def check(host, files, identity=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--reader', required=True)
+    parser.add_argument('--reader', help='可选：旧读取机地址，仅用于兼容旧双机核验')
     parser.add_argument('--crm', required=True)
     parser.add_argument('--crm-key')
     args = parser.parse_args()
-    old, new = manifests()
-    results = [check(args.reader, old), check(args.crm, new, args.crm_key)]
+    direct, legacy_reader = manifests()
+    results = [check(args.crm, direct, args.crm_key)]
+    if args.reader:
+        results.append(check(args.reader, legacy_reader))
     sys.exit(0 if all(results) else 1)

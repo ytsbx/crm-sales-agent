@@ -98,7 +98,7 @@ python3 /tmp/crm-release-<commit>/release.py deploy --bundle /tmp/crm-release-<c
 涉及聚水潭的发布应在目标版本检出目录执行以下只读检查，使用本机 SSH 配置中的主机别名，必要时通过 `--crm-key` 指定新机密钥路径
 
 ```sh
-python3 ops/jst_relay/check_versions.py --reader "$JST_READER_HOST" --crm "$CRM_HOST"
+python3 ops/jst_relay/check_versions.py --crm "$CRM_HOST"
 ```
 
 发布前记录差异，发布后应返回 0。检查覆盖实际执行接口请求的读取机、新机 API 读取副本、转发程序、订单导入、独立供销及运费脚本与运费定时单元。非零退出时逐项核对，勿直接覆盖线上改动。脚本不检查登录状态、业务数据和仓库外的浏览器程序
