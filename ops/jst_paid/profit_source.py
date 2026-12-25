@@ -3,7 +3,6 @@ import asyncio
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-import sys
 
 import profit_archive as pa
 import profit_compare as pc
@@ -13,6 +12,36 @@ from resource_guard import HighLoad, check_capacity
 from run import load_crm_environment, RETRY_DIR
 
 KIND = 'source_only_profit_review'
+DEFAULT_START = date(2026, 11, 1)
+
+
+def range_bounds(start=None, end=None, *, today):
+    """历史补算日期（含首尾业务日）；无参数时沿用每日固定窗口。"""
+    if (start is None) != (end is None):
+        raise ValueError('历史补算须同时指定开始日期和结束日期')
+    if start is None:
+        start, end = DEFAULT_START, today - timedelta(days=1)
+    elif start > end or end >= today:
+        raise ValueError('日期范围须为已结束的业务日，且开始日期不晚于结束日期')
+    return start, end
+
+
+def parse_args(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=('pilot', 'history', 'daily', 'audit'))
+    parser.add_argument('--start', type=date.fromisoformat,
+                        help='历史补算开始业务日（含），须与 --end 同时提供')
+    parser.add_argument('--end', type=date.fromisoformat,
+                        help='历史补算结束业务日（含），须早于今天')
+    args = parser.parse_args(argv)
+    if (args.start is None) != (args.end is None):
+        parser.error('--start 和 --end 必须同时提供')
+    if args.start is not None and args.start > args.end:
+        parser.error('--start 不能晚于 --end')
+    if args.mode == 'daily' and args.start is not None:
+        parser.error('daily 为每日固定窗口；历史补算请使用 history --start ... --end ...')
+    return args
 
 
 async def ready():
@@ -99,14 +128,14 @@ async def archive(factory, items, offline, batch, rows, captured):
     return written
 
 
-async def pending(factory, history):
+async def pending(factory, history, start=None, end=None):
     from sqlalchemy import select
     from app.modules.integration.model import ExternalRecord as E
     from app.modules.order.jst_order_store import JstOrder as O
     from app.modules.shipment.model import JstShipment as S
     from app.core.timebase import today_business
     today = today_business()
-    start,end = date(2026,11,1),today-timedelta(days=1)
+    start, end = range_bounds(start, end, today=today)
     async with factory() as db:
         if history:
             channels, shared = await pc.expected_orders(db,start,end)
@@ -158,10 +187,12 @@ async def read_groups(ships, reader):
         return found, failed
 
 
-async def run(factory, mode):
+async def run(factory, mode, start=None, end=None):
+    if mode == 'daily' and (start is not None or end is not None):
+        raise ValueError('每日模式为固定窗口，历史补算请使用 history 并指定日期范围')
     from app.modules.order.jst_order_store import read_page
     await ready()
-    todo = await pending(factory,mode!='daily')
+    todo = await pending(factory, mode!='daily', start=start, end=end)
     if mode=='pilot':
         todo=todo[:10]
     print('待查',len(todo),flush=True)
@@ -221,9 +252,8 @@ async def run(factory, mode):
 
 
 if __name__=='__main__':
-    if sys.argv[1:] not in (['pilot'],['history'],['daily'],['audit']):
-        raise SystemExit('请选择指定范围')
+    args = parse_args()
     load_crm_environment()
     from app.main import app
     from app.core.database import SessionLocal
-    asyncio.run(run(SessionLocal,sys.argv[1]))
+    asyncio.run(run(SessionLocal, args.mode, start=args.start, end=args.end))

@@ -11447,3 +11447,11 @@
 - 聚水潭侧取消已核实的 CRM 订单时自动写 SYSTEM 取消审计，保留原单号、状态、实付金额、付款时间和 jst_sync 来源；报价中心恢复可重新下单，已取消订单栏与订单详情可回查旧单及实付，重复同步幂等。
 - 同步仍限制在未拆合、无原单、无已确认出库且当前核实回执匹配的订单；CRM 手工取消审计同步补充状态、实付金额、付款时间和 crm 来源。不改表结构、不改前端、不拦截重新下单、未部署生产。
 - 隔离测试：新增未出库快照/外部取消/详情/重下/幂等与缺失快照补查用例；相关 10 个测试文件 283 项通过；同步后主工作区相关 10 个测试文件 286 项通过。分支 codex/jst-cancel-sync-1225 已推送 GitHub。
+
+### 2026-12-25 聚水潭利润脚本历史日期范围入口
+
+- 确认既有两处硬编码 2026-11-01 导致十月历史单不进入日常队列：ops/jst_paid/pricing.py 查询使用字面量日期；profit_source.py 的 pending 固定 start 2026-11-01、end 昨日。
+- pricing.py 新增 --start/--end（含首尾、结束日须早于业务今日）并将查询改为 UTC 半开参数；无参数默认完全保持 2026-11-01 至昨日。历史模式使用按区间隔离的 pricing-history-<start>-<end>-retry.json，不写每日 pricing-position.json，不触发每日连续失败标记/告警，也不跑日常运费余额查询；仍受每轮最多 6 批（120 单）限制，可重复运行。
+- profit_source.py 新增 --start/--end，history/pilot/audit 可将指定区间传给 expected_orders；daily 明确拒绝日期参数，无参数保持原固定窗口；日期范围按已结束业务日校验。
+- 测试：test_pricing_schedule.py 新增范围边界、CLI、历史隔离状态、主流程跳过日常维护等用例；新增 test_profit_source_range.py 覆盖范围校验、CLI、pending 日期传递、daily 拒绝和 audit 转发。ops/jst_paid 全套 199 项通过，py_compile 和 git diff --check 通过。未改生产配置、未部署生产、未修改数据库。
+- 残余：只改核价和缺原单独立凭证两个入口；自动定时任务仍默认当前月窗口，历史月份需人工执行带日期参数命令或另行配置调度。
