@@ -440,9 +440,7 @@ function SettingValueField({
       )} loading={status === 'saving'} onClick={() => void commit(text)}>
         保存
       </Button>
-      <Button size="small" theme="borderless" disabled={status === 'saving'} onClick={cancel}>
-        取消
-      </Button>
+      <Button size="small" type="tertiary" disabled={status === 'saving'} onClick={cancel}>取消</Button>
       {status === 'error' && <span className="setting-save-state is-error">未保存，请核对后重试</span>}
     </div>
   )
@@ -1636,7 +1634,7 @@ export default function SettingsPage() {
                   新建用户
                 </Button>
               </div>
-              <Table<SystemUser> className="table-center settings-list-table"
+              <Table<SystemUser> className="settings-list-table"
                 // 等于各列宽之和（730）。设置页左侧还有一条二级导航，
                 // 表格区只有约 660 —— 写够总宽再配 fixed 操作列，比把列压扁可读
                 scroll={{ x: isAdmin ? 840 : 730 }}
@@ -1688,7 +1686,7 @@ export default function SettingsPage() {
                   新建角色
                 </Button>
               </div>
-              <Table<SystemRole> className="table-center settings-list-table"
+              <Table<SystemRole> className="settings-list-table"
                 columns={roleColumns}
                 dataSource={rolesQuery.isError ? [] : filteredRoles}
                 loading={rolesQuery.isLoading}
@@ -1721,7 +1719,7 @@ export default function SettingsPage() {
                   新建部门
                 </Button>
               </div>
-              <Table<SystemDepartment> className="table-center settings-list-table"
+              <Table<SystemDepartment> className="settings-list-table"
                 columns={deptColumns}
                 dataSource={deptsQuery.isError ? [] : filteredDepts}
                 loading={deptsQuery.isLoading}
@@ -1799,7 +1797,7 @@ export default function SettingsPage() {
                   </div>
                 )}
               </form>
-              <Table<TagRow> className="table-center settings-list-table"
+              <Table<TagRow> className="settings-list-table"
                 columns={[
                   { title: '标签名', dataIndex: 'name' },
                   {
@@ -1927,7 +1925,7 @@ export default function SettingsPage() {
                   </span>
                 )}
               </div>
-              <Table<DictionaryItemRow> className="table-center settings-list-table"
+              <Table<DictionaryItemRow> className="settings-list-table"
                 columns={[
                   // 类型在表格上方用下拉切换，这里不再重复一列；
                   // 客户等级、产品大类、款式分类共用同一张 dictionary_items。

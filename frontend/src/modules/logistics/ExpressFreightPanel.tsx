@@ -2,6 +2,7 @@ import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Input, Select } from '@douyinfe/semi-ui'
+import { IconBox, IconInbox, IconMapPin, IconSend } from '@douyinfe/semi-icons'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { formatMoney } from '../../shared/components/money'
 import { api } from '../../shared/api/client'
@@ -161,9 +162,15 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
   const canApply = selectedItem && selectedItem.sku_id === skuId && Number(selectedItem.quantity) === Number(count)
   const isQuoteEstimate = quoteItems !== undefined
   return <div className={isQuoteEstimate ? 'freight-estimator freight-estimator-in-quote' : 'freight-estimator'}>
-    <SectionCard title={isQuoteEstimate ? '发货资料' : '发货信息'}>
+    <SectionCard title={isQuoteEstimate ? '发货资料' : (
+      <span className="ds-head">
+        <span className="ds-icon tone-blue"><IconBox size="small" /></span>
+        <span className="ds-head-title">发货信息</span>
+      </span>
+    )}>
       <div className="freight-form">
         {!isQuoteEstimate && <p className="freight-intro">选择商品、数量和目的地，快递按重量估算，大件物流按体积估算</p>}
+        <div className="freight-step-head"><span className="ds-icon is-sm tone-blue"><IconBox size="small" /></span><span>商品与数量</span></div>
         <label>商品</label>
         <Select aria-label="商品" placeholder="搜索商品名称或编码" filter={optionMatcher} showClear value={skuId}
           optionList={quoteItems?.length ? quoteItems.map(item => {
@@ -188,7 +195,8 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         {mode === 'carton' && !plan.error && <div className="freight-plan">{plan.summary}</div>}
         <section className="freight-address" aria-label="收货地区">
           <div className="freight-address-title">
-            <strong>收货地址</strong>
+            <span className="ds-icon is-sm tone-orange"><IconMapPin size="small" /></span>
+            <strong>目的地</strong>
             <span>粘贴后自动识别</span>
             {address && <button type="button" onClick={() => changeAddress('')}>清空</button>}
           </div>
@@ -223,6 +231,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
               : '可直接选择地区，或粘贴含姓名、电话的收货信息'}
           </div>
         </section>
+        <div className="freight-step-head"><span className="ds-icon is-sm tone-green"><IconInbox size="small" /></span><span>包装与毛重</span></div>
         {packaging.isFetching && <span className="freight-hint">正在读取商品包装…</span>}
         {packaging.isError && <Banner type="warning" description="未能读取商品包装，请重新读取或手工补填" closeIcon={null}><Button onClick={()=>void packaging.refetch()}>重新读取</Button></Banner>}
         {plan.full>0 && <><label>{mode==='carton'?'每整箱外包装与毛重':mode==='manual'?'每包实际包装与毛重':'每单件包裹外包装与毛重'}</label>
@@ -247,8 +256,26 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
       </div>
     </SectionCard>
     <div className="freight-results">
-      {validDestination && !plan.error && <section className="freight-history freight-projection" aria-label="线上快递试算">
-        <div className="freight-result-heading"><h3>线上快递试算</h3><span>按包计费 · 共 {plan.totalPackages} 包</span></div>
+      {!(validDestination && !plan.error) && !isQuoteEstimate && (
+        <section className="freight-history freight-projection freight-card freight-placeholder" aria-label="线上快递试算">
+          <div className="freight-result-heading">
+            <h3><span className="ds-head"><span className="ds-icon is-sm tone-teal"><IconSend size="small" /></span><span className="ds-head-title">线上快递试算</span></span></h3>
+            <span>按重量估算 · 按包计费</span>
+          </div>
+          <div className="freight-placeholder-body">
+            <span className="ds-icon tone-teal"><IconSend size="small" /></span>
+            <div>
+              <strong>选好商品、数量和目的地后自动试算</strong>
+              <p className="freight-hint">支持单件、整箱和手动包裹；填好外包装尺寸后也会给出线下大件参考</p>
+            </div>
+          </div>
+        </section>
+      )}
+      {validDestination && !plan.error && <section className="freight-history freight-projection freight-card" aria-label="线上快递试算">
+        <div className="freight-result-heading">
+          <h3><span className="ds-head"><span className="ds-icon is-sm tone-teal"><IconSend size="small" /></span><span className="ds-head-title">线上快递试算</span></span></h3>
+          <span>按包计费 · 共 {plan.totalPackages} 包</span>
+        </div>
         {prices.length > 0 ? <>
           <table className="freight-provider-prices">
             <thead><tr><th scope="col">快递公司</th><th scope="col">每包计费重</th><th scope="col">参考运费</th>{canApply && onApply && <th scope="col">操作</th>}</tr></thead>
@@ -279,7 +306,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
             整票计费
              · 按重量估算，未计泡
           </p>
-        </> : <span className="freight-hint">{!canEstimate
+        </> : <span className="freight-hint freight-inline-note">{!canEstimate
           ? invalidWeight
             ? (invalidWeight.weight_kg.trim() ? `${invalidWeight.label}毛重须大于 0 且不超过 10000 kg，最多三位小数` : `请填写${invalidWeight.label}毛重`)
             : sizeError

@@ -324,21 +324,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
   return (
     <>
       <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-                <path d="M3 21h18" />
-                <path d="M5 21V8l7-5 7 5v13" />
-                <path d="M9.5 21v-5.5h5V21" />
-              </svg>
-            </span>
-            <div>
-              新建客户
-              <div className="modal-subtitle">选择客户类型，填写名称即可创建</div>
-            </div>
-          </div>
-        }
+        title="新建客户"
         // 宽度：Semi 默认 448 会把九个字段挤成一条竖线；600 也只够两列各 260，
         // 弹窗在 1280 屏上就是一根窄长条。拉到 900 后两列各 400 左右，
         // 小屏用 calc 兜住不溢出（2026-12-08 主人反馈「做这么窄长做什么」）。
@@ -355,6 +341,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
         okText={retryState === 'retry' ? '重试' : '创建'}
         cancelText="取消"
       >
+        <p className="modal-desc">选择客户类型，填写名称即可创建</p>
         {retryState && (
           <div className="form-tip" role="status">
             {retryState === 'retry' ? '暂未确认保存结果，请重试' : '暂时无法继续保存，请到客户列表查看'}

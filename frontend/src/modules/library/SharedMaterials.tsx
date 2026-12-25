@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Toast } from '@douyinfe/semi-ui'
-import { IconDownload, IconFile, IconGridView, IconLink, IconList, IconPlus, IconSearch, IconShare, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import { IconDownload, IconFile, IconGridView, IconInfoCircle, IconLink, IconList, IconPlus, IconPriceTag, IconSearch, IconShare, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -370,12 +370,18 @@ function LabelManager({ data, close, choose }: { data: Catalog; close: () => voi
   const name = value.trim()
   const count = data.rows.filter(r => r.category === current?.id).length
   const duplicate = name === '全部' || data.categories.some(c => c.id !== current?.id && c.name === name)
-  return <Modal visible title="管理标签" onCancel={close} footer={null} width={500}>
-    <div className="lib-form">
-      <div className="lib-pills">{data.categories.map(c =>
-        <button key={c.id} aria-pressed={current?.id === c.id} onClick={() => {set(c); change(c.name)}}>{c.name}</button>)}
+  return <Modal visible title="管理标签" onCancel={close} footer={null} width={500} className="lib-label-modal">
+    <div className="lib-form lib-label-manager">
+      <div className="lib-label-panel">
+        <div className="ds-head">
+          <span className="ds-icon is-sm tone-blue"><IconPriceTag size="small" /></span>
+          <span className="ds-head-title">选择要管理的标签</span>
+        </div>
+        <div className="lib-pills">{data.categories.map(c =>
+          <button key={c.id} aria-pressed={current?.id === c.id} onClick={() => {set(c); change(c.name)}}>{c.name}</button>)}
+        </div>
       </div>
-      {current ? <>
+      {current ? <div className="lib-label-editor">
         <Input value={value} maxLength={40} placeholder="修改标签名称" onChange={change} />
         <small>{duplicate ? '这个标签已存在，请换一个名称。' : count ? count + ' 份资料正在使用，全部更换标签后才能删除。' : '改名后所有同事都会看到新名称。'}</small>
         <div className="lib-line">
@@ -388,7 +394,10 @@ function LabelManager({ data, close, choose }: { data: Catalog; close: () => voi
             () => api.post(root + '/categories', {id:current.id, name}),
             () => { close(); Toast.success('标签已修改') })}>保存</Button>
         </div>
-      </> : <small>请选择要修改或删除的标签</small>}
+      </div> : <div className="lib-label-empty">
+        <IconInfoCircle size="small" />
+        <span>请选择要修改或删除的标签</span>
+      </div>}
     </div>
   </Modal>
 }

@@ -1,0 +1,635 @@
+/* ══════════════════════════════════════════════════════════════════════
+   Semi Design 组件外观统一 v2（纯白简洁）
+   ----------------------------------------------------------------------
+   · 白底 + 1px 细边（#DCDFE6 控件 / #E6E9EF 结构线）、8px 圆角
+   · 主按钮是纯蓝平涂（#215CE5 底 + 白字），无渐变无投影
+   · 表头白底、13px、细底线；表体行高约 40px、默认左对齐，列上写
+     align 时才居中/右对齐（Semi 会给对应单元格加 .semi-table-align-*）
+  只改外观，不改 Semi 自己的交互逻辑。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 按钮 ─────────────────────────────────────────────────────────── */
+.semi-button {
+  border-radius: var(--crm-radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.semi-button-small {
+  font-size: 13px;
+}
+
+/* 主按钮（solid）：白底 + 1px 蓝框 + 蓝字，不再铺实心深蓝背景
+   （2026-12-24 用户：不要深蓝背景，「＋ 新建客户」也改） */
+.semi-button-primary.semi-button-solid {
+  background-color: var(--crm-surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+.semi-button-primary.semi-button-solid:hover {
+  background-color: var(--crm-primary-softer) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
+  box-shadow: none !important;
+}
+.semi-button-primary.semi-button-solid:active {
+  background-color: var(--crm-primary-soft) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.semi-button-primary.semi-button-solid.semi-button-disabled,
+.semi-button-primary.semi-button-solid:disabled {
+  background-color: var(--crm-surface-low) !important;
+  border-color: var(--crm-outline) !important;
+  color: var(--crm-text-4) !important;
+  box-shadow: none !important;
+}
+
+/* 描边主按钮：白底蓝框蓝字（次一级的主操作） */
+.semi-button-primary.semi-button-outline {
+  background-color: var(--crm-surface) !important;
+  border: 1px solid var(--crm-primary-border) !important;
+  color: var(--crm-primary) !important;
+  box-shadow: none !important;
+}
+.semi-button-primary.semi-button-outline:hover {
+  background-color: var(--crm-primary-softer) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+}
+
+/* 主按钮统一成同一种外观：白底 + 1px 蓝框 + 蓝字
+   （solid / outline / light 三种 Semi 写法全部收敛，页面上的「查询」「新建」不再两种长相；
+    Semi 的 <Button> 默认就是 primary-light，所以这条也覆盖所有默认按钮） */
+.semi-button-primary.semi-button-light {
+  background-color: var(--crm-surface) !important;
+  border: 1px solid var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+.semi-button-primary.semi-button-light:hover {
+  background-color: var(--crm-primary-softer) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
+  box-shadow: none !important;
+}
+.semi-button-primary.semi-button-light:active {
+  background-color: var(--crm-primary-soft) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
+}
+.semi-button-primary.semi-button-light.semi-button-disabled,
+.semi-button-primary.semi-button-light:disabled {
+  background-color: var(--crm-surface-low) !important;
+  color: var(--crm-text-4) !important;
+  border-color: var(--crm-outline) !important;
+  box-shadow: none !important;
+}
+
+/* 默认（次要）按钮：白底细边灰字 */
+.semi-button-tertiary,
+.semi-button-default {
+  background-color: var(--crm-surface) !important;
+  border: 1px solid var(--crm-outline) !important;
+  color: var(--crm-text-2) !important;
+  box-shadow: none !important;
+}
+.semi-button-tertiary:hover,
+.semi-button-default:hover {
+  background-color: var(--crm-surface-low) !important;
+  border-color: var(--crm-outline-strong) !important;
+  color: var(--crm-text) !important;
+}
+
+/* 无框文字按钮：只有字，悬停才浮一层浅灰（参考稿「关联历史订单 / 导出」） */
+.semi-button-borderless {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--crm-text-2) !important;
+  box-shadow: none !important;
+}
+.semi-button-borderless:hover {
+  background: var(--crm-surface-low) !important;
+  color: var(--crm-text) !important;
+}
+.semi-button-primary.semi-button-borderless,
+.semi-button-primary.semi-button-tertiary {
+  background: transparent !important;
+  border: none !important;
+  color: var(--crm-primary) !important;
+  box-shadow: none !important;
+}
+.semi-button-primary.semi-button-borderless:hover,
+.semi-button-primary.semi-button-tertiary:hover {
+  background: var(--crm-primary-softer) !important;
+  color: var(--crm-primary-hover) !important;
+}
+.semi-button-danger.semi-button-borderless {
+  color: var(--crm-error) !important;
+}
+.semi-button-danger.semi-button-borderless:hover {
+  background: var(--crm-error-soft) !important;
+}
+
+/* 页头里的文字按钮：不要内缩太多，和实心主按钮排在同一基线上 */
+.page-header .semi-button-borderless,
+.page-header-actions .semi-button-borderless {
+  padding-left: 10px;
+  padding-right: 10px;
+  height: 32px;
+}
+.page-header .semi-button-borderless:hover,
+.page-header-actions .semi-button-borderless:hover {
+  background: var(--crm-surface-low);
+}
+
+/* ── 输入框 / 下拉 / 日期 ─────────────────────────────────────────── */
+.semi-input-wrapper,
+.semi-select,
+.semi-input-textarea-wrapper,
+.semi-datepicker-range-input {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-outline) !important;
+  border-radius: var(--crm-radius-sm) !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.semi-input-wrapper {
+  min-height: 36px;
+  align-items: center;
+  padding: 0 11px;
+}
+.semi-input-wrapper-small {
+  min-height: 26px;
+  padding: 0 8px;
+}
+.semi-select {
+  min-height: 36px;
+  height: 36px;
+  /* 左右留白：Semi 的 Select 本身没有内边距，之前文字贴在左边框上（2026-12-24 反馈“卡文字”） */
+  padding: 0 10px 0 11px;
+  border-radius: var(--crm-radius-sm) !important;
+}
+.semi-select-small {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+}
+.semi-select-large {
+  padding: 0 12px;
+}
+
+.semi-input-wrapper:hover,
+.semi-select:hover,
+.semi-input-textarea-wrapper:hover {
+  border-color: var(--crm-outline-strong) !important;
+  box-shadow: none;
+}
+
+.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled),
+.semi-select:hover:not(.semi-select-disabled) {
+  box-shadow: none;
+}
+
+.semi-input-wrapper:focus-within,
+.semi-input-wrapper-focus,
+.semi-select-focus,
+.semi-select-open,
+.semi-input-textarea-wrapper:focus-within {
+  border-color: var(--crm-primary) !important;
+  box-shadow: 0 0 0 3px rgba(33, 92, 229, 0.12) !important;
+}
+
+.semi-input-wrapper .semi-input {
+  font-size: 14px;
+  padding: 0 2px;
+  height: 34px;
+  line-height: 34px;
+  color: var(--crm-text);
+}
+.semi-input-wrapper-small .semi-input {
+  height: 24px;
+  line-height: 24px;
+}
+.semi-input-wrapper-large .semi-input {
+  height: 42px;
+  line-height: 42px;
+}
+.semi-input-prefix,
+.semi-input-suffix {
+  color: var(--crm-text-3);
+}
+.semi-input-textarea-wrapper {
+  padding: 8px 10px;
+}
+.semi-input-textarea-wrapper .semi-input-textarea {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.semi-input::placeholder,
+.semi-select .semi-select-selection-placeholder,
+.semi-input-textarea::placeholder {
+  color: var(--crm-text-4);
+  font-size: 14px;
+}
+
+.semi-select .semi-select-selection {
+  margin-left: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.semi-select .semi-select-selection .semi-select-selection-text,
+.semi-select .semi-select-selection .semi-select-selection-placeholder {
+  font-size: 14px;
+  color: var(--crm-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.semi-select .semi-select-selection .semi-select-selection-placeholder {
+  color: var(--crm-text-4);
+}
+.semi-select-arrow {
+  width: 20px;
+}
+
+/* 无边框下拉（参考稿「客户等级 ⌄」「全部客户 ⌄」）：只有文字和箭头 */
+.semi-select.semi-select-borderless {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.semi-select.semi-select-borderless:hover {
+  background: var(--crm-surface-low) !important;
+}
+.semi-select.semi-select-borderless.semi-select-focus,
+.semi-select.semi-select-borderless.semi-select-open {
+  background: var(--crm-surface-low) !important;
+  box-shadow: none !important;
+}
+
+/* 单选下拉内容盒：垂直居中（可搜索下拉的文字不贴底） */
+.semi-select.semi-select-single .semi-select-content-wrapper {
+  height: 100% !important;
+  display: flex;
+  align-items: center;
+}
+.semi-select.semi-select-single .semi-select-content-wrapper .semi-input {
+  line-height: 20px !important;
+  display: block;
+  height: 20px !important;
+}
+.semi-select-single.semi-select-filterable .semi-select-content-wrapper .semi-input-wrapper {
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* 可搜索 Select 内部那层 input 不再自带边框，避免「框套框」 */
+.semi-select .semi-input-wrapper,
+.semi-select .semi-input-wrapper:hover,
+.semi-select .semi-input-wrapper-focus,
+.semi-modal .semi-select .semi-input-wrapper {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  height: 20px !important;
+}
+
+/* 日期范围：Semi 的内部两格由外层统一描边 */
+.semi-datepicker-range-input {
+  width: 100%;
+}
+.semi-datepicker-range-input .semi-input-wrapper {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 表单标签 */
+.semi-form-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--crm-text-2);
+}
+.semi-form-field-label + * {
+  margin-top: 0;
+}
+.semi-form-field-extra,
+.semi-form-field-validate-msg {
+  font-size: 12px;
+}
+
+/* ── 表格（参考稿：白表头 + 细线 + 40px 行高 + 左对齐） ─────────── */
+.semi-table {
+  font-size: 14px;
+  color: var(--crm-text);
+}
+.semi-table-row-cell,
+.semi-table-row-head {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表头：纯白底、深字、1px 细底线（不要淡蓝灰底条，2026-12-24 用户再次指出） */
+.semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background-color: var(--crm-surface) !important;
+  /* 表头比正文更沉一点：近黑 + 700（用户 2026-12-24：表头可以加深一点） */
+  color: #0b1017;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-bottom: 1px solid #d5dbe4 !important;
+  padding: 11px 12px;
+  white-space: nowrap;
+  border-radius: 0;
+}
+/* 表头里的「?」提示图标跟着表头一起加深，别比文字浅太多 */
+.semi-table-thead .crm-help-label {
+  color: inherit;
+  font-weight: inherit;
+}
+.semi-table-thead .crm-help-tip,
+.semi-table-thead .crm-help-tip--metric {
+  color: #667085;
+}
+.semi-table-thead > .semi-table-row > .semi-table-row-head:first-child {
+  border-top-left-radius: 8px;
+  border-bottom-left-radius: 8px;
+}
+.semi-table-thead > .semi-table-row > .semi-table-row-head:last-child {
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+.semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-row-head-clickSort:hover {
+  background-image: none;
+  background-color: #f7f8fa !important;
+}
+.semi-table-thead > .semi-table-row > .semi-table-row-head .semi-table-column-sorter,
+.semi-table-thead > .semi-table-row > .semi-table-row-head .semi-table-column-filter {
+  color: var(--crm-text-4);
+}
+
+/* 表体：极细横线分隔、无斑马纹、悬停浅灰 */
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--crm-hairline);
+  background: transparent;
+  color: #1b212c;
+  transition: background-color 0.15s ease;
+  font-size: 14px;
+  line-height: 22px;
+}
+.semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
+  background: transparent;
+}
+.semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+  background: #f7f8fa;
+}
+.semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell,
+.semi-table-tbody > .semi-table-row.semi-table-row-selected:hover > .semi-table-row-cell {
+  background: #edf3ff !important;
+}
+/* 选中行左侧 3px 主色竖条（参考稿） */
+.semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell:first-child {
+  box-shadow: inset 3px 0 0 var(--crm-primary);
+}
+.semi-table-tbody > .semi-table-row:last-child > .semi-table-row-cell {
+  border-bottom: 0;
+}
+
+/* 默认左对齐；列上声明 align 的列由 Semi 打 .semi-table-align-* 类 */
+.semi-table-tbody .semi-table-row-cell,
+.semi-table-thead .semi-table-row-head {
+  text-align: left;
+}
+.semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-align-center,
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-align-center,
+.table-center .semi-table-thead .semi-table-row-head,
+.table-center .semi-table-tbody .semi-table-row-cell {
+  text-align: center;
+}
+.semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-align-right,
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-align-right {
+  text-align: right;
+}
+.semi-table-tbody .semi-table-row-cell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell > div[style*="display: flex"] {
+  justify-content: flex-start;
+}
+
+/* 表格内可点文字：主色、常规字重 */
+.semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action) {
+  color: var(--crm-primary) !important;
+  font-weight: 500;
+}
+.semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action):hover {
+  color: var(--crm-primary-hover) !important;
+}
+
+/* 空表格不画横向滚动条 */
+.semi-table-wrapper:has(.semi-table-placeholder) .semi-table-header,
+.semi-table-wrapper:has(.semi-table-placeholder) .semi-table-body {
+  overflow-x: hidden;
+}
+.semi-table-placeholder {
+  background: transparent !important;
+}
+
+/* 固定列跟随当前行底色 */
+.semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-left,
+.semi-table-thead > .semi-table-row > .semi-table-row-head.semi-table-cell-fixed-right {
+  background-color: var(--crm-surface) !important;
+}
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-cell-fixed-left,
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell.semi-table-cell-fixed-right {
+  background-color: var(--crm-surface);
+}
+.semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell.semi-table-cell-fixed-left,
+.semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell.semi-table-cell-fixed-right {
+  background-color: var(--crm-surface-low);
+}
+.semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell.semi-table-cell-fixed-left,
+.semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell.semi-table-cell-fixed-right {
+  background-color: var(--crm-primary-softer) !important;
+}
+
+/* 固定列去掉竖分隔线与投影：表格统一只有细横线，不再在操作列前竖一道线 */
+.semi-table .semi-table-cell-fixed-left,
+.semi-table .semi-table-cell-fixed-right,
+.semi-table .semi-table-cell-fixed-left-last,
+.semi-table .semi-table-cell-fixed-right-first {
+  border-left: 0 !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+.semi-table .semi-table-cell-fixed-left-last::after,
+.semi-table .semi-table-cell-fixed-right-first::after,
+.semi-table .semi-table-cell-fixed-left-last::before,
+.semi-table .semi-table-cell-fixed-right-first::before {
+  display: none !important;
+}
+
+/* 表格行内操作按钮：透明底纯文字 */
+.semi-table-tbody .semi-button.semi-button-borderless,
+.semi-table-tbody .semi-button.semi-button-tertiary {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.semi-table-tbody .semi-button.semi-button-disabled,
+.semi-table-tbody .semi-button:disabled {
+  color: var(--crm-text-4) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ── 分页：纯文字页码，当前页主色加粗（参考稿） ─────────────────── */
+.semi-page {
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.semi-page-total {
+  color: var(--crm-text-3);
+  font-size: 13px;
+  margin-right: auto;
+  padding-right: 12px;
+}
+.semi-page-item {
+  min-width: 28px;
+  height: 28px;
+  line-height: 28px;
+  padding: 0 6px;
+  margin: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--crm-text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.semi-page-item:hover {
+  background: var(--crm-surface-low);
+  color: var(--crm-text);
+}
+.semi-page-item-active,
+.semi-page-item-active:hover {
+  background: transparent;
+  color: var(--crm-primary);
+  font-weight: 700;
+}
+.semi-page-prev,
+.semi-page-next {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--crm-text-3);
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.semi-page-prev:hover,
+.semi-page-next:hover {
+  background: var(--crm-surface-low);
+  color: var(--crm-text);
+}
+.semi-page-prev.semi-page-disabled,
+.semi-page-next.semi-page-disabled {
+  color: var(--crm-text-4);
+  cursor: not-allowed;
+}
+.semi-page-rest-list {
+  padding: 4px;
+}
+.semi-page-switch .semi-select {
+  border-color: transparent !important;
+  background: transparent !important;
+  min-height: 26px;
+  height: 26px;
+}
+.semi-page-switch .semi-select:hover {
+  background: var(--crm-surface-low) !important;
+}
+
+/* ── 页签 ─────────────────────────────────────────────────────────── */
+.semi-tabs-bar {
+  border-bottom-color: var(--crm-divider);
+}
+.semi-tabs-tab {
+  color: var(--crm-text-2);
+  font-size: 14px;
+}
+.semi-tabs-tab:hover {
+  color: var(--crm-primary);
+}
+.semi-tabs-tab-active,
+.semi-tabs-tab-active:hover {
+  color: var(--crm-primary);
+  font-weight: 600;
+}
+
+/* ── 标签 / 徽标 ──────────────────────────────────────────────────── */
+.semi-tag {
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.semi-badge {
+  font-size: 11px;
+}
+
+/* ── 卡片 / 浮层 / 提示 ───────────────────────────────────────────── */
+.semi-card {
+  border-radius: var(--crm-radius);
+  border: 1px solid var(--crm-card-border);
+  box-shadow: none;
+}
+.semi-banner {
+  border-radius: var(--crm-radius-sm);
+  font-size: 13px;
+}
+.semi-popover-content,
+.semi-dropdown-menu {
+  border-radius: var(--crm-radius-sm);
+  border: 1px solid var(--crm-card-border);
+  box-shadow: var(--crm-shadow-lg);
+}
+.semi-tooltip-wrapper {
+  border-radius: 6px;
+  font-size: 12px;
+}
+.semi-toast-wrapper {
+  top: 72px !important;
+}
+.semi-toast-content {
+  border-radius: var(--crm-radius-sm);
+  box-shadow: var(--crm-shadow-lg);
+}
+
+/* SideSheet（抽屉）头部与正文节奏 */
+.semi-sidesheet-inner .semi-sidesheet-header {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--crm-hairline);
+}
+.semi-sidesheet-inner .semi-sidesheet-body {
+  padding: 16px 24px;
+}
+
+/* Checkbox / Radio 跟随主色（Semi 变量已覆盖，这里补圆角） */
+.semi-checkbox {
+  border-radius: 2px;
+}

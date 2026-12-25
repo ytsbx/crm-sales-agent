@@ -13,7 +13,7 @@ import { customerLevelLabel } from '../../shared/customer-level'
 import { displayName } from '../../shared/display-name'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { requiredQuantityText } from '../../shared/number-input'
-import { IconEditStroked } from '@douyinfe/semi-icons'
+import { IconEditStroked, IconHistogram, IconInfoCircle, IconLink, IconList, IconPriceTag, IconRefresh, IconSend } from '@douyinfe/semi-icons'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import QuoteItemPrices from './QuoteItemPrices'
 import { quoteSkuLabel } from '../../shared/sku-label'
@@ -1505,7 +1505,7 @@ export default function QuoteDetailPage() {
                     onChange={e => setExpiry({id:version.id, date:e.target.value})} />
                   <Button size="small" loading={saveExpiry.isPending} disabled={!expiry.date}
                     onClick={() => saveExpiry.mutate(expiry)}>保存</Button>
-                  <Button size="small" disabled={saveExpiry.isPending} onClick={() => setExpiry(null)}>取消</Button>
+                  <Button type="tertiary" size="small" disabled={saveExpiry.isPending} onClick={() => setExpiry(null)}>取消</Button>
                 </> : <>
                   <span>{quote.valid_until ?? '—'}</span>
                   {canManage && editable && <button type="button" className="quote-payment-terms-edit" aria-label="修改有效期"
@@ -1970,7 +1970,7 @@ export default function QuoteDetailPage() {
         </section>
       ) : <SectionCard
         id="quote-items"
-        title="报价明细"
+        title={<span className="ds-head"><span className="ds-icon tone-orange"><IconList size="small" /></span><span className="ds-head-title">报价明细</span></span>}
         className="quote-document-section"
         extra={
           <div className="quote-actions" style={{ display: 'flex', gap: 8 }}>
@@ -2029,7 +2029,7 @@ export default function QuoteDetailPage() {
       {sampleVisible && <SampleFromSourceModal source={{ quote_version_id: version.id }} onClose={() => setSampleVisible(false)} />}
 
       {(!emptyDraft || detail.charges.length > 0 || version.invoice_type) && <div className="quote-document-money" id="quote-charges">
-        <SectionCard title="金额汇总" className="quote-document-section quote-document-summary" extra={
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-green"><IconHistogram size="small" /></span><span className="ds-head-title">金额汇总</span></span>} className="quote-document-section quote-document-summary" extra={
           canManage && editable && <Button size="small" theme="borderless" onClick={() => {
             setChargeForm({ charge_type: 'packaging', amount: '', description: '', payer: '' })
             setChargeVisible(true)
@@ -2217,19 +2217,37 @@ export default function QuoteDetailPage() {
       </div>}
       </div>
 
-      {basisItem && <Modal title="核价依据" width={460} visible closeOnEsc footer={null} onCancel={() => setBasisItemId(undefined)}>
-        <p>{displayName(basisItem.sku_name) || basisItem.sku_code}</p>
-        <dl className="quote-basis-values">
-          <div>
-            <dt>{legacyBasis ? '成本快照（含运费）' : '商品成本'}</dt>
-            <dd>{basisItem.cost_snapshot == null ? '—' : formatUnitPrice(basisItem.cost_snapshot + (legacyBasis ? basisItem.logistics_cost_snapshot ?? 0 : 0), 'CNY')}</dd>
+      {basisItem && <Modal title="核价依据" width={520} visible closeOnEsc footer={null} onCancel={() => setBasisItemId(undefined)}>
+        <div className="quote-basis-dialog">
+          <div className="quote-basis-product">
+            <span className="ds-icon tone-blue"><IconPriceTag size="small" /></span>
+            <div>
+              <strong>{displayName(basisItem.sku_name) || basisItem.sku_code}</strong>
+              <small>商品编码 {basisItem.sku_code || '未维护'}</small>
+            </div>
           </div>
-          <div><dt>建议价</dt><dd>{basisItem.recommended_price_snapshot == null ? '—' : formatUnitPrice(basisItem.recommended_price_snapshot_exact ?? basisItem.recommended_price_snapshot, 'CNY')}</dd></div>
-          <div><dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额" /></dt><dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd></div>
-        </dl>
-        {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
-          <p key={problem.item_id} className="quote-basis-warning">{problem.reason}</p>
-        ))}
+          <dl className="quote-basis-values">
+            <div className="quote-basis-card is-cost">
+              <dt>{legacyBasis ? '成本快照（含运费）' : '商品成本'}</dt>
+              <dd>{basisItem.cost_snapshot == null ? '—' : formatUnitPrice(basisItem.cost_snapshot + (legacyBasis ? basisItem.logistics_cost_snapshot ?? 0 : 0), 'CNY')}</dd>
+            </div>
+            <div className="quote-basis-card is-suggest">
+              <dt>建议价</dt>
+              <dd>{basisItem.recommended_price_snapshot == null ? '—' : formatUnitPrice(basisItem.recommended_price_snapshot_exact ?? basisItem.recommended_price_snapshot, 'CNY')}</dd>
+            </div>
+            <div className="quote-basis-card is-floor">
+              <dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额" /></dt>
+              <dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd>
+            </div>
+          </dl>
+          {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
+            <p key={problem.item_id} className="quote-basis-warning">{problem.reason}</p>
+          ))}
+          <p className="quote-basis-note">
+            <IconInfoCircle size="small" />
+            <span>以上为本版报价保存的核价快照，用于核对本次改价空间</span>
+          </p>
+        </div>
       </Modal>}
 
       <SideSheet
@@ -2258,7 +2276,7 @@ export default function QuoteDetailPage() {
       </SideSheet>
 
       <div hidden={detailView !== 'versions'} className="quote-document-content" role="tabpanel" aria-label="历史版本">
-        <SectionCard title="报价版本" className="quote-document-section" extra={
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-purple"><IconRefresh size="small" /></span><span className="ds-head-title">报价版本</span></span>} className="quote-document-section" extra={
           canManage && !rejection && !hasActiveOrder && <Button size="small" loading={versionMutation.isPending} onClick={() => submitVersion()}>新建版本</Button>
         }>
         <div className="quote-version-row">
@@ -2296,12 +2314,12 @@ export default function QuoteDetailPage() {
         </div>
 
         </SectionCard>
-        {detailView === 'versions' && <SectionCard title="价格试算与版本对比" className="quote-document-section">
+        {detailView === 'versions' && <SectionCard title={<span className="ds-head"><span className="ds-icon tone-blue"><IconHistogram size="small" /></span><span className="ds-head-title">价格试算与版本对比</span></span>} className="quote-document-section">
           <WhatIfPanel key={version.id} quoteId={quoteId} versionId={version.id} items={detail.items} />
         </SectionCard>}
 
       {detail.approval && (
-        <SectionCard title="审批记录" className="quote-document-section">
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-teal"><IconSend size="small" /></span><span className="ds-head-title">审批记录</span></span>} className="quote-document-section">
           <Table
             columns={[
               { title: '动作', dataIndex: 'action', width: 120,
@@ -2336,9 +2354,9 @@ export default function QuoteDetailPage() {
       <div hidden={detailView !== 'quote'} className="quote-document-content">
       {/* 关联询价的审批：只有明细里带 inquiry_id 才出现，纯现货报价看不到这张卡 */}
       {linkedInquiries.length > 0 && (
-        <SectionCard title={<span className="crm-help-label">关联询价的审批进度
+        <SectionCard title={<span className="ds-head"><span className="ds-icon tone-orange"><IconLink size="small" /></span><span className="ds-head-title crm-help-label">关联询价的审批进度
           <HelpTip forLabel="关联询价的审批进度" text="正式发送前，关联询价须完成核价和报价复核。后续打样、采购、备货可以继续进行" />
-        </span>} className="oa-inquiry-card quote-document-section">
+        </span></span>} className="oa-inquiry-card quote-document-section">
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 12 }}>
             「核价 / 报价复核」在天初 OA 的询价单上办理；这一层没通过时，正式对外发送仍会被拦
           </div>
@@ -2441,34 +2459,33 @@ export default function QuoteDetailPage() {
         okText="保存"
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          {/* 三个参考价原来挤成一行「成本 ｜建议价 ｜本版核价底价」，用竖线硬分隔；
-              拆成三小段固定宽度，数字加粗，扫一眼就知道哪个是底线。 */}
-          <div style={{ display: 'flex', gap: 20, fontSize: 12, color: 'var(--crm-text-3)' }}>
-            <span>
-              成本{' '}
-              <strong style={{ color: 'var(--crm-text-2)' }}>
+          {/* 三个参考价拆成柔和分色小格，数字加粗，扫一眼就知道哪个是底线。 */}
+          <div className="quote-price-refs">
+            <div className="quote-price-ref is-cost">
+              <span>成本</span>
+              <strong>
                 {priceTarget?.cost_snapshot == null || priceTarget.logistics_cost_snapshot == null
                   ? '-'
                   : formatUnitPrice(priceTarget.cost_snapshot + priceTarget.logistics_cost_snapshot, 'CNY')}
               </strong>
-            </span>
-            <span>
-              建议价{' '}
-              <strong style={{ color: 'var(--crm-text-2)' }}>
+            </div>
+            <div className="quote-price-ref is-suggest">
+              <span>建议价</span>
+              <strong>
                 {/* 建议价原来直接印库里的四位小数（¥142.8571），和左右两栏的两位小数不一样 */}
                 {priceTarget?.recommended_price_snapshot == null
                   ? '-'
                   : formatUnitPrice(priceTarget.recommended_price_snapshot, 'CNY')}
               </strong>
-            </span>
-            <span>
-              本版核价底价{' '}
-              <strong style={{ color: 'var(--crm-text-2)' }}>
+            </div>
+            <div className="quote-price-ref is-floor">
+              <span>本版核价底价</span>
+              <strong>
                 {priceTarget?.minimum_price_snapshot == null
                   ? '-'
                   : formatUnitPrice(priceTarget.minimum_price_snapshot, 'CNY')}
               </strong>
-            </span>
+            </div>
           </div>
           {/* 输入框只有 placeholder 自我介绍，点进去字就没了 —— 补固定标签 */}
           <div className="form-rows">
@@ -2479,8 +2496,9 @@ export default function QuoteDetailPage() {
               </div>
             </div>
           </div>
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-            保存后会按你的价格权限重新判断是否需要审批
+          <div className="quote-price-hint">
+            <IconInfoCircle size="small" />
+            <span>保存后会按你的价格权限重新判断是否需要审批</span>
           </div>
         </div>
       </Modal>
@@ -2666,17 +2684,7 @@ export default function QuoteDetailPage() {
         onClose={()=>setInvoiceVisible(false)} onSaved={()=>{setInvoiceVisible(false);refresh()}} />}
       <Modal
         width={600}
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h16v10H4z" /><path d="M4 11h16" /><path d="M8 15h3" /></svg>
-            </span>
-            <div>
-              {editable ? '添加附加费用' : '填写报价运费'}
-              <div className="modal-subtitle">{chargeForm.charge_type === 'logistics' ? QUOTE_FREIGHT_GUIDE : '费用或优惠计入报价总额'}</div>
-            </div>
-          </div>
-        }
+        title={editable ? '添加附加费用' : '填写报价运费'}
         visible={chargeVisible}
         onCancel={() => {setChargeVisible(false)}}
         onOk={() => chargeMutation.mutate()}
@@ -2685,6 +2693,7 @@ export default function QuoteDetailPage() {
         // 已经有一条运费时**不给提交**（后端也会按同一条判据拒），先把去处说清楚
         okButtonProps={{ disabled: !editable && Boolean(existingFreight) }}
       >
+        <p className="modal-desc">{chargeForm.charge_type === 'logistics' ? QUOTE_FREIGHT_GUIDE : '费用或优惠计入报价总额'}</p>
         <div style={{ display: 'grid', gap: 12 }}>
           {/* 锁版之后只允许运费（后端 `ensure_charge_change_allowed` 也是这个判据）：
               这里把选项直接收敛成一项，而不是让用户选完再被拒 —— 少一次白填。
@@ -2914,7 +2923,7 @@ export default function QuoteDetailPage() {
         onCancel={() => { if (!acceptMutation.isPending) setFeedbackVisible(false) }}
         footer={(
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button onClick={() => setFeedbackVisible(false)} disabled={acceptMutation.isPending}>取消</Button>
+            <Button type="tertiary" onClick={() => setFeedbackVisible(false)} disabled={acceptMutation.isPending}>取消</Button>
             <Button type="danger" theme="outline" disabled={acceptMutation.isPending} onClick={() => {
               setFeedbackVisible(false)
               setDeclineVisible(true)

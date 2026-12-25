@@ -530,21 +530,7 @@ export default function ProductInsightsPage() {
       </SectionCard>
 
       <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 18h6" />
-                <path d="M10 21h4" />
-                <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.3.9-1.8A6 6 0 0 0 12 3Z" />
-              </svg>
-            </span>
-            <div>
-              {editingId ? '编辑新品洞察' : '记录新品洞察'}
-              <div className="modal-subtitle">记录一个值得评估的产品方向；评审通过后可转成定制需求</div>
-            </div>
-          </div>
-        }
+        title={editingId ? '编辑新品洞察' : '记录新品洞察'}
         visible={editVisible}
         onCancel={() => setEditVisible(false)}
         onOk={() => saveMutation.mutate()}
@@ -553,6 +539,7 @@ export default function ProductInsightsPage() {
         cancelText="取消"
         width={700}
       >
+        <p className="modal-desc">记录一个值得评估的产品方向；评审通过后可转成定制需求</p>
         {/* 三段式：基本信息 / 方向与判断 / 参考图。
             原来是九个字段平铺成一条竖线，弹窗拉到 720 高、每块之间只有 10px，
             看的人分不清"哪些是一组、哪里该停"。 */}
@@ -794,7 +781,7 @@ export default function ProductInsightsPage() {
         title={`审核历史：${historyTarget?.title ?? ''}`}
         visible={Boolean(historyTarget)}
         onCancel={() => setHistoryTarget(null)}
-        footer={<Button onClick={() => setHistoryTarget(null)}>关闭</Button>}
+        footer={<Button type="tertiary" onClick={() => setHistoryTarget(null)}>关闭</Button>}
         width={680}
       >
         {roundsQuery.isLoading && (

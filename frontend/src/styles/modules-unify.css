@@ -1,0 +1,314 @@
+/* ══════════════════════════════════════════════════════════════════════
+   逐模块统一（纯白简洁 v2 风格）
+   ----------------------------------------------------------------------
+   本文件最后加载，用来把各模块残留的旧底色/旧卡片样式压回同一套：
+   白底、1px 细线（--crm-hairline）、少量语义色点缀。
+   只改外观，不动任何业务逻辑与 DOM 结构。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 系统设置：顶部分组导航 ─────────────────────────────────────────── */
+/* 旧版是四块带色的渐变分组卡；改成白底细框，只保留分组标题/图标的小面积强调色 */
+.settings-nav {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  gap: 10px;
+}
+.settings-nav-group {
+  padding: 8px 8px 6px;
+  border: 1px solid var(--crm-hairline);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.settings-nav-title {
+  padding: 0 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.settings-nav .settings-nav-item {
+  border-radius: 6px;
+  color: var(--crm-text-2);
+}
+.settings-nav .settings-nav-item:hover {
+  background: var(--crm-surface-low);
+}
+.settings-nav .settings-nav-item.active {
+  background: color-mix(in srgb, var(--settings-nav-accent) 10%, var(--crm-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--settings-nav-accent) 30%, var(--crm-surface));
+}
+
+/* ── 系统设置：内容区工具栏 ─────────────────────────────────────────── */
+/* 旧版是一块灰底圆角面板；和其他列表页一致，直接摆在白底上 */
+.settings-content .settings-toolbar {
+  padding: 0;
+  margin-bottom: 12px;
+  background: transparent;
+  border-radius: 0;
+}
+.settings-content .settings-list-table {
+  border-color: var(--crm-hairline);
+  border-radius: 10px;
+}
+/* ── 数据分析 · 经营概览顶部：筛选项与排行区不再挤成一团 ──────────── */
+/* 外层的 .analytics-view 本身就是白卡，筛选条不再在里面再套一层小框 */
+.analytics-view {
+  padding: 18px 24px 22px;
+}
+.analytics-view > .sales-period {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  gap: 10px 16px;
+}
+.analytics-view > .sales-period + .card-block {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--crm-hairline);
+}
+/* 筛选条右侧的「统计至 …」与左边的快捷时段之间留一口气 */
+.analytics-view > .sales-period > span:last-child {
+  margin-left: auto;
+  color: var(--crm-text-3);
+  white-space: nowrap;
+}
+/* 销售排行的标题行与下面的汇总数字之间再松一点 */
+.analytics-view .wb-rank__meta {
+  gap: 12px;
+}
+.analytics-view > .card-block .analytics-summary {
+  padding: 16px 0 18px;
+}
+
+/* ── 全站表头统一（强约束）──────────────────────────────────────────── */
+/* 各模块历史上给表头写过自己的浅灰字/浅蓝灰底（出货榜 12px 灰字、报价明细 13px 灰字
+   等），加载顺序晚于全局覆盖时会赢回来；这里提高到 html body 前缀 + !important，
+   保证所有表格表头都是：近黑 #0b1017、700、13.5px、纯白底、#d5dbe4 底线。 */
+html body .semi-table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  color: #0b1017 !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  background-color: var(--crm-surface) !important;
+  border-bottom: 1px solid #d5dbe4 !important;
+}
+html body .semi-table .semi-table-thead .crm-help-tip,
+html body .semi-table .semi-table-thead .crm-help-tip--metric {
+  color: #667085 !important;
+}
+
+/* ── OA 表单弹窗（发起审批 / 提交询价 / 打样流程）也统一为标准弹窗壳层 ── */
+html body .oa-form-modal .semi-modal-header {
+  padding: 20px 24px 0 !important;
+  border-bottom: 0 !important;
+}
+html body .oa-form-modal .semi-modal-title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  color: var(--crm-text) !important;
+}
+html body .oa-form-modal .semi-modal-body {
+  padding: 12px 24px 20px !important;
+}
+html body .oa-form-modal .semi-modal-footer {
+  padding: 14px 24px !important;
+}
+html body .oa-form-modal .semi-modal-footer .oa-form-primary:not([disabled]) {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+html body .oa-form-modal .semi-modal-footer .oa-form-primary:not([disabled]):hover {
+  background: var(--crm-primary-softer) !important;
+}
+html body .oa-form-modal .semi-modal-footer .oa-form-cancel:not([disabled]) {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-outline) !important;
+  color: var(--crm-text-2) !important;
+  font-weight: 500 !important;
+}
+
+/* ── 通知条（Semi Banner）：统一白底细边，不给整条铺淡蓝/淡黄底 ───── */
+html body .semi-banner {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-border) !important;
+  color: var(--crm-text) !important;
+}
+html body .semi-banner .semi-banner-content,
+html body .semi-banner .semi-banner-title {
+  color: var(--crm-text-2) !important;
+}
+html body .semi-banner .semi-banner-title {
+  color: var(--crm-text) !important;
+  font-weight: 600;
+}
+
+/* ── SKU 导入弹窗的虚线上传框 & 提示弹窗图标：去淡蓝底 ── */
+html body .sku-sheet-file {
+  background: var(--crm-surface) !important;
+  border-color: #c5ccd8 !important;
+  color: var(--crm-text-2) !important;
+}
+html body .sku-sheet-file:hover {
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+}
+html body .note-prompt-modal .crm-confirm-icon:not(.is-warning):not(.is-danger) {
+  background: var(--crm-surface-low, #f6f7f8) !important;
+  box-shadow: none !important;
+  color: var(--crm-primary) !important;
+}
+html body .pc-modal .pc-group section {
+  background: var(--crm-surface-low, #f6f7f8) !important;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   v3 详情页 / 弹窗层次与色彩点缀
+   纯白底不变；用「彩色小图标 + 浅色语义标签 + 细边分区 + 淡升降阴影」
+   解决"一片黑白、轻飘飘"。所有颜色都落在小面积上，不做整块深色/淡蓝底。
+   ══════════════════════════════════════════════════════════════════════ */
+.ds-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  flex: none;
+  font-size: 15px;
+  line-height: 1;
+}
+.ds-icon.tone-blue   { background: #e8efff; color: #1c55dc; }
+.ds-icon.tone-purple { background: #efe9fd; color: #6c51d8; }
+.ds-icon.tone-orange { background: #ffe9d7; color: #c2540e; }
+.ds-icon.tone-green  { background: #dff6e9; color: #0e8a56; }
+.ds-icon.tone-teal   { background: #d9f3f7; color: #0b7f90; }
+.ds-icon.tone-pink   { background: #fbdfeb; color: #c12b67; }
+.ds-icon.tone-gray   { background: #f1f3f6; color: #8a94a6; }
+.ds-icon.is-sm { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
+
+.ds-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.ds-head-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--crm-text);
+  letter-spacing: 0.1px;
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  width: fit-content;
+  justify-self: start;
+}
+.ds-chip.tone-blue   { background: #e8efff; color: #1c55dc; }
+.ds-chip.tone-purple { background: #efe9fd; color: #6c51d8; }
+.ds-chip.tone-orange { background: #ffe9d7; color: #c2540e; }
+.ds-chip.tone-green  { background: #dff6e9; color: #0e8a56; }
+.ds-chip.tone-teal   { background: #d9f3f7; color: #0b7f90; }
+.ds-chip.tone-pink   { background: #fbdfeb; color: #c12b67; }
+.ds-chip.tone-red    { background: #fdeaea; color: #c0292b; }
+.ds-chip.tone-gray   { background: #f1f3f6; color: #5b6475; }
+
+/* 下一步提示条：浅绿底 + 绿字，和"白底蓝框"主按钮区分开；审批驳回的红条保持原样 */
+.workflow-next:not(.quote-approval-rejection) {
+  background: #ecf9f2 !important;
+  border: 1px solid #c5ebd6 !important;
+  border-left: 1px solid #c5ebd6 !important;
+  border-radius: 12px !important;
+}
+.workflow-next:not(.quote-approval-rejection) > strong { color: #0e7a4f !important; }
+.workflow-next:not(.quote-approval-rejection) .workflow-guide { color: #2f4a3d !important; }
+
+/* 案例详情弹窗：客户概览卡 + 彩色分区头，避免通篇纯文字 */
+.case-detail-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #dfe8fa;
+  border-radius: 11px;
+  background: #f5f8ff;
+}
+.case-detail-summary-main { display: grid; gap: 6px; min-width: 0; }
+.case-detail-summary-main strong { font-size: 14px; font-weight: 700; color: #1f2937; }
+.case-detail-chips, .case-detail-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.case-detail-sections { display: grid; gap: 10px; }
+.case-detail-section {
+  display: grid;
+  gap: 5px;
+  padding: 11px 13px 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+.case-detail-section-head { display: flex; align-items: center; gap: 7px; }
+.case-detail-section-text {
+  padding-left: 31px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: #4b5563;
+  white-space: pre-wrap;
+}
+
+/* 样品详情弹窗：顶部关键信息小格柔和分色，备注与摘要块统一 */
+.sample-detail-dialog .sample-detail-meta {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.sample-detail-dialog .sample-meta-item {
+  padding: 10px 12px;
+  border: 1px solid #eef2f8;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.sample-detail-dialog .sample-detail-meta > .sample-meta-item:nth-child(4n + 1) { background: #f3f7ff; border-color: #e3ecfb; }
+.sample-detail-dialog .sample-detail-meta > .sample-meta-item:nth-child(4n + 2) { background: #fff7ee; border-color: #f7e9d6; }
+.sample-detail-dialog .sample-detail-meta > .sample-meta-item:nth-child(4n + 3) { background: #eef8f3; border-color: #dcf0e5; }
+.sample-detail-dialog .sample-detail-meta > .sample-meta-item:nth-child(4n + 4) { background: #f5f1fd; border-color: #e8e0f7; }
+.sample-detail-dialog .sample-detail-meta .sample-meta-item > div:first-child { color: #6b7280; }
+.sample-detail-dialog .sample-detail-meta .sample-meta-item > div:last-child { font-weight: 600; color: #1f2937; }
+.sample-detail-dialog .sample-detail-remark {
+  padding: 9px 12px;
+  border-left: 3px solid #93b4f5;
+  border-radius: 0 8px 8px 0;
+  background: #f7f9fd;
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 1.65;
+}
+.sample-detail-dialog .sample-ship-summary {
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.sample-detail-dialog .sample-detail-card-body > .semi-button {
+  align-self: flex-start;
+  justify-self: start;
+  width: auto;
+}
+.sample-detail-dialog .sample-feedback-box {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+}
+.sample-detail-dialog .sample-feedback-box .semi-input-textarea-wrapper { width: 100%; }

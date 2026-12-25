@@ -3,6 +3,7 @@ import FreightInquiry, { type Trial } from './FreightInquiry'
 import type { FreightSelection } from './ExpressFreightPanel'
 import { useState } from 'react'
 import { Button } from '@douyinfe/semi-ui'
+import { IconComment, IconInbox, IconInfoCircle, IconList } from '@douyinfe/semi-icons'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import { formatMoney } from '../../shared/components/money'
@@ -76,11 +77,33 @@ export default function FreightHistory({ quoteTrial, skuId, origin, province, ci
         skuId={skuId} userId={userId} origin={origin} province={province} city={city} unit={unit}
         quantity={quantity} grossKg={grossKg} packages={packageCount} volume={volume && volume <= 100000 ? volume : undefined}
         reference={volume && projection?.status === 'estimated' ? [projection.lower, projection.upper] : undefined} />
-    : <p className="freight-hint">选好商品、数量和目的城市后，可选填物流询价</p>
-  if (!historyAvailable || data?.available === false) return <>{inquiry}<p>尚未接入汇馨恒辉物流对账表</p></>
+    : <section className="freight-history freight-card freight-inquiry" aria-label="物流询价">
+        <div className="freight-result-heading">
+          <h3><span className="ds-head"><span className="ds-icon is-sm tone-purple"><IconComment size="small" /></span><span className="ds-head-title">物流询价</span></span></h3>
+        </div>
+        <p className="freight-hint freight-inquiry-hint">选好商品、数量和目的城市后，可选填物流询价</p>
+      </section>
+  if (!historyAvailable || data?.available === false) return <>
+    {inquiry}
+    <section className="freight-history freight-card freight-unavailable-card" aria-label="线下大件物流试算">
+      <div className="freight-result-heading">
+        <h3><span className="ds-head"><span className="ds-icon is-sm tone-orange"><IconInbox size="small" /></span><span className="ds-head-title">线下大件物流试算</span></span></h3>
+        <span>汇馨恒辉物流对账</span>
+      </div>
+      <div className="freight-placeholder-body">
+        <span className="ds-icon tone-gray"><IconInfoCircle size="small" /></span>
+        <div>
+          <strong>尚未接入汇馨恒辉物流对账表</strong>
+          <p className="freight-hint">接入账单后可按体积、线路和历史样本给出整票参考区间</p>
+        </div>
+      </div>
+    </section>
+  </>
   return <>
-    {projectionAvailable && ready && !history.isError && <section className="freight-history freight-projection" aria-label="线下大件物流试算">
-      <div className="freight-result-heading"><h3>线下大件物流试算</h3><span>{projection?.status === 'estimated' && projection.packages_used
+    {projectionAvailable && ready && !history.isError && <section className="freight-history freight-projection freight-card" aria-label="线下大件物流试算">
+      <div className="freight-result-heading">
+        <h3><span className="ds-head"><span className="ds-icon is-sm tone-orange"><IconInbox size="small" /></span><span className="ds-head-title">线下大件物流试算</span></span></h3>
+        <span>{projection?.status === 'estimated' && projection.packages_used
         ? `按体积、线路和 ${projection.packages_used} 包估算` : '按体积和线路估算'}</span></div>
       <div className="freight-projection-volume" aria-live="polite">
         <span>总体积 <strong>{packedVolume ? displayVolume(packedVolume) : '待补尺寸'}</strong></span>
@@ -112,8 +135,11 @@ export default function FreightHistory({ quoteTrial, skuId, origin, province, ci
       </>}
     </section>}
     {inquiry}
-    <section className="freight-history" aria-label="历史运费">
-    <div className="freight-result-heading"><h3>历史运费</h3><span>汇馨恒辉物流对账 · 整票金额</span></div>
+    <section className="freight-history freight-card" aria-label="历史运费">
+    <div className="freight-result-heading">
+      <h3><span className="ds-head"><span className="ds-icon is-sm tone-blue"><IconList size="small" /></span><span className="ds-head-title">历史运费</span></span></h3>
+      <span>汇馨恒辉物流对账 · 整票金额</span>
+    </div>
     {companies.length > 0 && <label className="freight-company-filter">
       <span>账单物流公司</span>
       <select value={company} onChange={event => setCompanyChoice({ key: companyKey, value: event.target.value })}>
@@ -132,8 +158,8 @@ export default function FreightHistory({ quoteTrial, skuId, origin, province, ci
         onApply={matches ? onApply : undefined} />
     })}
     {Boolean(singleBills.length) && <p className="freight-hint">仅供报价参考。核对本次装箱、方数和送货条件后向物流确认</p>}
-    {Boolean(mixedBills.length) && <section className="freight-history" aria-label="混装账单">
-      <div className="freight-result-heading"><h3>混装账单</h3><span>费用为整车或整票合计</span></div>
+    {Boolean(mixedBills.length) && <section className="freight-history freight-mixed" aria-label="混装账单">
+      <div className="freight-result-heading"><h3><span className="ds-head"><span className="ds-icon is-sm tone-purple"><IconComment size="small" /></span><span className="ds-head-title">混装账单</span></span></h3><span>费用为整车或整票合计</span></div>
       <p className="freight-hint">同票还发了其他商品，以下运费包含全部商品</p>
       {mixedBills.map(bill => <BillDetails key={`${params}-${bill.source_row}`} bill={bill} city={city} />)}
     </section>}

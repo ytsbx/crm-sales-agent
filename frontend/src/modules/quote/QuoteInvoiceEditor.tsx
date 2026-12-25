@@ -40,8 +40,20 @@ export default function QuoteInvoiceEditor({version,goods,hasManualTax,onClose,o
         <span className="form-row-label">商品单价</span>
         <Checkbox checked={included} onChange={e=>setIncluded(Boolean(e.target.checked))}>单价已含税</Checkbox>
       </div>}
-      {tax !== undefined && included && <p>含税货款 {formatMoney(goods,'CNY')}　其中税额 <strong>{formatMoney(tax,'CNY')}</strong></p>}
-      {tax !== undefined && !included && <p>产品不含税货款 {formatMoney(goods,'CNY')} × 税点 {rate}%<br/>税费：<strong>{formatMoney(tax,'CNY')}</strong></p>}
+      {tax !== undefined && <div className="quote-invoice-summary">
+        <div>
+          <span>{included ? '含税货款' : '产品不含税货款'}</span>
+          <strong>{formatMoney(goods, 'CNY')}</strong>
+        </div>
+        {!included && <div>
+          <span>税点</span>
+          <strong>{rate}%</strong>
+        </div>}
+        <div className="is-tax">
+          <span>{included ? '其中税额' : '税费'}</span>
+          <strong>{formatMoney(tax, 'CNY')}</strong>
+        </div>
+      </div>}
       {blockedReason && !rateError && <p id={`${rateId}-error`} role="status" style={{ color: 'var(--crm-error)' }}>{blockedReason}</p>}
       <p className="freight-hint">{included ? '保留已填单价，不再加税' : '税费另计'}，运费、其他费用和优惠不参与计税</p>
       {hasManualTax && <Banner type="warning" description={<><p>保存后将按税率重新计算并替换原税费，不重复计费</p><Checkbox checked={replace} onChange={e=>setReplace(Boolean(e.target.checked))}>确认替换手动填写的税费</Checkbox></>} closeIcon={null}/>}

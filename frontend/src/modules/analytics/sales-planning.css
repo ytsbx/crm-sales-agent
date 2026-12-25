@@ -53,7 +53,7 @@
   margin-bottom: 14px;
   border-radius: 12px;
   border: 1px solid var(--crm-card-border);
-  background: linear-gradient(105deg, #f1f7ff, var(--crm-surface) 45%);
+  background: var(--crm-surface);
   color: var(--crm-text-2);
   text-decoration: none;
   font-size: 13px;
@@ -65,7 +65,7 @@
 .sales-goal-rate b { float: right; }
 .sales-goal-rate b, .sales-personal-goal > span:last-child { color: var(--crm-primary); }
 .sales-goal-rate span, .sales-goal-rate i { display: block; height: 8px; border-radius: 5px; }
-.sales-goal-rate span { margin-top: 12px; background: #e6edf7; }
+.sales-goal-rate span { margin-top: 12px; background: #e9ecf2; }
 .sales-goal-rate i { background: linear-gradient(90deg, #3666ea, #27a0ca); }
 @media (max-width: 960px) {
   .sales-personal-goal { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 14px; }

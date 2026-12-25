@@ -2,6 +2,7 @@ import { uploadInBackground, useUploading } from '../../shared/components/Upload
 import { showDownloadResult } from '../../shared/download-feedback'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApprovalHistory, ContractBasis } from './CustomerApproval'
 import ContractOaForm, { RequiredMark, ContractOaFields, missingContractOaField } from './ContractOaForm'
@@ -21,7 +22,7 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
-import { IconAlertCircle, IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import { IconAlertCircle, IconEdit, IconFile, IconLink, IconPlay, IconSend, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import './contract-media.css'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -112,23 +113,36 @@ const DETAIL_VALUE = { fontSize: 14, lineHeight: '22px', color: 'var(--crm-text-
 const DETAIL_SECTION = {
   display: 'grid' as const,
   gap: 0,
-  paddingTop: 14,
-  borderTop: '1px solid var(--crm-border)',
+  paddingTop: 18,
+  borderTop: '1px solid #e9ecf2',
   minWidth: 0,
 }
 const DETAIL_SECTION_TITLE = {
-  margin: '0 0 6px',
+  display: 'flex' as const,
+  alignItems: 'center' as const,
+  gap: 9,
+  margin: '0 0 10px',
   fontSize: 15,
-  fontWeight: 600,
-  color: 'var(--crm-text-1)',
-  letterSpacing: 0.2,
+  fontWeight: 700,
+  color: 'var(--crm-text)',
+  letterSpacing: 0.1,
 }
 const DETAIL_ROW = {
   display: 'grid' as const,
   gridTemplateColumns: '96px minmax(0, 1fr)',
   gap: 16,
   alignItems: 'baseline' as const,
-  padding: '4px 0',
+  padding: '6px 0',
+}
+
+/* 分区标题统一用「彩色小图标 + 加粗标题」，全站详情/弹窗同一套组件语言 */
+function DetailHeading({ tone, icon, children }: { tone: string; icon: ReactNode; children: ReactNode }) {
+  return (
+    <h4 style={DETAIL_SECTION_TITLE}>
+      <span className={`ds-icon tone-${tone}`}>{icon}</span>
+      <span className="ds-head-title">{children}</span>
+    </h4>
+  )
 }
 const DETAIL_ROW_LABEL = { fontSize: 13, color: 'var(--crm-text-3)', lineHeight: '22px' }
 const DETAIL_ROW_VALUE = { fontSize: 14, color: 'var(--crm-text-1)', lineHeight: '22px', overflowWrap: 'anywhere' as const, minWidth: 0 }
@@ -863,7 +877,7 @@ export default function DocumentsPage() {
               description={<Button size="small" theme="borderless" loading={documentsQuery.isFetching}
                 onClick={() => void documentsQuery.refetch()}>重试</Button>} />
           )}
-          {(!documentsQuery.isError || documents.length > 0) && <Table<ContractDocument> className="table-center documents-table"
+          {(!documentsQuery.isError || documents.length > 0) && <Table<ContractDocument> className="documents-table"
             columns={[
               // 140 放不下 12 位的合同编号（实测被截成「CT202610140…」）。
               // 156 是刚好够 + 又不把表格撑出横向滚动条的宽度。
@@ -1724,7 +1738,7 @@ export default function DocumentsPage() {
         onCancel={() => { if (!signMutation.isPending) closeSignModal() }}
         footer={
           <div className="workflow-modal-actions">
-            <Button onClick={() => { if (!signMutation.isPending) closeSignModal() }}>取消</Button>
+            <Button type="tertiary" onClick={() => { if (!signMutation.isPending) closeSignModal() }}>取消</Button>
             <GuardedButton type="primary" theme="solid" loading={signMutation.isPending}
               disabled={!signFileId || signUploading || Boolean(signReuseWarning && !signReuseReason.trim())}
               blockedReasons={signBlockedReasons} onClick={() => signMutation.mutate()}
@@ -1936,7 +1950,7 @@ export default function DocumentsPage() {
         {detailQuery.isLoading && <div>读取中…</div>}
         {detailQuery.isError && <Button onClick={() => void detailQuery.refetch()}>重新读取合同详情</Button>}
         {detail && (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'grid', gap: 16 }}>
             {detailStage && <div className="workflow-next">
               <strong>下一步</strong>
               <p className="workflow-guide">{detailStage.hint}</p>
@@ -1950,7 +1964,7 @@ export default function DocumentsPage() {
               }}>去补业务依据</Button>}
             </div>}
             <div style={DETAIL_SECTION}>
-              <h4 style={DETAIL_SECTION_TITLE}>基础信息</h4>
+              <DetailHeading tone="blue" icon={<IconFile size="small" />}>基础信息</DetailHeading>
               <div style={DETAIL_ROW}>
                 <span style={DETAIL_ROW_LABEL}>客户</span>
                 <span style={DETAIL_ROW_VALUE}>
@@ -1973,7 +1987,7 @@ export default function DocumentsPage() {
                       {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
                     </>
                   ) : (
-                    <span style={{ color: 'var(--crm-danger, #d45)' }}>未绑定 · 往下翻到「业务依据」补一张</span>
+                    <span className="ds-chip tone-red">未绑定 · 往下翻到「业务依据」补一张</span>
                   )}
                 </span>
               </div>
@@ -1991,7 +2005,7 @@ export default function DocumentsPage() {
                 后端 parent_doc_no / amendments 数据仍在（补充协议、续签的派生关系
                 照常入库），只是详情页不再展示这一栏。要恢复时把这段 JSX 加回来即可。 */}
             <div style={DETAIL_SECTION}>
-              <h4 style={DETAIL_SECTION_TITLE}>签署</h4>
+              <DetailHeading tone="green" icon={<IconEdit size="small" />}>签署</DetailHeading>
               <div style={DETAIL_ROW}>
                 <span style={DETAIL_ROW_LABEL}>
                   <span className="crm-help-label">
@@ -2001,11 +2015,13 @@ export default function DocumentsPage() {
                 </span>
                 <div style={{ display: 'grid', gap: 6 }}>
                   {signedFiles.length === 0 ? (
-                    <span style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
-                      {detail.status === 'signed'
-                        ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向'
-                        : '尚未签署'}
-                    </span>
+                    detail.status === 'signed' ? (
+                      <span style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
+                        没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向
+                      </span>
+                    ) : (
+                      <span className="ds-chip tone-orange">尚未签署</span>
+                    )
                   ) : (
                     signedFiles.map((row) => (
                       <div key={row.file_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2098,12 +2114,12 @@ export default function DocumentsPage() {
             {canManage && detail.status === 'draft' && detail.original_file_id && detail.doc_type !== 'monthly'
               && !detail.order_id && !detail.quote_id &&
               <div ref={basisRef} tabIndex={-1} style={DETAIL_SECTION}>
-                <h4 style={DETAIL_SECTION_TITLE}>业务依据</h4>
+                <DetailHeading tone="purple" icon={<IconLink size="small" />}>业务依据</DetailHeading>
                 <ContractBasis doc={detail} />
               </div>}
             {(approvalSnapshot || detail.dingtalk_oa_row) && (
               <div style={DETAIL_SECTION}>
-                <h4 style={DETAIL_SECTION_TITLE}>{oaLabel} 合同审批</h4>
+                <DetailHeading tone="teal" icon={<IconSend size="small" />}>{oaLabel} 合同审批</DetailHeading>
                 {/* 5 秒那次只能读 CRM 里存着的快照 —— OA 那边批了，CRM 不动它也永远是 pending。
                     这里挂 AutoOaSync：打开详情先对一次 OA，仍在审批中时每 10 秒对一次，
                     拿到"已通过"就立刻回写并刷新本页，用户不必自己去点"立即同步"。

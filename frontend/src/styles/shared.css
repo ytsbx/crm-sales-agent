@@ -1,0 +1,295 @@
+/* ══════════════════════════════════════════════════════════════════════
+   公共组件样式：指标卡、空态、状态胶囊、帮助提示
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 指标卡：参考稿是一张白卡里用竖线分栏，标签在上、大数字在下 ───── */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0;
+  margin-bottom: var(--crm-space-4);
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-card-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+.kpi-card {
+  position: relative;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--crm-surface-mid);
+  border-radius: 0;
+  padding: 20px 24px 18px;
+  box-shadow: none;
+  transition: background-color 0.15s ease;
+}
+.kpi-grid > .kpi-card:first-child {
+  border-left: 0;
+}
+/* 每张指标卡左上角一段强调色短条：给纯白页面一点颜色锚点 */
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  left: 24px;
+  top: 17px;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--crm-primary);
+}
+.kpi-card.tone-success::before {
+  background: var(--crm-success);
+}
+.kpi-card.tone-warning::before {
+  background: #f08a2e;
+}
+/* 默认卡（无告警态）的短条按位置轮换清亮色，避免整排一个蓝 */
+.kpi-card.tone-default:nth-child(4n + 1)::before {
+  background: #215ce5;
+}
+.kpi-card.tone-default:nth-child(4n + 2)::before {
+  background: #0e9b76;
+}
+.kpi-card.tone-default:nth-child(4n + 3)::before {
+  background: #6944d8;
+}
+.kpi-card.tone-default:nth-child(4n + 4)::before {
+  background: #0c7e8f;
+}
+.kpi-card.tone-error::before {
+  background: var(--crm-error);
+}
+.kpi-card:hover {
+  box-shadow: none;
+  transform: none;
+  background: #fbfbfc;
+}
+/* 旧版四条语义色带取消（参考稿的指标卡是纯白分栏） */
+.kpi-card.tone-primary,
+.kpi-card.tone-success,
+.kpi-card.tone-warning,
+.kpi-card.tone-error {
+  border-top: 0;
+}
+
+.kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--crm-text-2);
+}
+
+.kpi-value {
+  margin-top: 8px;
+  font-size: var(--crm-font-kpi);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--crm-text);
+}
+.kpi-value.kpi-value-long {
+  font-size: 24px;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+.kpi-value.kpi-value-xlong {
+  font-size: 20px;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+
+/* 卡内 hint：纯文字/浅色胶囊，不再带一圈粗描边 */
+.kpi-card .chip {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+.kpi-card .chip-primary,
+.kpi-card .chip-success {
+  color: var(--crm-text-3);
+}
+/* hint 不再用土棕色字，保持中性灰，颜色只留在短条/状态标签上 */
+.kpi-card .chip-warning {
+  color: var(--crm-text-3);
+}
+.kpi-card .chip-error {
+  color: var(--crm-error);
+}
+.kpi-card .chip-primary::before,
+.kpi-card .chip-success::before,
+.kpi-card .chip-warning::before,
+.kpi-card .chip-error::before {
+  display: none;
+}
+
+/* 卡中卡（指标条嵌在 SectionCard 内）：去掉外框，只留分栏竖线 */
+.kpi-grid.kpi-inline,
+.card-block .kpi-grid {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin-bottom: 0;
+}
+.kpi-grid.kpi-inline .kpi-card,
+.card-block .kpi-grid .kpi-card {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--crm-surface-mid);
+  border-radius: 0;
+  padding: 0 20px;
+  box-shadow: none;
+}
+.kpi-grid.kpi-inline .kpi-card:first-child,
+.card-block .kpi-grid .kpi-card:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+/* 嵌在卡片里的指标条没有内边距，不放强调短条 */
+.kpi-grid.kpi-inline .kpi-card::before,
+.card-block .kpi-grid .kpi-card::before {
+  display: none;
+}
+.kpi-grid.kpi-inline .kpi-label,
+.card-block .kpi-grid .kpi-label {
+  margin-top: 0;
+  font-size: 12.5px;
+  color: var(--crm-text-3);
+}
+.kpi-grid.kpi-inline .kpi-value,
+.card-block .kpi-grid .kpi-value {
+  margin-top: 6px;
+  font-size: 24px;
+}
+.kpi-grid.kpi-inline .kpi-card:hover,
+.card-block .kpi-grid .kpi-card:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── 空态（基于 Semi Empty） ──────────────────────────────────────── */
+.crm-empty {
+  padding: 40px 16px;
+}
+.crm-empty .semi-empty-image {
+  margin-bottom: 0;
+}
+.crm-empty .semi-empty-content {
+  margin-top: 14px;
+}
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--crm-surface-low);
+  color: #98a1b0;
+  font-size: 22px;
+}
+.crm-empty .semi-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--crm-text-2);
+}
+.crm-empty .semi-empty-description {
+  margin-top: 4px;
+  max-width: 520px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--crm-text-3);
+}
+.crm-empty .semi-empty-footer {
+  margin-top: 14px;
+}
+
+/* ── 状态胶囊（StatusChip → Semi Tag） ────────────────────────────── */
+.semi-tag.crm-status-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* ── 帮助提示（? 小圆点 + Semi Popover）：参考稿里的表头小图标，低对比 ── */
+.crm-help-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.crm-help-tip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--crm-text-4);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1;
+  cursor: help;
+  transition: color 0.12s ease;
+}
+.crm-help-tip--metric {
+  width: 14px;
+  height: 14px;
+  color: var(--crm-text-4);
+}
+.crm-help-tip:hover,
+.crm-help-tip:focus-visible,
+.crm-help-tip[aria-expanded='true'] {
+  background: transparent;
+  color: var(--crm-primary);
+}
+.crm-help-tip-content {
+  max-width: min(260px, calc(100vw - 40px));
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--crm-text-2);
+  white-space: normal;
+}
+
+/* ── 骨架屏 ───────────────────────────────────────────────────────── */
+@keyframes crm-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+/* ── KPI 副标题算式（货款 + 代收运费）按语义折行 ──────────────────── */
+.kpi-order-breakdown {
+  display: grid;
+  gap: 2px;
+  line-height: 1.45;
+}
+.kpi-order-breakdown .chip {
+  padding: 0;
+  background: transparent;
+}
+.kpi-order-breakdown__extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.kpi-order-breakdown__term {
+  white-space: nowrap;
+}

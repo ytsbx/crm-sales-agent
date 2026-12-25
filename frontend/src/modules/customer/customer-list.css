@@ -1,0 +1,262 @@
+/* ══════════════════════════════════════════════════════════════════════
+   客户中心列表（纯白简洁版）
+   ----------------------------------------------------------------------
+   页头操作在 PageHeader 右侧；页面主体是「页签 + 搜索/下拉」一行、
+   一行彩色筛选胶囊、白底表格、底部分页，中间全部用 1px 细线分隔。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 第一行：普通客户/分销客户 页签 + 搜索 / 客户等级 / 范围 / 查询 ── */
+.customer-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--crm-divider);
+  padding-bottom: 0;
+}
+
+.customer-tabs-row .semi-tabs {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.customer-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top {
+  border-bottom: 0 !important;
+}
+.customer-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab {
+  padding: 10px 0 10px 0;
+  margin-right: 26px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--crm-text-2);
+  border-bottom: 2px solid transparent;
+}
+.customer-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:last-of-type {
+  margin-right: 0;
+}
+.customer-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:hover {
+  color: var(--crm-primary);
+  border-bottom-color: transparent;
+}
+.customer-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active,
+.customer-tabs-row .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active:hover {
+  color: var(--crm-primary);
+  font-weight: 600;
+  border-bottom: 2px solid var(--crm-primary);
+}
+.customer-tabs-row .semi-tabs-content {
+  display: none;
+}
+
+.customer-tabs-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 4px;
+  margin-left: auto;
+  padding-bottom: 5px;
+}
+.customer-tabs-tools .semi-input-wrapper {
+  width: 280px;
+  max-width: 100%;
+}
+.customer-tabs-tools .semi-input-prefix {
+  margin-right: 6px;
+  color: var(--crm-text-3);
+}
+.customer-tabs-tools .semi-select-borderless {
+  color: var(--crm-text-2);
+  padding-left: 8px;
+  padding-right: 2px;
+}
+.customer-tabs-tools .semi-select-borderless .semi-select-arrow {
+  width: 18px;
+}
+.customer-tabs-tools .semi-button {
+  margin-left: 4px;
+}
+
+.customer-list-body {
+  margin-top: 12px;
+}
+
+/* ── 彩色筛选胶囊：全部（白底描边）+ 六阶段（柔底彩字） ───────────── */
+.customer-chips-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.customer-chips-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  font-size: 12px;
+  color: var(--crm-text-3);
+  white-space: nowrap;
+}
+
+/* 基础胶囊形态：必须带 !important 才能压过 styles/semi-overrides.css 里
+   .semi-button-primary.semi-button-light 的全局浅蓝 !important，
+   否则每个阶段胶囊都会被刷成同一色浅蓝（2026-12-24 反馈修复）。 */
+.customer-chips-row .semi-button.stage-chip {
+  --chip-bg: #ffffff;
+  --chip-fg: var(--crm-text-2);
+  --chip-border: transparent;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--chip-border) !important;
+  background: var(--chip-bg) !important;
+  background-image: none !important;
+  color: var(--chip-fg) !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: none !important;
+}
+.customer-chips-row .semi-button.stage-chip:hover,
+.customer-chips-row .semi-button.stage-chip:active {
+  border-color: var(--chip-border) !important;
+  background: var(--chip-bg) !important;
+  background-image: none !important;
+  color: var(--chip-fg) !important;
+  box-shadow: none !important;
+  transform: none;
+}
+
+.stage-chip-count {
+  margin-left: 5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全部：未选白底灰框，选中变实心主蓝 */
+.customer-chips-row .semi-button.stage-chip--all {
+  --chip-bg: #ffffff;
+  --chip-fg: var(--crm-text-2);
+  --chip-border: var(--crm-outline);
+}
+.customer-chips-row .semi-button.stage-chip--all.is-active {
+  --chip-bg: #dbe7ff;
+  --chip-fg: var(--crm-primary);
+  --chip-border: var(--crm-primary);
+}
+/* 选中态：保持 1px 细边（不再叠内描边加粗），靠底色加深一档 + 字重 700 区分 */
+.customer-chips-row .semi-button.stage-chip.is-active {
+  font-weight: 700;
+}
+
+/* 六阶段：各自一色的清亮色板（避开发闷的土黄/棕），选中变实心同色白字 */
+.customer-chips-row .semi-button.stage-chip--understanding {
+  --chip-bg: #ffe6d3;
+  --chip-fg: #c2540e;
+  --chip-border: #c2540e;
+}
+.customer-chips-row .semi-button.stage-chip--quote {
+  --chip-bg: #eae2ff;
+  --chip-fg: #6944d8;
+  --chip-border: #6944d8;
+}
+.customer-chips-row .semi-button.stage-chip--sample {
+  --chip-bg: #d8f3f8;
+  --chip-fg: #0b7f90;
+  --chip-border: #0b7f90;
+}
+.customer-chips-row .semi-button.stage-chip--first_order {
+  --chip-bg: #d5f4e1;
+  --chip-fg: #0e8a56;
+  --chip-border: #0e8a56;
+}
+.customer-chips-row .semi-button.stage-chip--repeat {
+  --chip-bg: #deebff;
+  --chip-fg: #1c55dc;
+  --chip-border: #1c55dc;
+}
+.customer-chips-row .semi-button.stage-chip--stable {
+  --chip-bg: #fbdfeb;
+  --chip-fg: #c12b67;
+  --chip-border: #c12b67;
+}
+/* 选中态：同色相底色加深一档（边框仍 1px） */
+.customer-chips-row .semi-button.stage-chip--understanding.is-active { --chip-bg: #ffd6b8; }
+.customer-chips-row .semi-button.stage-chip--quote.is-active { --chip-bg: #dccfff; }
+.customer-chips-row .semi-button.stage-chip--sample.is-active { --chip-bg: #bde9f2; }
+.customer-chips-row .semi-button.stage-chip--first_order.is-active { --chip-bg: #b8ead0; }
+.customer-chips-row .semi-button.stage-chip--repeat.is-active { --chip-bg: #c3d9ff; }
+.customer-chips-row .semi-button.stage-chip--stable.is-active { --chip-bg: #f9c4da; }
+
+.customer-chips-row > .semi-button:last-child {
+  color: var(--crm-text-2);
+  width: 30px;
+  height: 28px;
+  padding: 0;
+}
+
+/* ── 表格：表头白底细线，行高约 40px；名称列带副信息行 ───────────── */
+.customers-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.customers-table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+/* ── 底部独立分页条：左「第 X–Y 条，共 N 条」，右页码 + 每页条数 ── */
+.crm-table-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  margin-top: 2px;
+}
+.crm-table-pager-total {
+  font-size: 13.5px;
+  color: var(--crm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.crm-table-pager-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.crm-table-pager-right .semi-page {
+  gap: 0;
+}
+.crm-table-pager-right .semi-page-item {
+  min-width: 28px;
+  padding: 0 4px;
+}
+.crm-table-pager-right .semi-select {
+  width: auto;
+  min-width: 82px;
+  font-size: 13px;
+  color: var(--crm-text-2);
+}
+.crm-table-pager-right .semi-select .semi-select-selection {
+  padding-left: 4px;
+}
+
+@media (max-width: 768px) {
+  .customer-tabs-row {
+    align-items: flex-start;
+  }
+  .customer-tabs-tools {
+    width: 100%;
+    margin-left: 0;
+    padding-bottom: 8px;
+  }
+  .customer-tabs-tools .semi-input-wrapper {
+    width: 100%;
+    flex: 1 1 160px;
+  }
+}

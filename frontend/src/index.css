@@ -1,382 +1,3 @@
-/* 实心主按钮的"凸起"：顶上叠一层极淡的高光（不是另一套配色，只借一点光），
-   底下压一道短投影。纯色平涂的按钮在浅灰底上永远是"贴上去的"，
-   有光有影才会"按得到"。用 background-image 叠在 background-color 上，
-   悬停换底色时这层高光仍然在。 */
-.semi-button-primary {
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.04) 52%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.18), 0 6px 14px -8px rgba(31, 79, 168, 0.55);
-  transition: box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-fast) var(--crm-ease);
-}
-
-.semi-button-outline.semi-button-primary {
-  border: 1px solid var(--crm-primary);
-  color: var(--crm-primary);
-  background: transparent;
-}
-
-.semi-button-outline.semi-button-primary:hover {
-  background: var(--crm-primary-soft);
-}
-
-.semi-button-primary:hover {
-  box-shadow: 0 2px 4px rgba(16, 24, 40, 0.2), 0 10px 20px -10px rgba(31, 79, 168, 0.6);
-}
-
-.semi-button-primary:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 1px rgba(16, 24, 40, 0.16);
-}
-
-
-/* 站内提示默认浮在最顶上，正好压住页签栏和页面标题（页签名被盖掉一半）。
-   往下让出一条页签栏的高度，提示落在内容区上方、不再挡名字。 */
-.semi-toast-wrapper {
-  top: 84px !important;
-}
-/* ============================================================
-   设计令牌（取自 Stitch 设计稿的 Material 3 色板）
-   改这里 = 全局改风格；页面里不写死颜色。
-   ============================================================ */
-:root {
-  /* 主色降饱和：#004ec6 是 100% 彩度的纯蓝，大面积实心按钮压不住，
-     整屏只剩「一块很蓝的色块」。换成彩度约 68%、明度 38% 的墨蓝，
-     蓝的识别度还在，但不刺眼。 */
-  --crm-primary: #2f6df6;
-  --crm-primary-hover: #4a80f8;
-  --crm-primary-soft: #eaf1fe;
-  --crm-secondary: #7431d3;
-  --crm-secondary-soft: #ecdcff;
-  --crm-error: #ba1a1a;
-  --crm-error-soft: #ffdad6;
-  --crm-warning: #b33c19;
-  --crm-warning-bg: #fff5f0;
-  --crm-warning-soft: #ffe7dd;
-  --crm-warning-border: #f4c2ad;
-  /* 状态色：用于"已回款/已完成"这类正向态，以及"待处理/需关注"这类提醒态 */
-  --crm-success: #00b42a;
-  --crm-caution: #ff7d00;
-
-  /* 中性色阶：全部去掉偏紫成分（紫灰铺满整页会发闷），换成中性的冷灰。
-     卡片只留一道极淡收边，层次交给「底色差 + 阴影」，不再靠深描边硬切。 */
-  /* 底色压深一档：白卡和底色的明度差是「层次感」的来源。
-     从前 #f4f6fa 和白卡(#fff)只差 4%，卡片像贴在同一张纸上。 */
-  --crm-bg: #f2f3f6;
-  --crm-surface: #ffffff;
-  --crm-surface-low: #f3f4f7;
-  --crm-surface-mid: #eceef2;
-  --crm-surface-high: #e3e6eb;
-  --crm-card-border: #e6e8ee;
-  --crm-outline: #d5d9e0;
-
-  --crm-text: #181c23;
-  --crm-text-2: #424655;
-  /* 次要文字：取设计稿 outline #727687（白底对比度 4.51 ≥ AA 4.5）。
-     初版发明的 #7b8090 只有 3.94，不达标且不在设计稿任何一张稿子里。 */
-  --crm-text-3: #727687;
-
-  /* 圆角规格取自设计稿的 tailwind.config：
-     DEFAULT 2px / lg 4px / xl 8px / full 12px */
-  /* 浅色界面靠「圆角 + 柔阴影」取软；8px 在浅灰底上还是偏硬 */
-  /* 卡片圆角 12 → 14：12 在浅灰底上仍偏"硬"，14 是柔而不圆的分界点 */
-  --crm-radius: 14px; /* 卡片 */
-  --crm-radius-sm: 6px; /* 按钮、输入框、导航项 */
-  --crm-radius-pill: 999px; /* 标签、胶囊：真胶囊 */
-  /* 双层柔阴影：近处一层定边、远处一层只往下走（负 spread），
-     卡片看起来是「浮在页面上」而不是「贴着一张灰边」 */
-  --crm-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 16px 32px -16px rgba(16, 24, 40, 0.18);
-  --crm-shadow-lg: 0 8px 24px -6px rgba(16, 24, 40, 0.16);
-  --crm-surface-highest: #dfe2ed;
-  --crm-outline-strong: #727687;
-
-  /* 这三个以前只在页面里被引用、这里从没定义过：
-     --crm-border 那几处边框声明会整条失效；--crm-danger 各页自带兜底，
-     同一个「危险」状态出现过四种红。补上定义后，页面里原有的兜底色
-     会自动让位给这里的值，不必逐个改页面。 */
-  --crm-danger: var(--crm-error);
-  --crm-border: var(--crm-surface-high);
-  --crm-text-1: var(--crm-text);
-
-  /* 间距与字号刻度：以前每个组件各写 14/16/18/24，全站对不齐。
-     新代码只用这几档；本文件里能对上的旧值同步换成令牌，视觉不变。 */
-  --crm-space-1: 4px;
-  --crm-space-2: 8px;
-  --crm-space-3: 12px;
-  --crm-space-4: 16px;
-  --crm-space-5: 24px;
-  --crm-space-6: 32px;
-  /* 字号层级拉开：页面 24 / 详情 22 / 卡片 16 / 正文 14 / 注释 13。
-     从前 22-15-13 挤在 9px 区间里，整页看着「都差不多」，没有层级。 */
-  --crm-font-page: 24px;
-  --crm-font-detail: 22px;
-  --crm-font-card: 16px;
-  --crm-font-body: 14px;
-  --crm-font-note: 13px;
-  /* KPI 数字单独一档，比页面标题还重 —— 一屏里最先要读到的是数 */
-  --crm-font-kpi: 32px;
-
-  /* 动效三档：悬停用快的、状态切换用中的、浮层进出用慢的。
-     全站只准用这三个值，别再各写各的 0.12s / 0.15s / 0.2s。 */
-  --crm-dur-fast: 120ms;
-  --crm-dur-base: 200ms;
-  --crm-dur-panel: 240ms;
-  --crm-ease: cubic-bezier(0.2, 0, 0.2, 1);
-
-  /* Semi Design 主题变量：让组件库跟随上面的令牌 */
-  --semi-color-primary: var(--crm-primary);
-  --semi-color-primary-hover: var(--crm-primary-hover);
-  --semi-color-primary-active: var(--crm-primary);
-  --semi-color-primary-light-default: var(--crm-primary-soft);
-  --semi-color-primary-light-hover: #edf3fb;
-  --semi-color-danger: var(--crm-error);
-  --semi-color-warning: var(--crm-warning);
-  --semi-color-warning-light-default: var(--crm-warning-bg);
-  --semi-color-info: var(--crm-primary);
-  --semi-color-text-0: var(--crm-text);
-  --semi-color-text-1: var(--crm-text-2);
-  --semi-color-text-2: var(--crm-text-3);
-  --semi-color-border: var(--crm-outline);
-  --semi-color-bg-0: var(--crm-surface);
-  --semi-color-bg-1: var(--crm-surface);
-  --semi-color-bg-2: var(--crm-bg);
-  --semi-color-fill-0: var(--crm-surface-low);
-  --semi-color-fill-1: var(--crm-surface-mid);
-  --semi-border-radius-small: 6px;
-  --semi-border-radius-medium: var(--crm-radius-sm);
-  --semi-border-radius-large: var(--crm-radius);
-}
-
-.semi-tag.semi-tag-orange-light {
-  background-color: var(--crm-warning-soft);
-  color: var(--crm-warning);
-}
-.semi-tag.semi-tag-orange-ghost {
-  border-color: var(--crm-warning-border);
-  color: var(--crm-warning);
-}
-.semi-tag.semi-tag-orange-solid {
-  background-color: var(--crm-warning);
-  color: #fff;
-}
-.semi-tag.semi-tag-yellow-light,
-.semi-tag.semi-tag-yellow-ghost,
-.semi-tag.semi-tag-yellow-solid { color: var(--crm-text); }
-
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
-body {
-  /* 底色不再是一块纯灰：极淡的三段渐变（冷灰 → 微蓝 → 冷灰），
-     大面积留白时页面也有层次，而不是"一张白纸"（2026-11-19 主人反馈"全是蓝白"）。
-     浓度只有 2~3%，不抢内容。 */
-  background: linear-gradient(160deg, #f4f5f8 0%, #eef2f9 34%, #f1f3f7 62%, #f4f5f8 100%) fixed;
-  color: var(--crm-text);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
-    'Segoe UI', Roboto, sans-serif;
-  font-size: var(--crm-font-body);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.crm-text-action {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: var(--crm-primary);
-  font: inherit;
-  text-align: inherit;
-  cursor: pointer;
-}
-.crm-text-action:focus-visible {
-  outline: 2px solid var(--crm-primary);
-  outline-offset: -1px;
-  border-radius: 3px;
-}
-
-/* ============================================================
-   页面骨架
-   ============================================================ */
-.page-container {
-  padding: 20px var(--crm-space-5) 40px;
-  /* 纵向弹性 + 最小高度 = 内容区可视高度：
-     列表页数据少时（比如案例库只有 6 条），卡片原来只有内容那么高，
-     下面半屏全是灰底，看着像没加载完。现在只有一个区块的页面，
-     那张卡会自动把剩下的高度吃掉（规则见下一条）。 */
-  display: flex;
-  flex-direction: column;
-  min-height: calc(100vh - 130px);
-}
-
-/* 只有一张卡的页面（有没有页头都算），让那张卡把剩余高度吃掉。
-   注意这里不能用 :only-of-type —— 它按「标签类型」判断，
-   带页面标题的页面里标题也是 div，卡就不算唯一了（销售任务页就是这么漏的）。
-   改成「没有第二张卡」来判断：card-block ~ card-block 表示它后面还有一张卡。 */
-/* 内容很少的列表页：卡片按内容高度收住，不被单卡规则拉满整屏。
-   典型是「只有 1~5 行数据」的表格 —— 拉满之后卡片下半截全是白的，
-   看着像没加载完。页面上明明只有这一张卡时，留白交给页面底色更自然。 */
-.card-block.auto-height {
-  flex: 0 0 auto !important;
-}
-
-.page-container:not(:has(.card-block ~ .card-block)) > .card-block {
-  flex: 1 1 auto;
-}
-
-.page-header {
-  /* 标题区不许被右侧操作区挤成「一字一列」的竖排（2026-11-17 视觉审视 V2-03：
-     企业微信 681px 下标题变竖排、操作按钮溢出屏外）。
-     给标题区一个可收缩但保留最小可读宽度的底线，操作区自己换行。 */
-}
-
-/* 模块页头包成一张卡片（2026-12-04 主人参照「数据中心」页头指定）：
-   标题、副标题、右侧操作都收进卡里，下面再接内容卡。
-   只命中 page-container 的直接子节点，避免给已经嵌在卡里的页头套第二层边框。 */
-.page-container > .page-header {
-  padding: 16px 20px;
-  border: 1px solid var(--crm-border, #e6ebf2);
-  border-radius: 12px;
-  /* 页头顶部给一层极浅的品牌蓝渐隐到白：卡片有"页头区"的层次，
-     又不出现一条硬分隔线，和下面的页签/表格是一整块（参照数据中心页头）。 */
-  background:
-    linear-gradient(180deg, rgba(63, 118, 240, 0.10) 0%, rgba(63, 118, 240, 0.03) 55%, rgba(255, 255, 255, 0) 100%),
-    var(--crm-surface, #fff);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
-}
-
-.page-container > .page-header .page-title { margin-bottom: 4px; }
-.page-container > .page-header .page-subtitle { margin-bottom: 0; }
-
-/* 页头下面紧接内容卡时，两段拼成一张卡：页头是卡的上半段，
-   页签/筛选/表格接着往下排（参照「数据中心」那种一整块页头）。
-   只有直接相邻的 card-block 才拼，避免影响中间还夹了说明条的页面。 */
-.page-container > .page-header:has(+ .card-block) {
-  margin-bottom: 0 !important;
-  border-color: var(--crm-border, #e6ebf2);
-  /* 不留横向分隔线：页头渐变收尾到白，下面页签直接接上，读起来是一张卡。
-     注意是「宽度归零」而不是颜色透明——透明边框仍占 1px，会透出页面灰底变成一条灰线。 */
-  border-bottom: 0;
-  border-radius: 12px 12px 0 0;
-  /* 收掉下半段内边距，浅蓝色块在页签上方就收住，不拉出一段空白 */
-  padding-bottom: 6px;
-  box-shadow: none;
-}
-
-.page-container > .page-header:has(+ .card-block) + .card-block {
-  margin-top: 0;
-  /* 页头下面这段内容收一点上内边距，页签紧接着标题区，卡片上下是一口气读完的 */
-  padding-top: 12px;
-  border-color: var(--crm-border, #e6ebf2);
-  border-top: 0;
-  border-radius: 0 0 12px 12px;
-}
-
-/* 页头后面不是内容卡、而是一条「页签行 / 状态行」的页面（数据分析、企业微信）：
-   把那条也接进同一张卡，页签和同步状态就落在卡里，页头不再孤零零一块、下面浮一条。 */
-.page-container > .page-header:has(+ .analytics-view-nav),
-.page-container > .page-header:has(+ .wecom-sync-status) {
-  margin-bottom: 0 !important;
-  border-bottom: 0;
-  border-radius: 12px 12px 0 0;
-  box-shadow: none;
-}
-
-.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav,
-.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
-  padding: 0 20px 6px;
-  border: 1px solid var(--crm-border, #e6ebf2);
-  border-top: 0;
-  border-radius: 0 0 12px 12px;
-  background: var(--crm-surface, #fff);
-  /* 卡片下半段自己带一点投影，视觉上仍是「一张卡」落下阴影 */
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
-}
-
-.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
-  padding: 12px 20px 14px;
-  margin-bottom: 16px !important;
-  /* 标题行和同步状态行之间补一条分隔线（卡片本身没有上边框） */
-  box-shadow: inset 0 1px 0 var(--crm-border, #e6ebf2), 0 1px 2px rgba(16, 24, 40, 0.04);
-}
-
-.page-header-title {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-/* 模块图标：与左侧导航同一个图标，做成浅蓝底小方块，页头不再只有两行字。 */
-.page-header-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: 10px;
-  color: var(--crm-primary);
-  background: color-mix(in srgb, var(--crm-primary) 8%, #fff);
-}
-
-.page-header-copy { min-width: 0; }
-
-.page-header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--crm-space-3);
-  /* 按钮多的时候在右侧内部换行，而不是把整行顶出屏幕 */
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-/* 窄屏（≤900px）：标题与操作区分两行，操作区左对齐并继续换行。
-   宽屏不受影响，仍是「左标题 / 右操作」。 */
-@media (max-width: 900px) {
-  .page-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .page-header-actions {
-    justify-content: flex-start;
-  }
-}
-
-.page-title {
-  font-size: var(--crm-font-page);
-  /* 中文的 600 只在拉丁字形上明显，中文字库里基本还是常规粗细 ——
-     抬到 700，标题才真的「立」在页面上 */
-  font-weight: 700;
-  letter-spacing: -0.5px;
-  margin: 0 0 6px;
-}
-
-.page-subtitle {
-  color: var(--crm-text-3);
-  font-size: var(--crm-font-note);
-  margin: 0 0 18px;
-}
-
 /* 详情页头部：主标题 + 标题下方的关键信息行（见 shared/components/DetailHeader.tsx） */
 .detail-title {
   font-size: var(--crm-font-detail);
@@ -540,41 +161,40 @@ a {
    数字用等宽数位，整格可点，hover 只换一层极淡底。 */
 .pano-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  background: var(--crm-surface);
-  border: 1px solid var(--crm-border);
-  border-radius: 12px;
-  overflow: hidden;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
 }
 
 .pano-strip .cust-pano-tile {
   border: 0;
-  border-radius: 0;
+  border-radius: 12px;
   box-shadow: none;
-  background: transparent;
-  padding: 12px 12px 11px;
+  background: var(--tile-wash, #f4f6f9);
+  flex-direction: column;
   align-items: flex-start;
+  gap: 5px;
+  padding: 13px 16px 12px;
   text-align: left;
 }
 
-@media (min-width: 1180px) {
-  .pano-strip .cust-pano-tile {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 14px 16px;
-  }
-}
-
 .pano-strip .cust-pano-tile + .cust-pano-tile {
-  border-left: 1px solid var(--crm-border);
+  border-left: 0;
 }
 
 .pano-strip .cust-pano-tile:hover {
   transform: none;
   box-shadow: none;
-  background: var(--crm-surface-subtle, #f8fafc);
+  background: var(--tile-wash, #f4f6f9);
+  filter: brightness(0.97);
+}
+
+.pano-strip .cust-pano-label {
+  color: var(--tile-accent, var(--crm-text-3));
+  font-weight: 600;
 }
 
 .cust-pano-tile {
@@ -789,494 +409,6 @@ a {
   .row-4 {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-/* ============================================================
-   KPI 卡
-   ============================================================ */
-.kpi-grid {
-  display: grid;
-  /* 用 auto-fill 而不是 auto-fit：指标只有两张时，卡**不再被拉伸占满整行**。
-     从前「履约与风险」两张卡各占半屏、里面只有一个 0，就是 auto-fit 撑的。
-     现在卡宽全站一致，不够就留白。 */
-  /* 最小卡宽 196 → 240：1130 可用宽度下 196 能塞 5 列，指标 7 张就排成
-     5+2，第二行只剩两张还贴左边，看着参差。240 时正好 4 列，7 张 = 4+3、
-     4 张 = 4、3 张 = 3，各页的列数终于对齐（2026-11-16）。 */
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--crm-space-3);
-  margin-bottom: var(--crm-space-4);
-}
-
-.kpi-card {
-  background: var(--crm-surface);
-  border: 1px solid transparent;
-  border-radius: var(--crm-radius);
-  padding: 20px 24px;
-  box-shadow: var(--crm-shadow);
-}
-
-.kpi-card:hover {
-  box-shadow: var(--crm-shadow-lg);
-  /* 上抬 2px：光标扫过整排卡片时能感觉到"按下去的是卡片"，
-     只有阴影变深的话，浅灰底上几乎看不出来 */
-  transform: translateY(-2px);
-}
-
-/* 位移和阴影都走 200ms：扫过一排卡片是"跟过来"的，不是一格格跳 */
-.kpi-card {
-  transition: box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-base) var(--crm-ease);
-}
-
-
-/* ============================================================
-   指标卡的色带（2026-11-17）
-   ------------------------------------------------------------
-   原来所有 kpi-card 都是一个白块，13 张排下来整页只有灰和黑，
-   主人说"太单调了"。
-   做法：按业务口径给一张卡一个**色带**——顶部 3px 竖条 + 自上而下
-   一层极淡的同色渐变（到卡片中段就收成白）。只用 6~7% 的浓度，
-   不会变成"蓝底色块"（那种深色底正主人明确不喜欢的）。
-   颜色语义：蓝=成交/线索（推进中）、绿=回款/到账（钱进来了）、
-   橙=让价/待审批（要留意）、红=逾期（已经出问题）、灰=纯读数。
-   ============================================================ */
-.kpi-card {
-  /* 默认无色带：纯读数的卡片（平均周期这类）不需要颜色来抢注意力 */
-  --kpi-accent: transparent;
-}
-.kpi-card.tone-primary { --kpi-accent: var(--crm-primary); }
-.kpi-card.tone-success { --kpi-accent: var(--crm-success); }
-.kpi-card.tone-warning { --kpi-accent: var(--crm-warning); }
-.kpi-card.tone-error   { --kpi-accent: var(--crm-error); }
-
-/* 颜色只留一条细边：2px 顶线，且压淡（与白色混到 35% 浓度）。
-   上一版用"顶线 + 7% 同色渐变"整块染色 —— 13 张卡铺满一屏后颜色面积太大，
-   主人说"太花了"。颜色在这里的作用只是让一类数认得出，不是装饰。 */
-.kpi-card.tone-primary,
-.kpi-card.tone-success,
-.kpi-card.tone-warning,
-.kpi-card.tone-error {
-  border-top: 2px solid color-mix(in srgb, var(--kpi-accent) 38%, #fff);
-}
-
-/* 卡中卡消除：工作台「团队概览」外面已经是一张 SectionCard，
-   里面再摆四张带阴影、带色带的卡片就是"卡中卡"，层次糊成一片（2026-11-21 巡检）。
-   传 .kpi-inline 之后：去底色去阴影去色带，靠竖分隔线和区块标题站在同一平面。 */
-.kpi-grid.kpi-inline .kpi-card {
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--crm-surface-high);
-  border-radius: 0;
-  box-shadow: none;
-  padding: 0 20px;
-}
-.kpi-grid.kpi-inline .kpi-card:first-child {
-  border-left: 0;
-  padding-left: 0;
-}
-.kpi-grid.kpi-inline .kpi-card:hover {
-  box-shadow: none;
-  transform: none;
-}
-
-.kpi-value {
-  font-size: var(--crm-font-kpi);
-  /* 数字用等宽字形（tabular-nums）：一排卡片里「60」「1」「¥30,300」的字符
-     宽度各自不同，眼睛会跟着数字跳；等宽后每张卡的数都踩在同一条格线上。
-     中文 700 才看得出"重"，600 在大字号上仍是常规粗细。 */
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-  letter-spacing: -1.2px;
-  margin-top: 8px;
-  color: var(--crm-text);
-}
-
-/* 超长金额（如 ¥88,899,111.00）：30px 会顶出 213px 宽的卡片右边缘。
-   按字符长度降一档字号，保持单行完整显示；正常金额仍用 30px。 */
-.kpi-value.kpi-value-long {
-  font-size: 24px;
-  letter-spacing: -0.7px;
-  white-space: nowrap;
-}
-
-.kpi-value.kpi-value-xlong {
-  font-size: 21px;
-  letter-spacing: -0.3px;
-  white-space: nowrap;
-}
-
-/* 表格里的数字同样走等宽：金额、数量、日期列每行都在同一格，扫读时不跳 */
-.semi-table-row-cell,
-.semi-table-row-head {
-  font-variant-numeric: tabular-nums;
-}
-
-/* KPI 卡里「无状态」的小标签不要灰底 —— 灰底铺在白卡上像一块补丁。
-   带状态色（chip-primary/success/warning/error）的才保留底色。 */
-.kpi-card .chip:not([class*='chip-']) {
-  padding: 0;
-  background: transparent;
-  color: var(--crm-text-3);
-}
-
-/* 「本月订单金额」的副标题不是一句自然语言，而是 货款 + 代收运费 的算式。
-   以前整串丢给浏览器换行，窗口窄一点就把「代收运费」拆成「代 / 收运费」。
-   现在按语义分两行：第一行签约额与货款，第二行代收运费及其他构成；
-   每一项再包一层 nowrap，窄卡也只会在项与项之间折行。 */
-.kpi-order-breakdown {
-  display: grid;
-  gap: 2px;
-  line-height: 1.45;
-}
-
-.kpi-order-breakdown .chip {
-  padding: 0;
-  background: transparent;
-}
-
-.kpi-order-breakdown__extra {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 8px;
-}
-
-.kpi-order-breakdown__term {
-  white-space: nowrap;
-}
-
-/* 卡中卡：外层已经是白卡 + 阴影，内层再叠一层白卡 + 阴影，两层边界同时出现，
-   看着像贴了两张贴纸。内层改成浅灰底、不投影，当"分段"用，不当"又一张卡"。 */
-.card-block .kpi-card {
-  /* 卡中卡别叠两张白卡，但也别用一整块灰 —— 灰底在大片白卡里读起来像
-     "禁用 / 未加载"（主人 2026-11-18 说这里丑）。改成白底 + 一圈细边：
-     和白卡区分开，又不像第二张贴纸。 */
-  background: var(--crm-surface);
-  border: 1px solid var(--crm-border);
-  box-shadow: none;
-}
-
-/* 空表格不画横向滚动条：Semi 对列宽合计超出容器的表，即使没有数据也会渲染
-   横向滚动条（"还没有报价单"下面躺着一条）。空态时直接关掉溢出。 */
-.semi-table-wrapper:has(.semi-table-placeholder) .semi-table-header,
-.semi-table-wrapper:has(.semi-table-placeholder) .semi-table-body {
-  overflow-x: hidden;
-}
-
-/* ============================================================
-   应用框架：顶栏 + 侧边栏 + 多页签
-   ============================================================ */
-.app-shell {
-  height: 100%;
-  display: flex;
-}
-
-.app-sider {
-  width: 220px;
-  flex-shrink: 0;
-  background: var(--crm-surface);
-  border-right: 1px solid var(--crm-surface-high);
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  transition: width var(--crm-dur-base) var(--crm-ease);
-}
-
-/* 桌面端折叠开关：钉在品牌行最右侧，永远看得见 */
-.sider-collapse-btn {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: var(--crm-radius-sm);
-  background: transparent;
-  color: var(--crm-text-3);
-  font-size: 14px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.sider-collapse-btn:hover {
-  background: var(--crm-surface-low);
-  color: var(--crm-text-2);
-}
-
-/* 折叠态（仅桌面 ≥769px 生效；手机上侧边栏是抽屉，折叠无意义） */
-@media (min-width: 769px) {
-  .app-shell.sider-collapsed .app-sider {
-    width: 60px;
-    overflow-x: hidden;
-  }
-  /* 收起来后品牌行只留开关本身，居中——保证任何时候都点得到「展开」 */
-  .app-shell.sider-collapsed .sider-brand {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
-    gap: 0;
-  }
-  .app-shell.sider-collapsed .sider-logo,
-  .app-shell.sider-collapsed .sider-brand-text {
-    display: none;
-  }
-  .app-shell.sider-collapsed .sider-collapse-btn {
-    margin: 0 auto;
-    width: 30px;
-    height: 30px;
-    font-size: 15px;
-  }
-  /* 分组标题文字在收起态没地方放，但**分组本身不能消失** ——
-     三组菜单（销售作业 / 运营管理 / 智能与协同）如果连成一片，
-     收起后就是一长串没有分界的小图标，靠得更近反而更认不出来。 */
-  .app-shell.sider-collapsed .nav-group-title {
-    display: block;
-    height: 1px;
-    padding: 0;
-    margin: 8px 14px;
-    overflow: hidden;
-    font-size: 0;
-    background: var(--crm-surface-high);
-    border-radius: 1px;
-  }
-  .app-shell.sider-collapsed .nav-link {
-    justify-content: center;
-    padding: 8px 0;
-    /* 收起后整条 43px 都是可点区域，hover 时整条给底色、不做横向位移：
-       `translateX(2px)` 在 60px 宽的栏里会把图标推出边被裁掉一半。 */
-    margin: 2px 8px;
-    border-radius: var(--crm-radius-sm);
-  }
-  .app-shell.sider-collapsed .nav-link:hover {
-    transform: none;
-    background: var(--crm-surface-low);
-  }
-  /* ⚠️ 必须用 `>` 选直接子元素。
-     写成 `span:not(.nav-icon)` 会**连图标一起隐藏**：Semi 图标本身就是一个
-     `<span class="semi-icon">`，它不带 nav-icon 类，于是被这条选择器匹配到，
-     收起侧栏后每个菜单项变成一片空白的可点区域 ——
-     2026-11-17 主人贴图说「折叠之后什么都看不见，却还可以点，不就是盲点吗」。
-     加了 `>` 之后只隐藏包着文字的那个直接子 span，图标原样留下。 */
-  .app-shell.sider-collapsed .nav-link > span:not(.nav-icon) {
-    display: none;
-  }
-  .app-shell.sider-collapsed .sider-version {
-    display: none;
-  }
-}
-
-.sider-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--crm-surface-high);
-  /* 钉在顶部：侧栏内容再长，品牌行和折叠开关也始终留在视野里 */
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--crm-surface);
-  flex-shrink: 0;
-}
-
-.sider-brand-text {
-  min-width: 0;
-}
-
-.sider-logo {
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--crm-radius-sm);
-  background: linear-gradient(135deg, var(--crm-primary), var(--crm-primary-hover));
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 15px;
-}
-
-.sider-brand-name {
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.2;
-}
-
-.sider-brand-sub {
-  font-size: 11px;
-  color: var(--crm-text-3);
-}
-
-.nav-group-title {
-  font-size: 11px;
-  color: var(--crm-text-3);
-  padding: 14px 18px 6px;
-  letter-spacing: 0.4px;
-}
-
-.nav-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 2px 8px;
-  padding: 8px 10px;
-  border-radius: var(--crm-radius-sm);
-  color: var(--crm-text-2);
-  font-size: 13.5px;
-  cursor: pointer;
-}
-
-.nav-link {
-  /* 底色和位移都走 0.15s：鼠标从上到下扫菜单时是「跟过来」的，不是一格一格跳 */
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
-}
-.nav-link:hover {
-  background: var(--crm-surface-low);
-  transform: translateX(2px);
-}
-
-.nav-link.active {
-  background: var(--crm-primary-soft);
-  color: var(--crm-primary);
-  font-weight: 600;
-  /* 左侧 3px 主色条：光靠淡蓝底在浅色侧栏里不够"当前页" */
-  box-shadow: inset 3px 0 0 var(--crm-primary);
-}
-
-.nav-link .nav-icon {
-  display: flex;
-  align-items: center;
-  font-size: 15px;
-}
-
-.app-header {
-  /* 设计稿顶栏是 h-14 = 56px（_2/code.html），不是 Semi 默认的 64 */
-  height: 56px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 24px;
-  background: var(--crm-surface);
-  border-bottom: 1px solid var(--crm-surface-high);
-}
-
-/* 全局搜索框：理想宽度 420px，但**必须能让位**。
-
-   原来写死 width: 420px，只在窗口 ≤768px 才收窄。侧栏占 220px，
-   于是 769~900 这一段最尴尬：搜索框仍占着 420px，
-   顶栏塞不下，右上角的用户名和「退出登录」被整个顶出屏幕
-   （实测 800px 时文档级横向多出 75px，页面底部冒出一条横向滚动条）。
-
-   改成 flex: 0 1 420px —— 宽屏还是 420px，窄了就自己缩，
-   配合 min-width: 0，收缩下限交给 min-width 兜底。 */
-.global-search {
-  flex: 0 1 420px;
-  min-width: 0;
-  max-width: 46vw;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border-radius: 18px;
-  background: var(--crm-surface-low);
-  color: var(--crm-text-3);
-  font-size: 13px;
-}
-
-/* 顶栏里的按钮和用户区不参与压缩，被压的是搜索框 */
-.app-header > .copilot-trigger,
-.app-header > .notice-trigger {
-  flex-shrink: 0;
-}
-
-.header-user {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-left: 16px;
-  border-left: 1px solid var(--crm-surface-high);
-}
-
-/* 顶栏头像这一块（头像 + 姓名 / 角色）是下拉菜单的触发区：
-   光标变手型 + 悬停底色，让人一眼看出"这里点得动"。 */
-.header-user-trigger {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 8px;
-  margin: -4px -8px;
-  border-radius: var(--crm-radius-pill);
-  cursor: pointer;
-}
-
-.header-user-trigger:hover {
-  background: var(--crm-surface-high);
-}
-
-/* 顶栏「AI 助手」入口：拉起全局 Copilot 抽屉 */
-.copilot-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--crm-outline);
-  border-radius: var(--crm-radius-pill);
-  background: var(--crm-surface);
-  color: var(--crm-text-2);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.copilot-trigger:hover {
-  border-color: var(--crm-secondary);
-  color: var(--crm-secondary);
-}
-
-/* 顶栏「通知」入口：与 AI 助手同一规格的胶囊，数字角标不压文字 */
-.notice-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--crm-outline);
-  border-radius: var(--crm-radius-pill);
-  background: var(--crm-surface);
-  color: var(--crm-text-2);
-  font-size: 12.5px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.notice-trigger:hover {
-  border-color: var(--crm-primary);
-  color: var(--crm-primary);
-}
-
-/* 未读数：行内小圆点，跟着「通知」排队，绝不和文字重叠。
-   不用组件库自带的角标——它是绝对定位贴右上角的，一定会压到字上。
-   未读为 0 时组件不渲染这个节点，不留空壳。 */
-.notice-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--crm-error);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  flex-shrink: 0;
 }
 
 .notice-panel {
@@ -1571,223 +703,6 @@ button.notice-item-main {
   background: var(--crm-secondary);
 }
 
-/* 顶栏头像已删（2026-11-18）：34px 蓝底圆里只放姓名首字，既不是真头像，
-   又在浅色顶栏上多出一块纯色圆点。姓名和角色就写在旁边，头像不提供任何信息。
-   客户详情、动态列表里的同款首字母圆框此前已一并去掉，现在全站没有这种"假头像"。 */
-
-.tab-strip {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 8px 24px 0;
-  background: var(--crm-bg);
-  border-bottom: 1px solid var(--crm-surface-high);
-  overflow-x: auto;
-  /* 页签多时用触控板/滚轮横向翻，不要露一条原生滚动条把整行撑高 */
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.tab-strip::-webkit-scrollbar {
-  display: none;
-}
-
-.tab-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 240px;
-  border-radius: var(--crm-radius-sm) var(--crm-radius-sm) 0 0;
-  font-size: 13px;
-  /* 未选中页签用正文级深色：原来的 #424655 落在浅灰底上偏淡，
-     一栏页签看过去只剩选中的那个，分不清还有哪些页面开着。 */
-  color: var(--crm-text);
-  font-weight: 500;
-  background: var(--crm-surface-mid);
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
-
-.tab-chip:hover {
-  color: var(--crm-primary);
-}
-
-/* 详情页签：比模块入口小一号、底色更淡，并带一枚“详情”角标。
-   这样一眼能看出“这条是点进去的记录，不是一个模块”。 */
-.tab-chip.detail {
-  margin-left: 2px;
-  border: 1px solid var(--crm-surface-high);
-  border-bottom: 0;
-  font-size: 12px;
-  color: var(--crm-text-3);
-  background: #f6f8fb;
-}
-
-/* 详情页签本来就有边框底，选中时保持"浮起"的观感 */
-.tab-chip.detail.active {
-  border-color: transparent;
-  background: #fff;
-}
-
-.tab-open,
-.tab-close,
-.tab-more {
-  border: 0;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.tab-open,
-.tab-close {
-  font: inherit;
-  background: transparent;
-  color: inherit;
-}
-
-.tab-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 6px 12px;
-}
-
-.tab-chip.detail .tab-open {
-  padding: 4px 9px;
-}
-
-.tab-open:has(+ .tab-close) {
-  padding-right: 4px;
-}
-
-.tab-open:focus-visible,
-.tab-close:focus-visible,
-.tab-more:focus-visible {
-  outline: 2px solid var(--crm-primary);
-  outline-offset: -2px;
-}
-
-.tab-kind {
-  flex: 0 0 auto;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--crm-surface-mid);
-  color: var(--crm-text-3);
-  font-size: 10px;
-  line-height: 15px;
-}
-
-.tab-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tab-chip.active {
-  /* 选中页签：白底浮起 + 品牌蓝字 + 底部 2px 蓝线。
-     未选中是"无底的文字"，选中是"有底的卡片"，区分靠形状而不只是颜色深浅。 */
-  background: #fff;
-  color: var(--crm-primary);
-  font-weight: 600;
-  box-shadow:
-    0 1px 0 rgba(15, 23, 42, 0.06),
-    0 -1px 0 rgba(15, 23, 42, 0.05),
-    inset 0 -2px 0 var(--crm-primary);
-}
-
-.tab-chip.detail.active {
-  background: #fff;
-  color: var(--crm-primary);
-  font-weight: 500;
-  box-shadow: inset 0 -2px 0 var(--crm-primary);
-}
-
-.tab-chip.active .tab-close {
-  color: var(--crm-primary);
-  opacity: 0.6;
-}
-
-.tab-chip.active .tab-kind {
-  background: color-mix(in srgb, var(--crm-primary) 12%, #ffffff);
-  color: var(--crm-primary);
-}
-
-.tab-close {
-  flex: 0 0 auto;
-  align-self: stretch;
-  padding: 0 8px 0 2px;
-  color: var(--crm-text-3);
-  font-size: 11px;
-}
-
-/* “⋯”里的页签清单：模块/详情也分色，长标题省略 */
-.tab-menu-hint {
-  max-width: 240px;
-  padding: 4px 8px 6px;
-  color: var(--crm-text-3);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.tab-menu-kind {
-  display: inline-block;
-  min-width: 28px;
-  margin-right: 6px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--crm-surface-mid);
-  color: var(--crm-text-3);
-  font-size: 10px;
-  line-height: 15px;
-  text-align: center;
-}
-
-.tab-menu-kind.detail {
-  background: #eef3fb;
-  color: var(--crm-primary);
-}
-
-.tab-menu-label {
-  display: inline-block;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
-  white-space: nowrap;
-}
-
-.tab-menu-active {
-  margin-left: 6px;
-  color: var(--crm-primary);
-  font-size: 11px;
-}
-
-/* 页签栏末尾的批量清理入口：横向滚动时也钉在最右 */
-.tab-more {
-  flex-shrink: 0;
-  position: sticky;
-  right: 0;
-  margin-left: auto;
-  padding: 4px 10px;
-  border-radius: var(--crm-radius-sm);
-  background: var(--crm-bg);
-  color: var(--crm-text-3);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.tab-more:hover {
-  background: var(--crm-surface-mid);
-  color: var(--crm-text);
-}
-
-.content-area {
-  flex: 1;
-  overflow: auto;
-  background: var(--crm-bg);
-}
-
 /* ============================================================
    核价页：三栏（输入 / 成本结构 / 核价结果）
 
@@ -1988,35 +903,69 @@ button.notice-item-main {
    装进同一张卡的两栏，卡高由内容决定 —— 谁也不用去凑谁的高度。
    之前在网格里各占一卡时，不管并排还是叠放都会剩一块空白：
    并排 → 矮的那张下面空；两列叠 → 高的那列把另一列撑出空。 */
-/* 客户概览：保持四列密度，但让地址和下次跟进跨两列；
-   避免 4 列等宽时地址/跟进时间被挤成半截。备注单独占整行。
-   窄屏退回两列/一列，跨列规则同步取消。 */
+/* 客户概览：改成「标签在左、值在右」的一行式档案表。
+   原来标签在上、值在下，一个字段占两行，十几项摊开来像一堆散落的小卡片，
+   中间还大片留白；行内对齐后同一块屏幕能看到全部字段，横向扫一眼就对上
+   「客户来源 — 企业微信」。宽屏三列，窄屏退回两列/一列。 */
 .customer-overview-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px 32px;
   align-items: start;
 }
 
-.customer-field-wide {
-  grid-column: span 2;
+.customer-field {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.customer-field__label {
+  flex: none;
+  width: 104px;
+  color: var(--crm-text-3);
+  font-size: 12.5px;
+  line-height: 22px;
+}
+
+.customer-field__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--crm-text-1);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.customer-field__value.is-muted {
+  color: var(--crm-text-3);
+  font-weight: 400;
+}
+
+.customer-field__hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--crm-error);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .customer-field-full {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1080px) {
   .customer-overview-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 680px) {
   .customer-overview-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .customer-field-wide,
   .customer-field-full {
     grid-column: auto;
   }
@@ -2026,20 +975,20 @@ button.notice-item-main {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--crm-text-1);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--crm-text);
   margin-bottom: 10px;
 }
 
 .customer-info-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: 14px;
   flex-shrink: 0;
 }
 
@@ -2411,81 +1360,6 @@ button.notice-item-main {
   transform: translateY(0.5px);
 }
 
-/* 表格：统一成设计稿里的轻边框风格 */
-.semi-table-thead > .semi-table-row > .semi-table-row-head {
-  /* 表头不再铺冷调浅蓝色块：一块灰蓝压在表上方，整张表看着像 Excel 的冻结行。
-     改成与卡面同色（transparent）、只靠字色和字距把表头"收起"，
-     再用底下一条略深的分隔线把表头和表体分开。 */
-  background: transparent !important;
-  color: var(--crm-text-3) !important;
-  font-weight: 600 !important;
-  font-size: 12px !important;
-  letter-spacing: 0.4px;
-  /* 不换行：否则「客户名称」这种四字表头在窄列里会被挤成竖排 */
-  white-space: nowrap;
-  /* 表头底边比普通行线深半档，作为唯一的"分隔带" */
-  border-bottom: 1px solid #dfe3ea !important;
-}
-
-.semi-table-row-head,
-.semi-table-row-cell {
-/* ============================================================
-   全站表格：内容一律居中（2026-11-18 统一）
-   ------------------------------------------------------------
-   主人 2026-11-17 定过硬规则「表格内容一律居中」，但此前只逐张表挂
-   .table-center，95 张表里挂到的不到十张，于是同一屏里有的列居中、
-   有的列左贴，来回切页面就能看出两套排版。
-   这里改成全局默认居中。**金额列不受影响**：列上声明了 align:'right' 的，
-   Semi 会往单元格写 inline style（金额要按小数点对齐才好读），
-   CSS 的 text-align 盖不掉 inline style，所以数字仍然右对齐。
-   ============================================================ */
-.semi-table-tbody .semi-table-row-cell,
-.semi-table-thead .semi-table-row-head {
-  text-align: center;
-}
-
-  /* 行线压到极淡：#e3e6eb 逐条画满，表格就回到"网格纸"。留一线只是暗示行的边界 */
-  border-bottom: 1px solid #f0f2f6 !important;
-}
-
-/* 行高收紧：原来一行五十多像素，一屏看不了几行，像 Word 表格而不是数据表 */
-
-/* 主人定的硬规则：表格内容一律居中（2026-11-17 明确「表格内容一律居中」）。
-   这里不做全局强制 —— 有些表刻意把数字右对齐（金额列对齐小数点才好读），
-   那一类由列自己声明 align。给"内容是三五个字的标签"的表挂 .table-center，
-   避免左边一列短词、右边一片空，看着像没排过版。 */
-.table-center .semi-table-thead .semi-table-row-head,
-.table-center .semi-table-tbody .semi-table-row-cell {
-  text-align: center !important;
-}
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell {
-  /* 行高 9 → 11：行与行之间松一点，扫读不费劲，也不会把一屏行数压到太少 */
-  padding-top: 11px !important;
-  padding-bottom: 11px !important;
-}
-/* 表体单元格一律单行 + 省略号。
-   组件库默认自动换行，列一多就会把长文本压成竖排：报价列表的「商机」列每行
-   只剩一两个字、行高被撑到 130px，一屏看不了四条。列表页要的是「能扫」，
-   要展开看全的走详情页。省略号配合单元格的 title 或列上的 ellipsis 使用。 */
-.semi-table-tbody .semi-table-row-cell {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 斑马纹：列多的时候隔行浅底比画满细线更好横向读 */
-.semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
-  /* 不再叠斑马纹：行线已经在暗示边界，再加一层浅蓝底就是两套分隔信号打架，
-     表格会显得密且脏。保留极淡的一层（几乎看不见）只为了让明显的宽列有归属。 */
-  background: #fcfcfd;
-}
-/* 悬停整行淡蓝（写在斑马纹之后，盖住它）。
-   加 0.15s 过渡：鼠标扫过几行时颜色是「跟过来」的，不是一格一格跳。
-   不用 transform 抬起 —— tr 上的 transform 在部分浏览器不生效，
-   而且表格本来就在滚动的容器里，位移会和滚动打架。 */
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell {
-  transition: background-color 0.15s ease;
-}
 
 /* 客户详情 · 联系人表：企微备注的「刷新」收成 20px 图标按钮（2026-12-04）
    原来是和备注名挤在一行的文字链，字号 12、和正文同色，读起来像备注的一部分。
@@ -2620,7 +1494,7 @@ button.notice-item-main {
 }
 .products-table .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell:first-child,
 .products-table .semi-table-tbody > .semi-table-row.semi-table-row-selected:hover > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 0 #2f6df6;
+  box-shadow: inset 2px 0 0 0 var(--crm-primary);
 }
 .products-table .semi-table-tbody > .semi-table-row:last-child > .semi-table-row-cell {
   border-bottom: 0 !important;
@@ -4152,26 +3026,6 @@ button.notice-item-main {
   text-align: center;
 }
 
-/* 表格内容统一居中（2026-10-06 主人要求：全站表格一律居中，不留特例）。
-   为什么要 !important：Semi 只在列上单独声明 align 时才给单元格写内联的
-   对齐样式，全项目 80 张表里只有 8 个列写过（报价试算 7 列右对齐、洞察
-   1 列居中）。内联样式优先级高于普通类规则，只有作者声明带 !important
-   才压得住，否则会出现"数据居中了、表头还靠右"的错位。
-   数据格子的规则打在内层 .semi-table-row-cell 上：它自身的声明优先于
-   从 td 继承来的值，所以 td 上的内联对齐同样被盖住。 */
-.semi-table-thead > .semi-table-row > .semi-table-row-head,
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell {
-  text-align: center !important;
-}
-
-/* 操作列：有 7 处把按钮包在横向排列的容器里（BizDocPanel、OrderListPage、
-   AttachmentPanel、LeadListPage、TaskListPage、RulesPanel、ApprovalPage）。
-   这种容器的内容位置由 justify-content 说了算，text-align 管不到它，
-   要单独把里面的按钮拉到中间，否则全表都居中了、只有操作列还贴在左边。 */
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell > div[style*="display: flex"],
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell > div[style*="display:flex"] {
-  justify-content: center;
-}
 
 /* 工作台「成员明细」是一张手写的原生表格（不走上面的表格组件），
    自带左对齐/右对齐的内联样式，上面几条选择器都盖不到它。
@@ -4180,293 +3034,6 @@ button.notice-item-main {
 table:not(.semi-table) th,
 table:not(.semi-table) td {
   text-align: center !important;
-}
-
-/* ============================================================
-   按设计稿改造 Semi 组件：更小的圆角、更紧的字号、更平的描边
-   （设计稿是 Tailwind + Material 3，不用 Semi 的默认视觉）
-   ============================================================ */
-.semi-button {
-  border-radius: var(--crm-radius-sm);
-  font-size: 13px;
-}
-
-/* 表单控件几何统一（2026-11-16 主人「这种我也不喜欢」之后重做）。
-   ------------------------------------------------------------
-   Semi 默认是 32px 高、4px 圆角、14px 字号、灰底实心 —— 摆在弹窗里
-   像十年前的后台。这一版统一成：36px 高、8px 圆角、13px 字号、白底描边。
-   只动外观：placeholder、校验态、禁用态、可搜索下拉的逻辑都由 Semi 自己管。 */
-.semi-input-wrapper,
-.semi-select {
-  min-height: 36px;
-  /* 原来是 8px，与下面第 4253 行给输入框定的 6px 打架：真实渲染成
-     输入框 6px、下拉框 8px 并排，看着就是「两种输入框」
-     （2026-12-12 主人截图）。统一走同一个变量，只有一种圆角。 */
-  border-radius: var(--crm-radius-sm) !important;
-}
-/* 输入框里的文字要真正垂直居中：Semi 的 input 撑到 36px 高，行高却还是 30px，
-   单行文字按行高从盒子顶部往下排，看着就比框中心高 3px —— 数字最明显，
-   像「飘」在上半格（2026-12-12 主人截图）。高度与行高取同一个值，
-   文字必然落在正中间；small / large 两档一并处理，避免只修了默认档。 */
-.semi-input-wrapper {
-  align-items: center;
-}
-.semi-input-wrapper .semi-input {
-  font-size: 13px;
-  padding: 0 12px;
-  height: 36px;
-  line-height: 36px;
-}
-.semi-input-wrapper-small .semi-input {
-  height: 22px;
-  line-height: 22px;
-}
-.semi-input-wrapper-large .semi-input {
-  height: 46px;
-  line-height: 46px;
-}
-.semi-select .semi-select-selection .semi-select-selection-text,
-.semi-select .semi-select-selection .semi-select-selection-placeholder {
-  font-size: 13px;
-}
-.semi-input-textarea-wrapper {
-  border-radius: 8px !important;
-  padding: 10px 12px;
-}
-.semi-input-textarea-wrapper .semi-input-textarea {
-  font-size: 13px;
-  line-height: 1.65;
-}
-/* placeholder 统一一档浅灰：太淡会像没画内容，太深又像已经填好了 */
-.semi-input::placeholder,
-.semi-select .semi-select-selection-placeholder,
-.semi-input-textarea::placeholder {
-  color: #9aa0ab;
-  font-size: 13px;
-}
-/* 表单标签：13px、500 字重、次级色 —— 比控件字重轻一档，视线先看值再看名 */
-.semi-form-field-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--crm-text-2);
-}
-.semi-form-field-label + * {
-  margin-top: 0;
-}
-/* 弹窗内边距与字段节奏：左右 24、上下 20 → 16，字段间距交给表单自己的 16 */
-.semi-modal-body {
-  padding: 16px 24px 20px;
-}
-.semi-modal-header {
-  padding: 20px 24px 0;
-}
-.semi-modal-footer {
-  padding: 14px 24px 18px;
-}
-
-/* 表单控件统一成「白底 + 1px 细描边」。
-   Semi 默认是浅灰实心块（--semi-color-fill-0），在浅灰页面上几乎看不出边界：
-   一个弹窗里四五个字段叠下来，整块面板像一张没画完的草图 —— 这也是「看着廉价」
-   的来源之一。白底 + 细描边 + focus 主色描边，才看得出「这里可以填」。
-   只动外观：placeholder、校验态、禁用态都由 Semi 自己管。 */
-.semi-input-wrapper,
-.semi-select,
-.semi-input-textarea-wrapper {
-  background: var(--crm-surface) !important;
-  border: 1px solid var(--crm-outline) !important;
-  transition: border-color .15s ease, box-shadow .15s ease;
-}
-.semi-input-wrapper:hover,
-.semi-select:hover {
-  border-color: rgba(31, 79, 168, .42) !important;
-}
-.semi-input-wrapper:focus-within,
-.semi-select-focus,
-.semi-select:hover.semi-select-focus,
-.semi-input-textarea-wrapper:focus-within {
-  border-color: var(--crm-primary) !important;
-  box-shadow: 0 0 0 3px rgba(31, 79, 168, .10) !important;
-}
-
-.semi-input-wrapper,
-.semi-select-selection,
-.semi-datepicker-range-input {
-  border-radius: var(--crm-radius-sm) !important;
-}
-
-/* 可搜索的 Select（filter/remote）会在触发器里再渲染一个 Input。
-   那个 Input 自己带一层描边，聚焦时和 Select 外框叠在一起就成了「框套框」
-   （2026-11-23 主人截图）。这里只清 Select 内部的那一层，不影响普通输入框。 */
-/* 内容盒本身也得有高度：单选的 .semi-select-selection 带 7px 上下内边距，
-   内容盒是 flex 的容器；容器高度塌成 0 时，里面的可搜索输入框就没有参照物。
-   只限定单选，多选的标签要换行、高度由内容决定，不能锁成 100%。 */
-.semi-select.semi-select-single .semi-select-content-wrapper {
-  height: 100% !important;
-  /* 2026-12-08 主人：「框里字可以放中间一点」。弹窗里的下拉触发器比列表里高
-     （内容盒 38px 而不是 20px），内层输入框若撑满内容盒、行高又锁 20px，
-     文字就偏上不居中。改成内容盒 flex 垂直居中 + 内层固定 20px：
-     盒子多高都把 20px 的输入框摆正中间，不再依赖触发器高度。 */
-  display: flex;
-  align-items: center;
-}
-/* 2026-12-08 主人截图：「归档人」里输入的「问我」贴着框底，上面空一截。
-   单选 Select 的内容盒 = 36px 触发器 − 上下各 7px 内边距 = 20px，可搜索的
-   Input 被 height:100% 压到 20px 后，行高仍是 Semi 的 32px —— 单行文字在
-   比它矮的盒子里垂直居中时基线会往下掉。把行高锁成内容盒高度，与盒子同高即居中。 */
-.semi-select.semi-select-single .semi-select-content-wrapper .semi-input {
-  line-height: 20px !important;
-  /* 与外层 20px 盒同高并块级化，避免 inline-block 基线对齐把文字再往下顶 */
-  display: block;
-  height: 20px !important;
-}
-/* 搜索层绝对定位，按内容盒的中心对齐已选文字。 */
-.semi-select-single.semi-select-filterable .semi-select-content-wrapper .semi-input-wrapper {
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.semi-select .semi-input-wrapper,
-.semi-select .semi-input-wrapper:hover,
-.semi-select .semi-input-wrapper-focus,
-.semi-modal .semi-select .semi-input-wrapper {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  /* 内层输入框只能占满「触发器的内容盒」，不能自己撑高度。
-     全局给 .semi-input-wrapper 定过 min-height: 36px，而这里的内容盒只有
-     36 − 上下各 7px 内边距 = 20px；被撑到 36px 后它就垂到触发器下沿外面，
-     下拉面板按触发器底边定位再压上去，输入的文字被切掉半截 —— 看着像「虚影」
-     （2026-12-04 主人截图：绑定天初 OA 人员，输入 zhangd 只剩上半截）。 */
-  min-height: 0 !important;
-  /* 固定 20px（= 行高），由内容盒 flex 居中；撑满 100% 会在高触发器里偏上 */
-  height: 20px !important;
-}
-
-.semi-tag {
-  border-radius: var(--crm-radius-sm);
-  font-size: 12px;
-}
-
-.semi-card,
-.semi-modal-content {
-  border-radius: var(--crm-radius);
-}
-
-.semi-table {
-  font-size: 13px;
-}
-
-.semi-checkbox {
-  border-radius: 2px;
-}
-
-.semi-banner {
-  border-radius: var(--crm-radius);
-}
-
-/* Agent 流式回复的打字机光标：跟随最后一个字符闪烁 */
-.stream-cursor::after {
-  content: '▍';
-  margin-left: 1px;
-  color: var(--crm-primary);
-  animation: crm-cursor-blink 0.9s steps(2, start) infinite;
-}
-
-@keyframes crm-cursor-blink {
-  to {
-    visibility: hidden;
-  }
-}
-
-/* ============================================================
-   移动端适配（文档 §六 / 场景23：查客户、记跟进、查/发报价
-   三项操作在手机上真实可用——不以页面能缩放代替可用）
-   ============================================================ */
-
-/* 桌面端隐藏汉堡键与抽屉关闭键 */
-.mobile-menu-btn,
-.sider-close {
-  display: none;
-}
-
-@media (max-width: 768px) {
-  /* 侧边栏 → 离屏抽屉 */
-  .app-sider {
-    position: fixed;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 100;
-    transform: translateX(-100%);
-    transition: transform var(--crm-dur-panel) var(--crm-ease);
-    overflow-y: auto;
-  }
-  .app-shell.sider-open .app-sider {
-    transform: translateX(0);
-  }
-  .sider-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    z-index: 99;
-  }
-  .sider-close {
-    display: block;
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    z-index: 4; /* 高于钉住的品牌行，否则被它的底色盖掉 */
-    width: 28px;
-    height: 28px;
-    border: none;
-    background: transparent;
-    font-size: 20px;
-    color: var(--crm-text-3);
-    cursor: pointer;
-  }
-
-  /* 手机上侧边栏是抽屉，折叠开关没有意义 */
-  .sider-collapse-btn {
-    display: none;
-  }
-
-  /* 顶栏：汉堡键出现，次要信息收纳 */
-  .mobile-menu-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border: 1px solid var(--crm-surface-high);
-    border-radius: 8px;
-    background: var(--crm-surface);
-    font-size: 17px;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  .app-header {
-    padding: 0 12px;
-    gap: 8px;
-    overflow: hidden; /* 顶栏总宽绝不超屏：宁可裁切也不互相叠压 */
-  }
-
-  /* 内容区：收紧留白 */
-  .content-area {
-    padding: 12px;
-  }
-  .toolbar {
-    gap: 8px;
-  }
-  .semi-modal {
-    /* 弹窗一律不超屏：模板里 560/680 宽的编辑框也收进来 */
-    max-width: 94vw !important;
-  }
-
-  /* 表格：容器内横向滚动（列多的列表页左右滑着看，而不是撑破布局） */
-  .semi-table-wrapper {
-    max-width: 100%;
-  }
 }
 
 /* ============================================================
@@ -5818,11 +4385,11 @@ table:not(.semi-table) td {
 }
 .workflow-next {
   padding: 12px 14px;
-  border-inline-start: 3px solid var(--crm-primary);
-  border-radius: var(--crm-radius-sm);
-  background: var(--crm-primary-soft);
+  border: 1px solid var(--crm-hairline, #eceff4);
+  border-radius: 8px;
+  background: var(--crm-surface, #fff);
 }
-.workflow-next > strong { display: block; margin-bottom: 4px; }
+.workflow-next > strong { display: block; margin-bottom: 4px; color: var(--crm-primary); }
 /* 2026-11-20：带按钮的「下一步」块（订单详情「收款下一步」）原来是三行竖排
    —— 标题、说明、按钮全挤在左边 300px 里，右边整片浅蓝空着（主人："左边太挤，右边又空"）。
    有按钮时改成一行：标题 → 说明（吃掉剩余宽度）→ 按钮贴右。
@@ -6058,7 +4625,7 @@ table:not(.semi-table) td {
   margin-bottom: var(--crm-space-3);
   border-radius: 14px;
   background: linear-gradient(135deg, rgba(47, 109, 246, .14), rgba(107, 92, 231, .09));
-  color: #2f6df6;
+  color: var(--crm-primary);
   font-size: 24px;
   box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
 }
@@ -6164,62 +4731,6 @@ table:not(.semi-table) td {
     scroll-behavior: auto !important;
   }
 }
-
-/* ============================================================
-   出场动效：卡片错峰浮现
-   ------------------------------------------------------------
-   进页面时不是「啪」一下全出来，而是一张接一张浮上来 ——
-   层次感最直接的来源。只给指标卡用，不给每张卡片都加，
-   否则一屏十几个元素同时动，反而乱。
-   系统开了「减少动效」时由下面的兜底规则统一关掉。
-   ============================================================ */
-@keyframes crm-rise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.kpi-grid > .kpi-card {
-  animation: crm-rise 380ms var(--crm-ease) both;
-}
-.kpi-grid > .kpi-card:nth-child(1) { animation-delay: 0ms; }
-.kpi-grid > .kpi-card:nth-child(2) { animation-delay: 45ms; }
-.kpi-grid > .kpi-card:nth-child(3) { animation-delay: 90ms; }
-.kpi-grid > .kpi-card:nth-child(4) { animation-delay: 135ms; }
-.kpi-grid > .kpi-card:nth-child(5) { animation-delay: 180ms; }
-.kpi-grid > .kpi-card:nth-child(6) { animation-delay: 225ms; }
-.kpi-grid > .kpi-card:nth-child(7) { animation-delay: 270ms; }
-.kpi-grid > .kpi-card:nth-child(8) { animation-delay: 315ms; }
-.kpi-grid > .kpi-card:nth-child(n + 9) { animation-delay: 360ms; }
-
-/* ============================================================
-   侧栏图标着色
-   ------------------------------------------------------------
-   整列二十多个图标全是一个灰，是界面「素」的最大来源之一。
-   按三组各给一个低饱和颜色：有生气但不花，也不用把侧栏压黑。
-   组序号来自 AppLayout 的 data-group，按**实际渲染顺序**算
-   （无权限的组会被过滤掉，所以不会错位）。
-   ============================================================ */
-.nav-group[data-group='0'] .nav-icon {
-  color: #3f6fd8;
-}
-.nav-group[data-group='1'] .nav-icon {
-  /* 深墨绿 (#17877a) 在浅色侧栏里偏重，像文档里的"已停用"标记；
-     换成偏浅的绿，仍然是绿系，但和其他两组一样轻。 */
-  color: #5cb87e;
-}
-.nav-group[data-group='2'] .nav-icon {
-  color: #6f5bd0;
-}
-/* 当前页图标跟文字一起走主色，避免「彩图标 + 蓝字」打架 */
-.nav-link.active .nav-icon {
-  color: var(--crm-primary);
-}
-
 
 /* 页面上的一行说明（不是错误、也不该弹 toast）：浅底、细边、正常字色。
    用于"审批暂停 / 暂时确认不了"这类持续状态 —— 它一直在，直到状态变化。 */
@@ -6385,164 +4896,6 @@ table:not(.semi-table) td {
   line-height: 1.4;
   margin-top: 1px;
   font-variant-numeric: tabular-nums;
-}
-
-
-/* 确认弹窗（ConfirmRequiredModal）：把"一段灰色小字"做成能读的确认页。
-   原来 13px 灰字、行高 1.9 挤成一块，星号还裸露在外 —— 主人说"文字很单调、
-   没有力气、显得廉价"。这里只动排版：图标 + 主标题 + 一句副标题 + 正文分段，
-   重点用 **粗体** 标出（后端文案里本来就标了）。 */
-/* Semi 的 className 落在 content 上，不落在 .semi-modal 上 ——
-   直接用 :has() 从内容反查容器，比猜类名稳。 */
-.semi-modal-header:has(.crm-confirm-header) {
-  padding: 28px 28px 0;
-}
-/* 弹窗内容容器自身可能带底部内边距（Semi 默认），会和 footer 的 16 叠起来，
-   实拍按钮下方空出 41px。这里统一抹平，只留 footer 自己的那一层。 */
-.semi-modal-content:has(.crm-confirm-body) {
-  padding-bottom: 0;
-}
-.semi-modal-body:has(.crm-confirm-body) {
-  padding: 16px 28px 0;
-}
-/* 动作区和正文之间拉一条细线：现在按钮直接贴在正文末尾，
-   一大块留白里突然冒出两个按钮，看着挤又散。 */
-.semi-modal-content:has(.crm-confirm-body) .semi-modal-footer {
-  border-top: 1px solid var(--crm-border);
-  /* 上方 12 给正文一点收尾，下方 12 与按钮高度对齐 —— 按钮底边距卡片底边
-     不再比上边距多一倍，整张卡上下才不违和。 */
-  padding: 12px 28px 14px;
-  /* Semi 的 footer 默认带 24px 下外边距 —— 就是按钮下方那 40 来像素空白。
-     这里只保留 0，让卡片底边贴着按钮。 */
-  margin: 0 !important;
-}
-/* 卡片本体：只对确认弹窗生效。圆角从 8 提到 14、阴影改成"远而软"的一层，
-   边框用极浅的中性色 —— 原来 8px 圆角 + 浓阴影，是十年前后台的味道。 */
-.semi-modal-content:has(.crm-confirm-body) {
-  border-radius: 14px;
-  border: 1px solid rgba(15, 23, 42, .06);
-  box-shadow:
-    0 24px 64px -24px rgba(15, 23, 42, .26),
-    0 2px 8px rgba(15, 23, 42, .05);
-  animation: crm-confirm-in .22s cubic-bezier(.22, 1, .36, 1) both;
-}
-@keyframes crm-confirm-in {
-  from { opacity: 0; transform: translateY(6px) scale(.985); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .semi-modal-content:has(.crm-confirm-body) { animation: none; }
-}
-
-.crm-confirm-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  /* 自定义 header 不进 Semi 的 .semi-modal-header 包裹，那边加的 padding 落空，
-     标题被顶到卡片上沿（实拍只剩 3px）。这里补足 24px 顶部呼吸位。 */
-  padding: 24px 24px 18px;
-  /* 通栏暖色头：用负边距吃掉 content 的左右 24，让底色铺到卡片两边，
-     和下面的正文、按钮形成"上重下轻"的自然分区，而不是一片白里飘着两行字。 */
-  margin: 0 -24px;
-  /* 头带只做一根极淡的主色下边线，不铺底色 —— 全站弹窗都是白底，
-     单独给确认弹窗染一层色会显得像另一个系统的组件。 */
-  border-bottom: 1px solid rgba(47, 109, 246, .10);
-}
-.crm-confirm-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--crm-warning-soft);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
-  color: var(--crm-warning);
-  font-size: 15px;
-  font-weight: 800;
-}
-.crm-confirm-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--crm-text);
-  letter-spacing: .3px;
-}
-.crm-confirm-sub {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: .3px;
-  color: var(--crm-text-3);
-  white-space: nowrap;
-}
-.crm-confirm-body {
-  padding: 0;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--crm-text-2);
-}
-.crm-confirm-body p {
-  margin: 0 0 10px;
-}
-.crm-confirm-lead {
-  margin-bottom: 10px !important;
-  color: var(--crm-text);
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.crm-confirm-list {
-  margin: 2px 0 2px;
-  padding-left: 4px;
-  list-style: none;
-}
-/* 要点不再用系统圆点（每个字号都长得不一样）：自己画一个 5px 的菱形小点，
-   和文字起点对齐，色用中性灰蓝，风险条那一行用警示色。 */
-.crm-confirm-list li {
-  position: relative;
-  margin-bottom: 11px;
-  padding-left: 18px;
-  animation: crm-confirm-item-in .26s cubic-bezier(.22, 1, .36, 1) both;
-}
-.crm-confirm-list li::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: .82em;
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
-  transform: rotate(45deg);
-  background: #94A3B8;
-}
-.crm-confirm-list li:last-child { margin-bottom: 0; }
-/* 每条错开 45ms 进场：读的时候从上往下"落"下来，不是一整块蹦出来。 */
-.crm-confirm-list li:nth-child(2) { animation-delay: .045s; }
-.crm-confirm-list li:nth-child(3) { animation-delay: .09s; }
-.crm-confirm-list li:nth-child(4) { animation-delay: .135s; }
-.crm-confirm-list li:nth-child(n+5) { animation-delay: .18s; }
-@keyframes crm-confirm-item-in {
-  from { opacity: 0; transform: translateX(-4px); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .crm-confirm-list li { animation: none; }
-}
-.crm-confirm-body .crm-confirm-risk {
-  color: var(--crm-warning);
-}
-.crm-confirm-body .crm-confirm-risk::before {
-  background: var(--crm-caution);
-}
-.crm-confirm-body .crm-confirm-risk strong {
-  color: var(--crm-warning);
-}
-.crm-confirm-body p:last-child {
-  margin-bottom: 0;
-}
-.crm-confirm-body strong {
-  /* 中文 600 常被渲染成和正文一样的粗细；提到 700 才看得出"这句是重点" */
-  font-weight: 700;
-  color: var(--crm-text);
 }
 
 
@@ -6753,7 +5106,7 @@ table:not(.semi-table) td {
   background: #94a3b8;
 }
 .crm-batch-priority.is-high { background: #e5484d; }
-.crm-batch-priority.is-normal { background: #2f6df6; }
+.crm-batch-priority.is-normal { background: var(--crm-primary); }
 .crm-batch-priority.is-low { background: #cbd5e1; }
 .crm-batch-row-name {
   font-size: 13.5px;
@@ -6801,68 +5154,6 @@ table:not(.semi-table) td {
 .crm-batch-foot-actions { margin-left: auto; display: flex; gap: 8px; }
 
 .crm-batch-alert { margin: 10px 0 0; font-size: 13px; color: var(--crm-error); }
-
-/* ===== 全站弹窗基础：轮廓、头身脚节奏、按钮 =====
-   原来每个弹窗都是 Semi 出厂样子：8px 圆角、浓阴影、正文 12/1.5 灰字、
-   页脚再带 24px 下外边距。主人反复说"弹窗看着廉价"，根子在这里 ——
-   先把底座统一了，专项弹窗（确认/主数据预览）再在底座上做加法。 */
-.semi-modal-content {
-  border-radius: 14px;
-  border: 1px solid rgba(15, 23, 42, .06);
-  box-shadow:
-    0 24px 64px -24px rgba(15, 23, 42, .22),
-    0 2px 8px rgba(15, 23, 42, .05);
-  animation: crm-modal-in .2s cubic-bezier(.22, 1, .36, 1) both;
-}
-@keyframes crm-modal-in {
-  from { opacity: 0; transform: translateY(6px) scale(.99); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .semi-modal-content { animation: none; }
-}
-/* 用双类名提高权重：Semi 自己的 18px 规则在打包后加载得更晚，
-   单类名压不住（实测计算值仍是 18px）。 */
-.semi-modal-content .semi-modal-title {
-  font-size: 16.5px;
-  font-weight: 650;
-  color: var(--crm-text);
-  letter-spacing: .2px;
-}
-.semi-modal-header {
-  /* Semi 的 header 上下各带 24px 外边距 —— 标题下面那 24px 的缝就是它。
-     归零后上下留白全由 padding 决定：顶部 20、标题与正文之间 8。 */
-  margin: 0;
-  padding: 20px 26px 8px;
-  align-items: center;
-}
-.semi-modal-body {
-  /* Semi 的 body 自带 margin，头尾各多出 20 多像素的缝；统一归零，
-     上下留白只由 padding 控制，一处改、处处一致。 */
-  margin: 0;
-  padding: 8px 26px 18px;
-  font-size: 13.5px;
-  line-height: 1.8;
-  color: var(--crm-text-2);
-}
-/* 页脚统一：上边一条细线、上 14 下 16、按钮间距 12；
-   Semi 默认的 24px 下外边距必须抹掉 —— 否则按钮下面永远空一截。 */
-.semi-modal-footer {
-  padding: 14px 26px 16px;
-  margin: 0 !important;
-  border-top: 1px solid var(--crm-border);
-  gap: 12px;
-}
-/* 主按钮一层同色淡影，按下去收掉；全站统一，不只是确认弹窗。 */
-.semi-modal-footer .semi-button-primary {
-  box-shadow: 0 4px 12px -6px rgba(47, 109, 246, .5);
-  transition: box-shadow .18s ease, transform .12s ease;
-}
-.semi-modal-footer .semi-button-primary:active {
-  box-shadow: 0 1px 4px -2px rgba(47, 109, 246, .45);
-  transform: translateY(1px);
-}
-
 
 /* ===== 接入主数据预览弹窗 =====
    原来是一行 14px 正文 + 一块橙条 + 一张灰框卡，信息全平铺，读不出"哪一条、
@@ -7071,15 +5362,15 @@ table:not(.semi-table) td {
 /* 确认弹窗的两个按钮：主按钮加一层"同色淡影"，按下时收掉 —— 这是 Material
    里"有抬起感"的做法；取消改成描边，避免两个实心块抢视线。 */
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button-primary {
-  box-shadow: 0 6px 16px -6px rgba(22, 119, 255, .55);
-  transition: box-shadow .18s ease, transform .12s ease;
+  box-shadow: none;
+  transition: background-color .16s ease, border-color .16s ease;
 }
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button-primary:hover {
-  box-shadow: 0 8px 22px -6px rgba(22, 119, 255, .6);
+  box-shadow: none;
 }
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button-primary:active {
-  box-shadow: 0 2px 6px -2px rgba(22, 119, 255, .5);
-  transform: translateY(1px);
+  box-shadow: none;
+  transform: none;
 }
 .semi-modal-content:has(.crm-confirm-body) .semi-modal-footer .semi-button:not(.semi-button-primary) {
   background: transparent;
@@ -7680,32 +5971,23 @@ table:not(.semi-table) td.cell-right {
    3) 跟进记录「方式」按电话/微信/拜访/邮件给底色。
    浓度都控制在 6%~12%，保证还是原来的浅色风格。
    ============================================================ */
+/* 详情页头部：按纯白简洁风格去掉顶部三色渐变条和淡蓝渐变底，和其他页头一致 */
 .detail-header-card {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--crm-primary) 5%, #ffffff) 0%,
-      #ffffff 46%
-    );
+  background: transparent;
 }
 .detail-header-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, #2f6df6 0%, #2ea6d6 42%, #7431d3 100%);
-  opacity: 0.55;
+  display: none;
 }
 
 /* 语义色只用于标签前的圆点与一圈很淡的光晕（2026-12-03 重做）：
    同一排五个数字，颜色太多会互相抢；一个点足够"认得出这是哪一类"。 */
-.cust-pano-tile.tone-primary   { --tile-accent: #2f6df6; --tile-wash: #eaf1fe; }
-.cust-pano-tile.tone-secondary { --tile-accent: #7431d3; --tile-wash: #f1e9fd; }
-.cust-pano-tile.tone-caution   { --tile-accent: var(--crm-warning); --tile-wash: var(--crm-warning-bg); }
-.cust-pano-tile.tone-success   { --tile-accent: #00b42a; --tile-wash: #e9f9ed; }
-.cust-pano-tile.tone-teal      { --tile-accent: #0d9488; --tile-wash: #e6f6f2; }
+.cust-pano-tile.tone-primary   { --tile-accent: #1c55dc; --tile-wash: #eef4ff; }
+.cust-pano-tile.tone-secondary { --tile-accent: #6c51d8; --tile-wash: #f3eefe; }
+.cust-pano-tile.tone-caution   { --tile-accent: #c2540e; --tile-wash: #fff2e4; }
+.cust-pano-tile.tone-success   { --tile-accent: #0e8a56; --tile-wash: #e9f8f0; }
+.cust-pano-tile.tone-teal      { --tile-accent: #0b7f90; --tile-wash: #e7f6f8; }
 /* 数量为 0：退回灰点，颜色不替业务下判断 */
 .cust-pano-tile.tone-neutral   { --tile-accent: #c9cdd4; --tile-wash: transparent; }
 
@@ -8149,7 +6431,6 @@ table:not(.semi-table) td.cell-right {
   padding: 10px 16px;
   /* 统计范围是一张独立的小白卡，和下面的内容卡同族，不再是一条悬空的灰条 */
   border: 1px solid var(--crm-border);
-  border-left: 3px solid var(--crm-primary);
   border-radius: 10px;
   background: var(--crm-surface);
   color: var(--crm-text-2);
@@ -9776,7 +8057,7 @@ table:not(.semi-table) td.cell-right {
   right: 0;
   top: 0;
   height: 3px;
-  background: linear-gradient(90deg, #2f6df6 0%, #6b5ce7 48%, #12b5a0 100%);
+  background: linear-gradient(90deg, var(--crm-primary) 0%, #6b5ce7 48%, #12b5a0 100%);
 }
 .semi-modal-title {
   font-size: 17px !important;
@@ -9789,7 +8070,7 @@ table:not(.semi-table) td.cell-right {
 }
 .form-block-title > span {
   background: rgba(47, 109, 246, .09);
-  color: #2f6df6;
+  color: var(--crm-primary);
   padding: 2px 9px;
   border-radius: 999px;
   font-size: 11.5px;
@@ -9800,7 +8081,7 @@ table:not(.semi-table) td.cell-right {
 /* 主按钮带同色投影 */
 .semi-modal .semi-modal-footer-ok .semi-button-primary,
 .semi-modal .semi-button-primary {
-  box-shadow: 0 6px 16px -6px rgba(47, 109, 246, .55);
+  box-shadow: none;
 }
 
 /* 弹窗头部："圆角图标块 + 标题"（2026-11-19 主人说层次还是不够，加一个身份标识） */
@@ -9816,7 +8097,7 @@ table:not(.semi-table) td.cell-right {
   border-radius: 9px;
   display: grid;
   place-items: center;
-  color: #2f6df6;
+  color: var(--crm-primary);
   background: linear-gradient(135deg, rgba(47, 109, 246, .16), rgba(107, 92, 231, .10));
   box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
 }
@@ -9924,7 +8205,7 @@ table:not(.semi-table) td.cell-right {
   width: 3px;
   height: 14px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #2f6df6, #6b8cf7);
+  background: linear-gradient(180deg, var(--crm-primary), #6b8cf7);
 }
 .form-card-grid {
   display: grid;
@@ -10030,7 +8311,7 @@ table:not(.semi-table) td.cell-right {
   background: #f2f6ff;
 }
 .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 0 #2f6df6;
+  box-shadow: inset 2px 0 0 0 var(--crm-primary);
 }
 /* 2) 选中行：明确的一层蓝，和 hover 区分开 */
 .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell,
@@ -10038,7 +8319,7 @@ table:not(.semi-table) td.cell-right {
   background: #eaf1ff !important;
 }
 .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 0 #2f6df6;
+  box-shadow: inset 2px 0 0 0 var(--crm-primary);
 }
 /* 3) 行内操作：描边小按钮 → 文字按钮（悬停才出浅底），一排动作不再像四个框 */
 .semi-table-tbody .semi-button {
@@ -10051,7 +8332,7 @@ table:not(.semi-table) td.cell-right {
 .semi-table-tbody .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning) {
   border-color: transparent !important;
   background: transparent !important;
-  color: #2f6df6;
+  color: var(--crm-primary);
 }
 .semi-table-tbody .semi-button:not(.semi-button-primary):not(.semi-button-danger):hover {
   background: rgba(47, 109, 246, .08) !important;
@@ -10073,7 +8354,7 @@ table:not(.semi-table) td.cell-right {
 }
 /* 加载：Semi 的转圈默认是灰的，换成主色，和按钮/进度一致 */
 .semi-spin-children > .semi-spin {
-  color: #2f6df6;
+  color: var(--crm-primary);
 }
 
 /* 详情页顶部的一排按钮：现在全是同款描边（"记录跟进 / 去核价 / 推进阶段 / 新建任务"
@@ -10120,18 +8401,18 @@ table:not(.semi-table) td.cell-right {
 .quote-actions .semi-button-solid {
   background: #fff !important;
   border: 1px solid rgba(47, 109, 246, .5) !important;
-  color: #2f6df6 !important;
+  color: var(--crm-primary) !important;
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(47, 109, 246, .12);
 }
 .quote-actions .semi-button-solid:hover {
   background: #f3f7ff !important;
-  border-color: #2f6df6 !important;
+  border-color: var(--crm-primary) !important;
 }
 .quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):not(.semi-button-disabled) {
   background: transparent !important;
   border-color: transparent !important;
-  color: #2f6df6;
+  color: var(--crm-primary);
   padding-left: 8px;
   padding-right: 8px;
 }
@@ -10170,62 +8451,13 @@ table:not(.semi-table) td.cell-right {
   color: var(--crm-text-2, #4e5969);
 }
 
-/* ─────────────── 全站主按钮：不要"蓝色整块填充"（2026-11-19 主人）
-   「我并不喜欢蓝色全底的这种，有这种的都要改」。
-   凡是 .semi-button-primary.semi-button-solid（真·实心蓝）统一成
-   「白底 + 主色描边 + 主色文字 + 一道极轻投影」：
-   仍然是页面上唯一"有形"的按钮，但不再是一整块蓝。
-   —— 这条放在最后，优先级压过前面所有给 solid 加底的规则。 */
-.semi-button-primary.semi-button-solid {
-  background: #fff !important;
-  background-image: none !important;
-  color: #2f6df6 !important;
-  border: 1px solid rgba(47, 109, 246, .5) !important;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-  transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
-}
-.semi-button-primary.semi-button-solid:hover {
-  background: #f3f7ff !important;
-  border-color: #2f6df6 !important;
-  box-shadow: 0 2px 6px -2px rgba(47, 109, 246, .22) !important;
-}
-.semi-button-primary.semi-button-solid:active {
-  background: #eaf1ff !important;
-  transform: none !important;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-}
-/* 弹窗底部的确定按钮跟着同一条规则走（它也是 solid primary） */
-.semi-modal-footer .semi-button-primary.semi-button-solid {
-  color: #2f6df6 !important;
-  border-width: 1.5px !important;
-  font-weight: 700;
-}
-
-/* type="tertiary" 的本质是"文字按钮"：Semi 默认再叠一层 theme=light，于是每个
-   文字按钮都带一块浅灰底（下载模板 / 导出 / 批量导入 三个看着像小卡片）。
-   全站抹掉这层底 —— 文字按钮就该只有字，悬停才浮一层浅主色。 */
-.semi-button-tertiary.semi-button-light,
-.semi-button-tertiary.semi-button-borderless {
-  background: transparent !important;
-  border-color: transparent !important;
-  color: var(--crm-primary) !important;
-  box-shadow: none !important;
-  padding-left: 8px;
-  padding-right: 8px;
-}
-.semi-button-tertiary.semi-button-light:hover,
-.semi-button-tertiary.semi-button-borderless:hover {
-  background: rgba(47, 109, 246, .08) !important;
-}
-
 /* ─────────────── 表格里的"名称链接"（2026-11-19 二稿）───────────────
    一稿把它改成深色，结果整张表"一片黑"，看不出哪些名字能点进去。
    二稿：能跳转的仍是主色，但**去掉粗体**（一稿前的"蓝字海"主要怪 600 字重），
    再压到 13px 的常规字重；不能跳转的普通文本保持深色。于是：
    蓝 = 可点，黑 = 纯信息；悬停才出现下划线。 */
 .semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action) {
-  color: #2c62d9 !important;
+  color: var(--crm-primary) !important;
   font-weight: 400;
   text-decoration: none;
   transition: color .14s ease;
@@ -10247,7 +8479,7 @@ table:not(.semi-table) td.cell-right {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
-  color: #2f6df6;
+  color: var(--crm-primary);
   padding-left: 6px;
   padding-right: 6px;
 }
@@ -10564,7 +8796,7 @@ table:not(.semi-table) td.cell-right {
 }
 
 /* ─────────────── 表格里的小红字（2026-11-20）───────────────
-   上面 `.semi-table-row-cell a { color:#2c62d9 !important }` 把「能跳转的蓝」定死了，
+   上面 `.semi-table-row-cell a { color:var(--crm-primary) !important }` 把「能跳转的蓝」定死了，
    代价是**危险动作也被染成蓝**：定制需求的「删除」本来写了
    `style={{ color:'var(--crm-error)' }}`，inline style 撞不过 !important，
    整张表里 20 多个红字删除全成了普通蓝链接 —— 主人一眼看不出哪个会删数据。
@@ -10580,40 +8812,6 @@ table:not(.semi-table) td.cell-right {
 .semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action)[style*="#ff4d4f"]:hover {
   color: var(--crm-error) !important;
   text-decoration: underline;
-}
-
-/* ─────────────── 浅蓝底药丸：一次收干净（2026-11-20 主人）
-   Semi 的 Button 不写 theme 时默认是 light —— 浅蓝底 + 蓝字的"药丸"。
-   全站还有几十处是 <Button onClick={...}>查询</Button> 这种写法
-   （产品列表的「查询」、产品详情的「编辑资料」、样品抽屉的「重新读取…」…），
-   它们一直是浅蓝底，跟"白底描边主按钮"的语言对不上，也正是主人说的
-   「我并不喜欢蓝色全底的这种，有这种的都要改」。
-   之前那条规则只认 solid，漏了 light，这里补齐：统一成白底 + 描边 + 主色字。
-   danger / default / tertiary / borderless 都不在这一条里，不受影响。 */
-.semi-button-primary.semi-button-light {
-  background: #fff !important;
-  background-image: none !important;
-  color: #2f6df6 !important;
-  border: 1px solid rgba(47, 109, 246, .5) !important;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-  transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
-}
-.semi-button-primary.semi-button-light:hover {
-  background: #f3f7ff !important;
-  border-color: #2f6df6 !important;
-  box-shadow: 0 2px 6px -2px rgba(47, 109, 246, .22) !important;
-}
-.semi-button-primary.semi-button-light:active {
-  background: #eaf1ff !important;
-  box-shadow: 0 1px 2px rgba(47, 109, 246, .12) !important;
-}
-.semi-button-primary.semi-button-light.semi-button-disabled,
-.semi-button-primary.semi-button-light:disabled {
-  background: #f5f6f8 !important;
-  color: #a9b1bd !important;
-  border-color: #e3e6eb !important;
-  box-shadow: none !important;
 }
 
 /* ─────────────── 核价页：上下堆叠，别再挤成一根窄竖条（2026-11-20 主人）
@@ -11333,13 +9531,14 @@ table:not(.semi-table) td.cell-right {
    看起来像"双层边框"；实心按钮只保留一层柔和投影，主次更清楚。 */
 .semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary {
   border-color: var(--crm-primary) !important;
-  background: var(--crm-primary) !important;
-  color: #fff !important;
-  box-shadow: 0 4px 10px rgba(47, 109, 246, .18);
+  background: var(--crm-surface) !important;
+  color: var(--crm-primary) !important;
+  box-shadow: none;
 }
 .semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary:hover {
-  border-color: #1f5be0 !important;
-  background: #1f5be0 !important;
+  border-color: var(--crm-primary) !important;
+  background: var(--crm-primary-softer) !important;
+  color: var(--crm-primary-hover) !important;
 }
 /* 弹窗打开时默认焦点落在“取消”上，浏览器原生 2px 亮蓝描边会像第二层边框。
    保留键盘可见性，但把环收细、调淡。 */
@@ -11406,7 +9605,7 @@ table:not(.semi-table) td.cell-right {
   border: 1px solid rgba(47, 109, 246, .16);
   border-radius: 6px;
   background: #edf4ff;
-  color: #2f6df6;
+  color: var(--crm-primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   font-weight: 600;
@@ -11863,210 +10062,6 @@ table:not(.semi-table) td.cell-right {
     padding-top: 10px !important;
   }
 }
-
-/* ============================================================
-   全站动效增强（2026-12-02）
-   ------------------------------------------------------------
-   目标不是让每个元素都动，而是让「切换 / 指向 / 点击」有连续感：
-   1) 页面切换和页头入场；
-   2) 卡片、按钮、菜单、页签的悬浮反馈；
-   3) 输入框的轻微聚光；
-   4) 表格行悬停的左侧标记。
-   所有位移都很小，且不改变布局尺寸；系统开启「减少动效」时统一关闭。
-   ============================================================ */
-
-/* 页面切换：比原来的 4px 多抬一点，页头稍晚出现，先看到标题再看到内容。 */
-@keyframes crm-page-in-soft {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes crm-header-in-soft {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.page-container {
-  animation: crm-page-in-soft 260ms var(--crm-ease) both;
-}
-.page-header {
-  animation: crm-header-in-soft 300ms var(--crm-ease) both;
-}
-
-/* 卡片：不整块位移（里面有输入框，移动会让正在输入的内容跟着晃），
-   只用阴影和顶部一条极淡的蓝线提示「光标在这张卡上」。 */
-.card-block {
-  position: relative;
-  border-color: transparent;
-  transition:
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    border-color var(--crm-dur-fast) var(--crm-ease);
-}
-.page-container > .card-block:hover {
-  border-color: color-mix(in srgb, var(--crm-primary) 10%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--crm-primary) 18%, transparent),
-    0 2px 4px rgba(16, 24, 40, 0.05),
-    0 22px 42px -24px rgba(16, 24, 40, 0.24);
-}
-/* 详情页头卡本身已经有 3px 渐变线，不再叠第二道顶部高光。 */
-.card-block.detail-header-card:hover {
-  box-shadow: var(--crm-shadow-lg);
-}
-
-/* 指标卡已有上抬；悬停时把顶部色带提亮一档，颜色比阴影更早被眼睛看到。 */
-.kpi-card {
-  transition:
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-base) var(--crm-ease),
-    border-top-color var(--crm-dur-fast) var(--crm-ease);
-}
-.kpi-card:hover {
-  border-top-color: color-mix(in srgb, var(--kpi-accent) 68%, #fff);
-}
-
-/* 按钮：悬停抬起 1px，按下回弹并轻微收一下。
-   这是「按得到」的反馈，不是装饰；禁用态、加载态不参与。 */
-.semi-button:not(.semi-button-disabled):not(.semi-button-loading) {
-  transition:
-    background-color var(--crm-dur-fast) var(--crm-ease),
-    border-color var(--crm-dur-fast) var(--crm-ease),
-    color var(--crm-dur-fast) var(--crm-ease),
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-fast) var(--crm-ease);
-}
-.semi-button:not(.semi-button-disabled):not(.semi-button-loading):hover {
-  transform: translateY(-1px);
-}
-.semi-button:not(.semi-button-disabled):not(.semi-button-loading):active {
-  transform: translateY(0) scale(0.985);
-}
-
-/* 输入框 / 下拉：悬停时边框偏蓝一点，外圈一层很淡的聚光。
-   焦点态仍由 Semi 自己处理，不抢焦点样式。 */
-.semi-input-wrapper,
-.semi-select {
-  transition:
-    border-color var(--crm-dur-fast) var(--crm-ease),
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    background-color var(--crm-dur-fast) var(--crm-ease);
-}
-.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled),
-.semi-select:hover:not(.semi-select-disabled) {
-  border-color: color-mix(in srgb, var(--crm-primary) 32%, var(--crm-border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--crm-primary) 6%, transparent);
-}
-
-/* 左侧菜单：当前项的 3px 主色条从中间展开，而不是突然出现；
-   鼠标经过时图标轻微前移，文字条保持不动。 */
-.nav-link {
-  position: relative;
-}
-.nav-link::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--crm-primary);
-  opacity: 0;
-  transform: scaleY(0.35);
-  transform-origin: center;
-  transition:
-    opacity var(--crm-dur-fast) var(--crm-ease),
-    transform var(--crm-dur-base) var(--crm-ease);
-}
-.nav-link.active {
-  box-shadow: none;
-}
-.nav-link.active::before {
-  opacity: 1;
-  transform: scaleY(1);
-}
-.nav-link .nav-icon {
-  transition:
-    color var(--crm-dur-fast) var(--crm-ease),
-    transform var(--crm-dur-base) var(--crm-ease);
-}
-.nav-link:hover .nav-icon {
-  transform: translateX(1px) scale(1.05);
-}
-.nav-link.active:hover .nav-icon {
-  transform: none;
-}
-
-/* 页签：悬停时轻微上浮，当前页签保持落地感。 */
-.tab-chip {
-  transition:
-    background-color var(--crm-dur-fast) var(--crm-ease),
-    color var(--crm-dur-fast) var(--crm-ease),
-    box-shadow var(--crm-dur-base) var(--crm-ease),
-    transform var(--crm-dur-fast) var(--crm-ease);
-}
-.tab-chip:not(.active):hover {
-  background: color-mix(in srgb, var(--crm-primary) 5%, #ffffff);
-  transform: translateY(-1px);
-}
-.tab-chip.active:hover {
-  transform: none;
-}
-
-/* 页内目录 / 跳转胶囊：悬停轻抬，像一颗可以按下去的小按钮。 */
-.detail-jump a:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px -7px rgba(47, 109, 246, 0.55);
-}
-
-/* 表格行：沿用已有的淡灰底，悬停时在首列加一条 2px 主色短线，视线更容易落行。 */
-.semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
-  transition:
-    background-color 150ms ease,
-    box-shadow 150ms ease;
-}
-.semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell:first-child {
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--crm-primary) 45%, transparent);
-}
-
-/* 无障碍兜底：系统的「减少动态效果」优先级最高。 */
-@media (prefers-reduced-motion: reduce) {
-  .page-container,
-  .page-header,
-  .card-block,
-  .tab-chip {
-    animation: none !important;
-  }
-  .semi-button,
-  .semi-input-wrapper,
-  .semi-select,
-  .nav-link,
-  .nav-link::before,
-  .nav-link .nav-icon,
-  .tab-chip,
-  .tab-chip:hover,
-  .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
-    transition: none !important;
-  }
-  .semi-button:hover,
-  .semi-button:active,
-  .tab-chip:hover,
-  .detail-jump a:hover,
-  .nav-link:hover .nav-icon {
-    transform: none !important;
-  }
-}
-
 /* ============================================================
    报价总额组成浮层（2026-12-02）
    ------------------------------------------------------------
@@ -12194,25 +10189,32 @@ table:not(.semi-table) td.cell-right {
 /* Bundle contents stay visible; the card boundary expresses the grouping. */
 .bundle-total { color: var(--crm-text-3); font-size: 12px; }
 .bundle-list { display: flex; flex-direction: column; gap: 18px; }
-.bundle-card { border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; background: var(--crm-bg-container, #fff); }
-.bundle-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 24px; padding: 18px 22px; background: #f8faff; border-bottom: 1px solid #edf0f6; }
+.bundle-card { border: 1px solid #e3e7ee; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03), 0 10px 24px -18px rgba(16, 24, 40, 0.16); }
+.bundle-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 24px; padding: 16px 20px; background: #fff; border-bottom: 1px solid var(--crm-hairline, #eceff4); }
 .bundle-card-heading { min-width: min(210px, 100%); flex: 1; }
-.bundle-card-title { display: flex; align-items: flex-start; gap: 12px; }
-.bundle-card-title h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.7; color: var(--crm-text); overflow-wrap: anywhere; }
-.bundle-card-title .semi-tag { flex: none; margin-top: 3px; }
-.bundle-card-meta { display: flex; flex-wrap: wrap; column-gap: 24px; row-gap: 5px; margin-top: 7px; color: var(--crm-text-3); font-size: 12px; line-height: 1.6; }
+.bundle-card-title { display: flex; align-items: center; gap: 10px; }
+.bundle-card-title h3 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.5; color: var(--crm-text); overflow-wrap: anywhere; }
+.bundle-card-title .semi-tag { flex: none; margin-top: 0; }
+.bundle-card-title .ds-icon.tone-gray { background: #f1f3f6; color: #8a94a6; }
+.bundle-card-meta { display: flex; flex-wrap: wrap; column-gap: 24px; row-gap: 5px; margin-top: 7px; padding-left: 38px; color: var(--crm-text-3); font-size: 12px; line-height: 1.6; }
 .bundle-card-actions { display: flex; align-items: center; gap: 12px; flex: none; }
-.bundle-card-body { padding: 16px 22px 20px; }
-.bundle-card-summary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; margin-bottom: 12px; }
+.bundle-card-body { padding: 16px 20px 18px; }
+.bundle-card-summary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; margin-bottom: 16px; }
 .bundle-card-summary .bundle-image-list { flex: 0 1 auto; max-width: 100%; margin-bottom: 0; }
 .bundle-card-facts { flex: 1 1 300px; min-width: 0; }
 .bundle-card-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 10px; margin: 0; }
-.bundle-card-metrics > div { padding: 10px 12px; border-radius: 8px; background: var(--crm-surface-low); }
-.bundle-card-metrics dt { color: var(--crm-text-3); font-size: 12px; }
-.bundle-card-metrics dd { margin: 4px 0 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.bundle-card-metrics > div { --m-soft: #eef4ff; --m-accent: #1c55dc; padding: 11px 13px; border-radius: 11px; background: var(--m-soft); border: 0; }
+.bundle-card-metrics > div:nth-child(1) { --m-soft: #eef4ff; --m-accent: #1c55dc; }
+.bundle-card-metrics > div:nth-child(2) { --m-soft: #f3eefe; --m-accent: #6c51d8; }
+.bundle-card-metrics > div:nth-child(3) { --m-soft: #fff2e4; --m-accent: #b45309; }
+.bundle-card-metrics > div:nth-child(4) { --m-soft: #e9f8f0; --m-accent: #0e8a56; }
+.bundle-card-metrics > div:nth-child(5) { --m-soft: #e7f6f8; --m-accent: #0b7f90; }
+.bundle-card-metrics dt { color: var(--m-accent); font-size: 12px; font-weight: 600; }
+.bundle-card-metrics dd { margin: 4px 0 0; font-size: 15px; font-weight: 700; color: var(--crm-text); overflow-wrap: anywhere; }
+.bundle-card-metrics dd.is-empty { font-weight: 500; color: #6a7385; }
 .bundle-card-remark { margin: 10px 0 0; color: var(--crm-text-2); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bundle-components-heading { color: var(--crm-text-2); font-size: 12px; font-weight: 500; margin-bottom: 12px; }
-.bundle-components-heading span { color: var(--crm-text-3); font-weight: 400; margin-left: 8px; }
+.bundle-components-heading { display: flex; align-items: center; gap: 8px; color: var(--crm-text); font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+.bundle-components-heading span { padding: 1px 8px; border-radius: 999px; background: #f1f3f6; color: #5b6475; font-size: 12px; font-weight: 600; margin-left: 0; }
 .bundle-components { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .bundle-component { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0; border: 1px solid #e9edf4; border-radius: 8px; background: #fff; transition: border-color .15s ease, box-shadow .15s ease; }
 .bundle-component:hover { border-color: #c9d7ee; box-shadow: 0 2px 8px rgba(49, 88, 149, .06); }
@@ -12224,7 +10226,7 @@ table:not(.semi-table) td.cell-right {
 .bundle-component-copy a:hover { color: var(--crm-primary); text-decoration: underline; }
 .bundle-component-code { display: block; color: var(--crm-text-3); font-size: 12px; margin-top: 3px; }
 .bundle-component-copy em { display: block; color: var(--crm-text-3); font-style: normal; font-size: 12px; }
-.bundle-component-quantity { flex: none; white-space: nowrap; font-size: 13px; font-weight: 600; color: #315895; background: #f1f5fc; border-radius: 5px; padding: 3px 9px; }
+.bundle-component-quantity { flex: none; white-space: nowrap; font-size: 12.5px; font-weight: 700; color: #0b7f90; background: #d9f3f7; border-radius: 999px; padding: 3px 10px; }
 .bundle-pagination { display: flex; justify-content: flex-end; margin-top: 20px; }
 .bundle-empty { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 48px 16px; color: var(--crm-text-3); }
 
@@ -12444,3 +10446,4 @@ table:not(.semi-table) td.cell-right {
   .direct-sample-form .sample-shipping-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .direct-sample-form .sample-shipping-fields > :first-child { grid-column: 1 / -1; }
 }
+

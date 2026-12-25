@@ -80,32 +80,17 @@ export function useNotePrompt() {
       onCancel={() => settle(null)}
       footer={
         <>
-          <Button onClick={() => settle(null)}>取消</Button>
+          <Button type="tertiary" onClick={() => settle(null)}>取消</Button>
           <Button
-            type="primary"
-            /* 确认键一律实心：warning 只是"这句原因要讲清楚代价"，不是"按钮也是次级的"。
-               原来 warning 用 light，两个按钮都变成浅底，主次直接没了（实拍）。 */
-            theme={tone === 'danger' ? 'light' : 'solid'}
-            className={tone === 'danger' ? 'note-prompt-danger-btn' : undefined}
+            type={tone === 'danger' ? 'danger' : 'primary'}
+            theme="solid"
             onClick={submit}
           >
             {options.okText ?? '确认'}
           </Button>
         </>
       }
-      header={
-        <div className="crm-confirm-header">
-          <span
-            className={`crm-confirm-icon${tone === 'warning' ? ' is-warning' : ''}${tone === 'danger' ? ' is-danger' : ''}`}
-            aria-hidden="true"
-          >
-            ✎
-          </span>
-          <span className="crm-confirm-title">{options.title}</span>
-          {/* 右上角只放一句"这句话的归宿"，不再另起一行占高度 */}
-          <span className="crm-confirm-sub">会记入审计记录</span>
-        </div>
-      }
+      title={options.title}
     >
       <div className="crm-confirm-body note-prompt-body">
         {options.description && <p className="crm-confirm-lead">{options.description}</p>}

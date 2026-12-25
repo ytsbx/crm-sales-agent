@@ -15,6 +15,7 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
+import { IconBulb, IconComment, IconFile, IconFlag, IconHistory, IconList, IconStar, IconTickCircle } from '@douyinfe/semi-icons'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 import SectionCard from '../../shared/components/SectionCard'
@@ -821,7 +822,7 @@ export default function CasesPage() {
                 )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <Button onClick={() => setEditVisible(false)}>取消</Button>
+              <Button type="tertiary" onClick={() => setEditVisible(false)}>取消</Button>
               <Button
                 type="primary"
                 theme="outline"
@@ -1236,13 +1237,27 @@ export default function CasesPage() {
                 description="注意：这条案例关联的原始单据，部分读者没有查看权限——分享版不会向他们下发单据入口（原单据仍按业务权限访问）"
               />
             )}
-            <div>
-              {detail.customer_name ?? detail.customer_label ?? '客户未填'}
-              {detail.industry ? ` · ${detail.industry}` : ''}
-              {detail.product_line ? ` · ${detail.product_line}` : ''}
-              {detail.stage_reached ? ` · ${STAGE_LABEL[detail.stage_reached] ?? detail.stage_reached}` : ''}
+            <div className="case-detail-summary">
+              <span className="ds-icon tone-blue"><IconStar size="small" /></span>
+              <div className="case-detail-summary-main">
+                <strong>{detail.customer_name ?? detail.customer_label ?? '客户未填'}</strong>
+                <div className="case-detail-chips">
+                  {detail.industry && <span className="ds-chip tone-blue">{detail.industry}</span>}
+                  {detail.product_line && <span className="ds-chip tone-orange">{detail.product_line}</span>}
+                  {detail.stage_reached && <span className="ds-chip tone-green">{STAGE_LABEL[detail.stage_reached] ?? detail.stage_reached}</span>}
+                </div>
+              </div>
             </div>
             {(() => {
+              const sectionMeta = {
+                客户背景: { icon: <IconFile size="small" />, tone: 'blue' },
+                客户目标: { icon: <IconFlag size="small" />, tone: 'orange' },
+                关键动作: { icon: <IconList size="small" />, tone: 'teal' },
+                异议处理: { icon: <IconComment size="small" />, tone: 'purple' },
+                '报价/打样经过': { icon: <IconHistory size="small" />, tone: 'blue' },
+                结果: { icon: <IconTickCircle size="small" />, tone: 'green' },
+                可复用做法: { icon: <IconBulb size="small" />, tone: 'pink' },
+              } as const
               const sections = ([
                 ['客户背景', detail.background],
                 ['客户目标', detail.goal],
@@ -1264,12 +1279,16 @@ export default function CasesPage() {
                   </div>
                 )
               }
-              return sections.map(([label, text]) => (
-                <div key={label}>
-                  <div style={{ fontWeight: 600, marginBottom: 2 }}>{label}</div>
-                  <div style={{ whiteSpace: 'pre-wrap', color: 'var(--crm-text-2)' }}>{text}</div>
+              return <div className="case-detail-sections">{sections.map(([label, text]) => {
+                const meta = sectionMeta[label]
+                return <div key={label} className="case-detail-section">
+                  <div className="case-detail-section-head">
+                    <span className={`ds-icon is-sm tone-${meta.tone}`}>{meta.icon}</span>
+                    <span className="ds-head-title">{label}</span>
+                  </div>
+                  <div className="case-detail-section-text">{text}</div>
                 </div>
-              ))
+              })}</div>
             })()}
             {(detail.evidences ?? []).length > 0 ? (
               <div style={{ display: 'grid', gap: 4, fontSize: 13 }}>
@@ -1352,9 +1371,9 @@ export default function CasesPage() {
               </div>
             )}
             {(detail.problem_tags ?? []).length > 0 && (
-              <div>
+              <div className="case-detail-tags">
                 {(detail.problem_tags ?? []).map((tag) => (
-                  <Tag key={tag}>{tag}</Tag>
+                  <span key={tag} className="ds-chip tone-purple">{tag}</span>
                 ))}
               </div>
             )}

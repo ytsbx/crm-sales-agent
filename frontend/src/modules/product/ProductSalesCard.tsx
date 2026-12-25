@@ -1,7 +1,7 @@
 import ProductHistory from './ProductHistory'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useImageUrl } from './InsightImages'
-import { IconEdit, IconImage } from '@douyinfe/semi-icons'
+import { IconComment, IconEdit, IconFile, IconImage, IconInbox } from '@douyinfe/semi-icons'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { ProductMaterialEditor } from '../library/SharedMaterials'
@@ -53,10 +53,13 @@ function Field({ label, value, wide = false }: { label: string; value: FieldValu
   )
 }
 
-function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
+function FieldGroup({ title, tone, icon, children }: { title: string; tone: string; icon: ReactNode; children: ReactNode }) {
   return (
     <section className="product-sales-section" aria-label={title}>
-      <h3>{title}</h3>
+      <h3>
+        <span className={`ds-icon is-sm tone-${tone}`}>{icon}</span>
+        <span className="ds-head-title">{title}</span>
+      </h3>
       <dl className="product-sales-fields">{children}</dl>
     </section>
   )
@@ -288,10 +291,12 @@ export default function ProductSalesCard({
       <div className="product-sales-card">
         <aside className="product-sales-summary" aria-label="商品概况">
           <header className="product-sales-summary-head">
-            <strong>商品概况</strong>
+            <strong><span className="ds-icon is-sm tone-blue"><IconImage size="small" /></span>商品概况</strong>
             <div className="product-sales-head-actions">
               <ProductHistory key={sku?.id ?? product.id} productId={product.id} skuId={sku?.id}
-                title={sku ? skuCodeLabel(sku) + ' · ' + sku.name : product.name} />
+                title={sku
+                  ? skuCodeLabel(sku) + (displayName(sku.name) ? ' · ' + displayName(sku.name) : '')
+                  : product.name} />
               {(canEditFields || canLink) && <Button theme="borderless" size="small" icon={<IconEdit />} onClick={openEditor}>编辑资料</Button>}
             </div>
           </header>
@@ -365,7 +370,7 @@ export default function ProductSalesCard({
         </aside>
 
         <div className="product-sales-grid">
-          <FieldGroup title="产品资料">
+          <FieldGroup title="产品资料" tone="blue" icon={<IconFile size="small" />}>
             {product.short_name && <Field label="简称" value={product.short_name} />}
             <Field label="归属部门" value={departmentName} />
             {!sourceSku && <Field label="尺寸规格" value={sku?.specification} />}
@@ -377,7 +382,7 @@ export default function ProductSalesCard({
             ))}
           </FieldGroup>
 
-          <FieldGroup title="包装与交付">
+          <FieldGroup title="包装与交付" tone="orange" icon={<IconInbox size="small" />}>
             <Field label="装箱数" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit?.trim() || ''}/箱`} />
             <Field label="外箱箱规（长 × 宽 × 高）" value={cartonSize || null} />
             <Field label="整箱毛重(kg)" value={sku?.carton_weight == null ? null : `${sku.carton_weight} kg`} />
@@ -387,7 +392,7 @@ export default function ProductSalesCard({
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
 
-          <FieldGroup title="销售话术">
+          <FieldGroup title="销售话术" tone="green" icon={<IconComment size="small" />}>
             <Field label="卖点1" value={sku?.selling_point_1} />
             <Field label="卖点2" value={sku?.selling_point_2} />
             <Field label="卖点3" value={sku?.selling_point_3} />
@@ -395,7 +400,7 @@ export default function ProductSalesCard({
             <Field label="对标竞品/差异点" value={sku?.competitor_diff} wide />
           </FieldGroup>
 
-          <FieldGroup title="审核与备注">
+          <FieldGroup title="审核与备注" tone="purple" icon={<IconEdit size="small" />}>
             <Field label="审核人" value={sku?.reviewer} />
             <Field label="产品备注" value={product.remark} wide />
           </FieldGroup>
@@ -416,7 +421,7 @@ export default function ProductSalesCard({
           </div>
         ) : (
           <div className="product-sales-edit-footer">
-            <Button onClick={() => setEditing(false)}>取消</Button>
+            <Button type="tertiary" onClick={() => setEditing(false)}>取消</Button>
             <Button theme="solid" type="primary" loading={save.isPending} onClick={() => save.mutate()}>保存</Button>
           </div>
         )}

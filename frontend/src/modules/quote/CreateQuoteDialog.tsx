@@ -105,21 +105,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
   })
   return (
       <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M6 3h9l4 4v14H6z" />
-                <path d="M14 3v5h5" />
-                <path d="M9 13h6M9 17h4" />
-              </svg>
-            </span>
-            <div>
-              {distributionPricing ? '新建分销报价' : '新建普通报价'}
-              <div className="modal-subtitle">{distributionPricing ? '单价含基础运费，仅用于分销核价，不能从 CRM 下单' : '选客户和商品 → 创建报价 → 核对费用并确认报价'}</div>
-            </div>
-          </div>
-        }
+        title={distributionPricing ? '新建分销报价' : '新建普通报价'}
         width="min(860px, 96vw)"
         bodyStyle={{maxHeight:"70vh", overflowY:"auto"}}
         visible
@@ -148,6 +134,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, onC
         okButtonProps={{ disabled: !canViewCustomers || !quoteCustomer }}
         okText="创建报价"
       >
+        <p className="modal-desc">{distributionPricing ? '单价含基础运费，仅用于分销核价，不能从 CRM 下单' : '选客户和商品 → 创建报价 → 核对费用并确认报价'}</p>
         <div className="form-cards">
           <section className="form-card">
             <div className="form-card-grid is-single">

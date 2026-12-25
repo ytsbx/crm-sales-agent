@@ -1,5 +1,5 @@
 import { IconInbox } from '@douyinfe/semi-icons'
-import { Button } from '@douyinfe/semi-ui'
+import { Button, Empty } from '@douyinfe/semi-ui'
 import type { ReactNode } from 'react'
 
 interface EmptyQuery {
@@ -9,12 +9,9 @@ interface EmptyQuery {
 }
 
 /**
- * 列表空态。
+ * 列表空态：基于 Semi Empty 的「图标 + 一句结论 + 一句怎么开始」。
  *
- * 从前全站空态都是一行灰字（「暂无线索」），既没有落点、也没有下一步 ——
- * 新用户第一次进来看到的就是这些，最像半成品。
- * 统一成「图标 + 一句结论 + 一句怎么开始」，其中 hint 要指向**具体动作**
- * （点哪个按钮），而不是重复页面副标题里已经说过的话。
+ * hint 要指向**具体动作**（点哪个按钮），而不是重复页面副标题里已经说过的话。
  */
 export default function EmptyState({
   title,
@@ -28,14 +25,18 @@ export default function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="empty-state">
-      <div className="empty-state-icon" aria-hidden="true">
-        {icon ?? <IconInbox />}
-      </div>
-      <div className="empty-state-title">{title}</div>
-      {hint && <div className="empty-state-hint">{hint}</div>}
+    <Empty
+      className="crm-empty"
+      image={
+        <div className="empty-state-icon" aria-hidden="true">
+          {icon ?? <IconInbox />}
+        </div>
+      }
+      title={title}
+      description={hint}
+    >
       {action}
-    </div>
+    </Empty>
   )
 }
 

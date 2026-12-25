@@ -1,0 +1,309 @@
+/* ══════════════════════════════════════════════════════════════════════
+   全站弹窗统一规范（所有 Semi Modal 共用一层外观）
+   ----------------------------------------------------------------------
+   · 白底、12px 圆角、1px 细边、柔和投影（参考稿的浮层语汇）
+   · 头部 20/24、标题 16px/600；正文 14px、行高 1.7；页脚上边一条细线
+   · 页脚按钮靠右：取消（次要白底细边）+ 确认（实心主色）
+   · OA 表单弹窗（.oa-form-modal）有自己的整页表单排版，内部不动，
+     只跟随圆角/描边/阴影；其内容样式在模块重构阶段统一处理
+   ══════════════════════════════════════════════════════════════════════ */
+
+.semi-modal-mask {
+  background: rgba(16, 24, 40, 0.42);
+}
+
+/* ── 壳体 ─────────────────────────────────────────────────────────── */
+.semi-modal .semi-modal-content {
+  border-radius: 12px !important;
+  border: 1px solid var(--crm-border) !important;
+  box-shadow: var(--crm-shadow-modal) !important;
+  overflow: hidden;
+  background: var(--crm-surface) !important;
+  animation: crm-modal-in 0.18s var(--crm-ease) both;
+  /* 高弹窗（如角色权限、OA 表单）在笔记本/小屏上不超出视口：
+     Semi 默认给弹窗留了 80px 顶距，再留 32px 底边距；正文区域内部滚动，页脚按钮始终可见 */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 112px);
+  max-height: calc(100dvh - 112px);
+}
+.semi-modal .semi-modal-header,
+.semi-modal .semi-modal-footer {
+  flex: 0 0 auto;
+}
+.semi-modal .semi-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@keyframes crm-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .semi-modal .semi-modal-content {
+    animation: none;
+  }
+}
+
+/* ── 头部 ─────────────────────────────────────────────────────────── */
+.semi-modal:not(.oa-form-modal) .semi-modal-header {
+  margin: 0 !important;
+  padding: 20px 24px 0 !important;
+  background: transparent !important;
+  border-bottom: 0 !important;
+  align-items: center;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-header::before {
+  display: none !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0 !important;
+  color: var(--crm-text) !important;
+  margin: 0;
+}
+.semi-modal .semi-modal-close.semi-button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--crm-text-3);
+  background: transparent;
+}
+.semi-modal .semi-modal-close.semi-button:hover {
+  background: var(--crm-surface-low);
+  color: var(--crm-text);
+}
+
+/* ── 正文 ─────────────────────────────────────────────────────────── */
+.semi-modal:not(.oa-form-modal) .semi-modal-body {
+  margin: 0 !important;
+  padding: 12px 24px 20px !important;
+  font-size: 14px !important;
+  line-height: 1.7 !important;
+  color: var(--crm-text-2) !important;
+}
+
+/* ── 页脚 ─────────────────────────────────────────────────────────── */
+.semi-modal:not(.oa-form-modal) .semi-modal-footer {
+  margin: 0 !important;
+  padding: 14px 24px !important;
+  background: var(--crm-surface) !important;
+  border-top: 1px solid var(--crm-border) !important;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button {
+  min-width: 64px;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+/* ── 确认弹窗正文排版 ─────────────────────────────────────────────── */
+.crm-confirm-body {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--crm-text-2);
+}
+.crm-confirm-body p {
+  margin: 0 0 8px;
+}
+.crm-confirm-body strong {
+  font-weight: 600;
+  color: var(--crm-text);
+}
+.crm-confirm-lead {
+  color: var(--crm-text);
+  font-weight: 500;
+}
+.crm-confirm-list {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.crm-confirm-list li {
+  position: relative;
+  list-style: disc;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.crm-confirm-body .crm-confirm-risk {
+  color: var(--crm-error);
+}
+.crm-confirm-body .crm-confirm-risk strong {
+  color: var(--crm-error);
+}
+.crm-confirm-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* ── 填一句说明弹窗（NotePromptModal） ────────────────────────────── */
+.note-prompt-field > label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--crm-text-2);
+}
+.note-prompt-field .semi-input-textarea-wrapper {
+  min-height: 96px;
+}
+.note-prompt-field .semi-input-textarea {
+  min-height: 80px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.note-prompt-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+.note-prompt-error {
+  color: var(--crm-error);
+  font-weight: 500;
+}
+.note-prompt-body .crm-confirm-lead {
+  margin-bottom: 12px;
+  color: var(--crm-text-2);
+  font-size: 13px;
+}
+
+/* 窄屏：弹窗不超出视口，页脚按钮等宽铺开 */
+@media (max-width: 680px) {
+  .semi-modal:not(.oa-form-modal) .semi-modal-header {
+    padding: 18px 18px 0 !important;
+  }
+  .semi-modal:not(.oa-form-modal) .semi-modal-body {
+    padding: 10px 18px 18px !important;
+  }
+  .semi-modal:not(.oa-form-modal) .semi-modal-footer {
+    padding: 12px 18px !important;
+  }
+  .semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button {
+    flex: 1 1 0;
+  }
+}
+/* 弹窗内重新锚定设计令牌：早先的弹窗专项样式把文字调成了更深的墨蓝，
+   统一回全局色板（标题/正文/辅助三层文字仍保持层级） */
+.semi-modal .semi-modal-content {
+  --crm-text: #1d2639;
+  --crm-text-2: #4b5567;
+  --crm-text-3: #86909c;
+  --crm-border: #e9ecf0;
+  --crm-warning: #c96a10;
+  --crm-warning-soft: #fff1df;
+}
+
+/* 页脚次要按钮（取消）：统一成「白底 + 细边 + 深灰字」，与实心主按钮分清主次
+   （旧版全站把 tertiary 改成了纯蓝文字，放进弹窗会像两个文字链） */
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button.semi-button-tertiary.semi-button-light,
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button.semi-button-tertiary:not(.semi-button-borderless),
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not([class*='semi-button-primary']):not([class*='semi-button-danger']):not([class*='semi-button-warning']):not([class*='semi-button-borderless']) {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-outline) !important;
+  color: var(--crm-text-2) !important;
+  padding-left: 14px;
+  padding-right: 14px;
+  font-weight: 500;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button.semi-button-tertiary.semi-button-light:hover,
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button.semi-button-tertiary:not(.semi-button-borderless):hover,
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not([class*='semi-button-primary']):not([class*='semi-button-danger']):not([class*='semi-button-warning']):not([class*='semi-button-borderless']):hover {
+  background: var(--crm-surface-low) !important;
+  border-color: var(--crm-outline-strong) !important;
+  color: var(--crm-text) !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   v2 纯白简洁：弹窗内部去卡片化 + 令牌归位
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* 重新锚定成中性灰阶（旧版这里是偏墨蓝的色值；--crm-text 沿用全局） */
+.semi-modal .semi-modal-content {
+  --crm-text-2: #4e5969;
+  --crm-text-3: #86909c;
+  --crm-border: #edeff3;
+  --crm-warning: #a8641a;
+  --crm-warning-soft: #fff6ec;
+}
+
+/* 弹窗里的实心主按钮不要蓝色弥散投影 */
+.semi-modal .semi-button-primary {
+  box-shadow: none !important;
+}
+
+/* 弹窗标题下的一句说明 */
+.modal-desc {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--crm-text-3);
+}
+
+/* 旧「浅蓝分组卡片」表单：收平成白底 + 细线分区（只是外观，DOM 不动） */
+.form-cards {
+  display: flex !important;
+  flex-direction: column;
+  gap: 14px;
+  grid-template-columns: none !important;
+}
+.form-card {
+  background: transparent !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+.form-card + .form-card {
+  border-top: 1px solid var(--crm-hairline);
+  padding-top: 12px !important;
+}
+.form-card-title {
+  margin-bottom: 10px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--crm-text) !important;
+}
+.form-card-title::before {
+  display: none !important;
+}
+.form-field-label {
+  font-size: 12.5px;
+  color: var(--crm-text-2);
+}
+
+/* 旧自定义弹窗头（.modal-head 图标块）：未迁移的页面先按纯文字标题显示 */
+.modal-head-icon {
+  display: none !important;
+}
+.modal-head {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--crm-text);
+}
+.modal-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--crm-text-3);
+}

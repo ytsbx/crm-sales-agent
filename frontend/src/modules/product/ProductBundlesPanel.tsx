@@ -4,6 +4,7 @@ import { displayName } from '../../shared/display-name'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Dropdown, Spin, Tag } from '@douyinfe/semi-ui'
+import { IconApps } from '@douyinfe/semi-icons'
 import { api } from '../../shared/api/client'
 import { formatUnitPrice } from '../../shared/components/money'
 import type { PageResult, Sku } from '../../shared/types'
@@ -42,7 +43,7 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
     queryFn: () => listBusinessFilesBatch('sku', skuIds),
     enabled: skuIds.length > 0,
   })
-  return <SectionCard title="关联组合套装" className="product-bundles-panel" extra={bundleId
+  return <SectionCard title={<span className="ds-head"><span className="ds-icon tone-blue"><IconApps size="small" /></span><span className="ds-head-title">关联组合套装</span></span>} className="product-bundles-panel" extra={bundleId
     ? <Link className="crm-text-action" to={`/products/${productId}?tab=bundles`}>查看全部套装</Link>
     : query.data && <span className="bundle-total">共 {query.data.total} 个套装</span>}>
     {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
@@ -56,6 +57,7 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
             <div className="bundle-card-head">
               <div className="bundle-card-heading">
                 <div className="bundle-card-title">
+                  <span className={`ds-icon tone-${row.status === 'active' ? 'blue' : 'gray'}`}><IconApps size="small" /></span>
                   <h3>{displayName(row.name) || skuCodeLabel(row)}</h3>
                   <Tag color={row.status === 'active' ? 'green' : 'grey'}>{row.status === 'active' ? '可用' : '不可用'}</Tag>
                 </div>
@@ -88,11 +90,11 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
               </div>
               <div className="bundle-card-facts">
                 <dl className="bundle-card-metrics">
-                  <div><dt>基本售价</dt><dd>{row.sale_price == null ? '未维护' : formatUnitPrice(row.sale_price, 'CNY')}</dd></div>
-                  {can('price:manage') && <div><dt>出厂价</dt><dd>{row.factory_cost == null ? '未维护' : formatUnitPrice(row.factory_cost, 'CNY')}</dd></div>}
-                  {row.unit_net_weight != null && <div><dt>{row.computed_net?'组合净重（合计）':'组合净重'}</dt><dd>{Number(row.unit_net_weight)} kg</dd></div>}
-                  {row.weight != null && <div><dt>聚水潭套装重量</dt><dd>{row.weight == null ? '未维护' : `${row.weight} kg`}</dd></div>}
-                  <div><dt>包装体积</dt><dd>{row.unit_package_volume == null ? '未维护' : `${row.unit_package_volume} m³`}</dd></div>
+                  <div><dt>基本售价</dt><dd className={row.sale_price == null ? 'is-empty' : undefined}>{row.sale_price == null ? '未维护' : formatUnitPrice(row.sale_price, 'CNY')}</dd></div>
+                  {can('price:manage') && <div><dt>出厂价</dt><dd className={row.factory_cost == null ? 'is-empty' : undefined}>{row.factory_cost == null ? '未维护' : formatUnitPrice(row.factory_cost, 'CNY')}</dd></div>}
+                  {row.unit_net_weight != null && <div><dt>{row.computed_net ? '组合净重（合计）' : '组合净重'}</dt><dd>{Number(row.unit_net_weight)} kg</dd></div>}
+                  {row.weight != null && <div><dt>聚水潭套装重量</dt><dd className={row.weight == null ? 'is-empty' : undefined}>{row.weight == null ? '未维护' : `${row.weight} kg`}</dd></div>}
+                  <div><dt>包装体积</dt><dd className={row.unit_package_volume == null ? 'is-empty' : undefined}>{row.unit_package_volume == null ? '未维护' : `${row.unit_package_volume} m³`}</dd></div>
                 </dl>
                 {row.price_issue && <p className="bundle-card-remark">{row.price_issue === 'conflict' ? '当前价格版本有冲突，请在价格中心核对' : '当前价格币种异常，请在价格中心核对'}</p>}
                 {row.jst_remark && <p className="bundle-card-remark"><strong>聚水潭备注</strong> {row.jst_remark}</p>}

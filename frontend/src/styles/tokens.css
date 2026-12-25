@@ -1,0 +1,179 @@
+/* ══════════════════════════════════════════════════════════════════════
+   天初 CRM 设计令牌 v2 —— 纯白简洁
+   ----------------------------------------------------------------------
+   取自最新参考稿：全站纯白底、1px 极细分割线分层、不靠阴影和大色块；
+   主蓝 #215CE5（按钮/选中/链接），Logo 蓝 #3980F9，表头白底、行高约 40px。
+   全站页面只引用这里的变量，不写死颜色。
+
+   注意：Semi 自己的主题变量定义在 body 上（body{--semi-color-xxx}），
+   :root 上的同名变量会被 body 自己的声明盖掉，所以 Semi 变量写在 body 上，
+   且本文件要在 semi.min.css 之后、index.css 之后加载。
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── 品牌色 ─────────────────────────────────────────────── */
+  --crm-primary: #215ce5;
+  --crm-primary-hover: #1b50cd;
+  --crm-primary-active: #1745b3;
+  --crm-primary-soft: #e6eefc;
+  --crm-primary-softer: #f1f6ff;
+  --crm-primary-border: #b3c8f4;
+  --crm-logo-blue: #3980f9;
+  --crm-secondary: #6c51d8;
+  --crm-info: var(--crm-primary);
+  --crm-badge-red: #e04d51;
+
+  /* ── 语义色（与参考稿胶囊/状态文字同源） ────────────────── */
+  --crm-success: #18885c;
+  --crm-success-soft: #d9f3e3;
+  --crm-success-border: #b7e4cd;
+  --crm-caution: #c56a0a;
+  --crm-warning: #a8641a;
+  --crm-warning-bg: #fff6ec;
+  --crm-warning-soft: #feefd8;
+  --crm-warning-border: #f3d3a8;
+  --crm-warning-text: var(--crm-warning);
+  --crm-warning-line: var(--crm-warning-border);
+  --crm-error: #d9433f;
+  --crm-error-soft: #fde9e8;
+  --crm-error-border: #f5c6c4;
+  --crm-danger: var(--crm-error);
+  --crm-teal: #237f79;
+  --crm-purple: #6c51d8;
+
+  /* ── 中性色（纯白底 + 细灰线） ──────────────────────────── */
+  --crm-bg: #ffffff;
+  --crm-surface: #ffffff;
+  --crm-surface-low: #f6f7f8;
+  --crm-surface-mid: #eaeef4;
+  --crm-surface-high: #e0e5ee;
+  --crm-surface-highest: #d7dde8;
+  --crm-surface-2: var(--crm-surface-low);
+  --crm-surface-muted: var(--crm-surface-low);
+  --crm-surface-subtle: #fafbfc;
+  --crm-card-border: #e1e5ec;   /* 卡片/浮层边框 */
+  --crm-border: #e9ecf2;        /* 极细分隔线 */
+  --crm-divider: #e1e5ec;       /* 结构分隔：侧栏右边、页签栏底 */
+  --crm-hairline: #eceff4;      /* 顶栏底边、表格行分隔 */
+  --crm-outline: #d1d7e0;       /* 输入框/按钮描边 */
+  --crm-outline-strong: #aeb7c6;
+  --crm-hint: var(--crm-surface-low);
+  --crm-fill-quiet: var(--crm-surface-low);
+
+  --crm-text: #151a23;
+  --crm-text-1: var(--crm-text);
+  --crm-text-2: #3b4455;
+  --crm-text-secondary: var(--crm-text-2);
+  --crm-text-3: #6a7385;
+  --crm-text-4: #98a0af;
+
+  /* ── 圆角 ───────────────────────────────────────────────── */
+  --crm-radius: 10px;      /* 卡片、弹窗 */
+  --crm-radius-sm: 8px;    /* 按钮、输入框 */
+  --crm-radius-xs: 6px;    /* 菜单项、小标签 */
+  --crm-radius-pill: 999px;
+
+  /* ── 阴影：几乎不用，浮层才给一点 ───────────────────────── */
+  --crm-shadow: 0 1px 2px rgba(17, 24, 39, 0.03);
+  --crm-shadow-lg: 0 8px 24px -6px rgba(17, 24, 39, 0.12);
+  --crm-shadow-modal: 0 16px 48px -12px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.04);
+
+  /* ── 间距 ───────────────────────────────────────────────── */
+  --crm-space-1: 4px;
+  --crm-space-2: 8px;
+  --crm-space-3: 12px;
+  --crm-space-4: 16px;
+  --crm-space-5: 24px;
+  --crm-space-6: 32px;
+
+  /* ── 字号 ───────────────────────────────────────────────── */
+  --crm-font-page: 22px;
+  --crm-font-detail: 18px;
+  --crm-font-card: 15px;
+  --crm-font-body: 14px;
+  --crm-font-note: 12.5px;
+  --crm-font-kpi: 30px;
+
+  /* ── 动效 ───────────────────────────────────────────────── */
+  --crm-dur-fast: 120ms;
+  --crm-dur-base: 200ms;
+  --crm-dur-panel: 220ms;
+  --crm-ease: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+/* Semi Design 主题变量：对齐上面的令牌（Semi 默认值挂在 body 上，这里同样挂 body） */
+body {
+  --semi-color-primary: var(--crm-primary);
+  --semi-color-primary-hover: var(--crm-primary-hover);
+  --semi-color-primary-active: var(--crm-primary-active);
+  --semi-color-primary-disabled: #a9c2f4;
+  --semi-color-primary-light-default: var(--crm-primary-soft);
+  --semi-color-primary-light-hover: #dce8ff;
+  --semi-color-primary-light-active: #d3e1ff;
+
+  --semi-color-info: var(--crm-primary);
+  --semi-color-info-hover: var(--crm-primary-hover);
+  --semi-color-info-active: var(--crm-primary-active);
+  --semi-color-info-disabled: #a9c2f4;
+  --semi-color-info-light-default: var(--crm-primary-soft);
+  --semi-color-info-light-hover: #dce8ff;
+  --semi-color-info-light-active: #d3e1ff;
+
+  --semi-color-success: var(--crm-success);
+  --semi-color-success-hover: #13734e;
+  --semi-color-success-active: #0f5f40;
+  --semi-color-success-disabled: #a8dbbd;
+  --semi-color-success-light-default: #e6f6ee;
+  --semi-color-success-light-hover: #dbf2e4;
+  --semi-color-success-light-active: #d0eddb;
+
+  --semi-color-warning: var(--crm-warning);
+  --semi-color-warning-hover: #935715;
+  --semi-color-warning-active: #7e4a11;
+  --semi-color-warning-disabled: #e8c39b;
+  --semi-color-warning-light-default: var(--crm-warning-bg);
+  --semi-color-warning-light-hover: #ffefdc;
+  --semi-color-warning-light-active: #ffe7cc;
+
+  --semi-color-danger: var(--crm-error);
+  --semi-color-danger-hover: #bf3835;
+  --semi-color-danger-active: #a52f2c;
+  --semi-color-danger-disabled: #efb1ac;
+  --semi-color-danger-light-default: var(--crm-error-soft);
+  --semi-color-danger-light-hover: #fbe0de;
+  --semi-color-danger-light-active: #f9d5d2;
+
+  --semi-color-text-0: var(--crm-text);
+  --semi-color-text-1: var(--crm-text-2);
+  --semi-color-text-2: var(--crm-text-3);
+  --semi-color-text-3: var(--crm-text-4);
+
+  --semi-color-border: var(--crm-outline);
+  --semi-color-bg-0: #ffffff;
+  --semi-color-bg-1: #ffffff;
+  --semi-color-bg-2: #ffffff;
+  --semi-color-bg-3: #ffffff;
+  --semi-color-bg-4: #ffffff;
+  --semi-color-fill-0: var(--crm-surface-low);
+  --semi-color-fill-1: var(--crm-surface-mid);
+  --semi-color-fill-2: var(--crm-surface-high);
+
+  /* Semi 的蓝色阶：部分组件直接读 --semi-blue-N（focus 光晕、日期选中） */
+  --semi-blue-0: 233, 240, 253;
+  --semi-blue-1: 220, 232, 255;
+  --semi-blue-2: 200, 218, 251;
+  --semi-blue-3: 168, 193, 245;
+  --semi-blue-4: 122, 161, 237;
+  --semi-blue-5: 33, 92, 229;
+  --semi-blue-6: 27, 80, 205;
+  --semi-blue-7: 23, 69, 179;
+  --semi-blue-8: 20, 62, 146;
+  --semi-blue-9: 16, 48, 116;
+
+  --semi-border-radius-extra-small: 4px;
+  --semi-border-radius-small: 6px;
+  --semi-border-radius-medium: 8px;
+  --semi-border-radius-large: 10px;
+
+  --semi-shadow-elevated: var(--crm-shadow-lg);
+}

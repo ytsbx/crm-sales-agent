@@ -1036,7 +1036,7 @@ export default function WeComPage() {
                       padding: '9px 10px',
                       borderRadius: 'var(--crm-radius-sm)',
                       cursor: 'pointer',
-                      background: group.key === activeGroup?.key ? 'var(--crm-primary-soft)' : 'transparent',
+                      background: group.key === activeGroup?.key ? 'var(--crm-surface-low, #f6f7f8)' : 'transparent',
                       border: `1px solid ${group.key === activeGroup?.key ? 'var(--crm-primary)' : 'transparent'}`,
                     }}
                   >
@@ -1092,7 +1092,7 @@ export default function WeComPage() {
                     padding: '8px 10px',
                     borderRadius: 'var(--crm-radius-sm)',
                     cursor: 'pointer',
-                    background: row.id === active?.id ? 'var(--crm-primary-soft)' : 'transparent',
+                    background: row.id === active?.id ? 'var(--crm-surface-low, #f6f7f8)' : 'transparent',
                     border: `1px solid ${row.id === active?.id ? 'var(--crm-primary)' : 'transparent'}`,
                   }}
                 >
@@ -1573,7 +1573,7 @@ export default function WeComPage() {
         footer={
           transferStage === 'form' ? (
             <>
-              <Button theme="borderless" disabled={transferBusy} onClick={resetTransfer}>取消</Button>
+              <Button type="tertiary" disabled={transferBusy} onClick={resetTransfer}>取消</Button>
               <Button type="primary"
                 theme="outline"
                 loading={previewMutation.isPending}
@@ -1600,7 +1600,7 @@ export default function WeComPage() {
             </>
           ) : (
             <>
-              <Button theme="borderless" disabled={transferBusy} onClick={resetTransfer}>关闭</Button>
+              <Button type="tertiary" disabled={transferBusy} onClick={resetTransfer}>关闭</Button>
               {canExecuteTransfer && readiness?.transfer_enabled && transferPendingQuery.isSuccess && transferOpenTotal > 0 && (
                 <Button type="primary"
                   theme="outline"

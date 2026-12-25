@@ -287,7 +287,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {receipt.carrier_mismatch && <p role="alert">请在聚水潭核对实际快递公司，无需重新下单</p>}
           <div className="qo-receipt-actions">
             {!receipt.order_id && <small>仅查询原单，不会重复下单</small>}
-            <Button theme="borderless" disabled={pending} onClick={close}>关闭</Button>
+            <Button type="tertiary" disabled={pending} onClick={close}>关闭</Button>
             {!receipt.order_id && <Button theme="outline" loading={pending} disabled={pending}
               onClick={() => submit(true)}>回查原单</Button>}
           </div>
