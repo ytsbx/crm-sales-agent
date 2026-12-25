@@ -719,3 +719,27 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
   align-items: center;
   padding-bottom: 6px;
 }
+
+/* 审批中心：定制询价与报价/寄样字段不同，全部类型时分成两个带标题的分区。 */
+.approval-section {
+  margin-top: 16px;
+}
+.approval-section + .approval-section {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--crm-hairline);
+}
+.approval-section-heading {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--crm-text);
+}
+.approval-section-count {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--crm-text-3);
+  font-variant-numeric: tabular-nums;
+}

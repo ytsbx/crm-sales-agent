@@ -32,8 +32,8 @@ export default function InquiryReviews({view,only}:{view:string;only:boolean}) {
   if(list.isError) return <Button onClick={()=>list.refetch()}>定制询价加载失败，点击重试</Button>
   if(!only && !list.data?.length) return null
   const d=row?.details
-  return <section style={{marginBlock:16}}>
-    <h3 style={{marginBottom:12,fontSize:15}}>定制询价 · {list.data?.length ?? '…'}</h3>
+  return <section className="approval-section">
+    <h3 className="approval-section-heading">定制询价<span className="approval-section-count">· {list.data?.length ?? '…'}</span></h3>
     <Table<Review> rowKey="id" dataSource={list.data} loading={list.isLoading} empty={view==='pending'?'新询价请在天初 OA 审批，进度可在「我已提交」查看':'暂无定制询价审批'}
       pagination={(list.data?.length || 0)>10 ? {pageSize:10}:false}
       columns={[

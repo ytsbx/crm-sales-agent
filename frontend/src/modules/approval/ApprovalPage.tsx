@@ -380,12 +380,18 @@ export default function ApprovalPage() {
         </div>
         {activeKey !== 'rules' && can('quote:view') && (!businessType || businessType === 'inquiry') &&
           <InquiryReviews key={activeKey} view={activeKey} only={businessType === 'inquiry'} />}
-        {activeKey !== 'rules' && businessType === 'inquiry' ? null : activeKey === 'rules' ? (
-          <div style={{ marginTop: 16 }}>
+        {activeKey === 'rules' ? (
+          <div className="approval-section">
             <RulesPanel />
           </div>
-        ) : (
-          <div style={{ marginTop: 16 }}>
+        ) : businessType === 'inquiry' ? null : (
+          <section className="approval-section">
+            {/* 定制询价和报价/寄样是两套字段：全部类型时用独立标题和分隔线分成两块，
+                不要两张表头不同的表直接上下挨着，看起来像一张表换了列。 */}
+            <h3 className="approval-section-heading">
+              {businessType === 'quote_version' ? '报价审批' : businessType === 'sample_shipment' ? '寄样审批' : '报价 / 寄样审批'}
+              <span className="approval-section-count">· {query.data?.total ?? '…'}</span>
+            </h3>
             {Boolean(query.data?.items?.length) && <p className="workflow-guide">{APPROVAL_GUIDE[activeKey].next}</p>}
             <Table<ApprovalRow>
               /* 默认列宽按内容算：明细里一条长说明就能把整张表顶宽。
@@ -408,16 +414,7 @@ export default function ApprovalPage() {
               empty={emptyText(query, APPROVAL_GUIDE[activeKey].empty, APPROVAL_GUIDE[activeKey].next)}
               scroll={{ x: '100%' }}
             />
-          </div>
-        )}
-        {/* 分页条收起后总数没人说，补一句。
-            「规则配置」页签下没有审批单列表，query 是关掉的、total 恒为 0，
-            这里照样渲染就变成规则页右下角挂着「共 0 条」，而表里明明有四条
-            （2026-11-20 截图）。总数交给规则表自己报。 */}
-        {activeKey !== 'rules' && businessType !== 'inquiry' && !!query.data?.total && query.data.total <= pageSize && (
-          <div style={{ marginTop: 10, textAlign: 'right', fontSize: 12, color: 'var(--crm-text-3)' }}>
-            报价及寄样共 {query.data?.total ?? 0} 条
-          </div>
+          </section>
         )}
       </SectionCard>
 
