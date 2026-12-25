@@ -256,7 +256,7 @@ export default function JstOrdersPage() {
               ) },
             { title: <span className="jst-orders-column-title">商品毛利 <HelpTip forLabel="商品毛利"
               text="销售净额减去商品成本，未扣实际运费。缺少净额或商品成本时无法计算。" /></span>,
-              width: 104, render: (_: unknown, row: JstOrder) =>
+              width: 132, render: (_: unknown, row: JstOrder) =>
                 CANCELLED_STATUS[row.status ?? ''] ? '—' : row.product_gross == null
                   ? <span className="jst-orders-muted">{row.unsupported_currency ? '仅支持人民币' : '净额或成本待核'}</span>
                   : <>{orderMoney(row.product_gross, row.unsupported_currency)}
