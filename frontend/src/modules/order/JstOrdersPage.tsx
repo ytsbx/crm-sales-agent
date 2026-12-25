@@ -157,11 +157,11 @@ export default function JstOrdersPage() {
             订单中心
             <HelpTip
               forLabel="订单中心展示规则"
-              text="订单中心仅展示截至昨日出库的订单；当天出库的订单次日自动进入列表，商品毛利也会在日结后显示。"
+              text="仅展示截至昨日首批出库的订单；当天出库的订单次日自动进入列表，商品毛利在日结后显示。"
             />
           </span>
         )}
-        subtitle="查看截至昨日已出库的线下订单和报价转单，分销数据请到客户档案查看"
+        subtitle="查看已出库的线下订单和报价转单，分销数据请到客户档案查看"
       />
       <SectionCard className="jst-orders-card auto-height">
         <Tabs activeKey={quoteTab} onChange={key => { setQuoteTab(key); setPage(1) }}>
