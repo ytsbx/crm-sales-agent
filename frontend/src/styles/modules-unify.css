@@ -329,3 +329,136 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
   border-color: var(--crm-primary) !important;
   color: var(--crm-primary-hover) !important;
 }
+
+/* ── 销售任务 / 数据分析：页头、页签、目标条、内容连成一张连续白卡 ────────
+   用户反馈：页头+页签是一张卡，下面「月度目标」「任务列表」或「统计范围」
+   「销售排行」又是一张张分开的卡，看起来断开很多块。这里把两页的正文收进
+   .tasks-body / .analytics-body 统一容器，外层只保留一张卡，内部用细线分段。 */
+.page-container > .page-header:has(+ .tasks-body) {
+  margin-bottom: 0 !important;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding-bottom: 6px;
+  box-shadow: none;
+}
+
+/* 页头 + 顶部主题页签：当页签下面还接正文容器时，页签不再自己收圆角/带阴影 */
+.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav:has(+ .tasks-body),
+.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav:has(+ .analytics-body),
+.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav:has(+ .margin-views) {
+  margin-bottom: 0;
+  padding-bottom: 4px;
+  border-bottom: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 数据分析「订单与核查」的二级页签接在主卡里 */
+.page-container > .analytics-view-nav + .margin-views {
+  margin: 0;
+  padding: 0 20px 10px;
+  border-left: 1px solid var(--crm-card-border);
+  border-right: 1px solid var(--crm-card-border);
+  background: var(--crm-surface);
+}
+
+/* 两页统一正文卡：上边不封口，和页头/页签共用一张卡 */
+.page-container > .tasks-body,
+.page-container > .analytics-body {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+
+/* 销售任务：月度目标做成卡内摘要条，任务表格直接接在下面 */
+.tasks-body > .sales-personal-goal {
+  margin: 0;
+  padding: 16px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: linear-gradient(90deg, rgba(63, 118, 240, 0.055), rgba(63, 118, 240, 0) 65%);
+}
+.tasks-body > .sales-personal-goal:hover {
+  border-color: transparent;
+  border-bottom-color: var(--crm-hairline);
+  background: linear-gradient(90deg, rgba(63, 118, 240, 0.09), rgba(63, 118, 240, 0.012) 70%);
+}
+.tasks-body > .card-block {
+  margin: 0 !important;
+  padding: 12px 20px 20px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.tasks-body > .card-block + .card-block { border-top: 1px solid var(--crm-hairline); }
+.tasks-body > .sales-planning {
+  margin: 0;
+  padding: 18px 20px 20px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 数据分析：统计范围条收进卡里当信息条，内容区不再套第二层边框 */
+.analytics-body > .analytics-scope-note {
+  margin: 0;
+  padding: 9px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: rgba(248, 250, 253, 0.9);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.analytics-body > .analytics-view {
+  margin: 0;
+  padding: 16px 20px 20px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.analytics-body .analytics-view > .analytics-scope-note {
+  margin: 0 0 12px;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: transparent;
+}
+/* 经营概览里「销售排行」原来又套了一张带边框的小卡，改成卡内分段 */
+.analytics-body .analytics-view > .card-block {
+  margin: 16px 0 0;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--crm-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.analytics-body > .card-block,
+.analytics-body > #analytics-reports {
+  margin: 0 !important;
+  padding: 16px 20px 20px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.analytics-body > .card-block + .card-block { border-top: 1px solid var(--crm-hairline); }
+.analytics-body > .sales-planning {
+  margin: 0;
+  padding: 18px 20px 20px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.analytics-body > section:not([class]) { padding: 16px 20px 20px; min-width: 0; }

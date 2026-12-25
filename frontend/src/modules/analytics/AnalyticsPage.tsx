@@ -547,6 +547,7 @@ export default function AnalyticsPage() {
           </button>
         ))}
       </nav>}
+      <div className="analytics-body">
       {view === 'satisfaction' && canViewSatisfaction && user?.id != null && (
         <SurveyResultsPanel userId={user?.id ?? 0} personal={!(user?.roles ?? []).includes('admin')} />
       )}
@@ -698,6 +699,7 @@ export default function AnalyticsPage() {
       {view === 'reports' && <FreightReport />}
       {view === 'team' && <TeamOverview />}
       {view === 'target' && <SalesPlanningPage readOnly={can('task:view')} initialMonth={start.slice(0, 7)} />}
+      </div>
     </div>
   )
 }

@@ -114,11 +114,13 @@ export default function TaskListPage() {
         <button type="button" key={key} aria-current={tab === key ? 'page' : undefined}
           onClick={() => tab !== key && changeTab(key)}>{label}</button>)}
     </nav>}
-    {tab === 'tasks' ? <>
-      {planning && params.get('handover') !== 'true' && <PersonalGoal />}
-      <TaskList />
-    </> : <SalesPlanningPage tab={tab} onTabChange={changeTab}
-      initialMonth={/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined} />}
+    <div className="tasks-body">
+      {tab === 'tasks' ? <>
+        {planning && params.get('handover') !== 'true' && <PersonalGoal />}
+        <TaskList />
+      </> : <SalesPlanningPage tab={tab} onTabChange={changeTab}
+        initialMonth={/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined} />}
+    </div>
   </div>
 }
 
