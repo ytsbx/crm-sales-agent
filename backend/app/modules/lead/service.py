@@ -16,8 +16,11 @@ STATUS_LABEL = {
     "assigned": "已分配",
     "following": "跟进中",
     "converted": "已转客户",
-    "invalid": "无效",
+    "invalid": "已归档",
 }
+
+#: 首页默认隐藏的终止状态：已转客户和已归档只在主动筛选时显示。
+CLOSED_LEAD_STATUSES = ("converted", "invalid")
 
 
 def serialize_lead(
@@ -65,10 +68,12 @@ def build_lead_stmt(
     region: str | None = None,
     unassigned: bool = False,
     include_deleted: bool = False,
+    hide_closed: bool = False,
 ) -> Select:
     """线索列表/导出的公共查询条件。
 
     `include_deleted=True` 时带上回收站里的（导出用）。
+    `hide_closed=True` 且未指定状态时隐藏已转客户、已归档线索，供线索中心默认首页使用。
     `email` 也参与关键字搜索：业务常拿邮箱来找人。
     """
     stmt = select(Lead)
@@ -88,6 +93,8 @@ def build_lead_stmt(
         )
     if status:
         stmt = stmt.where(Lead.status == status)
+    elif hide_closed:
+        stmt = stmt.where(Lead.status.not_in(CLOSED_LEAD_STATUSES))
     if source:
         stmt = stmt.where(Lead.source == source)
     if region:
@@ -289,7 +296,7 @@ def mark_discarded(lead: Lead, *, reason: str) -> None:
 
 #: 可领取的线索状态。**只认 `pending`（待分配）**：
 #: 线索没有独立的 pool_status，"没有负责人"就表示待分配（见 model 的说明）。
-#: 但光看 `owner_id is None` 不够 —— 已转客户的线索（`converted`）与已废弃的
+#: 但光看 `owner_id is None` 不够 —— 已转客户的线索（`converted`）与已归档的
 #: （`invalid`）也可能因为没有负责人而"看起来可领"，实际上一领就把
 #: "这条线索已经变成客户了"这个事实盖掉。
 LEAD_CLAIMABLE_STATUS = "pending"
@@ -305,7 +312,7 @@ async def claim_lead(
     """加入线索跟进人，返回 `(线索, 本次是否真的加入)`。
 
     不再有"被别人领走了"的冲突：一条线索可以多人跟进，领取/参与只是
-    把自己加进名单。已转客户或已废弃的线索仍然不能领取。
+    把自己加进名单。已转客户或已归档的线索仍然不能领取。
     """
     from app.modules.lead.followers import add_lead_followers, active_follower_ids
 

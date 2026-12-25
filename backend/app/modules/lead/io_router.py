@@ -99,13 +99,13 @@ async def delete_lead(
     """软删线索（进回收站）。
 
     已经转化过的线索不给删 —— 转化的客户/联系人/商机指着它，
-    删掉会让"这条客户从哪来的"断线。要清理就走废弃（discard）。
+    删掉会让"这条客户从哪来的"断线。要清理就走归档（discard）。
     """
     lead = await svc.get_visible_lead(session, user, lead_id)
     if lead.converted_customer_id is not None or lead.status == "converted":
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
-            "该线索已转化，不能删除；如需终止请使用废弃",
+            "该线索已转化，不能删除；如需终止请使用归档",
         )
     lead.deleted_at = datetime.now(UTC)
     await session.flush()

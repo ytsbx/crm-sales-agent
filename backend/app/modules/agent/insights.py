@@ -424,7 +424,7 @@ async def followup_suggestion(
     if lead.status == "converted":
         suggestions.append({"action": "到关联客户档案核对后续进展", "reason": "线索已转客户", "priority": "normal"})
     elif lead.status == "invalid":
-        suggestions.append({"action": "保留原记录，无需安排联系", "reason": "线索已标记无效", "priority": "low"})
+        suggestions.append({"action": "保留原记录，无需安排联系", "reason": "线索已归档", "priority": "low"})
     else:
         if overdue_tasks:
             suggestions.append({"action": "先核对逾期任务", "reason": f"有 {len(overdue_tasks)} 项可见任务逾期",

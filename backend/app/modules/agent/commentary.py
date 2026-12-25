@@ -153,7 +153,7 @@ async def build_commentary(topic: str, facts: dict) -> tuple[str | None, str | N
     if topic == "product-recommendation":
         return facts["note"], None
     if topic == "followup-suggestion" and facts.get("target", {}).get("type") == "lead":
-        # 线索状态和建议已由规则确定，避免模型再次要求联系无效或已转客户的线索。
+        # 线索状态和建议已由规则确定，避免模型再次要求联系已归档或已转客户的线索。
         return None, None
     if not settings.agent_commentary_enabled:
         return None, "AI 叙述已关闭（AGENT_COMMENTARY_ENABLED=0），只返回本地统计结果。"

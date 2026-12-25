@@ -10,7 +10,7 @@ export const CAPABILITY_DESCRIPTIONS: Readonly<Record<string, string>> = {
   create_followup: '把已经发生的客户沟通或销售活动整理为跟进记录，确认内容后再保存',
   create_task: '将后续要做的事情整理为待办任务，确认后再创建',
   request_quote_approval: '将指定报价版本提交审批，执行前会请你确认，后续按系统审批流程处理',
-  search_leads: '按名称或关键词查找线索，可按待分配、已分配、跟进中、已转客户或无效筛选',
+  search_leads: '按名称或关键词查找线索，可按待分配、已分配、跟进中、已转客户或已归档筛选',
   get_contact: '查看联系人的职位、电话、邮箱及是否为主要联系人，信息按你的权限展示',
   get_product: '查看产品及其规格、包装信息、起订量和计量单位',
   search_skus: '按产品名称、商品编码或规格查找商品',

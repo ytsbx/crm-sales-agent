@@ -660,8 +660,8 @@ export default function AnalyticsPage() {
           <StatusCounts title="线索状态" query={leadQuery} data={lead?.by_status ?? []} unit="条" />
           {(lead?.invalid_reasons.length ?? 0) > 0 && (
             <StatusCounts
-              title="线索废弃原因"
-              note="统计仍为无效的线索。已移入回收站的线索只在这里统计原因"
+              title="线索归档原因"
+              note="统计已归档线索的原因，包含已移入回收站的归档线索"
               data={lead?.invalid_reasons ?? []}
               unit="条"
             />
