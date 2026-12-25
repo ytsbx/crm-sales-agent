@@ -31,3 +31,17 @@
   color: var(--crm-text-3);
   font-size: 13px;
 }
+
+.co-sale-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+
+.co-sale-line b {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+}

@@ -1777,6 +1777,7 @@ export default function CustomerDetailPage() {
                 )}
               </div>
             )}
+            <div className={`customer-quote-stack${activeQuoteChannel === 'distribution' && !quotesQuery.data?.items.length ? ' history-first' : ''}`}>
             <Table<Quote>
               columns={[
                 {
@@ -1813,14 +1814,14 @@ export default function CustomerDetailPage() {
                 onPageSizeChange: (size: number) => { setListPageSize(size); setQuotePage(1) },
               }}
               empty={emptyHint(quotesQuery.isError,
-                activeQuoteChannel === 'distribution' ? '该客户暂无分销报价' : '该客户暂无线下报价', quotesQuery.error)}
+                activeQuoteChannel === 'distribution' ? '暂无正式分销报价' : '暂无正式线下报价', quotesQuery.error)}
             />
             {activeQuoteChannel === 'distribution' && (
               <section className="customer-history">
                 <div className="customer-history-head">
                   <div>
-                    <strong>历史成交价</strong>
-                    <small>已确认分销出库 · 按商品、单价、运费口径去重 · 勾选可带入分销报价草稿</small>
+                    <strong>分销报价 · 历史成交价</strong>
+                    <small>已确认分销出库 · 卖的哪些产品、卖多少钱，按商品、单价、运费口径去重 · 勾选可带入正式分销报价草稿</small>
                   </div>
                   {can('quote:manage') && selectedHistory.length > 0 && (
                     <Button theme="solid" type="primary" size="small"
@@ -1924,6 +1925,7 @@ export default function CustomerDetailPage() {
                   ]} />
               </Modal>
             )}
+            </div>
             </>
           )}
 

@@ -255,7 +255,7 @@ export default function QuoteListPage() {
       )}
       <PageHeader
         title="报价中心"
-        subtitle={tab === 'distribution' ? '分销报价从分销客户档案发起，单价含基础运费，仅用于核价' : tab === 'history' ? '按报价类型查找已归档的报价单' : '线下报价可包含现货和定制商品，客户接受后可下单'}
+        subtitle={tab === 'distribution' ? '正式分销报价从分销客户档案发起；历史成交价按商品和单价去重，也列在客户档案的分销报价里' : tab === 'history' ? '按报价类型查找已归档的报价单' : '线下报价可包含现货和定制商品，客户接受后可下单'}
       />
 
       <SectionCard>
@@ -327,7 +327,7 @@ export default function QuoteListPage() {
           )}
           <div style={{ flex: 1 }} />
           {tab === 'distribution' && canViewCustomers && can('quote:manage') &&
-            <Button theme="solid" type="primary" onClick={() => navigate('/customers?tab=distribution')}>前往分销客户报价</Button>}
+            <Button theme="solid" type="primary" onClick={() => navigate('/customers?tab=distribution')}>查看分销客户报价与历史成交价</Button>}
           {tab === 'ordinary' && can('quote:manage') && (
             <Button type="primary"
               theme="outline"

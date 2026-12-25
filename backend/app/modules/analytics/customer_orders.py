@@ -27,6 +27,34 @@ def prices(lines):
     return {k: next(iter(v)) for k, v in result.items() if len(v) == 1}
 
 
+def display_prices(items):
+    """订单展示单价：沿用原单明示单价，含组合装子件分摊价，赠品不参与。"""
+    result = defaultdict(set)
+    for item in items or []:
+        if item.get('gift') not in (False, 0, '0', None):
+            continue
+        line = (item.get('sku'), item.get('quantity'), item.get('price'))
+        for sku, price in priced_quantities([line]) or {}:
+            result[sku].add(price)
+    return {k: next(iter(v)) for k, v in result.items() if len(v) == 1}
+
+
+def order_sale_items(items):
+    """原单商品行，供组合装商品在没有同 SKU 出库行时展示成交价。"""
+    result = []
+    for item in items or []:
+        if item.get('gift') not in (False, 0, '0', None):
+            continue
+        line = (item.get('sku'), item.get('quantity'), item.get('price'))
+        priced = priced_quantities([line])
+        if not priced:
+            continue
+        (code, unit), qty = next(iter(priced.items()))
+        result.append(dict(code=code, name=str(item.get('name') or code),
+                           qty=format(qty, 'f'), price=format(unit, 'f')))
+    return result
+
+
 def total(rows, key):
     if not rows or any(r[key] is None for r in rows):
         return None
@@ -122,7 +150,7 @@ async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_c
                     values_by_code = distribution_rates(items)
                 if can_quote:
                     rates[str(root)] = values_by_code
-                actual[root] = {code: values[0] for code, values in values_by_code.items() if len(values) == 1}
+                actual[root] = display_prices(items)
                 if p.get('is_split') or any(i.get('bundle') or i.get('gift') not in (False, 0, '0', None) for i in items):
                     continue
                 counts = quantities((i.get('sku'), i.get('quantity')) for i in items)
@@ -150,6 +178,7 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
     supply, linked = set(), set()
     ids = list(by_id)
     items = defaultdict(list)
+    payloads, root_payloads = {}, {}
     for pos in range(0, len(ids), 1000):
         chunk = ids[pos:pos+1000]
         for line in await session.scalars(select(JstShipmentItem).where(JstShipmentItem.shipment_id.in_(chunk))):
@@ -157,12 +186,14 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         for oid, payload, version in await session.execute(select(JstOrder.order_id, JstOrder.payload, JstOrder.quote_version_id).where(
                 JstOrder.order_id.in_([by_id[k].o_id for k in chunk]))):
             parents[oid] = int(payload.get('original_order_id') or oid)
+            payloads[oid] = payload
             if payload.get("channel") == "供销分销":
                 supply.add(parents[oid])
             if version is not None:
                 linked.add(parents[oid])
     for ship, detail in zip(by_id.values(), details, strict=True):
         root = parents.get(ship.o_id, ship.o_id) or f'io-{ship.io_id}'
+        root_payloads.setdefault(root, payloads.get(ship.o_id) or {})
         if "供销Plus" in (ship.order_type or ""):
             supply.add(root)
         orders[root].append(detail)
@@ -236,7 +267,9 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
         records.append(dict(id=str(root), channel=channel, extra=extra, estimated=estimated,
                             estimated_gross=estimated_gross, product_gross=product_gross,
                             date=min(r['created'] for r in rows)[:10], batches=len(rows),
-                            products=goods, **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
+                            products=goods,
+                            sale_items=order_sale_items((root_payloads.get(root) or {}).get('items') or []),
+                            **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
     records.sort(key=lambda r: (r['date'], r['id']), reverse=True)
     grouped = defaultdict(list)
     for record in records:

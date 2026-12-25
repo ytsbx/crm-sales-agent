@@ -848,3 +848,51 @@ async def test_customer_transaction_prices_dedup_and_freight_basis(board):
     high = next(r for r in result['items'] if r['unit_price'] == '55')
     assert high['count'] == 1 and high['last_order_id'] == '4'
     assert result['order_count'] == 4
+
+
+@pytest.mark.anyio
+async def test_customer_order_combo_prices_and_sale_items(board):
+    from app.modules.customer.model import Customer
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.product.model import Product, Sku
+    from app.modules.quote.model import Quote, QuoteVersion, QuoteItem
+
+    db, session = board
+    for model in (Customer, Product, Sku, JstFreightBill, JstOrder, Quote, QuoteVersion, QuoteItem):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Customer(id=75, name='组合装分销客户'))
+    db.add(JstOrder(order_id=11, ordered_at=NOW, synced_at=NOW, payload={
+        'amount': '50.7', 'channel': '供销分销', 'status': 'Sent', 'currency': 'CNY',
+        'items': [{'sku': '99COMBO-1', 'name': '组合浴桶', 'price': '50.7', 'quantity': '1'}],
+    }))
+    db.add(JstOrder(order_id=12, ordered_at=NOW, synced_at=NOW, payload={
+        'amount': '60', 'channel': '供销分销', 'status': 'Sent', 'currency': 'CNY',
+        'items': [
+            {'sku': '99COMBO-2', 'name': '组合浴桶含配件', 'price': '60', 'quantity': '0'},
+            {'sku': 'SKU-1', 'name': '桶', 'price': '30', 'quantity': '1', 'bundle': '99COMBO-2'},
+            {'sku': 'SKU-2', 'name': '盖', 'price': '30', 'quantity': '1', 'bundle': '99COMBO-2'},
+        ],
+    }))
+    for idx, oid in ((1, 11), (2, 12)):
+        ship, _ = await upsert_shipment(session, dict(
+            outbound(idx, 40), o_id=oid, order_type='普通订单,供销Plus',
+            items=[
+                {'ioi_id': idx * 10 + 1, 'sku_id': 'SKU-1', 'name': '桶',
+                 'qty': '1', 'sale_price': '30', 'sale_amount': '30'},
+                {'ioi_id': idx * 10 + 2, 'sku_id': 'SKU-2', 'name': '盖',
+                 'qty': '1', 'sale_price': '30', 'sale_amount': '30'},
+            ],
+        ), now=NOW)
+        ship.customer_id = 75
+    db.commit()
+
+    user = SimpleNamespace(data_scope='all', id=1, has=lambda code: code != 'product:view')
+    data = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                               user=user, customer_id=75, order_view=True)
+    orders = {o['id']: o for o in data['orders']}
+    assert orders['11']['sale_items'] == [
+        {'code': '99COMBO-1', 'name': '组合浴桶', 'qty': '1', 'price': '50.7'}
+    ]
+    assert all(p['price'] is None for p in orders['11']['products'])
+    assert {p['code']: p['price'] for p in orders['12']['products']} == {'SKU-1': '30', 'SKU-2': '30'}
+    assert {s['code'] for s in orders['12']['sale_items']} == {'SKU-1', 'SKU-2'}

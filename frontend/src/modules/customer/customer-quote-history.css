@@ -40,3 +40,22 @@
   margin-top: 2px;
   color: var(--crm-text-3, #8a8f99);
 }
+
+.customer-quote-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.customer-quote-stack .customer-history {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.customer-quote-stack.history-first .customer-history {
+  order: -1;
+  padding-top: 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--crm-border, #e5e7eb);
+}

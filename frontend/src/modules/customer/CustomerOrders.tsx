@@ -19,7 +19,8 @@ type PriceCheck = {
 }
 type Summary = Product & Figures & { price_check?: PriceCheck | null; source_image_url?: string | null; date: string; count: number }
 type Channel = 'ordinary' | 'distribution'
-type Order = Figures & { id: string; channel?: Channel; date: string; products: Product[]; freight: Amount; estimated?: Amount; estimated_gross?: Amount; batches: number }
+type SaleItem = { code: string; name: string; qty: Amount; price: Amount }
+type Order = Figures & { id: string; channel?: Channel; date: string; products: Product[]; sale_items?: SaleItem[]; freight: Amount; estimated?: Amount; estimated_gross?: Amount; batches: number }
 type Report = Figures & { no_logistics_pending?: number; provisional_freight_count?: number; kit_checks?: Pick<Summary, "name" | "code" | "price_check">[]; distribution_fees?: Record<string, {amount:Amount;count:number;missing:number}>; latest: string; order_count: number; has_sales: boolean; has_distribution: boolean; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
 const freightMoney = (n?: Amount) => n == null ? '—' : '¥' + n
@@ -203,8 +204,27 @@ export default function CustomerOrders({ customerId, batches, channels }: {
         columns={[
           {title:'首批建单日',dataIndex:'date'},
           {title:'原订单号',render:(_,o) => o.id.startsWith('io-') ? '出库单 '+o.id.slice(3) : <Link to={'/orders/jst/'+o.id}>{o.id}</Link>},
-          {title:'产品 × 数量',render:(_,o) => o.products.filter(p=>!active || p.code===active.code).map(p=>
-            <div key={p.code}>{p.name} × {qty(p.qty)}{(active || d.has_distribution) && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
+          {title:'产品 × 数量',render:(_,o) => {
+            const lines = o.products.filter(p=>!active || p.code===active.code)
+            const showPrices = active || d.has_distribution
+            const pricedCodes = new Set(lines.filter(p => p.price != null).map(p => p.code))
+            const saleLines = showPrices
+              ? (o.sale_items ?? []).filter(s => !pricedCodes.has(s.code))
+              : []
+            return <>
+              {lines.map(p => <div key={p.code}>
+                {p.name} × {qty(p.qty)}
+                {showPrices && p.price != null && <>　下单 {unit(p)}
+                  {quotes && p.quote != null && <>　报价 {price(p.quote)} {difference(p)}</>}</>}
+                {showPrices && p.price == null && saleLines.length === 0 && <>　单价待核实</>}
+              </div>)}
+              {saleLines.length > 0 && <div className="co-sale-line">
+                原单商品：{saleLines.map((item, index) => <span key={item.code + '-' + item.price + '-' + index}>
+                  {item.name} × {qty(item.qty)} <b>{price(item.price)}</b>
+                </span>)}
+              </div>}
+            </>
+          }},
           {title:'批次',dataIndex:'batches'},
           {title:(period ? '期间' : '订单')+'销售净额',dataIndex:'net_sales',render:money,align:'right'},
           {title:'预估运费',dataIndex:'estimated',render:freightMoney,align:'right'},
