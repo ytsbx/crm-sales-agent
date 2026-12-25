@@ -1,12 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react'
 
-/** 统一的区块卡片：标题 +（可选）右侧操作 + 内容（白底 + 1px 细边 + 12px 圆角）。 */
+/** 统一的区块卡片：标题 +（可选）右侧操作 + 内容。 */
 export default function SectionCard({
   title,
   extra,
   children,
   style,
   id,
+  accent,
   className,
 }: {
   title?: ReactNode
@@ -18,7 +19,9 @@ export default function SectionCard({
   /** 页内锚点：待办区之类的地方要能 `scrollIntoView` 定位到这一块 */
   id?: string
   /**
-   * @deprecated 旧版标题前的色条已按统一风格取消；保留字段只为兼容现有调用，不再渲染。
+   * 标题前的色条（3px 宽）。用来**区分模块**，不是装饰：
+   * 一个页面里最多三种色，同一类模块全局同色（AI=紫、文档=青、基础信息=蓝）。
+   * 只上在这一小条上，卡片底色仍然白 —— 颜色有存在感，但不会把页面搅花。
    */
   accent?: string
 }) {
@@ -39,6 +42,18 @@ export default function SectionCard({
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            {accent && (
+              <span
+                aria-hidden
+                style={{
+                  width: 3,
+                  height: 15,
+                  borderRadius: 2,
+                  background: accent,
+                  flex: 'none',
+                }}
+              />
+            )}
             {typeof title === 'string' ? <span className="card-title" title={title}>{title}</span> : title}
           </span>
           {/* extra 必须整组包成**一个** flex item：直接摊开的话，

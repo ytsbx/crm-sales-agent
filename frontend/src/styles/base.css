@@ -111,67 +111,131 @@ select {
   flex: 0 0 auto !important;
 }
 
-/* 页面头：标题 ┃ 副标题 + 右侧操作，同一行对齐（参考稿） */
+/* 页面头：与线上最新版一致，包成白卡（浅蓝渐变顶 + 模块图标），
+   下面紧接内容卡时拼成一整张卡；不再把标题压成一行纯文字。 */
 .page-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--crm-space-4);
   margin-bottom: 16px;
   min-height: 34px;
 }
 
+.page-container > .page-header {
+  padding: 16px 20px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(63, 118, 240, 0.08) 0%, rgba(63, 118, 240, 0.025) 55%, rgba(255, 255, 255, 0) 100%),
+    var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+
+.page-container > .page-header .page-title { margin-bottom: 4px; }
+.page-container > .page-header .page-subtitle { margin-bottom: 0; }
+
+.page-container > .page-header:has(+ .card-block) {
+  margin-bottom: 0 !important;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding-bottom: 6px;
+  box-shadow: none;
+}
+
+.page-container > .page-header:has(+ .card-block) + .card-block {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+
+.page-container > .page-header:has(+ .analytics-view-nav),
+.page-container > .page-header:has(+ .wecom-sync-status) {
+  margin-bottom: 0 !important;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: none;
+}
+
+.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav,
+.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
+  padding: 0 20px 6px;
+  border: 1px solid var(--crm-card-border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface);
+  box-shadow: var(--crm-shadow);
+}
+
+.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
+  padding: 12px 20px 14px;
+  margin-bottom: 16px !important;
+  box-shadow: inset 0 1px 0 var(--crm-card-border), var(--crm-shadow);
+}
+
 .page-header-title {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 12px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
 .page-header-copy {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
   min-width: 0;
 }
 
 .page-header-icon {
-  display: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--crm-primary);
+  background: color-mix(in srgb, var(--crm-primary) 8%, #fff);
 }
 
 .page-header-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--crm-outline);
-  flex: none;
+  display: none;
 }
 
 .page-header-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: var(--crm-space-3);
   flex-shrink: 0;
 }
 
 .page-title {
-  margin: 0;
+  margin: 0 0 6px;
   font-size: var(--crm-font-page);
   font-weight: 700;
-  line-height: 30px;
-  letter-spacing: 0.2px;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
   color: var(--crm-text);
   white-space: nowrap;
 }
 
 .page-subtitle {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--crm-font-note);
   font-weight: 400;
   line-height: 20px;
   color: var(--crm-text-3);
+}
+
+@media (max-width: 900px) {
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .page-header-actions {
+    justify-content: flex-start;
+  }
 }
 
 /* 详情页头部：主标题 + 标题下方的关键信息行 */
@@ -194,18 +258,16 @@ select {
   font-size: var(--crm-font-note);
 }
 
-/* 区块：纯白页面里不再套边框卡片，直接铺内容；多块之间用 1px 细线分隔 */
+/* 区块：白卡层次（1px 细边 + 圆角 + 淡阴影），保留线上最新版的卡片视觉 */
 .card-block {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  box-shadow: none;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-card-border);
+  border-radius: var(--crm-radius);
+  padding: 20px;
+  box-shadow: var(--crm-shadow);
 }
 .card-block + .card-block {
-  margin-top: 20px;
-  padding-top: 18px;
-  border-top: 1px solid var(--crm-hairline);
+  margin-top: 16px;
 }
 
 .card-title {

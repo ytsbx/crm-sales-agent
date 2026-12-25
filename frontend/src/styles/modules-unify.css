@@ -312,3 +312,20 @@ html body .pc-modal .pc-group section {
   min-width: 0;
 }
 .sample-detail-dialog .sample-feedback-box .semi-input-textarea-wrapper { width: 100%; }
+
+/* 新版定制询价弹窗的主提交按钮：跟随全站「白底蓝框蓝字」主按钮规范，
+   不再使用新版页面自带的实心蓝底（用户要求组件统一）。 */
+html body .semi-modal.inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabled]),
+html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabled]) {
+  background: var(--crm-surface) !important;
+  border: 1px solid var(--crm-primary) !important;
+  color: var(--crm-primary) !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+html body .semi-modal.inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabled]):hover,
+html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabled]):hover {
+  background: var(--crm-primary-softer) !important;
+  border-color: var(--crm-primary) !important;
+  color: var(--crm-primary-hover) !important;
+}
