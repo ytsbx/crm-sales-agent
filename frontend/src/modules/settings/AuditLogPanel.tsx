@@ -1,7 +1,7 @@
 import './audit-log.css'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Button, Checkbox, DatePicker, Input, Radio, RadioGroup, Select, SideSheet, Table, Tag, Typography } from '@douyinfe/semi-ui'
 
 import { listAuditLogs, type AuditLogRow } from '../../shared/api/analytics'
@@ -291,6 +291,8 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
         end: range?.[1] ? new Date(range[1].setHours(23, 59, 59, 999)).toISOString() : undefined,
       }),
     enabled: active,
+    // 翻页/切筛选时保留上一屏数据，只叠表格加载态，避免页面整块变空白
+    placeholderData: keepPreviousData,
   })
 
   const rows = query.isError ? [] : query.data?.items ?? []
@@ -423,7 +425,11 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
             setPage(1)
           }}>显示系统记录</Checkbox>
           <span style={{ fontSize: 12, color: 'var(--crm-text-3)', whiteSpace: 'nowrap' }}>
-            {hasFilter ? `筛选出 ${total} 条` : `共 ${total} 条`}
+            {query.isPending && active
+              ? '正在读取审计记录…'
+              : query.isFetching
+                ? '正在更新…'
+                : hasFilter ? `筛选出 ${total} 条` : `共 ${total} 条`}
           </span>
         </div>
         {hasFilter && (
@@ -433,6 +439,19 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
         )}
       </div>
 
+      {query.isPending && active ? (
+        <div className="audit-log-skeleton" role="status" aria-label="正在读取审计记录">
+          <div className="skeleton-block audit-log-skeleton-head" />
+          {Array.from({ length: 6 }, (_, rowIndex) => (
+            <div className="audit-log-skeleton-row" key={rowIndex}>
+              {Array.from({ length: 6 }, (_, cellIndex) => (
+                <span className="skeleton-block" key={cellIndex} />
+              ))}
+            </div>
+          ))}
+          <div className="audit-log-skeleton-caption">正在读取审计记录…</div>
+        </div>
+      ) : (
       <Table<AuditLogRow>
         className="settings-list-table audit-log-table"
         loading={query.isFetching}
@@ -605,6 +624,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
           },
         ]}
       />
+      )}
 
       <SideSheet
         title="变更明细"

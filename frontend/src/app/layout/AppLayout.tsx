@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useNavigate, useNavigationType } from 'react
 import { IconChevronDown, IconIndentLeft, IconIndentRight } from '@douyinfe/semi-icons'
 
 import TabBar from './TabBar'
+import GlobalLoadingBar from './GlobalLoadingBar'
 import GlobalSearch from './GlobalSearch'
 import NotificationBell from '../../modules/common/NotificationBell'
 import CopilotDrawer from '../../modules/common/CopilotDrawer'
@@ -174,6 +175,7 @@ export default function AppLayout() {
 
   return (
     <div className={shellClass}>
+      <GlobalLoadingBar />
       {siderOpen && (
         <div className="sider-backdrop" onClick={() => setSiderOpen(false)} />
       )}

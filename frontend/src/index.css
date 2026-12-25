@@ -4644,6 +4644,12 @@ table:not(.semi-table) td {
 }
 
 /* 页面按需加载时的骨架：给内容轮廓，比一个转圈更容易看出「快出什么」。 */
+.skeleton-caption {
+  margin-bottom: 10px;
+  color: var(--crm-text-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
 .skeleton-block,
 .skeleton-card {
   background: var(--crm-surface-low);

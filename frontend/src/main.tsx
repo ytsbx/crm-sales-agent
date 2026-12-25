@@ -38,6 +38,41 @@ import { useAuthStore } from './shared/store/auth'
 // 提示条兜底闸：必须在任何页面渲染前装好，否则首批提示可能还是空白的
 installToastGuard()
 
+/**
+ * index.html 里的主样式表在生产构建中被改成非阻塞预加载，这里等它们真正就绪。
+ * 任何一项加载失败都返回 false：加载屏继续盖在上面并提示刷新，不让无样式的页面露出。
+ */
+function waitForDeferredStyles(): Promise<boolean> {
+  const links = Array.from(document.querySelectorAll<HTMLLinkElement>('link[data-crm-defer-style]'))
+  if (!links.length) return Promise.resolve(true)
+  return Promise.all(links.map((link) => new Promise<boolean>((resolve) => {
+    if (link.dataset.ready === '1' || link.sheet) {
+      resolve(true)
+      return
+    }
+    link.addEventListener('load', () => resolve(true), { once: true })
+    link.addEventListener('error', () => resolve(false), { once: true })
+  }))).then((results) => results.every(Boolean))
+}
+
+/** 首屏骨架已挂载且主样式就绪，淡出 index.html 的启动加载屏。 */
+function dismissBootScreen() {
+  const boot = document.getElementById('crm-boot')
+  if (!boot) return
+  boot.style.opacity = '0'
+  boot.style.pointerEvents = 'none'
+  window.setTimeout(() => boot.remove(), 180)
+}
+
+/** 主样式加载失败时保留加载屏，给出明确原因和可点击的“刷新重试”。 */
+function failBootScreen() {
+  const boot = document.getElementById('crm-boot')
+  if (!boot) return
+  boot.classList.add('is-slow')
+  const text = document.getElementById('crm-boot-text')
+  if (text) text.textContent = '页面资源加载失败，请刷新重试'
+}
+
 const APPROVAL_STATE_PREFIX = 'ar_'
 
 /** /sso/callback 同时承接 OA 登录和审批授权；审批授权标签页直接渲染轻量结果页。 */
@@ -64,6 +99,7 @@ function renderApprovalStatus(title: string, detail: string) {
   card.append(heading, text, close)
   box.append(card)
   root.append(box)
+  dismissBootScreen()
 }
 
 async function finishApprovalCallback(params: URLSearchParams) {
@@ -180,21 +216,33 @@ if (publicPage) {
 const isOidcCallback = window.location.pathname === '/sso/callback'
 void (publicPage ? Promise.resolve() : consumeOaTicket()).finally(() => {
   if (isOidcCallback) return
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <ConfigProvider locale={zh_CN}>
-          <RouterProvider router={router} />
-          {!publicPage && <UploadDock openQuote={id => void router.navigate(`/quotes/${id}`)} />}
-        </ConfigProvider>
-      </QueryClientProvider>
-    </StrictMode>,
-  )
-  window.setTimeout(() => {
-    const message = sessionStorage.getItem('crm-oa-sso-error')
-    if (message) {
-      sessionStorage.removeItem('crm-oa-sso-error')
-      Toast.error(message)
+  // 先等主样式表就绪再挂载 React：避免 Semi 表格/弹层在无样式状态下做一次
+  // 错误的尺寸测量；这段时间 index.html 的启动加载屏一直盖在最上层。
+  void waitForDeferredStyles().then((ready) => {
+    if (!ready) {
+      failBootScreen()
+      return
     }
-  }, 200)
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <ConfigProvider locale={zh_CN}>
+            <RouterProvider router={router} />
+            {!publicPage && <UploadDock openQuote={id => void router.navigate(`/quotes/${id}`)} />}
+          </ConfigProvider>
+        </QueryClientProvider>
+      </StrictMode>,
+    )
+    // 两帧后再淡出：确保 React 首屏和已生效的样式至少完成一次绘制
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(dismissBootScreen)
+    })
+    window.setTimeout(() => {
+      const message = sessionStorage.getItem('crm-oa-sso-error')
+      if (message) {
+        sessionStorage.removeItem('crm-oa-sso-error')
+        Toast.error(message)
+      }
+    }, 200)
+  })
 })

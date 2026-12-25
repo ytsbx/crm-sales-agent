@@ -5,11 +5,68 @@
     <meta name="referrer" content="strict-origin" />
     <link rel="icon" type="image/svg+xml" href="/tianchu-logo.svg?v=tc1" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
     <title>天初CRM · 企业协同工作平台</title>
     <meta property="og:title" content="天初CRM · 企业协同工作平台" />
+    <!--
+      首屏加载占位：外部样式与入口脚本都还没下载完时，浏览器先画出这一屏，
+      不再出现没有任何提示的纯白页面；main.tsx 在 React 首屏渲染且主样式就绪后移除。
+      样式全部内联，不依赖任何外部资源。
+    -->
+    <style>
+      html, body { margin: 0; background: #fff; }
+      #crm-boot {
+        position: fixed; inset: 0; z-index: 99999;
+        display: flex; align-items: center; justify-content: center;
+        background: #fff; color: #1d2129;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+        transition: opacity .18s ease;
+      }
+      #crm-boot .crm-boot-card { display: flex; flex-direction: column; align-items: center; padding: 24px; text-align: center; }
+      #crm-boot .crm-boot-logo { width: 52px; height: 52px; filter: drop-shadow(0 8px 18px rgba(36, 104, 242, .18)); }
+      #crm-boot .crm-boot-title { margin-top: 16px; font-size: 21px; font-weight: 650; letter-spacing: .3px; }
+      #crm-boot .crm-boot-sub { margin-top: 4px; font-size: 12.5px; color: #86909c; letter-spacing: .2px; }
+      #crm-boot .crm-boot-track { position: relative; width: 168px; height: 3px; margin-top: 26px; overflow: hidden; border-radius: 99px; background: #eef1f5; }
+      #crm-boot .crm-boot-track span { position: absolute; top: 0; bottom: 0; width: 38%; border-radius: 99px; background: #2468F2; animation: crm-boot-slide 1.15s cubic-bezier(.4, 0, .2, 1) infinite; }
+      #crm-boot .crm-boot-text { margin-top: 12px; font-size: 12.5px; color: #86909c; }
+      #crm-boot .crm-boot-retry { display: none; margin-top: 16px; padding: 6px 16px; border: 1px solid #d9dce2; border-radius: 6px; background: #fff; color: #1d2129; font: inherit; font-size: 13px; cursor: pointer; }
+      #crm-boot.is-slow .crm-boot-retry { display: inline-flex; }
+      #crm-boot.is-slow .crm-boot-track span { animation-duration: 2.2s; }
+      @keyframes crm-boot-slide { 0% { left: -40%; } 100% { left: 100%; } }
+      @media (prefers-reduced-motion: reduce) { #crm-boot .crm-boot-track span { animation: none; left: 20%; width: 60%; } }
+    </style>
   </head>
   <body>
+    <div id="crm-boot" role="status" aria-live="polite" aria-label="天初CRM 正在加载">
+      <div class="crm-boot-card">
+        <svg class="crm-boot-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="15" fill="#2468F2" />
+          <path fill="#fff" d="M12 20h25v6h-9v21h-7V26h-9z" />
+          <path d="M50 24a12 12 0 1 0 0 18" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" />
+        </svg>
+        <div class="crm-boot-title">天初CRM</div>
+        <div class="crm-boot-sub">企业协同工作平台</div>
+        <div class="crm-boot-track" aria-hidden="true"><span></span></div>
+        <div class="crm-boot-text" id="crm-boot-text">正在加载，请稍候…</div>
+        <button class="crm-boot-retry" id="crm-boot-retry" type="button" onclick="window.location.reload()">刷新重试</button>
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      window.setTimeout(function () {
+        var boot = document.getElementById('crm-boot');
+        if (!boot) return;
+        boot.classList.add('is-slow');
+        var text = document.getElementById('crm-boot-text');
+        if (text) text.textContent = '网络有点慢，仍在努力加载…';
+      }, 8000);
+      window.setTimeout(function () {
+        var boot = document.getElementById('crm-boot');
+        if (!boot) return;
+        var text = document.getElementById('crm-boot-text');
+        if (text) text.textContent = '加载时间有点长，请刷新重试或检查网络';
+      }, 20000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -156,6 +156,7 @@ export function lazyPage<P extends object>(
           /* 骨架屏替代转圈：给的是「内容轮廓」，让人知道快出什么、还剩多长，
              而不是一个看不出进度的圆环。宽度全用百分比/弹性，窄屏不溢出。 */
           <div className="page-container" role="status" aria-label="页面加载中">
+            <div className="skeleton-caption">正在加载页面…</div>
             <div className="skeleton-block skeleton-title" />
             <div className="skeleton-block skeleton-sub" />
             <div className="skeleton-row">

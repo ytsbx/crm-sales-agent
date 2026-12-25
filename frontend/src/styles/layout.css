@@ -718,3 +718,32 @@
     max-width: 100%;
   }
 }
+
+/* ============================================================
+   全局数据加载进度线（见 app/layout/GlobalLoadingBar.tsx）
+   2px 纯功能色细线贴顶显示，不遮挡内容，不改变布局高度。
+   ============================================================ */
+.global-loading-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 10000;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.global-loading-bar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  border-radius: 0 2px 2px 0;
+  background: var(--crm-primary);
+  animation: crm-global-loading-slide 1.15s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+@keyframes crm-global-loading-slide {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-loading-bar > span { animation: none; left: 0; width: 100%; opacity: .55; }
+}

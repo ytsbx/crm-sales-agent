@@ -30,3 +30,29 @@
   padding-inline: 9px;
   border-radius: 6px;
 }
+
+
+/* 审计日志首屏加载态：用与表格同形的中性骨架占位，避免整块空白让人以为没加载 */
+.audit-log-skeleton {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0 8px;
+}
+.audit-log-skeleton-head { height: 38px; }
+.audit-log-skeleton-row {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .9fr) minmax(0, 2fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, .9fr);
+}
+.audit-log-skeleton-row > span { height: 32px; }
+.audit-log-skeleton-caption {
+  padding: 4px 0 2px;
+  color: var(--crm-text-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+@media (max-width: 900px) {
+  .audit-log-skeleton-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.8fr); }
+  .audit-log-skeleton-row > span:nth-child(n + 4) { display: none; }
+}
