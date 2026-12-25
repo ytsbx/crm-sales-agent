@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import Boolean, cast, case, func, select, text
@@ -20,6 +21,9 @@ from app.modules.shipment.model import AMOUNT_VERIFIED, JstShipment
 ZERO = Decimal(0)
 CENT = Decimal(".01")
 CANCELLED = ("Cancelled", "SentCancelled", "Delete")
+# 财务确认自 2026-12-20 起逐单补打月结收款标签；此前未打标的订单保留为历史记录，
+# 不再当作当前月结未结清，也不进入待核实队列。
+MONTHLY_SETTLEMENT_CUTOFF = date(2026, 12, 20)
 
 
 def money(value) -> Decimal | None:
@@ -344,8 +348,12 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             customer_ids.add(row.customer_id)
     customers = dict((await session.execute(select(Customer.id, Customer.name)
                      .where(Customer.id.in_(customer_ids), Customer.deleted_at.is_(None)))).all())
-    snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
-                     .where(JstOrder.order_id.in_(ids)))).all())
+    snapshots, ordered_dates = {}, {}
+    for order_id, ordered_at, payload in (await session.execute(
+            select(JstOrder.order_id, JstOrder.ordered_at, JstOrder.payload)
+            .where(JstOrder.order_id.in_(ids)))).all():
+        snapshots[order_id] = payload
+        ordered_dates[order_id] = ordered_at
 
     linked_quotes = {} if not details else {root: (customer, freight) for root, customer, freight in (await session.execute(
         select(JstOrder.order_id, JstOrder.quote_customer_id, JstOrder.quote_freight)
@@ -448,6 +456,11 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         may_read_payment = root not in unlinked_roots and not invalid_currency
         monthly = monthly_order(snapshot, source)
         settled = monthly and snapshot.get("finance_settled") is True
+        ordered_at = ordered_dates.get(root)
+        historical_monthly = (
+            monthly and not settled and ordered_at is not None
+            and to_business(ordered_at).date() < MONTHLY_SETTLEMENT_CUTOFF
+        )
         jst_received = None
         received = None
         received_source = None
@@ -489,6 +502,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                 and snapshot.get("status") not in CANCELLED):
             if settled:
                 settlement, balance = "已结清", ZERO
+            elif historical_monthly:
+                settlement, balance = "历史未打标", None
             elif monthly:
                 # Partial monthly payments are not registered in JST.
                 settlement, balance = "未结清", None
@@ -509,7 +524,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                 if balance is not None:
                     continue
                 if ledger == "review":
-                    if settlement != "未结清" or issues:
+                    if settlement not in ("未结清", "历史未打标") or issues:
                         rows.append((root, None, None, None))
                 elif settlement == "未结清" and not issues:
                     key, name = f"order:{root}", f"未匹配 · {root}"
@@ -524,9 +539,11 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                         key, name = "buyer:" + next(iter(buyers)), source[0].shop_buyer_id or name
                     rows.append((root, key, name, amount))
             elif review_ids:
-                if balance is None:
+                if balance is None and not (settlement == "历史未打标" and not issues):
                     rows.append(root)
             elif not pending_ids:
+                if settlement == "历史未打标" and not issues:
+                    continue
                 rows.append(balance)
             elif balance is not None and balance > ZERO:
                 rows.append(root)

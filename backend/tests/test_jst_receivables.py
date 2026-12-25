@@ -478,7 +478,7 @@ async def test_monthly_finance_label_lifecycle_and_summary(ledger):
     async def sync(minute, tags, amount, kind="普通订单", currency="CNY"):
         record = dict(o_id=7076099, shop_id=1001, shop_name="线下批发-隔离",
                       type=kind, labels=tags, pay_amount=100, paid_amount=amount,
-                      currency=currency, order_date="2026-11-01 00:00:00", status="Sent")
+                      currency=currency, order_date="2026-12-20 00:00:00", status="Sent")
         rows = parse_page(dict(code=0, page_index=1, has_next=False, orders=[record]), 1)["items"]
         await import_shipped_orders(session, rows, captured_at=MOMENT+timedelta(minutes=minute),
                                     offline_shop_ids=set())
@@ -528,7 +528,7 @@ async def test_monthly_split_requires_parent_label_even_with_confirmed_partial(l
     user = SimpleNamespace(id=99, data_scope="all")
     db.add(Customer(id=31, name="隔离月结"))
     db.add(JstBuyerLink(buyer_id="qa-monthly", shop_id="1001", customer_id=31))
-    parent = JstOrder(order_id=800, ordered_at=MOMENT, synced_at=MOMENT,
+    parent = JstOrder(order_id=800, ordered_at=datetime(2026, 12, 20, 4, tzinfo=UTC), synced_at=MOMENT,
                       payload=dict(amount="100", paid_amount="30", monthly_billing=True))
     db.add(parent)
     for oid in (801, 802):
@@ -557,6 +557,42 @@ async def test_monthly_split_requires_parent_label_even_with_confirmed_partial(l
     parent.payload = dict(parent.payload, finance_settled=True)
     db.commit()
     await check("已结清", "0.00", 0)
+
+
+@pytest.mark.anyio
+async def test_monthly_cutoff_keeps_historical_unmarked_out_of_unsettled(ledger):
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    user = SimpleNamespace(id=99, data_scope="all")
+    monthly = "月结（业务用）"
+    for oid, ordered_at, settled in (
+        (810, datetime(2026, 12, 19, 15, 59, tzinfo=UTC), False),
+        (811, datetime(2026, 12, 19, 16, 0, tzinfo=UTC), False),
+        (812, datetime(2026, 12, 19, 15, 59, tzinfo=UTC), True),
+    ):
+        db.add(JstOrder(order_id=oid, ordered_at=ordered_at, synced_at=MOMENT,
+                        payload=dict(amount="100", paid_amount="100", monthly_billing=True,
+                                     finance_settled=settled)))
+        await upsert_shipment(session, row(oid, o_id=oid, labels=monthly), now=MOMENT)
+    db.commit()
+
+    async def item(oid):
+        result = await list_order_receivables(session, user, order_no=str(oid), page=1, page_size=20)
+        return result["items"][0]
+
+    assert (await item(810))["payment_status"] == "历史未打标"
+    assert (await item(810))["outstanding_amount"] is None
+    assert (await item(811))["payment_status"] == "未结清"
+    assert (await item(812))["payment_status"] == "已结清"
+
+    monthly_rows = await list_order_receivables(
+        session, user, order_no=None, page=1, page_size=20, ledger_tab="monthly")
+    assert [g["count"] for g in monthly_rows["groups"]] == [1]
+    review = await list_order_receivables(session, user, order_no=None, page=1, page_size=20, review_offset=0)
+    assert {row["jst_order_id"] for row in review["items"]} == {"811"}
+    from app.modules.payment.jst_receivables import outstanding_summary
+    assert await outstanding_summary(session, user) == {"amount": 0, "unverified": 1}
 
 
 @pytest.mark.anyio
