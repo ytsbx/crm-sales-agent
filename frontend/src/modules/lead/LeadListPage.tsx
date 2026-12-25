@@ -241,7 +241,7 @@ export default function LeadListPage() {
   const customerOptions = (customerKeyword ? customerSearchQuery.data?.pages.flatMap((page) => page.items) ?? [] : candidates)
     .map((item) => ({
       value: item.id,
-      label: [item.name, item.region, `编号 ${item.id}`].filter(Boolean).join(' · '),
+      label: [item.name, 'distribution' in item && item.distribution ? '分销客户' : null, item.region, `编号 ${item.id}`].filter(Boolean).join(' · '),
     }))
   if (existingCustomer && !customerOptions.some((option) => option.value === existingCustomer.value)) {
     customerOptions.push(existingCustomer)
@@ -967,7 +967,9 @@ export default function LeadListPage() {
             </p>
             {candidatesQuery.isLoading && <p className="workflow-guide">正在查找疑似客户…</p>}
             {customerMode === 'new' && candidatesQuery.isSuccess && candidates.length > 0 && (
-              <p className="workflow-guide">查到 {candidates.length} 个疑似客户，建议先打开「关联已有客户」核对</p>
+              <p className="workflow-guide">{candidates.some(candidate => candidate.distribution)
+                ? '已有相符的分销客户，请在「关联已有客户」中确认公司，让联系人归到同一份档案。'
+                : `查到 ${candidates.length} 个疑似客户，建议先打开「关联已有客户」核对`}</p>
             )}
             {candidatesQuery.isError && (
               <p className="workflow-guide" role="alert">

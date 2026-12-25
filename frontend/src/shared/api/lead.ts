@@ -32,6 +32,7 @@ export interface Lead {
 }
 
 export interface DuplicateCandidate {
+  distribution?: boolean
   id: number
   name: string
   level?: string | null

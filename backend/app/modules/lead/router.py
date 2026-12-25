@@ -367,10 +367,17 @@ async def deduplicate_lead(
 
     candidates = await find_duplicate_customers(
         session,
-        company_name=(lead.company_name or '').strip() or lead.contact_name,
+        company_name=(lead.company_name or '').strip() or (lead.suggested_company or '').strip() or lead.contact_name,
         mobile=lead.mobile,
         owner_ids=await scoped_owner_ids(session, user),
     )
+    if candidates:
+        from app.modules.shipment.model import JstDrpLink
+
+        ids = {candidate["id"] for candidate in candidates}
+        linked = set(await session.scalars(select(JstDrpLink.customer_id).where(JstDrpLink.customer_id.in_(ids))))
+        for candidate in candidates:
+            candidate["distribution"] = candidate["id"] in linked
     return ok({"candidates": candidates})
 
 
@@ -465,6 +472,21 @@ async def convert_lead(
             raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请填写客户名称", 422)
         if payload.customer_type is None:
             raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请选择企业或个人客户", 422)
+        if payload.customer_type == "企业" and (lead.wecom_contact_id or lead.source == "企业微信"):
+            from app.modules.customer.company_identity import company_key, lock_company_keys
+            from app.modules.shipment.model import JstDrpLink
+
+            await lock_company_keys(session, [name])
+            key = company_key(name)
+            distributor_names = await session.scalars(select(Customer.name).where(
+                Customer.customer_type.is_distinct_from("个人"), Customer.deleted_at.is_(None),
+                select(JstDrpLink.id).where(JstDrpLink.customer_id == Customer.id).exists(),
+            ))
+            if any(company_key(value) == key for value in distributor_names):
+                # The server guard is global. The candidate list above still follows viewer scope.
+                raise AppError(ErrorCode.DUPLICATE,
+                    "已有同名分销客户，请选择「关联已有客户」。若看不到档案，请联系管理员核对。", 422)
+
         # 公司是客户主体：撞到同名/相似公司一律人工确认（2026-12-05 主人口径）。
         # 不自动并入 —— 同名不同公司、简称撞全称都会把两家客户悄悄揉成一家，
         # 事后只能靠合并日志拆，所以宁可多一次点击。

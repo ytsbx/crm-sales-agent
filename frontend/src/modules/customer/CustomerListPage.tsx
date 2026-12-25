@@ -30,6 +30,7 @@ import type { Customer } from '../../shared/types'
 import CreateQuoteDialog from '../quote/CreateQuoteDialog'
 import SectionCard from '../../shared/components/SectionCard'
 import CustomerCreateModal from './CustomerCreateModal'
+import DistributorLinkQueue from './DistributorLinkQueue'
 import GuardedButton from '../../shared/components/GuardedButton'
 
 type Scope = 'mine' | 'pool' | 'all'
@@ -535,9 +536,10 @@ export default function CustomerListPage() {
       {claimOpen && <ShipmentClaimQueue initial={{kind:'customer', channel: isDistributor ? 'supply' : 'offline'}} onClose={() => setClaimOpen(false)} />}
       <PageHeader
         title="客户中心"
-        subtitle={isDistributor ? '按聚水潭分销商编号归档，同名未关联订单请核对后认领' : '管理客户档案、联系人与跟进记录'}
+        subtitle={isDistributor ? '查看分销客户及报价，核对聚水潭分销商和客户档案的关联' : '管理客户档案、联系人与跟进记录'}
         extra={
           <>
+            {isDistributor && can('customer:assign') && can('customer:view') && can('order:view') && <DistributorLinkQueue />}
             {can('order:view') && (can('customer:update') || can('customer:assign')) && (
               <Button theme="borderless" icon={<IconLink />} onClick={() => setClaimOpen(true)}>
                 {isDistributor ? '认领分销订单' : '关联历史订单'}

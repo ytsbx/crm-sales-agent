@@ -47,6 +47,7 @@ async def test_similar_existing_customer_needs_claim():
         return result
     partner = SimpleNamespace(name='ＡＢ 公司', drp_co_id='23')
     session = AsyncMock()
+    session.get_bind = MagicMock(return_value=create_engine("sqlite://"))
     session.execute.side_effect = [rows([partner]), rows([]), rows([]), [('ab公司',None)]]
     result = await archive_partners(session, partner_ids={'23'}, include_history=True)
     assert result == dict(created=0,linked=0,skipped=1,archived=0)

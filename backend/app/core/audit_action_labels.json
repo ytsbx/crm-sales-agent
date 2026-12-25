@@ -152,6 +152,7 @@
   "shipment_claim": "出库单认领",
   "shipment_rebind_customer": "出库单改绑客户",
   "shipment_sync_trigger": "触发出库单同步",
+  "confirm_distributor_customer": "确认分销商关联客户",
   "sales_link_confirm": "确认聚水潭业务员对应关系",
   "set_invoice": "设置报价开票信息",
   "ship_batch": "批次发货",

@@ -1190,3 +1190,79 @@ def test_suppressed_stderr_reader(message, code):
     assert failure.value.code == code
     assert svc._jst_read_failure(b"", code)[1]
     assert not svc._jst_read_failure(b"", 47)[1]
+
+
+@pytest.mark.anyio
+async def test_pending_distributor_reuses_confirmed_customer_without_hiding_shipments(ledger):
+    from app.modules.shipment.drp_archive import archive_partners, confirm_partner_link, pending_partner_links
+
+    db, session = ledger
+    db.add(Customer(id=55, name="星航商贸有限公司", customer_type="企业", pool_status="public"))
+    db.add(JstDrpPartner(drp_co_id="100", name="星航商贸有限公司", status="生效"))
+    db.commit()
+    ship, _ = await svc.upsert_shipment(session, row(1, order_type="供销Plus", drp_co_id_from="100"), now=NOW)
+    ship.customer_id = None
+    ship.attribution_status = ATTR_UNATTRIBUTED
+    db.commit()
+    assert (await archive_partners(session, partner_ids={"100"}, include_history=True))["created"] == 0
+
+    user = make_user(101, permissions={"customer:assign", "customer:view", "order:view"})
+    before = await pending_partner_links(session, user, page=1, page_size=20)
+    assert before["total"] == 1
+    assert before["items"][0]["pending_shipments"] == 1
+    assert [c["id"] for c in before["items"][0]["candidates"]] == [55]
+    assert await confirm_partner_link(session, drp_co_id="100", customer_id=55, user=user) == {
+        "customer_id": 55, "linked_shipments": 1,
+    }
+    db.commit()
+    assert db.query(Customer).count() == 1
+    assert db.query(JstDrpLink).one().customer_id == 55
+    assert db.get(JstShipment, ship.id).customer_id == 55
+    assert (await pending_partner_links(session, user, page=1, page_size=20))["total"] == 0
+    assert (await confirm_partner_link(session, drp_co_id="100", customer_id=55, user=user))["linked_shipments"] == 0
+    assert db.query(AuditLog).count() == 1
+
+
+@pytest.mark.anyio
+async def test_pending_distributor_keeps_existing_conflicting_attribution(ledger):
+    from app.core.errors import AppError
+    from app.modules.shipment.drp_archive import confirm_partner_link, pending_partner_links
+
+    db, session = ledger
+    db.add_all([Customer(id=55, name="星航商贸", customer_type="企业", pool_status="public"),
+                Customer(id=56, name="其他主体", customer_type="企业", pool_status="public"),
+                JstDrpPartner(drp_co_id="100", name="星航商贸", status="生效")])
+    db.commit()
+    ship, _ = await svc.upsert_shipment(session, row(1, order_type="供销Plus", drp_co_id_from="100"), now=NOW)
+    ship.customer_id = 56
+    ship.attribution_status = ATTR_CLAIMED
+    db.commit()
+    user = make_user(101, permissions={"customer:assign", "customer:view", "order:view"})
+    before = await pending_partner_links(session, user, page=1, page_size=20)
+    assert before["items"][0]["candidates"][0]["conflicting_shipments"] == 1
+    with pytest.raises(AppError, match="已有出库记录挂在其他客户档案"):
+        await confirm_partner_link(session, drp_co_id="100", customer_id=55, user=user)
+    assert db.query(JstDrpLink).count() == 0
+    assert db.get(JstShipment, ship.id).customer_id == 56
+
+
+@pytest.mark.anyio
+async def test_distributor_pending_api_respects_customer_scope(ledger):
+    from app.modules.shipment.router import router
+
+    db, session = ledger
+    db.add_all([Customer(id=55, name="星航商贸", customer_type="企业", pool_status="private"),
+                JstDrpPartner(drp_co_id="100", name="星航商贸", status="生效")])
+    db.commit()
+    user = make_user(101, permissions={"customer:assign", "customer:view", "order:view"}, data_scope="self")
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: user
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        preview = await client.get("/shipments/links/drp/pending")
+        assert preview.json()["data"] == {"items": [], "total": 0}
+        response = await client.post("/shipments/links/drp/confirm", json={"drp_co_id": "100", "customer_id": 55})
+        assert response.status_code == 403
+        assert db.query(JstDrpLink).count() == 0
