@@ -1,9 +1,16 @@
 'use strict'
-// Existing managed JST browser profile. No export file, ERP writes or profile copying.
+// Existing managed JST browser profile. Streams ERP exports and deletes the download; no ERP writes or profile copying.
 const { chromium } = require('/opt/crm-jst-browser-login/playwright')
 const [start, end] = process.argv.slice(2)
 const targeted = process.argv[4] === '--estimates'
+const forceExport = process.argv[4] === '--export'
+const EXPORT_AFTER = 1000
+const EXPORT_WAIT_MS = 180000
 const tracks = targeted ? JSON.parse(require('node:fs').readFileSync(0,'utf8')) : []
+function shanghaiTime() {
+  return new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit',
+    day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).format(new Date())
+}
 if (targeted && (!Array.isArray(tracks) || !tracks.length || tracks.length>300 ||
     new Set(tracks).size!==tracks.length || tracks.some(t=>!/^[A-Za-z0-9_-]{2,100}$/.test(t))))
   throw Error('invalid tracking scope')
@@ -32,6 +39,71 @@ async function readPage(frame) {
     if (!rows.length) return null
     return rows.map(r=>Object.fromEntries(ids.map(i=>[headers[i], r.cells[i].innerText.trim()])))
   })
+}
+
+async function historyRecords(frame) {
+  const rows = frame.locator('tr:visible').filter({hasText: /已完成/}).filter({hasText: /下\s*载/})
+  const count = await rows.count()
+  const out = []
+  for (let i = 0; i < count; i++) {
+    const row = rows.nth(i)
+    const text = (await row.innerText()).replace(/\s+/g, ' ').trim()
+    if (/\b20\d\d-\d\d-\d\d \d\d:\d\d:\d\d\b/.test(text)) out.push({row, text})
+  }
+  return out
+}
+
+async function showExportHistory(page, frame, button) {
+  const history = frame.getByText('近一天导出记录', {exact: true}).first()
+  if (await history.isVisible().catch(() => false)) return true
+  await button.hover().catch(() => {})
+  await page.waitForTimeout(1200)
+  if (await history.isVisible().catch(() => false)) return true
+  const more = button.locator('xpath=following-sibling::button[1]')
+  if (await more.count()) {
+    await more.click().catch(() => {})
+    await page.waitForTimeout(1200)
+  }
+  return await history.isVisible().catch(() => false)
+}
+
+async function collectExport(page, frame, verify, expected) {
+  await verify()
+  const button = frame.getByRole('button', {name: /^导\s*出$/}).first()
+  if (!await button.count()) throw Error('export button missing')
+  const before = new Set()
+  const beforeKnown = await showExportHistory(page, frame, button)
+  if (beforeKnown) {
+    for (const item of await historyRecords(frame)) before.add(item.text)
+  }
+  const clickedAt = shanghaiTime()
+  await button.click({timeout: 8000})
+  await showExportHistory(page, frame, button)
+  await frame.getByText('近一天导出记录', {exact: true}).first().waitFor({timeout: 15000})
+  const deadline = Date.now() + EXPORT_WAIT_MS
+  let picked = null
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(1500)
+    await verify()
+    for (const item of await historyRecords(frame)) {
+      const stamp = (item.text.match(/\b20\d\d-\d\d-\d\d \d\d:\d\d:\d\d\b/) || [''])[0]
+      if (beforeKnown ? !before.has(item.text) : stamp >= clickedAt) {
+        picked = item.row
+        break
+      }
+    }
+    if (picked) break
+  }
+  if (!picked) throw Error('export task timeout')
+  const downloading = page.waitForEvent('download', {timeout: 45000})
+  await picked.getByText(/^下\s*载$/).last().click({timeout: 8000})
+  const file = await downloading
+  if (!file || !/\.xlsx$/i.test(file.suggestedFilename())) throw Error('invalid export file')
+  process.stdout.write(JSON.stringify({export: 'xlsx', filename: file.suggestedFilename(),
+    expected, startedAt: shanghaiTime()}) + '\n')
+  const stream = await file.createReadStream()
+  for await (const chunk of stream) process.stdout.write(chunk)
+  await file.delete().catch(() => {})
 }
 
 async function collect(page) {
@@ -106,6 +178,10 @@ async function collect(page) {
       }
       if (expected != null && total!==expected) throw Error('total changed')
       if (Number(await frame.locator('.ant-pagination-item-active').first().innerText()) !== n) continue
+      if (!targeted && n === 1 && (forceExport || total > EXPORT_AFTER)) {
+        await collectExport(page, frame, verify, total)
+        return
+      }
       const rows = await readPage(frame)
       if (targeted && rows?.some(r=>!tracks.includes(r['物流单号']))) continue
       if (!rows || rows.some(r=>seen.has(r['出库单号']))) continue
@@ -137,7 +213,7 @@ async function main() {
   checkWindow()
   if (![start,end].every(s=>/^\d{4}-\d\d-\d\d$/.test(s)) || start>end) throw Error('dates')
   const context=await chromium.launchPersistentContext('/var/lib/crm-jst-browser/profile',{
-    executablePath:'/usr/bin/google-chrome',args:['--restore-last-session'],headless:true,chromiumSandbox:true,acceptDownloads:false,
+    executablePath:'/usr/bin/google-chrome',args:['--restore-last-session'],headless:true,chromiumSandbox:true,acceptDownloads:true,
     viewport:{width:1600,height:950}
   })
   try {

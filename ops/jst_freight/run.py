@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from jst_freight_report import check_night_window, parse_page
+from jst_freight_report import check_night_window, parse_export, parse_page
 
 APP = Path('/opt/crm-sales-agent/app/backend')
 HERE = Path(__file__).resolve().parent
@@ -22,6 +22,13 @@ def guard():
     sys.path.insert(0, '/opt/crm-jst-browser-login')
     from resource_guard import check_capacity
     check_capacity()
+    import time
+    from check_cost import PROFILE_LOCK
+    stop = time.monotonic() + 90
+    while PROFILE_LOCK.is_symlink():
+        if time.monotonic() >= stop:
+            raise RuntimeError('聚水潭浏览器使用中，稍后重试')
+        time.sleep(3)
 
 
 def read_server(_browser, start, end, *, include_report=False):
@@ -32,9 +39,25 @@ def read_server(_browser, start, end, *, include_report=False):
          '/usr/bin/node',str(HERE/'report.cjs'),str(start),str(end)],
         cwd=HERE,env={'PATH':'/usr/local/bin:/usr/bin:/bin','LANG':'C.UTF-8'},
         capture_output=True, timeout=2400, check=True)
+    stdout = result.stdout.encode() if isinstance(result.stdout, str) else result.stdout
+    head, has_newline, body = stdout.partition(b'\n')
+    try:
+        meta = json.loads(head) if has_newline else None
+    except ValueError:
+        meta = None
+    if isinstance(meta, dict) and meta.get('export') == 'xlsx':
+        expected = meta.get('expected')
+        if not isinstance(expected, int) or isinstance(expected, bool) or expected <= 0:
+            raise ValueError('账单导出缺少完整页数')
+        records, report = parse_export(body, start, end, expected=expected)
+        if not records:
+            raise ValueError('账单导出无有效已出库账单')
+        print(f'运费账单批量导出解析 {len(records)} 行（页面 {expected} 行）', file=sys.stderr)
+        check_night_window()
+        return (records, report) if include_report else records
     records, report = [], []
     total = None
-    for line in result.stdout.splitlines():
+    for line in stdout.splitlines():
         entry = json.loads(line)
         if total is not None:
             raise ValueError('账单结束标识异常')

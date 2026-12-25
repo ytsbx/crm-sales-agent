@@ -65,6 +65,122 @@ def parse_page(columns, records, start, end):
     return rows
 
 
+_EXPORT_COLUMNS = ('发货时间', '物流单号', '内部订单号', '出库单号', '账单运费支出',
+                   '运费', '店铺ID', '采用状态', '采用后新导入账单', '出库单状态')
+_EXPORT_CURRENCY = ('币种', '货币', '账单币种')
+_EXPORT_REPORT = ('发货仓', '系统收货省份', '系统收货城市', '系统收货区', '账单物流公司',
+                  '系统运费支出', '运费收入')
+
+
+def _excel_text(value):
+    from datetime import date as _date, datetime as _datetime
+    if value is None:
+        return ''
+    if isinstance(value, (_datetime, _date)):
+        return value.strftime('%Y-%m-%d %H:%M:%S' if isinstance(value, _datetime) else '%Y-%m-%d')
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return ' '.join(str(value).split())
+
+
+def _excel_int(value, name):
+    text = _excel_text(value)
+    if text.endswith('.0') and text[:-2].isdigit():
+        text = text[:-2]
+    if not re.fullmatch('[0-9]+', text):
+        raise ValueError(f'账单导出编号异常：{name}')
+    return int(text)
+
+
+def parse_export(data, start, end, *, expected=None):
+    """Parse the ERP batch-exported XLSX with the same bill rules as parse_page.
+
+    Returns (records, report). ``expected`` is the page total shown before export;
+    every non-empty exported row, including skipped canceled rows, must match it.
+    """
+    if not isinstance(data, (bytes, bytearray)) or not data.startswith(b'PK'):
+        raise ValueError('账单导出文件无效')
+    import io
+    import openpyxl
+    workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        sheet = workbook.active
+        sheet.reset_dimensions()
+        lines = iter(sheet.values)
+        try:
+            headers = [_excel_text(value) for value in next(lines)]
+        except StopIteration:
+            raise ValueError('账单导出为空') from None
+        index = {}
+        for name in (*_EXPORT_COLUMNS, *_EXPORT_CURRENCY, *_EXPORT_REPORT):
+            positions = [i for i, header in enumerate(headers) if header == name]
+            if len(positions) > 1:
+                raise ValueError('账单导出列重复')
+            if positions:
+                index[name] = positions[0]
+        if any(name not in index for name in _EXPORT_COLUMNS):
+            raise ValueError('账单导出列不完整')
+        records, report, seen, total_rows = [], [], set(), 0
+        for line in lines:
+            if not any(value not in (None, '') for value in line):
+                continue
+            total_rows += 1
+            row = {name: line[pos] if pos < len(line) else None for name, pos in index.items()}
+            state = _excel_text(row.get('出库单状态'))
+            if state != '已出库':
+                # Canceled and placeholder rows in the export never become adopted expenses.
+                if state in ('', '已取消'):
+                    continue
+                raise ValueError('账单导出出库状态异常')
+            for label in _EXPORT_CURRENCY:
+                if label in row and _excel_text(row.get(label)) not in ('人民币', 'RMB', 'CNY'):
+                    raise ValueError('只支持人民币运费')
+            shipped = _excel_text(row['发货时间'])
+            day = date.fromisoformat(shipped[:10])
+            if not start <= day <= end:
+                raise ValueError('账单范围或编号异常')
+            order = _excel_int(row['内部订单号'], '内部订单号')
+            outbound = _excel_int(row['出库单号'], '出库单号')
+            shop = str(_excel_int(row['店铺ID'], '店铺ID'))
+            if outbound in seen:
+                raise ValueError('账单导出存在重复出库单')
+            seen.add(outbound)
+            tracking = _excel_text(row['物流单号']).strip()
+            state = _excel_text(row['采用状态'])
+            newer_bill = _excel_text(row['采用后新导入账单'])
+            if state not in ('已采用', '未采用', ''):
+                raise ValueError('账单采用状态异常')
+            amount = None
+            if state == '已采用' and not newer_bill:
+                bill, final = _excel_text(row['账单运费支出']), _excel_text(row['运费'])
+                match = re.fullmatch(r'([0-9]+(?:\.[0-9]{1,4})?)', bill)
+                if (not match or not re.fullmatch(r'[0-9]+(?:\.[0-9]{1,4})?', final)
+                        or Decimal(match[1]) != Decimal(final)):
+                    raise ValueError('账单与采用金额不一致')
+                amount = Decimal(match[1])
+            entry = (outbound, order, tracking, shop, day, amount)
+            if all(name in index for name in ('发货仓', '账单物流公司')):
+                region = ''.join(_excel_text(row.get(name)) for name in
+                                 ('系统收货省份', '系统收货城市', '系统收货区') if name in index)
+                entry += ({'发货仓': _excel_text(row['发货仓'])[:80],
+                           '系统收货省市区': region[:80],
+                           '账单物流公司': _excel_text(row['账单物流公司'])[:80]},)
+            records.append(entry)
+            report.append({
+                '发货时间': shipped, '物流单号': tracking, '内部订单号': str(order),
+                '店铺ID': shop, '出库单号': str(outbound),
+                '系统运费支出': _excel_text(row.get('系统运费支出')),
+                '运费收入': _excel_text(row.get('运费收入')),
+            })
+        if total_rows == 0:
+            raise ValueError('账单导出为空')
+        if expected is not None and total_rows != expected:
+            raise ValueError('账单导出行数不完整')
+        return records, report
+    finally:
+        workbook.close()
+
+
 def command(*args):
     p = subprocess.run(['bsk', *args], capture_output=True, text=True, timeout=45)
     if p.returncode:
