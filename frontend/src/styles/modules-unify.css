@@ -492,6 +492,8 @@ html body .inq-modal .semi-modal-footer .semi-button.oa-form-primary:not([disabl
 
 /* 工作台 KPI：不保留卡片顶部强调短条（用户反馈像悬空的一根线） */
 .page-container .wb-overview .kpi-card::before { display: none; }
+/* 工作台「任务与动态」双卡并排：去掉全局 .card-block + .card-block 的 16px 上间距，避免右卡比左卡低一截 */
+.wb-active-grid > .card-block + .card-block { margin-top: 0; }
 
 /* 系统设置：彩色导航组嵌进正文卡顶部，内容区不再单独套一张卡 */
 .settings-page-body { padding: 0; }
