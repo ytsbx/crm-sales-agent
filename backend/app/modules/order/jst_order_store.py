@@ -222,22 +222,10 @@ async def shipped_order_ids(session, order_ids: list[int]) -> set[int]:
 
 async def import_shipped_orders(session, records: list[dict], *, captured_at: datetime, offline_shop_ids: set[str]) -> dict:
     incoming_ids = {int(row["order_id"]) for row in records}
-    eligible = await shipped_order_ids(session, list(incoming_ids))
-    roots = {row["original_order_id"] for row in records if int(row["order_id"]) in eligible
-             and row.get("original_order_id")}
-    # A payment-only update may contain the original without any of its shipped children.
-    remaining = incoming_ids - eligible - roots
-    if remaining:
-        parent = original_order_id()
-        roots.update((await session.scalars(
-            select(parent).join(JstShipment, JstShipment.o_id == JstOrder.order_id)
-            .where(parent.in_(remaining), *confirmed_outbound_filters()).distinct(),
-        )).all())
-    accepted = eligible | roots
-    visible = [row for row in records if int(row["order_id"]) in accepted]
     submitted_shops = set()
     linked = {}
-    for row in visible:
+    # CRM 已核实过的回执单即使未出库也要保留快照，用来感知聚水潭侧的取消/付款变化。
+    for row in records:
         if not str(row.get("online_order_no") or "").startswith("CRM-Q") or row.get("original_order_id"):
             continue
         from app.modules.quote.jst_order_submit import verified_link
@@ -246,6 +234,19 @@ async def import_shipped_orders(session, records: list[dict], *, captured_at: da
         if receipt:
             linked[int(row["order_id"])] = receipt
             submitted_shops.add(str(row["shop_id"]))
+    eligible = await shipped_order_ids(session, list(incoming_ids))
+    roots = {row["original_order_id"] for row in records if int(row["order_id"]) in eligible
+             and row.get("original_order_id")}
+    # A payment-only update may contain the original without any of its shipped children.
+    remaining = incoming_ids - eligible - roots - set(linked)
+    if remaining:
+        parent = original_order_id()
+        roots.update((await session.scalars(
+            select(parent).join(JstShipment, JstShipment.o_id == JstOrder.order_id)
+            .where(parent.in_(remaining), *confirmed_outbound_filters()).distinct(),
+        )).all())
+    accepted = eligible | roots | set(linked)
+    visible = [row for row in records if int(row["order_id"]) in accepted]
     outcome = await import_orders(
         session, visible, captured_at=captured_at, offline_shop_ids=offline_shop_ids | submitted_shops,
         verified_receipts=linked,
@@ -257,6 +258,11 @@ async def import_shipped_orders(session, records: list[dict], *, captured_at: da
                 JstOrder.order_id == order_id, JstOrder.quote_version_id.is_(None),
             ).values(quote_version_id=receipt["version_id"], quote_customer_id=receipt["customer_id"],
                      quote_freight=Decimal(receipt["freight"])))
+    from app.modules.quote.jst_order_submit import sync_external_cancellation
+    for row in visible:
+        receipt = linked.get(int(row["order_id"]))
+        if receipt:
+            await sync_external_cancellation(session, receipt, row)
     return outcome
 
 

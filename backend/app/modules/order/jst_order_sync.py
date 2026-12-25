@@ -87,6 +87,36 @@ async def _fetch_missing_supply(shops: set[str]) -> int:
         ))["changed"]
 
 
+async def _fetch_missing_quote_orders(shops: set[str]) -> int:
+    """给已有 CRM 核实回执、但本地还没有快照的订单补建快照（含未出库单）。"""
+    from sqlalchemy import BigInteger, cast
+    from app.core.audit import AuditLog
+    from app.modules.quote.jst_order_submit import VERIFIED
+
+    ref = AuditLog.after_data["order_id"].as_string()
+    async with SessionLocal() as session:
+        rows = (await session.execute(select(AuditLog.business_id, AuditLog.after_data).where(
+            AuditLog.business_type == "quote", AuditLog.action == VERIFIED, ref.is_not(None),
+            ~exists(select(JstOrder.order_id).where(JstOrder.order_id == cast(ref, BigInteger))),
+        ).order_by(AuditLog.id.desc()).limit(50))).all()
+    ids = sorted({int(record["order_id"]) for _, record in rows if str(record.get("order_id") or "").isdecimal()})
+    if not ids:
+        return 0
+    records = {}
+    for page in range(1, 4):
+        response = await read_page({"o_ids": ids, "page_index": page, "page_size": 100})
+        for row in response["items"]:
+            records[int(row["order_id"])] = row
+        if not response["has_next"]:
+            break
+    if not records:
+        return 0
+    async with SessionLocal.begin() as session:
+        return (await import_shipped_orders(
+            session, list(records.values()), captured_at=datetime.now(UTC), offline_shop_ids=shops,
+        ))["changed"]
+
+
 async def _fetch_missing_orders(shops: set[str]) -> int:
     """Recover delayed orders and verify the source relationships of split shipments."""
     from app.modules.order.jst_order_read import service_order_filter
@@ -279,6 +309,10 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
         changed += await _fetch_missing_orders(shops)
     except Exception:
         logger.exception("聚水潭已出库订单补查失败")
+    try:
+        changed += await _fetch_missing_quote_orders(shops)
+    except Exception:
+        logger.exception("聚水潭报价订单快照补查失败")
     global _quote_cursor
     try:
         from app.modules.order.jst_quotes import match_pending
