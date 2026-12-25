@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
@@ -360,7 +360,9 @@ async def cancel_order(session, user, order_id):
     require(row.get("status") in CANCEL_STATUSES, "聚水潭尚未确认取消，请回查原单")
     await write_audit(session, operator_id=user.id, action=CANCELLED, business_type="quote",
                       business_id=quote_id, after={"order_id": str(order_id), "version_id": receipt["version_id"],
-                                                  "so_id": receipt["so_id"]})
+                                                  "so_id": receipt["so_id"], "status": row.get("status"),
+                                                  "paid_amount": row.get("paid_amount"), "paid_at": row.get("paid_at"),
+                                                  "source": "crm"})
     await session.commit()
     return {"order_id": str(order_id), "status": row["status"]}
 
@@ -749,6 +751,15 @@ async def reconcile(session, user_id, quote_id, reservation):
     await write_audit(session, operator_id=user_id, action=VERIFIED, business_type="quote", business_id=quote_id,
                       after=receipt)
     await session.commit()
+    # 核实成功后立刻保留订单快照；未出库的 CRM 单也要在后续聚水潭状态同步时有本地状态可比对。
+    try:
+        from app.modules.order.jst_order_store import import_shipped_orders
+        shops = {item.strip() for item in settings.jst_order_offline_shop_ids.split(",") if item.strip()}
+        await import_shipped_orders(session, [row], captured_at=datetime.now(UTC), offline_shop_ids=shops)
+        await session.commit()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("聚水潭下单快照写入失败，留给定时补查：%s", row.get("order_id"))
     return receipt
 
 
@@ -907,7 +918,41 @@ async def verified_link(session, so_id, shop_id, order_id):
         return None
     customer = await session.scalar(select(Customer.id).where(
         Customer.id == record["customer_id"], Customer.deleted_at.is_(None)))
-    return record if customer else None
+    return {**record, "quote_id": quote_id} if customer else None
+
+
+async def sync_external_cancellation(session, receipt, row):
+    """聚水潭侧已经取消的 CRM 单，自动写入取消留痕并保留付款信息，让报价可重新下单。"""
+    if (row.get("status") not in CANCEL_STATUSES or row.get("is_split") or row.get("is_merge")
+            or row.get("original_order_id")):
+        return False
+    quote_id = receipt.get("quote_id")
+    if not quote_id:
+        return False
+    order_id = str(receipt["order_id"])
+    action, active = await latest_submission(session, quote_id)
+    if action != VERIFIED or not active or str(active.get("order_id")) != order_id:
+        return False
+    if await cancelled_receipt(session, quote_id, order_id):
+        return False
+    if await session.scalar(select(JstShipment.id).where(
+        (JstShipment.o_id == int(order_id)) | (JstShipment.so_id == receipt["so_id"]),
+        JstShipment.status == "Confirmed",
+    ).limit(1)):
+        return False
+    snapshot = await session.get(JstOrder, int(order_id))
+    if snapshot is None or snapshot.q_status not in CANCEL_STATUSES:
+        return False
+    payload = snapshot.payload or {}
+    await write_audit(
+        session, operator_id=None, action=CANCELLED, business_type="quote", business_id=quote_id,
+        source="SYSTEM", after={
+            "order_id": order_id, "version_id": receipt["version_id"], "so_id": receipt["so_id"],
+            "status": snapshot.q_status, "paid_amount": payload.get("paid_amount"),
+            "paid_at": payload.get("paid_at"), "source": "jst_sync",
+        },
+    )
+    return True
 
 
 async def require_unlinked(session, quote_id, version_id):
