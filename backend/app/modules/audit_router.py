@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
@@ -71,6 +71,19 @@ def _draft_audit_scope(user_id):
     return ~or_(*checks)
 
 
+async def _disable_postgres_jit(session: AsyncSession) -> None:
+    """只在当前事务里关闭 PostgreSQL JIT。
+
+    审计日志的 count 查询带着多层私有草稿可见范围子查询，优化器估算成本会超过
+    `jit_above_cost` / `jit_optimize_above_cost`；但真实表只有几千行，执行本身
+    几十毫秒，JIT 编译却要 4 秒多（2026-12-25 生产实测 4.5s）。
+    `SET LOCAL` 只作用于本次请求事务，连接归还连接池后自动恢复，不修改数据库配置。
+    """
+    bind = session.get_bind()
+    if bind.dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL jit = off"))
+
+
 @router.get("/audit-logs")
 async def list_audit_logs(
     business_type: str | None = None,
@@ -135,7 +148,7 @@ async def list_audit_logs(
         stmt = stmt.where(or_(*conditions))
 
     count_stmt = stmt.order_by(None)
-    from sqlalchemy import func
+    await _disable_postgres_jit(session)
 
     total = (
         await session.execute(
@@ -234,6 +247,7 @@ async def list_business_audit_logs(
         AuditLog.business_id == business_id,
         _draft_audit_scope(user.id),
     )
+    await _disable_postgres_jit(session)
     total = (
         await session.execute(
             select(func.count()).select_from(count_stmt.subquery())
