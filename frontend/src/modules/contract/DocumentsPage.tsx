@@ -174,12 +174,6 @@ export default function DocumentsPage() {
     queryKey: ['contract-documents', docPage, docPageSize, canManage, currentUserId],
     queryFn: () => listContractDocuments({ include_preparation: canManage, page: docPage, page_size: docPageSize }),
   })
-  // 客户下拉改成服务端搜索：原来只拉前 200 个客户，第 201 个以后根本选不到
-  const [customerKeyword, setCustomerKeyword] = useState('')
-  const customersQuery = useQuery({
-    queryKey: ['contract-customers', customerKeyword],
-    queryFn: () => listCustomers({ keyword: customerKeyword, page: 1, page_size: 50 }),
-  })
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['contract-documents'] })
@@ -268,6 +262,14 @@ export default function DocumentsPage() {
     quote_version_id: undefined as number | undefined,
     expiry_date: '',
     effective_date: '',
+  })
+  // 合同台账不需要客户列表。从原件发起或已保存后重试时，沿用原客户。
+  const customerLocked = Boolean(savedNewContract || originRow)
+  const [customerKeyword, setCustomerKeyword] = useState('')
+  const customersQuery = useQuery({
+    queryKey: ['contract-customers', customerKeyword, currentUserId],
+    queryFn: () => listCustomers({ keyword: customerKeyword, page: 1, page_size: 50 }),
+    enabled: uploadVisible && !customerLocked,
   })
   // 远程搜索清空后，当前客户可能不在默认的前 50 条中。
   const [selectedCustomer, setSelectedCustomer] = useState<{ value: number; label: string }>()
@@ -1365,7 +1367,7 @@ export default function DocumentsPage() {
               remote
               loading={customersQuery.isFetching}
               onSearch={setCustomerKeyword}
-              disabled={Boolean(savedNewContract || originRow)}
+              disabled={customerLocked}
               value={uploadForm.customer_id}
               renderSelectedItem={(option: { label?: React.ReactNode }) => selectedCustomer && selectedCustomer.value === uploadForm.customer_id
                 ? selectedCustomer.label : option.label}

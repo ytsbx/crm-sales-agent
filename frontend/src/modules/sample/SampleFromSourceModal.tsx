@@ -1,3 +1,4 @@
+import { useAuthStore } from '../../shared/store/auth'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, Link } from 'react-router-dom'
@@ -14,6 +15,7 @@ export default function SampleFromSourceModal({ source, onClose }: { source: Sam
   const navigate = useNavigate()
   const client = useQueryClient()
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
+  const currentUser = useAuthStore(state => state.user)
   const [ownerId, setOwnerId] = useState<number | undefined>(undefined)
   const sourceScope = source.quote_version_id === undefined
     ? 'inquiry:' + source.inquiry_id : 'quote:' + source.quote_version_id
@@ -29,7 +31,7 @@ export default function SampleFromSourceModal({ source, onClose }: { source: Sam
   const mutation = useMutation<{ id: number }, Error, void>({
     mutationFn: () => createSampleFromSource(hasPendingAttempt() ? null : {
       ...source,
-      owner_id: ownerId,
+      owner_id: ownerId ?? currentUser?.id,
       use_dingtalk: true,
       items: (query.data?.items ?? []).filter(row => drafts[row.source_item_id]?.selected).map(row => {
         const draft = drafts[row.source_item_id]
@@ -111,8 +113,8 @@ export default function SampleFromSourceModal({ source, onClose }: { source: Sam
         <UserSearchSelect
           queryScope={`sample-source-owner`}
           enabled
-          placeholder="默认自己，可搜索同事"
-          value={ownerId}
+          fallbackLabel={(ownerId ?? currentUser?.id) === currentUser?.id ? currentUser?.name : undefined}
+          value={ownerId ?? currentUser?.id}
           onChange={(value) => setOwnerId(value)}
           style={{ width: '100%' }}
         />

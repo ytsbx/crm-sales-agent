@@ -126,7 +126,9 @@ async def test_real_parser_roundtrip(local, monkeypatch, kind, scenario):
     if scenario in {"discount", "discount_lost"}:
         v.discount_amount, v.total_amount = Decimal("-1.25"), Decimal("30.75")
     if scenario == "company_freight":
-        db.query(QuoteCharge).filter_by(quote_version_id=20).one().freight_payer = "company"
+        charge = db.query(QuoteCharge).filter_by(quote_version_id=20).one()
+        charge.freight_payer, charge.company_freight, charge.amount = "company", Decimal("2"), Decimal("0")
+        v.charge_amount = v.logistics_amount = Decimal("0")
         v.total_amount = Decimal("30")
     if scenario == "multi":
         db.add(QuoteItem(quote_version_id=20, sku_code_snapshot="SECOND", sku_id=line.sku_id,

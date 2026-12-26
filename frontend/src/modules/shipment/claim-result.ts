@@ -5,7 +5,8 @@ export function refreshClaimViews(client: QueryClient) {
   for (const key of [
     'shipment-claim-queue', 'shipment-related', 'shipment-board', 'shipment-board-drill',
     'shipment-detail', 'analysis-board', 'sales-planning', 'sales-plans', 'purchase-signals',
-    'jst-orders', 'jst-distributors', 'jst-receivables', 'customers', 'customer', 'customer-shipments',
+    'jst-orders', 'jst-distributors', 'jst-receivables', 'customers', 'customer',
+    'customer-product-sales', 'customer-transaction-prices',
   ]) void client.invalidateQueries({ queryKey: [key] })
 }
 

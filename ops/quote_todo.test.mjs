@@ -74,16 +74,16 @@ test('材料齐全的草稿：提示确认报价', () => {
   assert.match(todos[0].reason, /点击「确认报价」/)
 })
 
-test('明细标记需审批时给出改价入口及确认报价步骤', () => {
+test('区分单项超权限和整单超权限', () => {
   const { quoteTodos } = load()
   const [todo] = quoteTodos({ ...base, approvalItemCount: 1, approvalRequired: false })
   assert.equal(todo.key, 'submit_approval')
   assert.equal(todo.anchor, 'quote-items')
-  assert.match(todo.reason, /1 条明细需审批/)
-  assert.match(todo.reason, /调整单价.*确认报价.*校验送审条件/)
+  assert.match(todo.reason, /1 条明细超出价格权限/)
+  assert.match(todo.reason, /调整单价.*提交审批/)
 
   const [wholeQuote] = quoteTodos({ ...base, approvalRequired: true })
-  assert.match(wholeQuote.reason, /请核对单价和优惠/)
+  assert.match(wholeQuote.reason, /整单核价超出权限.*核对优惠和费用/)
 })
 
 test('主数据未确认排在最前，且给出可跳转的锚点', () => {
@@ -354,4 +354,86 @@ test('exact installment preview preserves large totals and half-even cent tails'
   assert.deepEqual(Array.from(splitAmountsExact('0.05', [0.5, 0.5])), ['0.02', '0.03'])
   assert.deepEqual(Array.from(splitAmountsExact('100.00', [0.3, 0.7])), ['30.00', '70.00'])
   assert.equal(splitAmountsExact('0.03', [0.2, 0.2, 0.2, 0.2, 0.2]), null)
+})
+
+test('已有未确认的费用时保留实际原因，不提示补成本', () => {
+  const { quoteGuide, quoteTodos } = load()
+  const reason = '请在「金额汇总」确认运费（深圳）或删除该费用'
+  const guide = quoteGuide(quoteTodos({ ...base, approvalItemCount: 1, freightUnconfirmedReason: reason }))
+  assert.equal(guide.label, '待确认运费')
+  assert.deepEqual([...guide.reasons], [reason])
+  assert.equal(guide.action, null)
+})
+
+test('缺项一起展示，依次补齐后只剩真实待办', () => {
+  const { quoteGuide, quoteTodos } = load()
+  const guide = overrides => quoteGuide(quoteTodos({ ...base, ...overrides }))
+  const costProblems = ['商品A：未维护成本']
+  const masterWarnings = ['商品B缺少单位']
+  const freightUnconfirmedReason = '请确认运费'
+  const all = guide({ costProblems, masterWarnings, freightUnconfirmedReason })
+  assert.equal(all.label, '待补信息')
+  assert.equal(all.reasons.length, 3)
+  assert.match(all.reasons[0], /商品A/)
+  assert.match(all.reasons[1], /商品B缺少单位/)
+  assert.equal(all.reasons[2], freightUnconfirmedReason)
+  assert.equal(guide({ costProblems }).label, '待补成本')
+  assert.equal(guide({ masterWarnings }).label, '待补商品资料')
+  assert.equal(guide({}).label, '待确认报价')
+  assert.equal(guide({ approvalStatus: 'pending', costProblems }).key, 'approval_pending')
+  assert.equal(quoteGuide([]), null)
+})
+
+test('普通草稿直接验价，已通过或已发送的报价无需登记接受即可下单', () => {
+  const { quoteGuide, quoteTodos, quoteOrderMode } = load()
+  const draft = quoteOrderMode('draft', 'not_submitted')
+  assert.equal(draft, 'check')
+  assert.match(quoteGuide(quoteTodos(base), draft).reasons[0], /价格在权限内/)
+  for (const status of ['approved', 'sent', 'accepted']) {
+    const mode = quoteOrderMode(status, 'approved')
+    assert.equal(mode, 'ready')
+    const guide = quoteGuide(quoteTodos({ ...base, approvalStatus:'approved', sentAt:status==='approved'?null:'now' }),mode)
+    assert.equal(guide.label, '可下单')
+    assert.doesNotMatch(guide.reasons[0], /已发给客户|客户接受|客户反馈/)
+  }
+  assert.equal(quoteGuide(quoteTodos({...base, costProblems:['SKU-A 缺成本']}), draft).label, '待补成本')
+  for (const status of ['pending_approval','declined','voided','expired','converted','rejected']) {
+    assert.equal(quoteOrderMode(status,'approved'), null)
+  }
+  assert.equal(quoteOrderMode('approved','pending'), null)
+  assert.equal(quoteOrderMode('draft','not_submitted',true), null)
+  assert.equal(quoteOrderMode('approved','approved',true), null)
+})
+
+test('超权限草稿只提示提交审批，审批通过才可下单', () => {
+  const { quoteOrderMode, quoteGuide, quoteTodos } = load()
+  const mode = quoteOrderMode('draft', 'not_submitted', false, true)
+  assert.equal(mode, 'approval')
+  for (const approvalItemCount of [0, 1]) {
+    const guide = quoteGuide(quoteTodos({ ...base, approvalRequired: true, approvalItemCount }), mode)
+    assert.equal(guide.label, '待提交审批')
+    assert.equal(guide.action, '提交审批')
+    assert.doesNotMatch(guide.reasons[0], /下单|确认报价/)
+  }
+  assert.equal(quoteOrderMode('pending_approval', 'pending', false, true), null)
+  assert.equal(quoteOrderMode('approved', 'approved', false, true), 'ready')
+  assert.equal(quoteGuide(quoteTodos({ ...base, costProblems: ['成本待补'] }), mode).label, '待补成本')
+  const blocked = quoteGuide(quoteTodos(base), mode, '低于公司绝对底价')
+  assert.equal(blocked.action, null)
+  assert.equal(blocked.reasons[0], '低于公司绝对底价')
+})
+
+test('缺运费只提示正式下单，超权时仍可先提交审批', () => {
+  const { quoteGuide, quoteTodos, quoteOrderMode } = load()
+  const reason = '下单前请选择运费承担方并填写运费'
+  const guide = (status, approvalStatus, overLimit) => quoteGuide(
+    quoteTodos({ ...base, approvalStatus, approvalRequired: overLimit }),
+    quoteOrderMode(status, approvalStatus, false, overLimit), undefined, reason,
+  )
+  assert.equal(guide('draft', 'not_submitted', true).label, '待提交审批')
+  assert.equal(guide('pending_approval', 'pending', true).label, '等待审批')
+  for (const step of [guide('draft', 'not_submitted', false), guide('approved', 'approved', true)]) {
+    assert.equal(step.label, '待补运费')
+    assert.deepEqual(step.reasons, [reason])
+  }
 })

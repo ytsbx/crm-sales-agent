@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 import hashlib
 import json
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -36,10 +36,16 @@ HOLD_NAME = '联系人姓名为空或超长'
 
 #: 归一状态机新增一档：已生成线索（原先是 created 已建客户 / bound 已关联）。
 NORMALIZE_LEADED = 'leaded'
+_MISSING_ADD_TIME = datetime.max.replace(tzinfo=UTC)
 
 
 def _text(value) -> str:
     return str(value or '').strip()
+
+
+def _lead_name(remark, nickname) -> str:
+    name = _text(remark) or _text(nickname)
+    return name if len(name) <= 64 else ''
 
 
 def _company_fields(contact: WeComExternalContact, relations: list[WeComFollowRelationship]) -> list[str]:
@@ -71,12 +77,16 @@ def repair_company_hint(suggestion: str, contact: WeComExternalContact,
     return suggestion
 
 
-async def _snapshot(session: AsyncSession, *, lock: bool = False):
-    query = select(WeComExternalContact).where(
+def _pending_contacts():
+    return select(WeComExternalContact).where(
         WeComExternalContact.normalize_status == 'pending',
         WeComExternalContact.crm_contact_id.is_(None),
         WeComExternalContact.crm_customer_id.is_(None),
-    ).order_by(WeComExternalContact.id)
+    )
+
+
+async def _snapshot(session: AsyncSession, *, lock: bool = False):
+    query = _pending_contacts().order_by(WeComExternalContact.id)
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     rows = (await session.execute(query)).scalars().all()
@@ -131,7 +141,7 @@ def _plan(snapshot):
             if len(crm_ids) != 1:
                 has_unmapped = True
                 continue
-            add_time = rel.add_time or datetime.max.replace(tzinfo=UTC)
+            add_time = rel.add_time or _MISSING_ADD_TIME
             candidates.append((add_time, rel.id, next(iter(crm_ids))))
         if not candidates:
             held.append((row.id, HOLD_UNMAPPED if has_unmapped else HOLD_NO_FOLLOWER))
@@ -147,8 +157,8 @@ def _plan(snapshot):
                 follower_ids.append(crm_id)
 
         # 名字取添加人在企微里给别人写的备注，其次昵称 —— 备注是销售自己认得的称呼。
-        name = _text(getattr(owner_rel, 'remark', '')) or _text(row.name)
-        if not name or len(name) > 64:
+        name = _lead_name(getattr(owner_rel, 'remark', ''), row.name)
+        if not name:
             held.append((row.id, HOLD_NAME))
             continue
         company = _company_of(row, relations)
@@ -187,13 +197,49 @@ def _plan(snapshot):
     return summary, ready, dict(held)
 
 
-async def lead_hold_details(session: AsyncSession) -> dict[int, str]:
-    """待处理列表用：只返回会卡住「生成线索」的联系人及原因。
+async def lead_review(session: AsyncSession) -> tuple[int, dict[int, str], dict[str, set[int]]]:
+    """列表只读判定字段。导入预览和执行仍使用完整快照校验变更。"""
+    contact, follow = WeComExternalContact, WeComFollowRelationship
+    mapped = (select(User.wecom_userid)
+              .where(User.status == 'active', User.wecom_userid != '')
+              .group_by(User.wecom_userid).having(func.count() == 1).subquery())
+    existing = select(Lead.id).where(
+        Lead.external_userid == contact.external_userid, Lead.external_userid != ''
+    ).exists()
+    # 与 _plan 一致，已生成线索（包括已删除）的好友不参与判定。
+    # 每人可匹配的跟进关系排在前面，再按添加时间和关系编号选第一位。
+    query = (_pending_contacts().with_only_columns(
+        contact.id, contact.name, follow.id, follow.wecom_userid, follow.remark,
+        mapped.c.wecom_userid,
+    ).outerjoin_from(contact, follow, (follow.external_contact_id == contact.id) & (follow.status == 'active'))
+       .outerjoin(mapped, mapped.c.wecom_userid == follow.wecom_userid)
+       .where(~existing)
+       .order_by(contact.id, mapped.c.wecom_userid.is_(None),
+                 func.coalesce(follow.add_time, _MISSING_ADD_TIME), follow.id))
 
-    与 ``preview_lead_import`` 共用 ``_snapshot`` / ``_plan``，避免列表按旧
-    「企微建客户」规则提示、预览却按新「人先进线索」规则放行。
-    """
-    _, _, held = _plan(await _snapshot(session))
+    ready = 0
+    held: dict[int, str] = {}
+    blocked: dict[str, set[int]] = {}
+    previous = None
+    for cid, name, rel_id, member, remark, account in await session.execute(query):
+        if cid != previous:
+            previous = cid
+            if rel_id is None:
+                held[cid] = HOLD_NO_FOLLOWER
+            elif account is None:
+                held[cid] = HOLD_UNMAPPED
+            elif not _lead_name(remark, name):
+                held[cid] = HOLD_NAME
+            else:
+                ready += 1
+        # 仅当该好友的所有跟进员工均无法匹配时，每位员工才计入影响人数。
+        if held.get(cid) == HOLD_UNMAPPED:
+            blocked.setdefault(member, set()).add(cid)
+    return ready, held, blocked
+
+
+async def lead_hold_details(session: AsyncSession) -> dict[int, str]:
+    _, held, _ = await lead_review(session)
     return held
 
 
@@ -202,10 +248,32 @@ async def preview_lead_import(session: AsyncSession) -> dict:
     return summary
 
 
+async def _has_auto_candidate(session: AsyncSession) -> bool:
+    """每轮只查当前可匹配的添加人，账号恢复、老好友改备注等不依赖同步时间。"""
+    contact, follow = WeComExternalContact, WeComFollowRelationship
+    mapped = (select(User.wecom_userid)
+              .where(User.status == 'active', User.wecom_userid != '')
+              .group_by(User.wecom_userid).having(func.count() == 1))
+    existing = select(Lead.id).where(Lead.external_userid == contact.external_userid).exists()
+    # 先按与 _plan 相同的顺序找到添加人，再检查姓名。不能用后加员工的备注替代。
+    ranked = (_pending_contacts().with_only_columns(
+        contact.name, follow.remark,
+        func.row_number().over(partition_by=contact.id, order_by=(
+            func.coalesce(follow.add_time, _MISSING_ADD_TIME), follow.id,
+        )).label('position'),
+    ).join_from(contact, follow, follow.external_contact_id == contact.id)
+       .where(follow.status == 'active', follow.wecom_userid.in_(mapped), ~existing)
+       .subquery())
+    names = select(ranked.c.name, ranked.c.remark).where(ranked.c.position == 1)
+    return any(_lead_name(remark, nickname) for nickname, remark in await session.execute(names))
+
+
 async def auto_generate(session):
     """Only import synced, eligible contacts. No external calls or empty job records."""
     from app.modules.wecom.service import _lock_contact_sync
     if not await _lock_contact_sync(session, wait=False):
+        return 0
+    if not await _has_auto_candidate(session):
         return 0
     summary = await preview_lead_import(session)
     if not summary["import_leads"]:

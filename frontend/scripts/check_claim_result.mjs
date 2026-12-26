@@ -9,7 +9,8 @@ const { claimMessage, refreshClaimViews } = await import('data:text/javascript,'
 assert.equal(claimMessage(1, 0, 0), '已认领 1 张')
 assert.match(claimMessage(2, 1, 3), /历史出库单 1 张。另有 3 张未确认结果/)
 const client = new QueryClient()
-const keys = ['sales-planning', 'sales-plans', 'analysis-board', 'shipment-claim-queue', 'shipment-board', 'shipment-board-drill']
+const keys = ['sales-planning', 'sales-plans', 'analysis-board', 'shipment-claim-queue', 'shipment-board', 'shipment-board-drill',
+  'customer-product-sales', 'customer-transaction-prices']
 for (const key of [...keys, 'quotes']) client.setQueryData([key, '2026-12'], 0)
 const observer = new QueryObserver(client, {
   queryKey: ['sales-planning', '2026-12'], staleTime: 15000, queryFn: async () => 123.45,

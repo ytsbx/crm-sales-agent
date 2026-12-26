@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import type { DictionaryItemRow } from '../../shared/api/settings'
 import type { SkuOverview } from '../../shared/types'
+import { SkuSummary } from './SkuPhoto'
 
 const fields = ['product_category_code', 'style_category_code'] as const
 type Field = typeof fields[number]
@@ -51,7 +52,11 @@ export default function SkuClassification({ rows, categories, styles, close }: {
     okButtonProps={{disabled: !Object.keys(patch).length || !categories || !styles}}
     onOk={submit} onCancel={() => { if (!saving) close(false) }}>
     <div style={{display:'grid', gap:16}}>
-      {single && <strong>{original.product_display_name || original.name}</strong>}
+      {single && original.product_display_name && original.product_display_name !== original.name &&
+        <strong>{original.product_display_name}</strong>}
+      <div style={{maxHeight: 186, overflowY: 'auto'}}>
+        {rows.map(row => <SkuSummary key={row.id} compact={rows.length > 1} item={row} />)}
+      </div>
       <div>已选 {rows.length} 个 SKU，涉及 {products.length} 个产品。同款全部 {count} 个 SKU 共用分类。</div>
       {fields.map((key, index) => {
         const label = index ? '款式分类' : '产品大类'

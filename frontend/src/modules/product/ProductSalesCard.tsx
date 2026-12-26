@@ -1,5 +1,7 @@
 import ProductHistory from './ProductHistory'
 import { skuCodeLabel } from './skuCodeLabel'
+import { canBatchPacking, refreshPacking } from './packingUi'
+import { usePackingLinks } from './PackingLinks'
 import { useImageUrl } from './InsightImages'
 import { IconComment, IconEdit, IconFile, IconImage, IconInbox } from '@douyinfe/semi-icons'
 import { optionMatcher } from '../../shared/components/optionMatch'
@@ -129,7 +131,9 @@ export default function ProductSalesCard({
 }) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
+  const packing = usePackingLinks()
   const [editing, setEditing] = useState(false)
+  const [originalSku, setOriginalSku] = useState<Sku>()
   const [form, setForm] = useState<CardForm>(EMPTY_FORM)
 
   const canReadCost = can('price:manage')
@@ -188,6 +192,7 @@ export default function ProductSalesCard({
 
   const openEditor = () => {
     setMaterialsTab(!canEditFields)
+    setOriginalSku(sku)
     setForm({
       department_id: product.department_id ?? null,
       specification: sku?.specification ?? '',
@@ -218,15 +223,17 @@ export default function ProductSalesCard({
 
   const save = useMutation({
     mutationFn: async () => {
+      if (originalSku?.id !== sku?.id) throw new Error('商品已变化，请重新打开产品信息卡')
       if (Object.values(form.material_attributes).some(value => value != null && (!Number.isFinite(value) || value <= 0))) {
         throw new Error('材料属性数值必须大于 0；不需要的属性可以留空')
       }
       const tasks: Promise<unknown>[] = []
+      let packingChanged = false
+      let packingSaved = false
       const productPatch: { department_id?: number | null; remark?: string | null } = {}
       if (form.department_id !== (product.department_id ?? null)) productPatch.department_id = form.department_id
       if (form.remark.trim() !== (product.remark ?? '')) productPatch.remark = form.remark.trim() || null
-      if (Object.keys(productPatch).length) tasks.push(updateProduct(product.id, productPatch))
-      if (sku) {
+      if (sku && originalSku) {
         const patch: Record<string, string | number | Record<string, number> | null> = {}
         const put = (key: string, next: string | number | null, current: unknown) => {
           const normalizedCurrent = current == null ? (typeof next === 'string' ? '' : null) : current
@@ -238,10 +245,10 @@ export default function ProductSalesCard({
         if (!sourceCatalogSku) put('color', form.color.trim(), sku.color)
         {
           put('material', form.material.trim(), sku.material)
-          put('carton_qty', form.carton_qty, sku.carton_qty)
+          put('carton_qty', form.carton_qty, originalSku.carton_qty)
           for (const key of ['carton_length', 'carton_width', 'carton_height'] as const) {
             const cm = form[key]
-            put(key, cm == null ? null : Number((cm * 10).toFixed(3)), sku[key])
+            put(key, cm == null ? null : Number((cm * 10).toFixed(3)), originalSku[key])
           }
           put('carton_weight', form.carton_weight, sku.carton_weight)
           put('moq', form.moq, sku.moq)
@@ -261,22 +268,52 @@ export default function ProductSalesCard({
         put('usage_scenario', form.usage_scenario.trim(), sku.usage_scenario)
         put('competitor_diff', form.competitor_diff.trim(), sku.competitor_diff)
         put('reviewer', form.reviewer.trim(), sku.reviewer)
+        // 包装确认前不发送其他请求。组合和停用商品沿用单条编辑。
+        if (canBatchPacking(originalSku)) {
+          const changes: Record<string, number | null> = {}
+          for (const key of ['carton_length', 'carton_width', 'carton_height', 'carton_qty']) {
+            const value = patch[key]
+            if (typeof value === 'number' || value === null) {
+              changes[key] = value
+              delete patch[key]
+            }
+          }
+          if (Object.keys(changes).length) {
+            packingSaved = await packing.request(originalSku, changes)
+            if (!packingSaved) return false as const
+            // 其他资料若保存失败，重试时不能再次提交已确认的批量操作。
+            setOriginalSku({ ...originalSku, ...changes })
+          }
+        }
+        packingChanged = Object.keys(patch).some(key => key.startsWith('carton_'))
         if (Object.keys(patch).length) tasks.push(updateSku(sku.id, patch))
       }
-      if (!tasks.length) return 0
-      await Promise.all(tasks)
-      return tasks.length
+      if (Object.keys(productPatch).length) tasks.push(updateProduct(product.id, productPatch))
+      if (!tasks.length && !packingSaved) return null
+      const results = await Promise.allSettled(tasks)
+      const failed = results.find(result => result.status === 'rejected')
+      if (failed) {
+        if (!packingSaved) throw failed.reason
+        const detail = failed.reason instanceof Error ? failed.reason.message : '请重试'
+        throw new Error(`箱规已保存，其他资料未全部保存（${detail}）`)
+      }
+      return { packingChanged, packingSaved, hasOtherChanges: !!tasks.length }
     },
     onSuccess: changed => {
+      if (changed === false) return
       setEditing(false)
-      if (changed === 0) {
+      if (!changed) {
         Toast.info('没有改动')
         return
       }
-      void queryClient.invalidateQueries({ queryKey: ['product', product.id] })
-      void queryClient.invalidateQueries({ queryKey: ['product-skus', product.id] })
+      if (changed.hasOtherChanges) {
+        void queryClient.invalidateQueries({ queryKey: ['product', product.id] })
+        if (changed.packingChanged) void refreshPacking(queryClient)
+        else void queryClient.invalidateQueries({ queryKey: ['product-skus', product.id] })
+      }
+      void queryClient.invalidateQueries({ queryKey: ['skus-for-pricing'] })
       void queryClient.invalidateQueries({ queryKey: ['products'] })
-      Toast.success('产品信息卡已保存')
+      if (!changed.packingSaved) Toast.success('产品信息卡已保存')
     },
     onError: (error: unknown) => {
       const message = error instanceof Error ? error.message : '保存失败'
@@ -412,7 +449,7 @@ export default function ProductSalesCard({
         className="product-sales-edit-sheet"
         width="min(560px, 100vw)"
         visible={editing}
-        onCancel={() => setEditing(false)}
+        onCancel={() => { if (!save.isPending) setEditing(false) }}
         footer={materialsTab ? (
           <div className="product-sales-edit-footer">
             <Button theme="solid" onClick={() => canEditFields ? setMaterialsTab(false) : setEditing(false)}>
@@ -421,18 +458,18 @@ export default function ProductSalesCard({
           </div>
         ) : (
           <div className="product-sales-edit-footer">
-            <Button type="tertiary" onClick={() => setEditing(false)}>取消</Button>
+            <Button type="tertiary" disabled={save.isPending} onClick={() => setEditing(false)}>取消</Button>
             <Button theme="solid" type="primary" loading={save.isPending} onClick={() => save.mutate()}>保存</Button>
           </div>
         )}
       >
-        {canEditFields && canLink && <RadioGroup type="button" style={{ marginBottom: 18 }}
+        {canEditFields && canLink && <RadioGroup type="button" disabled={save.isPending} style={{ marginBottom: 18 }}
           value={materialsTab ? 'materials' : 'fields'} onChange={e => setMaterialsTab(e.target.value === 'materials')}>
           <Radio value="fields">产品资料</Radio>
           <Radio value="materials">相关资料</Radio>
         </RadioGroup>}
         {editing && materialsTab && canLink && <ProductMaterialEditor key={skuId ?? product.id} product={product.id} sku={skuId} skuLabel={sku ? skuCodeLabel(sku) : undefined} styleLabel={product.jst_style_code || product.name} />}
-        {canEditFields && !materialsTab && <div className="product-sales-edit-form">
+        {canEditFields && !materialsTab && <div className="product-sales-edit-form" inert={save.isPending}>
           <label>
             <span>归属部门</span>
             <Select
@@ -517,6 +554,7 @@ export default function ProductSalesCard({
 
         </div>}
       </SideSheet>
+      {packing.dialog()}
     </div>
   )
 }

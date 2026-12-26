@@ -1,3 +1,4 @@
+import { useSkuOptions } from '../../shared/components/useSkuOptions'
 import FactoryPriceSelect from './FactoryPriceSelect'
 import { factoryPrices, type FactoryPrice } from '../../shared/api/inquiry'
 import { OrderNumber } from '../../shared/components/OrderNumber'
@@ -5,7 +6,6 @@ import { CodeButton } from '../product/ProductCode'
 import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
-import { ProductChoice } from '../../shared/components/ProductChoice'
 import { costingTrial, CostingTrialLink } from './CostingTrialLink'
 import QuoteInvoiceEditor from './QuoteInvoiceEditor'
 import ExpressFreightPanel, { type FreightSelection } from '../logistics/ExpressFreightPanel'
@@ -16,10 +16,9 @@ import { requiredQuantityText } from '../../shared/number-input'
 import { IconEditStroked, IconHistogram, IconInfoCircle, IconLink, IconList, IconPriceTag, IconRefresh, IconSend } from '@douyinfe/semi-icons'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import QuoteItemPrices from './QuoteItemPrices'
-import { quoteSkuLabel } from '../../shared/sku-label'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
-import { cloneElement, useState, type ReactElement } from 'react'
+import { cloneElement, useEffect, useRef, useState, type ReactElement } from 'react'
 import SampleFromSourceModal from '../sample/SampleFromSourceModal'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,7 +30,8 @@ import StatusDot from '../../shared/components/StatusDot'
 import GuardedButton from '../../shared/components/GuardedButton'
 import {
   SECONDARY_ACTIONS,
-  STAGE_LABEL,
+  quoteGuide,
+  quoteOrderMode,
   currentStage,
   quoteActions,
   quoteTodos,
@@ -124,13 +124,31 @@ const QUOTE_FREIGHT_PAYERS = [
   { value: 'customer', label: '客户承担' },
   { value: 'company', label: '公司承担' },
 ]
-const QUOTE_FREIGHT_GUIDE = '建单前请核对运费'
+const QUOTE_FREIGHT_GUIDE = '下单前请确认运费承担方和金额'
+
+function quoteFloorText(item?: QuoteItemRow | null) {
+  const floor = item?.review_floor ?? item?.minimum_price_snapshot
+  return floor == null ? '—' : formatUnitPrice(floor, 'CNY')
+}
+
+function locateFreight(row: HTMLDivElement | null) {
+  if (!row) return
+  const input = row.querySelector('input')
+  const target = input ?? row.querySelector<HTMLButtonElement>('.quote-payer button')
+    ?? row.closest('#quote-charges')?.querySelector<HTMLElement>('.quote-document-fees [role="region"]')
+  const section = target ?? row
+  section.scrollIntoView({ block: 'center' })
+  target?.focus({ preventScroll: true })
+  input?.select()
+}
 
 function quoteFreightHint(payer: QuoteFreightPayer) {
-  if (payer === 'company') return '公司预计运费从整单预计利润中扣除，客户运费为 0 元'
+  if (payer === 'company') return '公司承担的运费不向客户收取。无运费请填 0。'
   if (payer === 'customer') return '填写约定向客户收取的运费，计入报价应付合计'
-  return '请选择承担方，再填写运费。没有运费时选公司承担并填 0'
+  return '请选择承担方并填写金额。无运费时选公司承担，填 0。'
 }
+
+const CHARGE_AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/
 
 function quoteFreightFields(payer: QuoteFreightPayer, amount: string) {
   if (!payer) throw new Error('请选择运费承担方')
@@ -164,7 +182,7 @@ function parseChargeAmount(raw: string, isDiscount: boolean): string {
         : '请填写金额',
     )
   }
-  if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+  if (!CHARGE_AMOUNT_PATTERN.test(raw)) {
     throw new Error('金额必须是非负数字，最多两位小数')
   }
   return raw
@@ -310,6 +328,8 @@ export default function QuoteDetailPage() {
   const [chargeVisible, setChargeVisible] = useState(false)
   const [invoiceVisible,setInvoiceVisible] = useState(false)
   const [freightPanelVisible, setFreightPanelVisible] = useState(false)
+  const freightRow = useRef<HTMLDivElement>(null)
+  const freightSaving = useRef<Promise<boolean> | null>(null)
   const [freightDraft, setFreightDraft] = useState<{
     version: number; chargeId?: number; payer: QuoteFreightPayer; amount: string; description: string; source?: string; feedback?: FreightSelection['feedback']
   }>()
@@ -372,6 +392,7 @@ export default function QuoteDetailPage() {
     queryFn: listSkusForPricing,
     enabled: itemsVisible,
   })
+  const skuOptions = useSkuOptions(itemsVisible ? skusQuery.data : undefined, true)
   /**
    * 可选定制需求：**只列这张报价所属客户的需求**（2026-10-12 主人提问核实）。
    *
@@ -485,7 +506,7 @@ export default function QuoteDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['opportunities'] })
     void queryClient.invalidateQueries({ queryKey: ['funnel'] })
     void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
-    void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
+    const versionRefresh = queryClient.invalidateQueries({ queryKey: ['quote-version'] })
     void queryClient.invalidateQueries({ queryKey: ['express-freight-batch'] })
     void queryClient.invalidateQueries({ queryKey: ['contract-builder-version-detail'] })
     void queryClient.invalidateQueries({ queryKey: ['quote-versions'] })
@@ -498,6 +519,7 @@ export default function QuoteDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['followups'] })
     void queryClient.invalidateQueries({ queryKey: ['notifications'] })
     void queryClient.invalidateQueries({ queryKey: ['notifications-unread'] })
+    return versionRefresh
   }
 
   const detail = detailQuery.data
@@ -509,9 +531,16 @@ export default function QuoteDetailPage() {
     retry: false,
   })
   const hasActiveOrder = detail?.has_active_order ?? (detail?.quote?.status === 'converted')
-  const hasOrderHistory = detail?.has_order_history ?? (hasActiveOrder || detail?.version_order_cancelled === true)
+  const orderLocked = Boolean(hasActiveOrder || submittedOrderId || (detail?.order_progress && detail.order_progress !== '订单已取消'))
+  const hasOrderHistory = orderLocked || Boolean(detail?.has_order_history || detail?.version_order_cancelled)
   const version = detail?.version
   const quote = detail?.quote
+  const locateFromList = searchParams.get('focus') === 'freight' && detailView === 'quote'
+  useEffect(() => {
+    if (!locateFromList || !version?.id) return
+    const frame = requestAnimationFrame(() => locateFreight(freightRow.current))
+    return () => cancelAnimationFrame(frame)
+  }, [locateFromList, version?.id])
   /**
    * 收件人下拉：这个客户的联系人（后端已按权限脱敏，姓名/职位不受影响）。
    *
@@ -608,7 +637,7 @@ export default function QuoteDetailPage() {
   const approvalAssignee = approvalSummary?.current_assignee_name
   const awaitingFinance = detail?.approval?.current_node === 'co_sign'
   const assignedApprover = typeof approvalAssignee === 'string' ? approvalAssignee.trim() : ''
-  const editable = isCurrentVersion && version?.approval_status === 'not_submitted' && !version?.sent_at
+  const editable = !orderLocked && isCurrentVersion && version?.approval_status === 'not_submitted' && !version?.sent_at
   /**
    * 锁版之后能不能**补/改运费**（主人 2026-10-12 拍板，方案 A+B）。
    *
@@ -616,10 +645,10 @@ export default function QuoteDetailPage() {
    * 前端这里只是把入口露出来 —— 真正的拒绝在后端。
    */
   const canEditFreightOnly = Boolean(
-    canManage && isCurrentVersion && version && !version.accepted_at
+    canManage && !orderLocked && isCurrentVersion && version && !version.accepted_at
     && (version.approval_status === 'pending' || version.approval_status === 'approved' || version.sent_at),
   )
-  const canRespond = isCurrentVersion && quote?.status === 'sent' && Boolean(version?.sent_at)
+  const canRespond = version?.distribution_pricing && !orderLocked && isCurrentVersion && quote?.status === 'sent' && Boolean(version?.sent_at)
     && version?.approval_status === 'approved' && !version.accepted_at && !version.declined_at
   /**
    * 这一版**已经有的那条运费**（没有就是 `undefined`）。
@@ -636,8 +665,8 @@ export default function QuoteDetailPage() {
   // 它们**整块不渲染**，页面上一个字都不说 —— 用户只看到按钮没了。
   // pending / rejected 那两种情形页面上已有 Tag 说明（该版本正在审批中 / 审批未通过），
   // 这里只补没人说的这几种，能不能改的判据一个字没动。理由块见 shared/components/BlockedHint.tsx。
-  const confirmedVersionLabel = version?.approval_required ? '审批通过' : '已确认（无需审批）'
-  const versionEditBlockedReason = !version || !canManage
+  const confirmedVersionLabel = approvalSummary?.auto_passed ? '按规则自动通过' : version?.approval_required ? '审批通过' : '已确认（无需审批）'
+  const versionEditBlockedReason = !version || !canManage || orderLocked
     ? ''
     : !isCurrentVersion
       ? `历史版本（V${version.version_no}）不能再提交审批、录入明细或加费用；要改请切到当前版本或新建一版`
@@ -746,13 +775,11 @@ export default function QuoteDetailPage() {
   }
 
   const submitMutation = useMutation({
-    mutationFn: () => submitApproval(versionId!, submitReason),
-    onSuccess: (data) => {
-      Toast.success(
-        data.version.approval_status === 'approved'
-          ? data.version.approval_required ? '报价审批通过，可发给客户' : '报价已确认，无需审批，可发给客户'
-          : '已提交审批',
-      )
+    mutationFn: (direct: boolean) => submitApproval(versionId!, direct ? undefined : submitReason),
+    onSuccess: (data, direct) => {
+      if (data.version.approval_status === 'pending') Toast.success('已提交审批')
+      else if (data.auto_passed) Toast.success('报价已按规则自动通过')
+      else if (!direct) Toast.success(data.approval_required ? '审批已通过' : '报价已确认')
       setSubmitVisible(false)
       setSubmitReason('')
       refresh()
@@ -826,8 +853,7 @@ export default function QuoteDetailPage() {
       else await addQuoteCharge(draft.version, { ...values, charge_type: 'logistics', is_discount: false })
     },
     onSuccess: async (_, draft) => {
-      await queryClient.invalidateQueries({ queryKey: ['quote-version'] })
-      refresh()
+      await refresh()
       setFreightDraft(current => current === draft ? undefined : current)
       Toast.success('运费已保存')
     },
@@ -964,7 +990,8 @@ export default function QuoteDetailPage() {
   /** 运费未确认的人话原因（后端给）；有值就要一直显示 */
   const freightUnconfirmed = detail.freight_unconfirmed_reason ?? null
   const pdfBlockedReasons = version.approval_status !== 'approved'
-    ? [version.approval_status === 'pending' ? '审批通过后可下载报价 PDF' : '请先确认报价']
+    ? [version.approval_status === 'pending' ? '审批通过后可下载报价 PDF'
+      : detail.price_review?.blocked_reason ?? (detail.price_review?.requires_approval ? '请先提交审批' : '请先确认报价')]
     : [
         ...(detail.cost_problems?.length ? ['请先补齐报价成本'] : []),
         ...(!version.sent_at && detail.master_warnings?.length ? ['请先补齐商品资料'] : []),
@@ -978,6 +1005,9 @@ export default function QuoteDetailPage() {
   // 「这一步还差什么」的清单（判据在 shared/quote-todo.ts，单一真源）
   const canCreateSandboxOrder = quote.sandbox_order_enabled === true
     && quote.status === 'accepted' && quote.current_version_id === version.id
+  const approvalItemCount = detail.items.filter(item => item.approval_required).length
+  const requiresApproval = detail.price_review?.requires_approval ?? (version.approval_required || approvalItemCount > 0)
+  const priceBlock = detail.price_review?.blocked_reason
   const quoteTodoList = version.distribution_pricing && version.accepted_at ? [] : quoteTodos({
     canCreateSandboxOrder,
     itemCount: detail.items.length,
@@ -985,8 +1015,9 @@ export default function QuoteDetailPage() {
     masterWarnings: detail?.master_warnings,
     freightUnconfirmedReason: freightUnconfirmed,
     approvalStatus: version?.approval_status,
-    approvalRequired: version?.approval_required,
-    approvalItemCount: detail.items.filter((item) => item.approval_required).length,
+    distribution: !!version.distribution_pricing,
+    approvalRequired: requiresApproval,
+    approvalItemCount,
     sentAt: version?.sent_at,
     acceptedAt: version?.accepted_at,
     declinedAt: version?.declined_at,
@@ -999,7 +1030,9 @@ export default function QuoteDetailPage() {
   const canRequestSample = hasQuoteItems && can('sample:manage')
   const canRefreshItemDetails = canManage && editable
     && detail.items.some((item) => item.sku_id != null) && !detail.master_warnings?.length
-  const guideTodo = quoteTodoList.find((todo) => todo.key === 'approval_pending') ?? quoteTodoList[0]
+  const orderMode = isCurrentVersion && !canCreateSandboxOrder && !hasActiveOrder
+    && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单'
+    ? quoteOrderMode(quote.status, version.approval_status, version.distribution_pricing, requiresApproval) : null
   const canFillFreight = canManage && (editable || canEditFreightOnly)
   const canEstimateFreight = can('product:view')
   const canApplyFreightEstimate = canFillFreight && freights.length <= 1 && detail.items.length === 1 && detail.items[0]?.sku_id != null
@@ -1010,29 +1043,92 @@ export default function QuoteDetailPage() {
   const freightAmount = draft?.amount ?? (payer === 'company'
     ? singleFreight?.company_freight ?? ''
     : singleFreight && Number(singleFreight.amount) > 0 ? Number(singleFreight.amount).toFixed(2) : '')
+  // 已输入有效金额时，点下单会先等待运费保存，避免强制多点一次。
+  const validDraft = draft && payer && CHARGE_AMOUNT_PATTERN.test(freightAmount.trim())
+    && (payer === 'company' || Number(freightAmount) > 0)
+  const needsApproval = orderMode === 'approval'
+  const needsFreight = !orderLocked && (orderMode === 'check' || orderMode === 'ready')
+    && (draft ? !validDraft : !!detail.order_freight_reason)
+  const freightPrompt = needsFreight
+    ? version.accepted_at ? '本版已锁定，请新建版本补齐运费后下单。'
+      : draft ? '请填写运费。无运费时选公司承担，填 0。' : detail.order_freight_reason
+    : null
+  const guideTodo = quoteGuide(quoteTodoList, orderMode, priceBlock, freightPrompt)
+  const showOrder = canManage && !priceBlock && (orderMode === 'check' || orderMode === 'ready')
+    && (orderLocked || ['submit_approval', 'send_to_customer', 'await_customer', 'record_in_jst'].includes(guideTodo?.key ?? ''))
   const freightValues = {
     version: version.id, chargeId: singleFreight?.id, payer, amount: freightAmount,
     description: draft?.description ?? singleFreight?.description ?? '', source: draft?.source, feedback: draft?.feedback,
   }
-  const submitFreight = () => {
-    if (canFillFreight && draft && !saveFreight.isPending) saveFreight.mutate(draft)
+  const focusFreight = () => requestAnimationFrame(() => {
+    const input = freightRow.current?.querySelector('input')
+    input?.focus()
+    input?.select()
+  })
+  const cancelFreight = () => {
+    if (!freightSaving.current) {
+      setFreightDraft(undefined)
+      saveFreight.reset()
+    }
+  }
+  // 回车、离开编辑区和紧接着点下单共用同一次请求。
+  const submitFreight = (): Promise<boolean> => {
+    if (freightSaving.current) return freightSaving.current
+    if (!canFillFreight || !draft) return Promise.resolve(true)
+    if (!draft.amount.trim() && !singleFreight && !draft.description.trim()) {
+      cancelFreight()
+      return Promise.resolve(true)
+    }
+    const saving = saveFreight.mutateAsync(draft)
+      .then(() => true, () => false)
+      .finally(() => { freightSaving.current = null })
+    freightSaving.current = saving
+    return saving
   }
   const onFreightKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape') { cancelFreight(); return }
+    if (event.key !== 'Enter') return
     event.preventDefault()
     event.stopPropagation()
-    if (!event.repeat) submitFreight()
+    if (!event.repeat) void submitFreight()
   }
-  const openFreightEditor = (selection?: FreightSelection) => {
-    if (freights.length > 1) {
-      document.querySelector('.quote-document-fees')?.scrollIntoView({ block: 'center' })
-      return
+  const choosePayer = (next: QuoteFreightPayer) => {
+    if (next !== payer) {
+      saveFreight.reset()
+      setFreightDraft({ ...freightValues, payer: next })
     }
-    if (selection) {
-      setFreightDraft({ ...freightValues, payer: payer || 'customer', amount: Number(selection.amount).toFixed(2), source: selection.source, feedback: selection.feedback })
-      setFreightPanelVisible(false)
+    focusFreight()
+  }
+  const applyFreightEstimate = (selection: FreightSelection) => {
+    setFreightDraft({ ...freightValues, payer: payer || 'customer', amount: Number(selection.amount).toFixed(2), source: selection.source, feedback: selection.feedback })
+    setFreightPanelVisible(false)
+    freightRow.current?.scrollIntoView({ block: 'center' })
+    focusFreight()
+  }
+
+  const prepareOrder = async () => {
+    if (orderLocked) return true // 原单回查
+    if (quote.status !== 'accepted' && quote.valid_until && quote.valid_until < formatBeijingDate(new Date())) {
+      Toast.error('报价已过有效期，请先更新有效期')
+      return false
     }
-    document.getElementById('quote-freight-row')?.scrollIntoView({ block: 'center' })
+    if (!await submitFreight()) return false
+    if (orderMode !== 'check') return orderMode === 'ready'
+    if (submitMutation.isPending) return false
+    try {
+      const result = await submitMutation.mutateAsync(true)
+      if (result.version.id !== version.id || result.version.approval_status !== 'approved') return false
+      if (missingCodes > 0) {
+        Toast.info('报价已确认，请在定制明细中关联商品后下单')
+        document.getElementById('quote-items')?.scrollIntoView({ block: 'center' })
+        return false
+      }
+      return true
+    } catch (error) {
+      Toast.error((error as Error).message)
+      return false
+    }
   }
 
   const itemColumns = [
@@ -1077,7 +1173,7 @@ export default function QuoteDetailPage() {
           {record.is_custom && record.inquiry_id && <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',marginTop:6}}>
             {record.fulfillment_sku_code && <Tag>下单编码 {record.fulfillment_sku_code}</Tag>}
             {canManage && version.id === quote.current_version_id && !detail.submitted_jst_order_id &&
-              (!detail.order_progress || detail.order_progress === '订单已取消') && (quote.status === 'accepted' ?
+              (!detail.order_progress || detail.order_progress === '订单已取消') && (orderMode === 'ready' ?
                 <CodeButton inquiry={record.inquiry_id} label={record.fulfillment_sku_code ? '更换商品' : '关联商品 / 申请编码'}
                   line={{quote:quote.id,version:version.id,item:record.id,previous:record.fulfillment_sku_id,
                     code:record.fulfillment_sku_code,name:record.sku_name}}/> :
@@ -1198,7 +1294,11 @@ export default function QuoteDetailPage() {
       width: 85,
       render: (v: boolean, record: QuoteItemRow) => {
         const problem = detail.cost_problems?.find(item => item.item_id === record.id)
-        if (!problem) return <StatusDot label={v ? '需审批' : '权限内'} tone={v ? 'orange' : 'green'} bold={v} />
+        if (!problem) {
+          const passed = version.approval_status === 'approved'
+          const label = !v ? '权限内' : passed ? (approvalSummary?.auto_passed ? '规则免审' : '已获批') : '需审批'
+          return <StatusDot label={label} tone={v && !passed ? 'orange' : 'green'} bold={v && !passed} />
+        }
         return <span className="quote-line-cost">
           <StatusDot label="缺成本" tone="orange" />
           {problem.sku_id && can('price:manage') && (
@@ -1235,11 +1335,6 @@ export default function QuoteDetailPage() {
   ]
 
   const basisItem = detail.items.find(item => item.id === basisItemId)
-  const skuOptions = (skusQuery.data ?? []).map((sku) => ({
-    value: sku.id,
-    // 下拉里带上 SKU 名称：只有 `编码 · 规格` 时，一个产品下几个 SKU 认不出区别
-    label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{quoteSkuLabel(sku)}</ProductChoice>,
-  }))
   return (
     <div className={`page-container quote-document${emptyDraft && detailView === 'quote' ? ' quote-document--empty' : ''}`}>
       <div className="quote-document-surface">
@@ -1251,15 +1346,15 @@ export default function QuoteDetailPage() {
 
           // 每个动作的"能不能露"（判据一个字没动，仍是原来那些）
           const conditions: Record<string, boolean> = {
-            '确认报价': Boolean(canManage && editable),
-            '新建版本': Boolean(canManage && !hasActiveOrder && (!rejection || isCurrentVersion)),
+            '确认报价': Boolean(canManage && editable && !priceBlock),
+            '新建版本': Boolean(canManage && !orderLocked && (!rejection || isCurrentVersion)),
             '撤回审批': Boolean(canManage && isCurrentVersion && version.approval_status === 'pending'),
             '确认已发给客户': Boolean(
-              canManage && isCurrentVersion && version.approval_status === 'approved'
+              distribution && canManage && isCurrentVersion && version.approval_status === 'approved'
               && (quote.status === 'approved' || quote.status === 'sent'),
             ),
             '登记再次发送': Boolean(
-              canManage && isCurrentVersion && version.approval_status === 'approved'
+              distribution && canManage && isCurrentVersion && version.approval_status === 'approved'
               && (quote.status === 'approved' || quote.status === 'sent'),
             ),
             '记录客户反馈': Boolean(canManage && canRespond),
@@ -1283,11 +1378,12 @@ export default function QuoteDetailPage() {
             {
               label: '确认报价',
               element: (
-                <Button type="primary" theme="outline" onClick={() => {
+                <Button type="primary" theme="outline" disabled={submitMutation.isPending} onClick={async () => {
+                  if (!await submitFreight()) return
                   submitMutation.reset()
                   setSubmitVisible(true)
                 }}>
-                  确认报价
+                  {needsApproval ? '提交审批' : showOrder ? '仅确认报价' : '确认报价'}
                 </Button>
               ),
             },
@@ -1395,10 +1491,8 @@ export default function QuoteDetailPage() {
           const primaryLabel = conditions['记录客户反馈'] ? '记录客户反馈' : primary?.label
           if (detailView === 'quote' && !emptyDraft && needsQuoteItems && canManage && editable) {
             rendered.push(<Button key="add-items" type="primary" theme="solid" onClick={openItemsEditor}>添加明细</Button>)
-          } else if (detailView === 'quote' && guideTodo?.key === 'freight_unconfirmed' && canFillFreight) {
-            rendered.push(<Button key="confirm-freight" type="primary" theme="solid" onClick={() => openFreightEditor()}>补填运费</Button>)
           } else if (primaryLabel && !(detailView === 'quote' && emptyDraft)) {
-            const element = take(primaryLabel, true)
+            const element = take(primaryLabel, !showOrder)
             if (element) rendered.push(element)
           }
           for (const item of secondary) {
@@ -1430,7 +1524,7 @@ export default function QuoteDetailPage() {
             })
           }
           const hasDrift = Boolean(driftQuery.data?.items?.some(item => item.drift))
-          const lockedPriceHint = hasDrift && !editable && !hasActiveOrder
+          const lockedPriceHint = hasDrift && !editable && !orderLocked
             ? '当前报价版本已锁定，如需改价，请新建版本'
             : null
 
@@ -1449,13 +1543,16 @@ export default function QuoteDetailPage() {
                   {submittedOrder.data?.can_cancel && <JstCancelOrderButton orderId={detail.submitted_jst_order_id} />}
                 </>
               )}
-              {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' &&
-                !distribution && guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
-                  missingCodes > 0 && (!detail.order_progress || detail.order_progress === '订单已取消') ?
+              {detailView === 'quote' && !emptyDraft && showOrder && (
+                  needsFreight ? (
+                    canFillFreight
+                      ? <Button theme="solid" onClick={() => locateFreight(freightRow.current)}>填写运费</Button>
+                      : <Button loading={versionMutation.isPending} onClick={() => submitVersion()}>新建版本</Button>
+                  ) : orderMode === 'ready' && missingCodes > 0 && (!detail.order_progress || detail.order_progress === '订单已取消') ?
                   <Button onClick={()=>document.getElementById('quote-items')?.scrollIntoView({block:'center'})}>
                     请先关联商品（{missingCodes}）
                   </Button> :
-                  <QuoteOrderButton prominent label={detail.order_progress && detail.order_progress !== '订单已取消' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
+                  <QuoteOrderButton key={version.id} prominent beforeOpen={prepareOrder} label={detail.order_progress && detail.order_progress !== '订单已取消' ? '回查原单' : detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
                     quoteId={quote.id} versionId={version.id} />
                 )}
@@ -1481,9 +1578,9 @@ export default function QuoteDetailPage() {
             {/* 版本号原来是个实心蓝标签，跟主按钮抢眼、也把页头压得很重。
                 版本号是次要信息，用描边款就够了（2026-11-16）。 */}
             {allVersionIds.length > 1 && <Tag className="tag-plain">V{version.version_no}</Tag>}
-            {!detail.submitted_jst_order_id && !hasActiveOrder && (detail.order_progress || (!distribution && isCurrentVersion && quote.status === 'accepted')) &&
-              <Tag color="grey">{detail.order_progress ?? '待下单'}</Tag>}
-            {version.approval_required && <Tag color="orange">超出价格权限</Tag>}
+            {!detail.submitted_jst_order_id && !hasActiveOrder && detail.order_progress === '已关联订单' &&
+              <Tag color="grey">{detail.order_progress}</Tag>}
+            {version.approval_required && version.approval_status === 'pending' && <Tag color="orange">超出价格权限</Tag>}
           </>
         }
         metaFull
@@ -1555,7 +1652,7 @@ export default function QuoteDetailPage() {
       >
         {(approvalReason || approvalTriggers.length > 0 || missingApprovalReason) && (
           <section className="quote-approval-trigger" aria-label="审批原因">
-            <strong>审批原因</strong>
+            <strong>{approvalSummary?.auto_passed ? '已按规则自动通过' : '审批原因'}</strong>
             {approvalReason && <p>{approvalReason}</p>}
             {missingApprovalReason && <p>未记录审批原因</p>}
             {approvalTriggers.length > 0 && (
@@ -1627,18 +1724,20 @@ export default function QuoteDetailPage() {
         判据全部来自 `shared/quote-todo.ts`（单一真源），页面只负责渲染与跳转 ——
         别在这里自己判一遍，否则两处会说法不一。
       */}
-      {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id && detail.order_progress !== '已关联订单' && guideTodo && guideTodo.key !== 'approval_rejected' && (
+      {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !orderLocked && guideTodo && guideTodo.key !== 'approval_rejected' && (
         <div className="quote-document-guide">
-          <Tag color={guideTodo.stage === 'master' || guideTodo.stage === 'cost' ? 'orange' : 'blue'} size="small">
-            {awaitingFinance && guideTodo.key === 'approval_pending' ? '待财务会签' : STAGE_LABEL[guideTodo.stage]}
+          <Tag color={guideTodo.stage === 'master' || guideTodo.stage === 'cost' || needsApproval ? 'orange' : 'blue'} size="small">
+            {awaitingFinance && guideTodo.key === 'approval_pending' ? '待财务会签' : !canManage && orderMode ? quote.status_label : guideTodo.label}
           </Tag>
           <div className={guideTodo.key === 'approval_pending' ? 'quote-todo-row quote-approval-stage' : 'quote-todo-row'}>
             <span className="quote-todo-reason">
-              {guideTodo.key === 'submit_approval' && (!canManage || !editable)
+              {!canManage && orderMode === 'ready'
+                ? '请由报价负责人办理下单'
+                : guideTodo.key === 'submit_approval' && (!canManage || !editable)
                 ? '这一版报价尚未确认'
                 : guideTodo.key === 'approval_pending' && assignedApprover
                   ? `当前由「${assignedApprover}」处理`
-                  : guideTodo.stage === 'cost' ? '补齐成本后才能继续确认报价' : guideTodo.reason}
+                  : guideTodo.reasons.map(reason => <span key={reason} style={{ display: 'block' }}>{reason}</span>)}
             </span>
             {guideTodo.key === 'sandbox_order' && <SandboxOrderButton rows={[quote]} />}
             {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && guideTodo.anchor !== 'quote-items' && (
@@ -1925,13 +2024,6 @@ export default function QuoteDetailPage() {
         )}
       </Modal>
 
-      {version.approval_status === 'pending' && (
-        <div style={{ marginBottom: 16 }}>
-          <Tag color="orange" size="large">
-            该版本正在审批中，审批通过前不能发送
-          </Tag>
-        </div>
-      )}
       {editable && driftQuery.data?.any_drift && (
         <div
           style={{
@@ -2040,59 +2132,69 @@ export default function QuoteDetailPage() {
               <span className="quote-summary-label">产品货款</span>
               <span className="quote-summary-amount">{cny(detail.summary?.goods_amount_exact ?? summary.goods_amount)}</span>
             </div>
-            <div className="quote-summary-line" id="quote-freight-row">
+            <div className="quote-summary-line" id="quote-freight-row" ref={freightRow}
+              onBlur={event => {
+                if (event.currentTarget.contains(event.relatedTarget)) return
+                if (event.target instanceof HTMLInputElement && draft) void submitFreight()
+              }}>
               <span className="crm-help-label quote-summary-label">
-                {distribution ? '公司预计运费' : '运费承担方'}
-                <HelpTip forLabel="运费" text={distribution ? '选填，仅用于估算利润，不向客户重复收费' : '客户承担的运费计入应付合计，公司承担时向客户收取 0 元'} />
+                {distribution ? '公司预计运费' : '运费'}
+                <HelpTip forLabel="运费" text={distribution ? '选填，仅用于估算利润，不向客户重复收费' : '可先提交价格审批。下单前须选承担方并填写金额，无运费时选公司承担，填 0。'} />
               </span>
               <div className="quote-summary-actions">
                 {!distribution && (!canFillFreight || freights.length > 1) &&
-                  <strong>{detail.freight_info?.payer ?? singleFreight?.freight_payer ?? '待确认'}</strong>}
+                  <strong>{detail.freight_info?.payer ?? singleFreight?.freight_payer ?? '未填写'}</strong>}
                 {canFillFreight && freights.length <= 1 && <>
                   {!distribution && <div className="quote-payer" role="group" aria-label="运费承担方">
                     {QUOTE_FREIGHT_PAYERS.map(option => (
                       <button key={option.value} type="button" aria-pressed={payer === option.value}
                         disabled={saveFreight.isPending}
-                        onClick={() => setFreightDraft({ ...freightValues, payer: option.value as QuoteFreightPayer })}>
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={() => choosePayer(option.value as QuoteFreightPayer)}>
                         {option.label}
                       </button>
                     ))}
                   </div>}
-                  {!distribution && payer === 'company' && <span>公司预计运费</span>}
-                  {payer && <Input aria-label={payer === 'company' ? '公司预计运费（元）' : '客户承担运费（元）'} prefix="¥" style={{ width: 128 }}
-                    value={freightAmount} placeholder={payer === 'company' ? '预计运费' : '代收运费'} disabled={saveFreight.isPending}
+                  {!distribution && payer === 'company' && <span>公司承担运费</span>}
+                  {payer && <Input aria-label={distribution ? '公司预计运费（元）' : payer === 'company' ? '公司承担运费（元）' : '客户承担运费（元）'} prefix="¥" style={{ width: 128 }}
+                    inputMode="decimal" autoComplete="off" value={freightAmount} placeholder={distribution ? '预计运费' : payer === 'company' ? '无运费填 0' : '代收运费'} disabled={saveFreight.isPending}
                     onKeyDown={onFreightKeyDown} enterKeyHint="done"
-                    onChange={amount => setFreightDraft({ ...freightValues, amount })} />}
+                    onChange={amount => { saveFreight.reset(); setFreightDraft({ ...freightValues, amount }) }} />}
                 </>}
                 {canEstimateFreight && <button type="button" className="crm-text-action" disabled={saveFreight.isPending}
                   onClick={() => setFreightPanelVisible(true)}>运费试算</button>}
                 {canFillFreight && draft && <>
-                  <Button size="small" loading={saveFreight.isPending} onClick={submitFreight}>保存运费</Button>
-                  <button type="button" className="crm-text-action" disabled={saveFreight.isPending} onClick={() => setFreightDraft(undefined)}>取消</button>
+                  {saveFreight.isPending ? <small role="status">保存中…</small> : <>
+                    {(draft.source || saveFreight.isError) && <button type="button" className="crm-text-action" onClick={() => void submitFreight()}>
+                      {saveFreight.isError ? '重试' : '使用此运费'}
+                    </button>}
+                    <button type="button" className="crm-text-action" onMouseDown={event => event.preventDefault()} onClick={cancelFreight}>取消</button>
+                  </>}
                 </>}
                 {canFillFreight && singleFreight && !draft && <Popconfirm title="删除这条费用？" onConfirm={() => removeCharge(singleFreight)}>
                   <button type="button" className="crm-text-action quote-remove-freight">删除运费</button>
                 </Popconfirm>}
                 {(!canFillFreight || freights.length > 1) && detail.freight_info?.has_company &&
                   <span className="quote-company-estimate">
-                    {!distribution && '公司预计运费 '}{detail.freight_info.company_estimate == null ? '未填写' : cny(detail.freight_info.company_estimate)}
+                    {!distribution && '公司承担运费 '}{detail.freight_info.company_estimate == null ? '未填写' : cny(detail.freight_info.company_estimate)}
                     <small>仅用于估算利润</small>
                   </span>}
                 {distribution && <small className="quote-freight-note-inline">预计运费仅用于计算利润，不增加客户应付金额{!draft && singleFreight?.company_freight == null ? '。未填写时，利润暂未扣除运费' : ''}</small>}
                 {!distribution && canFillFreight && payer === 'company' && !draft && singleFreight?.company_freight == null &&
-                  <small className="quote-freight-note-inline">公司预计运费未填写，利润暂未扣运费</small>}
+                  <small className="quote-freight-note-inline">请填写公司承担的金额，无运费填 0</small>}
                 {draft && <div className="quote-freight-note-inline">
-                  <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
+                  <Input aria-label="运费说明" placeholder="运费说明（选填）" value={draft.description} disabled={saveFreight.isPending}
                     onKeyDown={onFreightKeyDown} enterKeyHint="done"
                     onChange={description => setFreightDraft({ ...freightValues, description })} />
                   {draft.source && <span>{draft.source}，请核对金额和承担方</span>}
-                  {version.sent_at && <span>保存后需要重新登记发送</span>}
+                  {saveFreight.error && <span role="alert" style={{ color: 'var(--crm-error)' }}>{saveFreight.error.message}</span>}
+                  {version.sent_at && <span>保存后原发送记录保留，当前报价更新为未发送</span>}
                 </div>}
                 {!draft && singleFreight?.description && <small className="quote-freight-note-inline">{singleFreight.description}</small>}
               </div>
               <span className="quote-summary-amount">
                 {!distribution && <small className="quote-freight-customer-label">客户另付运费</small>}
-                {distribution ? '单价已含基础运费' : draft ? (payer === 'company' ? '¥0.00' : '待保存') : <>
+                {distribution ? '单价已含基础运费' : draft ? (payer === 'company' ? '¥0.00' : '编辑中') : !existingFreight && !freightUnconfirmed ? '—' : <>
                   {(!freightUnconfirmed || existingFreight) && cny(summary.logistics_amount_exact ?? summary.logistics_amount)}
                   {freightUnconfirmed && <span className="quote-freight-pending">{existingFreight ? ' · 待确认' : '待确认'}</span>}
                 </>}
@@ -2236,8 +2338,8 @@ export default function QuoteDetailPage() {
               <dd>{basisItem.recommended_price_snapshot == null ? '—' : formatUnitPrice(basisItem.recommended_price_snapshot_exact ?? basisItem.recommended_price_snapshot, 'CNY')}</dd>
             </div>
             <div className="quote-basis-card is-floor">
-              <dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额" /></dt>
-              <dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd>
+              <dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="草稿按本版保存的底价和当前适用控价中较高的一项核对。有效客户约定价另行核对。" /></dt>
+              <dd>{quoteFloorText(basisItem)}</dd>
             </div>
           </dl>
           {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
@@ -2245,8 +2347,15 @@ export default function QuoteDetailPage() {
           ))}
           <p className="quote-basis-note">
             <IconInfoCircle size="small" />
-            <span>以上为本版报价保存的核价快照，用于核对本次改价空间</span>
+            <span>这里显示本版保存的核价数据，提交时会复核当前权限和控价。</span>
           </p>
+          {canManage && editable && !distribution && basisItem.sku_id && (
+            <Popconfirm title="用当前成本和控价重新核算所有现货明细？"
+              content="保留报价单价和数量。核价结果可能改变是否需要审批。"
+              onConfirm={() => costRefreshMutation.mutate()}>
+              <Button size="small" loading={costRefreshMutation.isPending}>更新草稿核价</Button>
+            </Popconfirm>
+          )}
         </div>
       </Modal>}
 
@@ -2271,13 +2380,13 @@ export default function QuoteDetailPage() {
             quantity: item.quantity_exact ?? String(item.quantity),
             label: item.sku_name ?? item.sku_code ?? '报价商品',
           }])}
-          onApply={canApplyFreightEstimate ? openFreightEditor : undefined}
+          onApply={canApplyFreightEstimate ? applyFreightEstimate : undefined}
         />
       </SideSheet>
 
       <div hidden={detailView !== 'versions'} className="quote-document-content" role="tabpanel" aria-label="历史版本">
         <SectionCard title={<span className="ds-head"><span className="ds-icon tone-purple"><IconRefresh size="small" /></span><span className="ds-head-title">报价版本</span></span>} className="quote-document-section" extra={
-          canManage && !rejection && !hasActiveOrder && <Button size="small" loading={versionMutation.isPending} onClick={() => submitVersion()}>新建版本</Button>
+          canManage && !rejection && !orderLocked && <Button size="small" loading={versionMutation.isPending} onClick={() => submitVersion()}>新建版本</Button>
         }>
         <div className="quote-version-row">
           {allVersionIds.length > 1 && <div className="quote-version-tabs">
@@ -2481,9 +2590,7 @@ export default function QuoteDetailPage() {
             <div className="quote-price-ref is-floor">
               <span>本版核价底价</span>
               <strong>
-                {priceTarget?.minimum_price_snapshot == null
-                  ? '-'
-                  : formatUnitPrice(priceTarget.minimum_price_snapshot, 'CNY')}
+                {quoteFloorText(priceTarget)}
               </strong>
             </div>
           </div>
@@ -2618,7 +2725,7 @@ export default function QuoteDetailPage() {
                         onChange={(value) => {
                           if (value !== row.sku_id) patchRow(index, { sku_id: value as number, quoted_price: '', price_edited: false })
                         }}
-                        optionList={skuOptions}
+                        {...skuOptions}
                       />
                     </ItemField>
                   )}
@@ -2719,7 +2826,7 @@ export default function QuoteDetailPage() {
               </div>
               <div className="send-context-hint">
                 补填运费无需重走审批。修改其他费用和优惠请新建版本
-                {version?.sent_at ? '补完运费后，这一版的「已发送」会被清掉，需要重新登记发送' : ''}
+                {version?.sent_at ? '修改运费后，本版报价更新为未发送' : ''}
               </div>
             </div>
           ))}
@@ -2764,7 +2871,7 @@ export default function QuoteDetailPage() {
             )}
             <div className="form-row">
               <label htmlFor="quote-charge-amount" className="form-row-label">
-                {chargeForm.charge_type === 'logistics' ? (chargeForm.payer === 'company' ? '公司预计运费' : CUSTOMER_FREIGHT_LABEL) + '（元）' : '金额'}
+                {chargeForm.charge_type === 'logistics' ? (chargeForm.payer === 'company' ? (distribution ? '公司预计运费' : '公司承担运费') : CUSTOMER_FREIGHT_LABEL) + '（元）' : '金额'}
               </label>
               <div className="form-row-control">
                 <Input
@@ -2830,7 +2937,7 @@ export default function QuoteDetailPage() {
             </div>
           )}
           <label htmlFor="quote-edit-charge-amount">
-            {editCharge?.is_logistics ? (editChargeForm.payer === 'company' ? '公司预计运费' : CUSTOMER_FREIGHT_LABEL) + '（元）' : editCharge?.is_discount ? '优惠金额' : '金额'}
+            {editCharge?.is_logistics ? (editChargeForm.payer === 'company' ? (distribution ? '公司预计运费' : '公司承担运费') : CUSTOMER_FREIGHT_LABEL) + '（元）' : editCharge?.is_discount ? '优惠金额' : '金额'}
           </label>
           <Input
             id="quote-edit-charge-amount"
@@ -2848,21 +2955,19 @@ export default function QuoteDetailPage() {
       </Modal>
 
       <Modal
-        title="确认报价"
+        title={needsApproval ? '申请价格审批' : '确认报价'}
         visible={submitVisible}
         onCancel={() => { if (!submitMutation.isPending) setSubmitVisible(false) }}
         onOk={() => {
-          // 运费没确认时**不让提交**（后端也会拒，这里先说清为什么）。
-          // 判据与后端同一份：`freightUnconfirmed` 来自 detail.freight_unconfirmed_reason。
           if (freightUnconfirmed) {
             Toast.error(freightUnconfirmed)
             return
           }
-          submitMutation.mutate()
+          submitMutation.mutate(false)
         }}
         confirmLoading={submitMutation.isPending}
-        okText="确认报价"
-        okButtonProps={{ disabled: Boolean(freightUnconfirmed) }}
+        okText={needsApproval ? '提交审批' : '确认报价'}
+        okButtonProps={{ disabled: Boolean(freightUnconfirmed || priceBlock) }}
       >
         <div style={{ display: 'grid', gap: 12 }}>
           {freightUnconfirmed && (
@@ -2884,7 +2989,9 @@ export default function QuoteDetailPage() {
             </div>
           )}
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-            系统会先校验价格。通过校验后，权限内的报价直接确认，需要审批的报价按规则送审
+            {needsApproval
+              ? '审批通过后，填好运费即可下单。'
+              : '确认后将锁定本版报价。如需改价，可新建版本。'}
           </div>
           <Input
             value={submitReason}

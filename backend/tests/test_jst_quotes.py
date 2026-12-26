@@ -184,6 +184,31 @@ async def test_repeat_without_quote(ledger):
 
 
 @pytest.mark.anyio
+async def test_purchase_indicators_keep_strict_dates_latest_sku_and_scope(ledger):
+    from app.modules.order.jst_repeat import order_indicators
+    db, session = await setup_case(ledger)
+    user = SimpleNamespace(id=99, data_scope='all', has=lambda _: False)
+    for oid, day, status, codes in [
+        (801, 1, 'Sent', ['A', 'B']), (802, 1, 'Sent', ['A']),
+        (803, 2, 'Cancelled', ['B']), (804, 3, 'Sent', ['A', 'B', 'C']),
+        (805, 3, 'Sent', ['A']), (806, 4, 'Sent', ['A','B']),
+    ]:
+        db.add(JstOrder(order_id=oid, ordered_at=NOW+timedelta(days=day), synced_at=NOW, payload={
+            "status": status, "items": [dict(sku=code, quantity=1, price=str(oid)) for code in codes]}))
+        await upsert_shipment(session, row(oid, o_id=oid, buyer_id="qa-buyer"), now=NOW)
+    db.commit()
+    results = await order_indicators(session, user, None, [806, 805, 801, 804, 803, 802])
+    assert results['801']['count'] == results['802']['count'] == 1
+    assert '803' not in results
+    assert results['804']['count'] == results['805']['count'] == 3
+    assert results['804']['changes'] == [dict(sku='A', previous='802', price='804'),
+                                         dict(sku='B', previous='801', price='804')]
+    assert results['806']['count'] == 5
+    assert [r['previous'] for r in results['806']['changes']] == ['805','804']
+    assert not await order_indicators(session, user, [1234], [804])
+
+
+@pytest.mark.anyio
 async def test_purchase_indicators(ledger):
     from app.modules.order.jst_repeat import order_indicators
     db, session = await setup_case(ledger)

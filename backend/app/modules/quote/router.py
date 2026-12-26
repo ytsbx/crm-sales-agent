@@ -243,6 +243,7 @@ async def list_quotes(
         profiles = {r.id: r for r in (await session.execute(await apply_data_scope(stmt, user, session))).all()}
     products = {}
     freight = {}
+    freight_rows = {}
     versions = list(ctx["versions"])
     if versions:
         lines = select(
@@ -261,6 +262,7 @@ async def list_quotes(
             if charge.currency != "CNY":
                 raise AppError(ErrorCode.PARAM_ERROR, "报价运费仅支持人民币", 422)
             amount = charge.company_freight if payer == "company" else charge.amount if payer == "customer" else None
+            freight_rows.setdefault(charge.quote_version_id, []).append(charge)
             freight.setdefault(charge.quote_version_id, []).append({
                 "payer": payer, "amount": format(amount, ".2f") if amount is not None else None,
             })
@@ -289,6 +291,8 @@ async def list_quotes(
             item["customer_address"] = profile.address
         item["product_summary"] = products.get(quote.current_version_id, [])
         item["estimated_freight"] = freight.get(quote.current_version_id, [])
+        if not item["distribution_pricing"]:
+            item["order_freight_reason"] = svc.order_freight_reason(freight_rows.get(quote.current_version_id, []))
     return ok(page_data(items, total, page, page_size))
 
 
@@ -1075,9 +1079,7 @@ async def clone_quote(
                 )
             )
             copied_items += 1
-        # 费用行也要整份抄过来（与 `service.create_version` 共用同一份实现）。
-        # 这条路径以前只抄明细不抄费用 —— 复制出来的新单货款对、**运费与折扣全丢**，
-        # 而缺运费的报价在正式发送时会被 `ensure_freight_confirmed` 拦下。
+        # 保留已有费用行，缺省运费不补零。
         await session.flush()
         await svc.copy_version_charges(
             session, source_id=source.current_version_id, target_version=new_version
@@ -1287,6 +1289,7 @@ async def create_version(
         from app.core.confirmation import confirmation_message
 
         await order_service.ensure_no_active_order_for_quote(session, quote.id, user=user)
+        await svc.ensure_no_live_jst_submission(session, quote.id)
         # ⚠️ 下面这段查库**只是为了把提示写具体**（"基于 V2 创建 V3""会结束 V2 的待审批"）。
         # 它查不动时**不该**把用户挡在门外：确认这件事情本身照样要做，
         # 只是文案退回通用版。从前这里直接冒泡 → 500「服务器内部错误」，
@@ -1473,11 +1476,33 @@ async def get_version(
     master_problems = [] if version.sent_at is not None else await svc.master_confirmation_problems(
         session, version_id=version_id
     )
-    # 运费未确认同样要**持续可见**（2026-10-09）：草稿允许没填运费，
-    # 但页面上要一直提示"正式发送前得先确认运费"，而不是等发送被拒才知道。
+    # 缺运费只影响正式下单，不能拦住价格审批。
+    if not version.distribution_pricing:
+        body["order_freight_reason"] = svc.order_freight_reason(charges)
     body["freight_unconfirmed_reason"] = svc.quote_freight_unconfirmed_reason(charges, version)
     body["freight_info"] = svc.internal_freight_info(charges)
     body["cost_problems"] = cost_problems
+    if (
+        quote and quote.status == "draft" and quote.current_version_id == version.id
+        and version.approval_status == "not_submitted" and not version.distribution_pricing
+        and items and not cost_problems and user.has("quote:manage")
+    ):
+        # 按当前操作者和整单优惠重判。底价沿用成本查看权限。
+        try:
+            assessment = await svc.assess_quote_prices(
+                session, quote=quote, version=version, items=items, user_roles=user.roles,
+            )
+        except AppError as exc:
+            body["price_review"] = {"blocked_reason": exc.message}
+        else:
+            body["price_review"] = {"requires_approval": bool(assessment.offending)}
+            for row in body["items"]:
+                required = row["id"] in assessment.item_reasons
+                row["approval_required"] = required
+                row["approval_reason"] = "超出当前价格权限" if required else None
+                floor = assessment.floors.get(row["id"])
+                if floor is not None and _can_see_cost(user):
+                    row["review_floor"] = format(floor, "f")
     return ok(_with_master_warnings(body, set(master_problems)))
 
 
@@ -1859,6 +1884,7 @@ async def add_charge(
     svc.mark_logistics_confirmed(charge)
     # 校验要在 `mark_logistics_confirmed` **之后**：`is_logistics_charge` 看的是
     # 最终的 is_discount 与分类码，顺序反了会把折扣行误判成运费。
+    await svc.ensure_no_live_jst_submission(session, version.quote_id)
     await svc.ensure_charge_change_allowed(version, before=None, after=charge)
     # 一个版本只能有一条运费：多条会被 `recalc_version` **静默累加**进总额
     # （演示库里那张"订单 501 / 报价 581"就是这么来的，见
@@ -1911,6 +1937,7 @@ async def delete_charge(
     if version.invoice_type is not None and charge.charge_type == 'tax':
         raise AppError(ErrorCode.PARAM_ERROR, '税费由开票设置生成，如不需要请改为不开票', 422)
     # 锁版之后**删掉运费**是放行的（补错了要能撤），删别的费用照样拒绝。
+    await svc.ensure_no_live_jst_submission(session, version.quote_id)
     await svc.ensure_charge_change_allowed(version, before=charge, after=None)
     before = svc.serialize_charge(charge, internal=True)
     await session.delete(charge)
@@ -1974,14 +2001,15 @@ async def submit_approval(
         after={"approval_required": required, "approval_status": version.approval_status},
         ip=client_ip(request),
     )
-    # 领导六阶段口径"过程记录"：报价更新自动写跟进并推送业务主管
+    # 直接下单也经此处验价，免审确认不能被记成待审批。
+    action_label = "提交审批" if version.approval_status == "pending" else "确认"
     await followup_service.record_and_notify(
         session,
         customer_id=quote.customer_id,
         owner_id=quote.owner_id,
-        title=f"报价已提交审批 {quote.quote_no}",
+        title=f"报价已{action_label} {quote.quote_no}",
         content=(
-            f"{quote.quote_no} V{version.version_no} 提交审批，"
+            f"{quote.quote_no} V{version.version_no} 已{action_label}，"
             f"金额 ¥{version.total_amount or 0:,.2f}"
         ),
         business_type="quote",
@@ -2366,6 +2394,7 @@ async def update_charge(
     if probe is None:
         raise AppError(ErrorCode.NOT_FOUND, "附加费用不存在", 404)
     version = await svc.get_visible_version(session, user, probe.quote_version_id, for_update=True)
+    await svc.ensure_no_live_jst_submission(session, version.quote_id)
     # 同 add_charge：不调 `ensure_version_editable`（它一律拒绝），改由下面那道闸判
     charge = await svc.reload_locked_child(
         session, QuoteCharge, charge_id, version_id=version.id, label="附加费用"
@@ -2530,6 +2559,7 @@ async def expire_version(
     version = await svc.get_visible_version(session, user, version_id, for_update=True)
     quote = await svc.get_visible_quote(session, user, version.quote_id)
     lifecycle.ensure_current_version(quote, version)
+    await svc.ensure_no_live_jst_submission(session, quote.id)
     if quote.status == "expired":
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该报价已经是失效状态")
     if quote.status not in ("sent", "approved"):

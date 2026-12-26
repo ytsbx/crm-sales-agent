@@ -1,6 +1,8 @@
 import { formatBeijingDateTime } from '../../shared/beijing-time'
 import { skuCodeLabel } from './skuCodeLabel'
-import { QuickCell, SkuPhoto } from './SkuQuickEdit'
+import { QuickCell } from './SkuQuickEdit'
+import { usePackingLinks } from './PackingLinks'
+import SkuPhoto, { SkuSummary } from './SkuPhoto'
 import { useEffect, useRef, useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { useNavigate } from 'react-router-dom'
@@ -94,7 +96,7 @@ const boxText = (length: number | string | null | undefined,
 const remainingLabel = (stock: SkuWarehouseStock) =>
   stock.qty == null ? '无记录' : stock.remaining_qty == null ? '待核实' : numberText(stock.remaining_qty)
 
-export default function ProductSkuOverviewPanel() {
+export default function ProductSkuOverviewPanel({ active }: { active: boolean }) {
   const navigate = useNavigate()
   const manage = usePermissions().can('product:view')
   const [selected, setSelected] = useState<SkuOverview[]>([])
@@ -125,6 +127,7 @@ export default function ProductSkuOverviewPanel() {
       setBusy(false)
     }
   }
+  const packingLinks = usePackingLinks()
   const [editing, setEditing] = useState<SkuOverview[]>([])
 
   const userId = useAuthStore((state) => state.user?.id)
@@ -182,6 +185,7 @@ export default function ProductSkuOverviewPanel() {
     setSelected([])
   }, [userId, keyword, stockState, issue, categoryFilter, styleFilter, skuType, statusFilter, sort])
   const query = useQuery({
+    enabled: active,
     refetchInterval: 60000,
     queryKey: ['sku-overview', filters, page, pageSize],
     queryFn: () => listSkuOverview({...filters, page, page_size: pageSize}),
@@ -192,10 +196,12 @@ export default function ProductSkuOverviewPanel() {
   const currentStock = query.data?.items.find(row => row.id === stockSku?.id)
   const detail = currentStock ?? stockSku
   const productCategoryQuery = useQuery({
+    enabled: active,
     queryKey: ['dictionaries', 'product_category'],
     queryFn: () => listDictionaries('product_category', false),
   })
   const styleCategoryQuery = useQuery({
+    enabled: active,
     queryKey: ['dictionaries', 'product_style_category'],
     queryFn: () => listDictionaries('product_style_category', false),
   })
@@ -322,7 +328,7 @@ export default function ProductSkuOverviewPanel() {
       width: 116,
       className: 'sku-size-cell',
       render: (_: unknown, row: SkuOverview) =>
-        <QuickCell row={row} group="unit_gross_weight">{numberText(row.unit_gross_weight)}</QuickCell>,
+        <QuickCell links={packingLinks} row={row} group="unit_gross_weight">{numberText(row.unit_gross_weight)}</QuickCell>,
     },
     {
       title: '内箱箱规 (cm)',
@@ -330,21 +336,21 @@ export default function ProductSkuOverviewPanel() {
       dataIndex: 'bulk_length',
       width: 158,
       render: (_: unknown, row: SkuOverview) =>
-        <QuickCell group="bulk" row={row}>{boxText(row.bulk_length, row.bulk_width, row.bulk_height)}</QuickCell>,
+        <QuickCell links={packingLinks} group="bulk" row={row}>{boxText(row.bulk_length, row.bulk_width, row.bulk_height)}</QuickCell>,
     },
     {
       title: '外箱箱规 (cm)',
       className: 'sku-size-cell',
       dataIndex: 'carton_length',
       width: 158,
-      render: (_: unknown, row: SkuOverview) => <QuickCell group="carton" row={row}>{boxText(row.carton_length, row.carton_width, row.carton_height)}</QuickCell>,
+      render: (_: unknown, row: SkuOverview) => <QuickCell links={packingLinks} group="carton" row={row}>{boxText(row.carton_length, row.carton_width, row.carton_height)}</QuickCell>,
     },
     {
       title: '装箱数',
       dataIndex: 'carton_qty',
       width: 80,
       className: 'sku-size-cell',
-      render: (value: number | null, row: SkuOverview) => <QuickCell group="carton_qty" row={row}>{numberText(value, 0)}</QuickCell>,
+      render: (value: number | null, row: SkuOverview) => <QuickCell links={packingLinks} group="carton_qty" row={row}>{numberText(value, 0)}</QuickCell>,
     },
     {
       title: '款号',
@@ -496,6 +502,8 @@ export default function ProductSkuOverviewPanel() {
       </div>
 
       {/* 表体限高在视口内滚动：横向滚动条固定贴表格底部，一打开就看得见（2026-12-11） */}
+      {/* 保存后商品可能已离开“缺内箱”列表，复核弹窗需独立于表格行。 */}
+      {packingLinks.dialog()}
       {manage && editing.length > 0 && <SkuClassification rows={editing}
         categories={productCategoryQuery.data} styles={styleCategoryQuery.data}
         close={saved => {
@@ -504,7 +512,7 @@ export default function ProductSkuOverviewPanel() {
         }} />}
       {detail && <Modal title="分仓库存" visible footer={null} width="min(620px, 94vw)" onCancel={() => setStockSku(undefined)}>
         <div className="stock-inspector">
-          <div><strong>{displayName(detail.name)}</strong> · {skuCodeLabel(detail)}</div>
+          <SkuSummary item={{ ...detail, name: displayName(detail.name) }} />
           {(!currentStock || query.isError) && <div role="alert">列表已变化或刷新失败，下方为打开时的库存记录。</div>}
           {Object.values(detail.warehouses ?? {}).map(stock => {
             const failed = stock.sync_status === 'failed'
@@ -533,7 +541,8 @@ export default function ProductSkuOverviewPanel() {
         <p style={{color: 'var(--semi-color-danger)', fontWeight: 600}}>删除后无法恢复。产品中心显示「未维护」，新报价、寄样和下单都不能再使用该编码。</p>
         <div style={{maxHeight: 240, overflowY: 'auto', margin: '16px 0'}}>
           {pending.map(row => <div key={row.id} style={{padding:'8px 0', borderBottom:'1px solid var(--semi-color-border)'}}>
-            <strong>{row.sku_code}</strong>　{row.name} {row.status === 'active' && (row.jst_enabled ?? 1) === 1 && '（在售）'}
+            <SkuSummary compact item={{...row, code: row.sku_code,
+              name: (row.name || '') + (row.status === 'active' && (row.jst_enabled ?? 1) === 1 ? '（在售）' : '')}} />
           </div>)}
         </div>
         <p>历史报价和订单仍显示原编码。商品资料、价格和库存保留，聚水潭不受影响。系统会记录本次操作。</p>

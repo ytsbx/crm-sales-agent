@@ -158,13 +158,16 @@ def in_flight_business_clause():
     )
 
 
-def customer_channels():
+def customer_channels(*, for_list: bool = False):
     """按当前客户关联判断，普通业务和分销业务可以共用档案。"""
     from app.modules.quote.model import Quote, QuoteVersion
     from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstShipment
     from app.core.config import settings
 
     def linked(model, *conditions):
+        # 列表统一取有线下出库的客户，避免逐户检查出库表。详情仍按单个客户查索引。
+        if for_list and model is JstShipment:
+            return Customer.id.in_(select(model.customer_id).where(model.customer_id.is_not(None), *conditions))
         return select(model.id).where(model.customer_id == Customer.id, *conditions).correlate(Customer).exists()
 
     distributor = linked(JstDrpLink)
@@ -185,7 +188,7 @@ async def channel_flags(session, customer_id):
     return {"ordinary": bool(row[0]), "distribution": bool(row[1])}
 
 
-async def filtered_customers(session, user, *, mine=False, stage=None, activity=None,
+async def filtered_customers(session, user, *, mine=False, stage=None, stage_facts=None, activity=None,
                              keyword=None, stale_before=None, is_distributor=None, **filters):
     """列表、阶段分布与导出共用同一可见范围，阶段筛选先于分页。"""
     if activity == "stale" and stale_before is None:
@@ -200,14 +203,16 @@ async def filtered_customers(session, user, *, mine=False, stage=None, activity=
         remark_owner_userid=await my_wecom_userid(session, user.id) if keyword else None,
     )), user, session)
     if is_distributor is not None:
-        regular, distributor = customer_channels()
+        regular, distributor = customer_channels(for_list=True)
         stmt = stmt.where(distributor if is_distributor else regular)
     if stage is not None:
         from app.modules.customer.stage import customer_stages, stage_counts_map
         ids = await session.scalars(stmt.with_only_columns(Customer.id).order_by(None))
         counts = await stage_counts_map(session, list(ids), user)
-        stmt = stmt.where(Customer.id.in_([cid for cid, facts in counts.items()
-                                          if stage in customer_stages(*facts)]))
+        matching = {cid: facts for cid, facts in counts.items() if stage in customer_stages(*facts)}
+        if stage_facts is not None:
+            stage_facts.update(matching)
+        stmt = stmt.where(Customer.id.in_(matching.keys()))
     return stmt
 
 

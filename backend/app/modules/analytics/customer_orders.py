@@ -2,7 +2,7 @@
 from collections import defaultdict
 from datetime import datetime
 from types import SimpleNamespace
-from app.modules.order.distribution_evidence import direct_supply_line, lookup
+from app.modules.order.distribution_evidence import direct_supply_line, lookup, CHECK, checked_item
 from app.modules.order import freight_evidence
 from decimal import Decimal
 
@@ -145,6 +145,7 @@ async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_c
         linked.update(o.order_id for o in orders if o.quote_version_id is not None)
         supply.update(o.order_id for o in orders if (o.payload or {}).get("channel") == "供销分销")
         proofs = await lookup(session, chunk)
+        checks = await lookup(session, chunk, kind=CHECK)
         existing = {o.order_id for o in orders}
         orders.extend(SimpleNamespace(order_id=oid, payload=proof, quote_version_id=None, quote_customer_id=None,
                                       ordered_at=datetime.fromisoformat(proof['ordered_at']))
@@ -208,6 +209,13 @@ async def order_prices(session, roots, customer_id, owners, can_quote, *, zero_c
                 if can_quote and order.ordered_at:
                     times[str(root)] = to_business(order.ordered_at)
                 group = visible_batches.get(root, [])
+                if root in checks and len(group) == 1 and group[0].o_id == root and root in existing:
+                    sale = checked_item(group[0], p, checks[root])
+                    if sale:
+                        if can_quote:
+                            rates[str(root)] = distribution_rates([sale])
+                        actual[root] = display_prices([sale])
+                        continue
                 if (len(items) == 1 and items[0].get('bundle') and len(group) == 1
                         and group[0].o_id == root and direct_supply_line(group[0], p)):
                     values_by_code = distribution_rates([{**items[0], 'bundle': None}])
@@ -402,7 +410,7 @@ def _freight_basis(extra):
     return "extra", value
 
 
-async def customer_transaction_prices(session, *, customer_id, user):
+async def customer_transaction_prices(session, *, customer_id, user, summary_only=False):
     """客户历史成交价：仅已确认分销出库，按 SKU + 单价 + 运费口径去重。
 
     单价只取订单/核价凭证里的明示 SKU 单价，不使用赠品、套装子件或分摊金额；
@@ -542,17 +550,14 @@ async def customer_transaction_prices(session, *, customer_id, user):
     items = []
     for group in groups.values():
         orders = group.pop("orders")
-        order_list = sorted(
-            (dict(id=oid, date=date) for oid, date in orders.items()),
-            key=lambda item: (item["date"], item["id"]),
-            reverse=True,
-        )
-        group.update(
-            count=len(order_list),
-            last_date=order_list[0]["date"],
-            last_order_id=order_list[0]["id"],
-            orders=order_list,
-        )
+        group.update(count=len(orders), last_date=max(orders.values()))
+        if not summary_only:
+            order_list = sorted(
+                (dict(id=oid, date=date) for oid, date in orders.items()),
+                key=lambda item: (item["date"], item["id"]),
+                reverse=True,
+            )
+            group.update(last_order_id=order_list[0]["id"], orders=order_list)
         items.append(group)
     items.sort(key=lambda row: (row["last_date"], row["sku_code"], Decimal(row["unit_price"])), reverse=True)
     return dict(items=items, order_count=len(priced_orders))

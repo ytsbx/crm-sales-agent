@@ -4,7 +4,7 @@ import { Button, Tag } from '@douyinfe/semi-ui'
 import { useState } from 'react'
 import { api } from '../../shared/api/client'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
-import ShipmentClaimQueue from '../shipment/ShipmentClaimQueue'
+import ShipmentClaimQueue from '../shipment/DeferredShipmentClaimQueue'
 
 interface Signal {
   count: number

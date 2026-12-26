@@ -20,6 +20,6 @@ export interface SearchResult {
   groups: SearchGroup[]
 }
 
-export function globalSearch(keyword: string, limit = 5) {
-  return api.get<SearchResult>('/search', { keyword, limit })
+export function globalSearch(keyword: string, limit = 5, signal?: AbortSignal) {
+  return api.get<SearchResult>('/search', { keyword, limit }, { signal })
 }

@@ -18,8 +18,11 @@ from sqlalchemy.orm import aliased
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.errors import AppError, ErrorCode
 from app.core.timebase import BUSINESS_TZ
+from app.modules.erp.collection import _claim_cursor, _lock_owned_cursor, get_or_create_cursor
 from app.modules.order.jst_after_sales import import_after_sales
+from app.modules.product.sync_alerts import report_sync
 from app.modules.order.jst_order_read import ORDER_WEB_BROWSER_MAX_IDS, with_original_orders
 from app.modules.order.jst_order_store import (
     JstOrder, confirmed_outbound_filters, import_shipped_orders, original_order_id, read_page,
@@ -30,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 #: 进程内记住上次成功同步的时刻：重启后第一轮把中间的空档一起补上
 _last_success_at: datetime | None = None
-_last_after_sale_success_at: datetime | None = None
 _quote_cursor = 0
 _missing_order_cursor = 0
 _supply_cursor = 0
@@ -127,8 +129,10 @@ async def _fill_buyers_from_shipments(rows: list[dict]) -> None:
             row["buyer_id"] = buyers[int(row["order_id"])]
 
 
-_SUPPLY_SO_CHUNK = 100
-_SUPPLY_SO_MAX_PAGES = 5
+# 实测线上单号 25 个会被拒，内部编号可一次查 100 个。
+_MISSING_ORDER_BATCH = 100
+_SO_CHUNK = 20
+_SO_MAX_PAGES = 5
 
 
 def _usable_supply_rows(records: list[dict]) -> list[dict]:
@@ -137,20 +141,25 @@ def _usable_supply_rows(records: list[dict]) -> list[dict]:
             and not r.get("unsupported_currency") and r.get("currency") in (None, "", "RMB", "CNY")]
 
 
-async def _fetch_supply_by_so_ids(online_nos: list[str], target_ids: set[int]) -> list[dict]:
+async def _fetch_by_so_ids(online_nos: list[str], target_ids: set[int]) -> list[dict]:
     """按线上单号批量走正式订单接口；只有完整分页才建立拆单父子关系。"""
     numbers = sorted({str(value).strip() for value in online_nos if str(value or "").strip()})
     records = {}
-    for offset in range(0, len(numbers), _SUPPLY_SO_CHUNK):
-        chunk = numbers[offset:offset + _SUPPLY_SO_CHUNK]
+    failures = 0
+    pages_left = 15
+    for offset in range(0, len(numbers), _SO_CHUNK):
+        if failures >= 2 or not pages_left:
+            break
+        chunk = numbers[offset:offset + _SO_CHUNK]
         chunk_set = set(chunk)
         group = []
         complete = False
-        for page in range(1, _SUPPLY_SO_MAX_PAGES + 1):
+        for page in range(1, min(pages_left, _SO_MAX_PAGES) + 1):
+            pages_left -= 1
             try:
                 response = await read_page({"so_ids": chunk, "page_index": page, "page_size": 100})
             except (ValueError, TimeoutError):
-                logger.warning("供销线上单号批量查询失败，转内部编号或网页补查", exc_info=True)
+                failures += 1
                 break
             group.extend(row for row in response["items"]
                          if str(row.get("online_order_no") or "").strip() in chunk_set
@@ -159,8 +168,8 @@ async def _fetch_supply_by_so_ids(online_nos: list[str], target_ids: set[int]) -
                 group = with_original_orders(group)
                 complete = True
                 break
-        if not complete:
-            logger.warning("供销线上单号批量查询未完整返回，留待后续补查")
+        if not complete or len({int(r["order_id"]) for r in group}) != len(group):
+            logger.warning("线上单号批查未完整返回，转内部编号补查")
             continue
         for row in group:
             records[int(row["order_id"])] = row
@@ -190,7 +199,7 @@ async def _fetch_missing_supply(shops: set[str]) -> int:
     if online_nos:
         try:
             collected.extend(_usable_supply_rows(
-                await _fetch_supply_by_so_ids(online_nos, set(ids))
+                await _fetch_by_so_ids(online_nos, set(ids))
             ))
         except (ValueError, TimeoutError):
             logger.warning("供销线上单号批量查询失败，转内部编号或网页补查", exc_info=True)
@@ -353,7 +362,7 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
                 ~service_order_filter(JstOrder.q_order_type),
                 ((JstOrder.q_service_parent_id != "")
                  & (JstOrder.payload["service_case_id"].as_string() != "")),
-                # 无原单的补发可能长期查不到，避免挤占每轮 20 张的额度。
+                # 无原单的补发可能长期查不到，避免挤占后续补查额度。
                 JstOrder.synced_at > datetime.now(UTC) - timedelta(days=1)),
             has_field(JstOrder, "paid_amount"),
             labels_current(JstOrder),
@@ -365,7 +374,7 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
             select(JstShipment.o_id, func.min(JstShipment.so_id).label("online_no"))
             .where(*confirmed_outbound_filters(), JstShipment.o_id > _missing_order_cursor,
                    ~complete, JstShipment.o_id.not_in(_cooling_ids()))
-            .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(20)
+            .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(_MISSING_ORDER_BATCH)
         )
         batches = (await session.execute(missing)).all()
 
@@ -382,38 +391,27 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
     records = {}
     captured = datetime.now(UTC)
     if online_nos:
-        group = []
-        for page in range(1, 6):
-            try:
-                response = await read_page({"so_ids": online_nos, "page_index": page, "page_size": 100})
-            except (ValueError, TimeoutError):
-                logger.warning("线上单号查询失败，改按内部编号复核")
-                group = []
-                break
-            group.extend(row for row in response["items"] if row.get("online_order_no") in online_nos
-                         or int(row["order_id"]) in order_ids)
-            if not response["has_next"]:
-                group = with_original_orders(group)
-                break
-        # Include sibling and parent metadata from the verified response. import_shipped_orders
-        # still admits only shipped orders and the proven originals of shipped children.
-        records = {int(row["order_id"]): row for row in group}
+        groups = await _fetch_by_so_ids(online_nos, order_ids)
+        records = {int(row["order_id"]): row for row in groups}
 
-    # A split order may not be in the first response for a shared online number.
+    # 仅补线上单号没命中的编号。原单和子单合计最多两批，分页不完整时不记为空。
+    remaining = sorted(order_ids - records.keys())
     empty = set()
-    failures = 0
-    for order_id in sorted(order_ids - records.keys()):
+    for offset in range(0, len(remaining), _MISSING_ORDER_BATCH):
+        part = remaining[offset:offset + _MISSING_ORDER_BATCH]
+        query = {"o_id": part[0], "page_size": 20} if len(part) == 1 else {"o_ids": part, "page_size": 100}
         try:
-            response = await read_page({"o_id": order_id, "page_index": 1, "page_size": 20})
+            response = await read_page({**query, "page_index": 1})
         except (ValueError, TimeoutError):
-            logger.warning("聚水潭单号补查暂未成功，稍后重试：%s", order_id)
-            failures += 1
-            if failures >= 2:
-                break
+            logger.warning("聚水潭内部编号批查失败，保留待查")
             continue
-        if not response["items"] and not response["has_next"]:
-            empty.add(order_id)
-        records.update((order_id, row) for row in response["items"] if int(row["order_id"]) == order_id)
+        rows = response["items"]
+        found = {int(row["order_id"]): row for row in rows}
+        if response["has_next"] is not False or len(found) != len(rows) or not found.keys() <= set(part):
+            logger.warning("聚水潭内部编号批查返回不完整或单号不符，保留待查")
+            continue
+        empty.update(set(part) - found.keys())
+        records.update(found)
 
     changed = 0
     if records:
@@ -424,46 +422,107 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
     # Bound the SQL exclusion list even if the scheduler is invoked manually.
     for oid in sorted(empty.intersection(row.o_id for row in batches)):
         _remember_miss(oid)
-    _missing_order_cursor = batches[-1].o_id if len(batches) == 20 else 0
+    _missing_order_cursor = batches[-1].o_id if len(batches) == _MISSING_ORDER_BATCH else 0
+    logger.info("聚水潭历史订单补查，候选 %d，命中 %d，快照更新 %d",
+                len(batches), sum(row.o_id in records for row in batches), changed)
     return changed
 
 
-# Protected by _sync_lock. A restart intentionally replays the seven-day window.
-_after_sale_cursor: tuple[datetime, datetime, int] | None = None
+_AFTER_SALE_LEASE = 120
 
 
-async def _sync_after_sales(now: datetime, page_limit: int) -> int:
-    global _last_after_sale_success_at, _after_sale_cursor
-    if _after_sale_cursor is None:
-        begin = now - timedelta(days=7)
-        if _last_after_sale_success_at:
-            begin = max(begin, _last_after_sale_success_at - timedelta(minutes=2))
-        _after_sale_cursor = (begin, now, 1)
+def _after_sale_window(cursor, now):
+    """只在首次回看七天。中途重启必须保持原查询的起止时间和页码。"""
+    watermark = datetime.fromisoformat(cursor.watermark) if cursor.watermark else None
+    # now 是整轮订单同步开始的时刻。较早启动的任务可能迟于另一进程进入售后阶段。
+    if watermark is not None and watermark >= now:
+        return None
+    if cursor.page_token:
+        start, stop = cursor.page_token.split("|")
+        begin, target = datetime.fromisoformat(start), datetime.fromisoformat(stop)
+        if target > now:
+            return None
+    else:
+        target = now
+        begin = watermark - timedelta(minutes=2) if watermark else now - timedelta(days=7)
+    if (begin.tzinfo is None or target.tzinfo is None or begin >= target
+            or (watermark is not None and target <= watermark)
+            or cursor.page_no < 1 or (not cursor.page_token and cursor.page_no != 1)):
+        raise ValueError("售后同步进度异常，未跳过未完成的时间段")
+    return begin, target, cursor.page_no
+
+
+async def _finish_after_sales(session, cursor, *, failed=False):
+    cursor.status = "failed" if failed else "idle"
+    cursor.lease_expires_at = None
+    cursor.last_finished_at = datetime.now(UTC)
+    cursor.last_error = "售后同步未完成，已保留进度，下次将自动继续" if failed else None
+    if failed or not cursor.page_token:
+        await report_sync(session, cursor, "聚水潭售后", business_type="jst_after_sale_sync",
+                          failure_content="聚水潭售后连续三次未同步完成，已保留进度，将自动重试。",
+                          recovery_content="聚水潭售后已恢复同步，之前中断的批次已完成。")
+
+
+async def _sync_after_sales(now: datetime, page_limit: int) -> int | None:
+    """只在整段完成时返回变更数。读接口时不占用数据库连接。"""
+    if page_limit < 1:
+        raise ValueError("售后分页上限必须大于零")
+    async with SessionLocal() as session:
+        cursor = await get_or_create_cursor(session, system_type="JST", shop_id="*", object_type="order_after_sale")
+        cursor_id = cursor.id
+        window = _after_sale_window(cursor, now)
+        if window is None:
+            return None
+        begin, target, page = window
+        cursor.page_token = f"{begin.isoformat()}|{target.isoformat()}"
+        try:
+            token = await _claim_cursor(session, cursor, now=datetime.now(UTC), lease_seconds=_AFTER_SALE_LEASE)
+        except AppError as exc:
+            if exc.code == ErrorCode.DUPLICATE:
+                return None
+            raise
+
     changed = 0
-    for _ in range(page_limit):
-        begin, target, page = _after_sale_cursor
-        end = min(begin + timedelta(days=1), target)
-        captured = datetime.now(UTC)
-        response = await read_page({
-            "modified_begin": begin.strftime("%Y-%m-%d %H:%M:%S"),
-            "modified_end": end.strftime("%Y-%m-%d %H:%M:%S"),
-            "page_index": page, "page_size": 100,
-        }, after_sales=True)
-        if response["items"]:
+    try:
+        for index in range(page_limit):
+            end = min(begin + timedelta(days=1), target)
+            captured = datetime.now(UTC)
+            response = await read_page({
+                "modified_begin": begin.strftime("%Y-%m-%d %H:%M:%S"),
+                "modified_end": end.strftime("%Y-%m-%d %H:%M:%S"),
+                "page_index": page, "page_size": 100,
+            }, after_sales=True)
+            # 过滤后可能只剩空页，仍以聚水潭的分页标志为准。
+            items, more = response["items"], response["has_next"]
+            if not isinstance(items, list) or type(more) is not bool:
+                raise ValueError("售后分页结果不完整")
+            complete = not more and end == target
             async with SessionLocal.begin() as session:
-                changed += await import_after_sales(session, response["items"], captured_at=captured)
-        # Advance only after commit. Filtered pages may be empty despite has_next.
-        if response["has_next"]:
-            _after_sale_cursor = (begin, target, page + 1)
-        elif end < target:
-            _after_sale_cursor = (end, target, 1)
-        else:
-            _last_after_sale_success_at = target
-            _after_sale_cursor = None
-            logger.info("聚水潭售后同步完成，截至 %s，本轮变更 %d", target, changed)
-            return changed
-    logger.info("聚水潭售后同步下轮继续，起点 %s，第 %d 页", _after_sale_cursor[0], _after_sale_cursor[2])
-    return changed
+                cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=_AFTER_SALE_LEASE)
+                if items:
+                    changed += await import_after_sales(session, items, captured_at=captured)
+                    cursor.records_collected += len(items)
+                # 售后记录和下一页断点同一事务提交。只在末页推进成功时间。
+                if more:
+                    page += 1
+                else:
+                    begin, page = end, 1
+                cursor.page_no = page
+                cursor.page_token = None if complete else f"{begin.isoformat()}|{target.isoformat()}"
+                if complete:
+                    cursor.watermark = target.isoformat()
+                if complete or index + 1 == page_limit:
+                    await _finish_after_sales(session, cursor)
+            if complete:
+                logger.info("聚水潭售后同步完成，截至 %s，本轮变更 %d", target, changed)
+                return changed
+    except Exception:
+        async with SessionLocal.begin() as session:
+            cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=_AFTER_SALE_LEASE)
+            await _finish_after_sales(session, cursor, failed=True)
+        raise
+    logger.info("聚水潭售后同步下轮继续，起点 %s，第 %d 页", begin, page)
+    return None
 
 
 async def sync_recent_orders(*, max_pages: int | None = None) -> dict:
@@ -499,9 +558,17 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
         raise ValueError("聚水潭订单分页超出上限，本轮未跑完")
     _last_success_at = now
     try:
+        from .offline_splits import recover
+        recovered = await recover(SessionLocal, shops, read_page, _cooling_ids(), _remember_miss)
+        if recovered:
+            logger.info("近期线下拆单优先补查，快照更新 %d", recovered)
+        changed += recovered
+    except Exception:
+        logger.exception("近期线下拆单原单批查失败，保留原有补查")
+    try:
         changed += await _fetch_missing_supply(shops)
     except Exception:
-        logger.exception("供销原单批查失败，保留原有逐笔补查")
+        logger.exception("供销原单批查失败，保留历史补查")
     try:
         changed += await _fetch_missing_web_orders(shops)
     except Exception:
@@ -525,8 +592,6 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
     after_sale_changed = None
     try:
         after_sale_changed = await _sync_after_sales(now, page_limit)
-        if _after_sale_cursor is not None:
-            after_sale_changed = None
     except Exception:
         logger.exception("聚水潭售后同步失败")
     return {

@@ -481,8 +481,12 @@ async def dashboard_summary(
     include_receivables: bool = True,
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
+    personal_tasks_only: bool = False,
 ):
-    return ok(await _with_fx_note(session, user, await svc.dashboard_summary(session, user, include_receivables=include_receivables)))
+    summary = await svc.dashboard_summary(
+        session, user, include_receivables=include_receivables, personal_tasks_only=personal_tasks_only,
+    )
+    return ok(await _with_fx_note(session, user, summary))
 
 
 @live_router.get("/dashboard/freight-details")
@@ -611,9 +615,27 @@ async def customer_orders_report(
                                   customer_id=customer_id, order_view=True))
 
 
+@live_router.get("/customer-product-sales")
+async def customer_product_sales_report(
+    customer_id: int = Query(..., gt=0),
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.analytics.customer_product_sales import product_sales
+    from app.modules.customer.service import get_visible_customer
+
+    ensure_permission(user, "order:view")
+    await get_visible_customer(session, user, customer_id)
+    return ok(await product_sales(session, customer_id=customer_id, user=user,
+                                  date_from=date_from, date_to=date_to))
+
+
 @live_router.get("/customer-transaction-prices")
 async def customer_transaction_prices_report(
     customer_id: int = Query(..., gt=0),
+    summary_only: bool = False,
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
 ):
@@ -623,10 +645,19 @@ async def customer_transaction_prices_report(
 
     ensure_permission(user, "order:view")
     await get_visible_customer(session, user, customer_id)
-    return ok(await customer_transaction_prices(session, customer_id=customer_id, user=user))
+    return ok(await customer_transaction_prices(session, customer_id=customer_id, user=user,
+                                                summary_only=summary_only))
 
 
-@live_router.get("/customer-margin")
+async def _margin_read_transaction(session: AsyncSession = Depends(get_db)):
+    """先于鉴权读取开启同一快照，避免核算期间发生改派、补发或退款时混用两版数据。"""
+    if session.get_bind().dialect.name == "postgresql" and not session.in_transaction():
+        from sqlalchemy import text
+        # OA 令牌失效时鉴权仍需按原流程撤销会话。
+        await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+
+
+@live_router.get("/customer-margin", dependencies=[Depends(_margin_read_transaction)])
 async def customer_margin_report(
     date_from: date = Query(...),
     date_to: date = Query(...),

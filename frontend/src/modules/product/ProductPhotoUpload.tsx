@@ -78,7 +78,7 @@ export default function ProductPhotoUpload(props: ({ sku: Sku } | { product: Pro
       setError(e instanceof Error ? e.message : '上传结果未确认，请刷新核对后再试')
     } finally {
       setBusy(false)
-      for (const key of ['sku-overview', 'product-skus', 'product', 'products', 'sku-images']) {
+      for (const key of ['sku-overview', 'product-skus', 'product', 'products', 'sku-images', 'skus-for-pricing']) {
         void cache.invalidateQueries({queryKey: [key]})
       }
     }

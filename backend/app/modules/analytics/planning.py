@@ -61,8 +61,7 @@ async def _target_snapshot(session, actor, owner_id, week):
     periods = sorted({(week + timedelta(days=offset)).strftime("%Y-%m") for offset in range(7)})
     result = {}
     for period in periods:
-        data = await jst_goals.overview(session, actor, period)
-        row = next((r for r in data["rows"] if r["user_id"] == owner_id), None)
+        row = await jst_goals.person_goal(session, actor, period, owner_id, require_target=True)
         if row is None or row["target_amount"] is None:
             continue
         result[period] = {key: row[key] for key in ("target_id", "target_amount", "updated_at", "known_amount", "complete", "remaining_amount")}
@@ -155,7 +154,7 @@ async def serialize(session, plan, *, actor=None, include_history=True):
         "completed_count": sum(item.get("task_status") == "done" for item in visible_items)}
 
 
-async def get_week(session, actor, week):
+async def get_week(session, actor, week, *, with_people=False):
     check_week(week)
     await owner_context(session, actor, actor.id)
     scope = await jst_goals.owner_scope(session, actor)
@@ -163,7 +162,11 @@ async def get_week(session, actor, week):
     if scope is not None:
         stmt = stmt.where(SalesWeekPlan.owner_id.in_(scope))
     plans = list((await session.scalars(stmt)).all())
-    return [await serialize(session, plan, actor=actor) for plan in plans]
+    items = [await serialize(session, plan, actor=actor) for plan in plans]
+    if with_people:
+        return {"plans": items, "can_manage": jst_goals.manager(actor),
+                "people": await jst_goals.active_people(session, scope)}
+    return items
 
 
 async def _candidates(session, owner, week):

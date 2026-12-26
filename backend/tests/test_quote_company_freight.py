@@ -58,3 +58,56 @@ def test_no_double_charge():
     for value in ('-1', '0.001', 'NaN'):
         with pytest.raises(ValidationError):
             QuoteChargeInput(charge_type='logistics', amount=0, freight_payer='company', company_freight=value)
+
+
+def test_freight_guide_distinguishes_missing_unconfirmed_and_zero():
+    reason = service.quote_freight_unconfirmed_reason
+    assert reason([]) is None
+    charge = QuoteCharge(charge_type='logistics', freight_payer='company',
+                         description='金华至宁波', amount=D(0), company_freight=D(0))
+    assert '金华至宁波' in reason([charge])
+    assert '客户承担' not in reason([charge])
+    charge.logistics_confirmed_at = NOW
+    assert reason([charge]) is None
+    assert reason([], QuoteVersion(distribution_pricing=True)) is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('over_limit', [False, True])
+async def test_price_gate_does_not_depend_on_a_freight_entry(case, over_limit):
+    from test_batch7_cost_lifecycle import build, submit
+
+    raw, session, quote, version = case
+    raw.query(QuoteCharge).delete()
+    item = await build(raw, session, version, cost='complete')
+    if over_limit:
+        item.minimum_price_snapshot = D(120)
+    raw.flush()
+    instance, required = await submit(session, quote, version)
+    assert required is over_limit
+    assert (instance is not None) is over_limit
+    assert version.approval_status == ('pending' if over_limit else 'approved')
+    assert version.total_amount == D(100)
+    assert version.sent_at is None and version.accepted_at is None
+    assert raw.query(QuoteCharge).count() == 0
+    assert service.internal_freight_info([])['payer'] == '未填写'
+    if not over_limit:
+        await service.ensure_version_pdf_exportable(session, version)
+
+
+def test_order_freight_requires_explicit_amount_and_confirmation():
+    reason = service.order_freight_reason
+    other = QuoteCharge(charge_type="other", description="运费", amount=D(6))
+    assert reason([other])
+    charge = QuoteCharge(charge_type="logistics", amount=D(8))
+    assert reason([charge])
+    charge.logistics_confirmed_at = NOW
+    assert reason([charge]) is None  # 已确认的历史正数代收
+    charge.freight_payer, charge.amount = "customer", D(0)
+    assert reason([charge])
+    charge.freight_payer = "company"
+    assert reason([charge])
+    charge.company_freight = D(0)
+    assert reason([charge]) is None
+    charge.logistics_confirmed_at = None
+    assert reason([charge])

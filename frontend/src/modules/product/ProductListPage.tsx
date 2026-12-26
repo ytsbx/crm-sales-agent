@@ -147,6 +147,7 @@ export default function ProductListPage() {
   const styleCategoryQuery = useQuery({
     queryKey: ['dictionaries', 'product_style_category'],
     queryFn: () => listDictionaries('product_style_category', false),
+    enabled: activeTab === 'products',
   })
   const categoryQueries = [productCategoryQuery, styleCategoryQuery] as const
   const saveClassification = useMutation({
@@ -175,7 +176,12 @@ export default function ProductListPage() {
     onError: error => Toast.error(error instanceof Error ? error.message : '分类保存失败'),
   })
 
-  const syncQuery = useQuery({ queryKey: ['jst-product-sync'], queryFn: getJstProductSync, enabled: can('product:view'), refetchInterval: 15000 })
+  const syncQuery = useQuery({
+    queryKey: ['jst-product-sync'],
+    queryFn: getJstProductSync,
+    enabled: activeTab === 'products' && can('product:view'),
+    refetchInterval: 15000,
+  })
   const syncMutation = useMutation({ mutationFn: runJstProductSync,
     onSuccess: () => {
       Toast.success('已安排产品同步')
@@ -327,7 +333,7 @@ export default function ProductListPage() {
 
       <Tabs type="line" activeKey={activeTab} onChange={changeTab}>
         <Tabs.TabPane tab="SKU 明细" itemKey="sku-overview">
-          <ProductSkuOverviewPanel />
+          <ProductSkuOverviewPanel active={activeTab === 'sku-overview'} />
         </Tabs.TabPane>
         <Tabs.TabPane tab="产品" itemKey="products">
       <SectionCard>

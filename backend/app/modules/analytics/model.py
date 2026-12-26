@@ -258,3 +258,30 @@ class SalesPerformanceSnapshot(Base):
     payload: Mapped[bytes]
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerSaleLine(Base):
+    """可独立核算的出库商品行。客户、员工可见性和商品图片始终实时查询。"""
+    __tablename__ = "customer_sale_lines"
+
+    shipment_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signature: Mapped[str] = mapped_column(String(32))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    distribution: Mapped[bool]
+    state: Mapped[str] = mapped_column(String(16))
+    code: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    price: Mapped[Decimal | None] = mapped_column(Numeric)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric)
+
+
+class CustomerMarginFact(Base):
+    """单批出库核算结果。客户、人员及可见范围只从当前业务记录读取。"""
+    __tablename__ = "customer_margin_facts"
+
+    shipment_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    signature: Mapped[str] = mapped_column(String(32))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    result: Mapped[str] = mapped_column(Text)

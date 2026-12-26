@@ -16,7 +16,6 @@ import {
   getDashboardActivities,
   getDashboardSummary,
   getDashboardTasks,
-  getTeamSummary,
   type DashboardTask,
 } from '../../shared/api/analytics'
 import MaskedContact from '../../shared/components/MaskedContact'
@@ -53,18 +52,14 @@ export default function WorkbenchPage() {
   const { can } = usePermissions()
   const canViewCustomers = can('customer:view')
   const canViewTasks = can('task:view')
-  const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
-  const tasksQuery = useQuery({ queryKey: ['dashboard-tasks'], queryFn: getDashboardTasks, enabled: canViewCustomers })
+  const summaryQuery = useQuery({ queryKey: ['dashboard-summary', user?.id, canViewTasks], queryFn: getDashboardSummary, enabled: canViewCustomers })
+  const tasksQuery = useQuery({ queryKey: ['dashboard-tasks', user?.id], queryFn: getDashboardTasks, enabled: canViewCustomers })
   const activitiesQuery = useQuery({
     queryKey: ['dashboard-activities'],
     queryFn: () => getDashboardActivities(6),
     enabled: canViewCustomers,
   })
-  // PRD §4.2 主管视图：数据范围是 self 的人会拿到 is_team_view=false
-  const teamQuery = useQuery({ queryKey: ['dashboard-team'], queryFn: getTeamSummary, enabled: canViewCustomers })
-
   const summary = summaryQuery.data
-  const team = teamQuery.data
   const tasks = tasksQuery.data ?? []
   const activities = activitiesQuery.data ?? []
 
@@ -97,7 +92,7 @@ export default function WorkbenchPage() {
         ...(can('order:view') ? [client.refetchQueries(
           { queryKey: boardKey(day, day), type: 'active' }, { throwOnError: true },
         )] : []),
-        activitiesQuery.refetch(), teamQuery.refetch(),
+        activitiesQuery.refetch(),
       ] : []),
       ...(staleQuery.isEnabled ? [staleQuery.refetch()] : []),
     ]
@@ -114,22 +109,7 @@ export default function WorkbenchPage() {
     }
   }
 
-  /* 「今日待办」原来取的是 summary.todo_count —— 那是**全团队** 11 个人的未完成待办
-     之和（实测 83），卡片却叫"今日待办"，看着像我一个人今天要干 83 件。
-     我自己其实只有 15 件（成员明细里那一行）。这里改成从成员明细里取"我"的那一行，
-     并改名叫「我的待办」；团队口径保留在数据分析，不再重复。
-     （2026-11-19 巡检，主人确认按这个改） */
-  const myRow = (team?.members ?? []).find((m) => m.user_id === user?.id)
-
   const cards: KpiItem[] = [
-    {
-      label: '我的待办',
-      value: String(myRow?.todo_count ?? '-'),
-      hint: `逾期 ${myRow?.overdue_count ?? 0} 项`,
-      tone: (myRow?.overdue_count ?? 0) > 0 ? 'error' : 'default',
-      onClick: () => navigate('/tasks?mine=true&status=active'),
-      href: '/tasks?mine=true&status=active&overdue=true',
-    },
     {
       label: '待跟进客户',
       value: String(summary?.stale_customer_count ?? '-'),
@@ -151,6 +131,14 @@ export default function WorkbenchPage() {
       onClick: () => navigate('/approvals'),
     },
   ]
+  if (canViewTasks) cards.unshift({
+    label: '我的待办',
+    value: String(summary?.my_todo_count ?? '—'),
+    hint: summary?.my_overdue_task_count == null ? undefined : `逾期 ${summary.my_overdue_task_count} 项`,
+    tone: (summary?.my_overdue_task_count ?? 0) > 0 ? 'error' : 'default',
+    onClick: () => navigate('/tasks?mine=true&status=active'),
+    href: '/tasks?mine=true&status=active&overdue=true',
+  })
   if (can('order:view')) cards.push({
     label: '本月销售业绩（截至昨日）',
     value: money(summary?.jst_month?.amount),

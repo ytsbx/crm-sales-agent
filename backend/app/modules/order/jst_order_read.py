@@ -706,8 +706,14 @@ def order_owners_stmt():
     )
 
 
-def assigned_orders_stmt(owner_ids: list[int]):
-    owners = order_owners_stmt().subquery()
+def assigned_orders_stmt(owner_ids: list[int], *, candidates=None):
+    stmt = order_owners_stmt()
+    if candidates is not None:
+        from app.modules.shipment.model import JstShipment
+
+        # 仅限制候选订单号，归属判定仍覆盖该单全部有效批次。
+        stmt = stmt.where(JstShipment.o_id.in_(candidates))
+    owners = stmt.subquery()
     return select(owners.c.o_id).where(owners.c.owner_id.in_(owner_ids))
 
 

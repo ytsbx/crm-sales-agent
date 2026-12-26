@@ -1,6 +1,6 @@
 """销售套装的来源组成及按产品查询；按实际组成计算净重。"""
 from decimal import Decimal
-from .packing_links import overlays
+from .packing_links import PACKING_COLUMNS, overlays
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import or_, select
@@ -40,7 +40,7 @@ def normalize_components(raw) -> dict[str, Decimal]:
     return result
 
 
-async def _components_by_bundle(session, bundles: list[Sku]) -> dict[int, list[dict]]:
+async def _components_by_bundle(session, bundles: list[Sku], *, resolved=None) -> dict[int, list[dict]]:
     """批量解析套装组成，避免列表逐行查询（N+1）。
 
     组成编码先按当前 SKU 编码找，再按聚水潭历史别名找；找不到时保留来源编码，
@@ -48,30 +48,40 @@ async def _components_by_bundle(session, bundles: list[Sku]) -> dict[int, list[d
     """
     if not bundles:
         return {}
-    components = (await session.scalars(select(SkuBundleComponent).where(
+    components = (await session.execute(select(
+        SkuBundleComponent.bundle_sku_id, SkuBundleComponent.component_code, SkuBundleComponent.quantity,
+    ).where(
         SkuBundleComponent.bundle_sku_id.in_([sku.id for sku in bundles])
     ).order_by(SkuBundleComponent.id))).all()
-    codes = {item.component_code for item in components}
-    visible = select(Sku).join(Product, Product.id == Sku.product_id).where(
+    codes = list({item.component_code for item in components})
+    # 包装继承复用已核实身份的子件，避免按 ID 再读一遍全部 SKU。
+    fields = PACKING_COLUMNS if resolved is not None else (Sku.id, Sku.sku_code, Sku.product_id, Sku.name, Sku.unit)
+    visible = select(*fields).join(Product, Product.id == Sku.product_id).where(
         Sku.in_catalog(), Product.deleted_at.is_(None),
     )
     lookup = {}
-    if codes:
-        lookup = {
+    for start in range(0, len(codes), 8000):
+        batch = codes[start:start + 8000]
+        lookup.update({
             sku.sku_code: sku
-            for sku in (await session.scalars(visible.where(Sku.sku_code.in_(codes)))).all()
-        }
-        aliases = (await session.execute(select(SkuIdentitySource.external_code, Sku).join(
+            for sku in (await session.execute(visible.where(Sku.sku_code.in_(batch)))).all()
+        })
+        aliases = (await session.execute(select(SkuIdentitySource.external_code, *fields).join(
             Sku, Sku.id == SkuIdentitySource.sku_id).join(Product, Product.id == Sku.product_id).where(
-            SkuIdentitySource.external_code.in_(codes), SkuIdentitySource.system_type == 'JST',
+            SkuIdentitySource.external_code.in_(batch), SkuIdentitySource.system_type == 'JST',
             SkuIdentitySource.shop_id == '*', SkuIdentitySource.match_status.in_(('matched', 'renamed')),
+            # 同码同一 SKU 已由上面的唯一编码查询覆盖。异码仍须核查冲突。
+            SkuIdentitySource.external_code != Sku.sku_code,
             Sku.in_catalog(), Product.deleted_at.is_(None),
         ))).all()
-        for code, sku in aliases:
+        for sku in aliases:
+            code = sku.external_code
             if code in lookup and lookup[code] is not None and lookup[code].id != sku.id:
                 lookup[code] = None  # 身份有歧义时不把它链接到错误商品。
             elif code not in lookup:
                 lookup[code] = sku
+    if resolved is not None:
+        resolved.update((sku.id, sku) for sku in lookup.values() if sku is not None)
     grouped: dict[int, list[dict]] = {}
     for item in components:
         sku = lookup.get(item.component_code)

@@ -78,6 +78,14 @@ async def express_estimate(payload: ExpressEstimateRequest | WeightEstimateReque
     return ok(estimate(payload))
 
 
+def _packaging_cm(length, width, height):
+    """产品中心存毫米，物流输入为厘米。保留原始精度，不用商品尺寸推算包装。"""
+    return {
+        key: value / 10 if value is not None and value > 0 else None
+        for key, value in (('length_cm', length), ('width_cm', width), ('height_cm', height))
+    }
+
+
 @router.get("/logistics/express-packaging/{sku_id}")
 async def express_packaging(sku_id: int,
                             _: CurrentUser = Depends(require_permission("product:view")),
@@ -85,25 +93,47 @@ async def express_packaging(sku_id: int,
     from app.modules.product.service import require_available_sku
     from app.modules.pricing.express_freight import parcel_contract, parcel_adjustment
     sku = await require_available_sku(session, sku_id)
-    from app.modules.product.packing_links import view
+    from app.modules.product.packing_links import complete, view
     sku = await view(session, sku)
+
+    # 整组选择，避免把快递包装的一条边与产品中心内箱的另外两条边拼在一起。
+    size_source = None
+    sides = (None, None, None)
+    for source, prefix in (('express', 'express'), ('inner', 'bulk')):
+        dims = tuple(getattr(sku, f'{prefix}_{axis}', None) for axis in ('length', 'width', 'height'))
+        if complete(dims):
+            size_source, sides = source, dims
+            break
+
+    weight_source = None
+    weight = None
+    for source in ('express', 'unit'):
+        candidate = getattr(sku, f'{source}_gross_weight', None)
+        if candidate is not None and candidate > 0:
+            weight_source, weight = source, candidate
+            break
+
     return ok({
         'computed_net_kg': sku.unit_net_weight if getattr(sku, 'computed_net', False) else None,
-        'length_cm': sku.express_length / 10 if sku.express_length is not None else None,
-        'width_cm': sku.express_width / 10 if sku.express_width is not None else None,
-        'height_cm': sku.express_height / 10 if sku.express_height is not None else None,
-        'weight_kg': sku.express_gross_weight,
+        **_packaging_cm(*sides),
+        'single_size_source': size_source,
+        'weight_kg': weight,
+        'single_weight_source': weight_source,
         'sku_weight_kg': sku.weight,
-        'parcel_adjustment': parcel_adjustment(sku),
+        'parcel_adjustment': parcel_adjustment(sku) if getattr(sku, 'sku_code', None) else None,
         'parcel_contract': parcel_contract(getattr(sku, 'sku_code', None)),
         'unit': sku.unit,
-        'carton_qty': sku.carton_qty,
+        'carton_qty': sku.carton_qty if sku.carton_qty and sku.carton_qty > 0 else None,
         'carton': {
-            'length_cm': sku.carton_length / 10 if sku.carton_length is not None else None,
-            'width_cm': sku.carton_width / 10 if sku.carton_width is not None else None,
-            'height_cm': sku.carton_height / 10 if sku.carton_height is not None else None,
-            'weight_kg': sku.carton_weight,
+            **_packaging_cm(sku.carton_length, sku.carton_width, sku.carton_height),
+            'weight_kg': sku.carton_weight if sku.carton_weight and sku.carton_weight > 0 else None,
         },
+        # 多种装法只供本次手选，不擅选第一种，也不借用其他商品的整箱重量。
+        'carton_options': [
+            {**_packaging_cm(length, width, height), 'carton_qty': qty}
+            for length, width, height, qty in (getattr(sku, 'packing_choices', None) or ())
+            if complete((length, width, height, qty))
+        ],
     })
 
 

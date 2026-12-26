@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -23,7 +24,7 @@ const components: Components = {
   ),
 }
 
-export default function MarkdownMessage({
+function MarkdownMessage({
   content,
   variant = 'chat',
   className,
@@ -42,3 +43,6 @@ export default function MarkdownMessage({
     </div>
   )
 }
+
+// 保留已完成回复的渲染结果，输入或流式更新时只解析发生变化的消息。
+export default memo(MarkdownMessage)

@@ -72,6 +72,11 @@ async def start(session, state: str, flow: access.Flow):
         or_(ApprovalReadState.grant_expires_at.is_(None), ApprovalReadState.grant_expires_at <= now),
     ))
     row = await session.get(ApprovalReadState, flow.crm_sid)
+    # A background check must never replace an employee's unfinished interactive flow.
+    if (flow.silent and row is not None and row.flow_ref and row.flow_expires_at
+            and row.flow_expires_at.replace(tzinfo=UTC) > now
+            and row.flow_payload and not unseal(row.flow_payload).get("silent")):
+        raise access.authorization_required()
     if row is None:
         row = ApprovalReadState(sid=flow.crm_sid)
         session.add(row)

@@ -171,16 +171,19 @@ async def test_cancelled_order_history_by_version(local):
 
 @pytest.mark.anyio
 async def test_progress_uses_confirmed_sku_totals_and_current_receipt(cancellable_order):
-    from datetime import datetime, UTC
+    from datetime import timedelta
+    from app.core.timebase import business_day_start, today_business
     from app.modules.quote.jst_order_submit import order_progress, CANCELLED, RESERVED
     from app.modules.shipment.model import JstShipment, JstShipmentItem
     from app.modules.order.jst_order_store import read_orders
     db, session = cancellable_order
-    now = datetime.now(UTC)
-    db.add(JstOrder(order_id=56, ordered_at=now, synced_at=now, payload={"original_order_id": 55}))
+    day = today_business()
+    start = business_day_start(day.year, day.month, day.day)
+    yesterday = start - timedelta(hours=12)
+    db.add(JstOrder(order_id=56, ordered_at=yesterday, synced_at=start, payload={"original_order_id": 55}))
     batches = []
     for n, qty in enumerate([1, 2], 1):
-        batch = JstShipment(io_id=n, o_id=56, shop_id="123", io_date=now, status="WaitConfirm")
+        batch = JstShipment(io_id=n, o_id=56, shop_id="123", io_date=start, status="WaitConfirm")
         batches.append(batch)
         db.add(batch)
         db.flush()
@@ -198,6 +201,10 @@ async def test_progress_uses_confirmed_sku_totals_and_current_receipt(cancellabl
     assert await listed() == 0
     batches[0].status = "Confirmed"
     assert await progress() == ("55", "部分出库")
+    # 报价进度实时更新，订单中心按首批确认出库日截至昨日。
+    assert await listed() == 0
+    batches[0].io_date = yesterday
+    db.flush()
     assert await listed() == 1
     batches[1].status = "Confirmed"
     assert await progress() == ("55", "已出库")

@@ -216,7 +216,7 @@ class CustomerPriceUpdate(BaseModel):
 
 
 class PricePermissionUpdate(BaseModel):
-    minimum_margin: Decimal = Field(default=Decimal("0.15"), ge=0, le=1, max_digits=6, decimal_places=4)
+    minimum_margin: Decimal = Field(default=Decimal("0"), ge=0, le=1, max_digits=6, decimal_places=4)
     discount_limit: Decimal | None = Field(default=None, ge=0, le=1, max_digits=6, decimal_places=4)
     can_approve: bool = False
     remark: str | None = None

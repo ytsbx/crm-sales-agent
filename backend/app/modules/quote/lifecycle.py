@@ -15,6 +15,7 @@ from app.modules.quote.service import (
     ensure_items_cost_complete,
     ensure_freight_confirmed,
     ensure_items_master_confirmed,
+    ensure_no_live_jst_submission,
     quote_is_expired,
     version_items,
 )
@@ -81,6 +82,7 @@ async def mark_version_sent(
     # 兼容旧发送事实，不因接口重试补造一次发送或重置计时。
     if version.sent_at is not None and payload.request_key is None:
         return False
+    await ensure_no_live_jst_submission(session, quote.id)
     await ensure_version_sendable(session, quote=quote, version=version)
     now = datetime.now(UTC)
     if version.sent_at is None:
@@ -121,6 +123,7 @@ async def accept_version(
     if quote_is_expired(quote.valid_until):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED,
                        f"报价已过有效期（{quote.valid_until}），请新建版本并更新有效期后接受", 422)
+    await ensure_no_live_jst_submission(session, quote.id)
     version.accepted_at = datetime.now(UTC)
     quote.status = "accepted"
     await _record(session, quote, version, operator_id, action="accept", label="客户已接受报价",
@@ -137,6 +140,7 @@ async def decline_version(
     if version.declined_at is not None:
         return False
     ensure_customer_response_allowed(quote, version)
+    await ensure_no_live_jst_submission(session, quote.id)
     version.declined_at = datetime.now(UTC)
     quote.status = "declined"
     quote.archived = True

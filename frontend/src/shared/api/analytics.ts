@@ -14,8 +14,8 @@ export interface WithCurrencyWarnings {
 }
 
 export interface DashboardSummary extends WithCurrencyWarnings {
-  todo_count: number
-  overdue_task_count: number
+  my_todo_count?: number
+  my_overdue_task_count?: number
   stale_customer_count: number
   stale_customer_days: number
   pending_approval_count: number
@@ -160,7 +160,7 @@ export function getFreightReport(query: { kind: FreightReportKind; start: string
 }
 
 export function getDashboardSummary() {
-  return api.get<DashboardSummary>('/dashboard/summary', { include_receivables: false })
+  return api.get<DashboardSummary>('/dashboard/summary', { include_receivables: false, personal_tasks_only: true })
 }
 
 /** 待跟进客户清单里的一行（与工作台那个卡片的数字**同口径**）。 */
@@ -283,6 +283,7 @@ export function listNotifications(
   dateFrom?: string,
   dateTo?: string,
   page = 1,
+  signal?: AbortSignal,
 ) {
   return api.get<PageResult<NotificationRow>>('/notifications', {
     unread_only: unreadOnly,
@@ -290,7 +291,7 @@ export function listNotifications(
     date_to: dateTo,
     page,
     page_size: 10,
-  })
+  }, { signal })
 }
 
 export function getUnreadCount() {

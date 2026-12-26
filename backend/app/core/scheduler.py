@@ -270,6 +270,19 @@ def start_scheduler() -> None:
         scheduler.add_job(run_incremental_job, 'cron', minute='2-59/5', second=0,
                           id='jst_shipment_delta', name='聚水潭出库增量同步',
                           max_instances=1, coalesce=True, misfire_grace_time=120)
+        if settings.scheduler_enabled:
+            from app.modules.analytics.customer_sales_job import run as refresh_customer_sales
+            from app.modules.analytics.margin_job import run as refresh_customer_margin
+            # 每 15 分钟核对一次，排在出库增量的下一分钟，避开整点和周日 01:19。
+            # 秒数与每分钟业绩统计错开；启动时不立即补跑。
+            second = 45 if datetime.now(UTC).second < 30 else 15
+            scheduler.add_job(refresh_customer_sales, 'cron', minute='3-59/15', second=second,
+                              id='customer_sales_refresh', name='客户销售汇总更新',
+                              max_instances=1, coalesce=True, misfire_grace_time=30)
+            # 毛利核算与销售汇总间隔三分钟，避免同时扫描出库数据。
+            scheduler.add_job(refresh_customer_margin, 'cron', minute='6-59/15', second=second,
+                              id='customer_margin_refresh', name='客户贡献与毛利增量核算',
+                              max_instances=1, coalesce=True, misfire_grace_time=30)
         from app.modules.order.distribution_rollup import refresh as refresh_distribution
         # 分销汇总排在每日出库和分销商档案同步之后，应用重启不额外触发。
         scheduler.add_job(refresh_distribution, 'cron', hour=(settings.jst_shipment_sync_hour + 1) % 24,

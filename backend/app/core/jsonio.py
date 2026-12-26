@@ -14,7 +14,7 @@ service 层全程保留 Decimal 也没用——最后一跳照样被吃掉。所
    这条路径，测试会立刻红，不会静默回退。
 2. `DecimalJSONResponse` 把 Decimal 按原值渲染成**精确 JSON 数字字面量**。
    JSON 报文本来就是文本，数字直接写出去一位不丢；接口契约仍是数字，
-   前端零改动。字符串转义仍交给标准库 `json.dumps`，只自渲染数字与容器，
+   前端零改动。字符串转义仍交给标准库 `encode_basestring`，只自渲染数字与容器，
    避免手写转义漏掉引号/控制字符这类坑。
 
 边界：只处理接口响应里会出现的类型（dict/list/tuple/str/int/float/Decimal/
@@ -27,7 +27,7 @@ bool/None）。datetime/date/UUID/set 等仍由 `jsonable_encoder` 先转成字�
 （见 review/FLOAT-REFACTOR.md），本模块只保证后端与线路上一位不差。
 """
 
-import json
+from json.encoder import encode_basestring
 import math
 from decimal import Decimal
 from typing import Any
@@ -54,7 +54,9 @@ def _render(value: Any, out: list[str]) -> None:
     elif value is False:
         out.append("false")
     elif isinstance(value, str):
-        out.append(json.dumps(value, ensure_ascii=False))
+        # 与 json.dumps(str, ensure_ascii=False) 使用同一转义器，避免列表中
+        # 每个字段名和字符串都新建一次 JSONEncoder。Decimal 仍走下方精确分支。
+        out.append(encode_basestring(value))
     elif isinstance(value, int):
         out.append(str(value))
     elif isinstance(value, Decimal):
@@ -75,7 +77,7 @@ def _render(value: Any, out: list[str]) -> None:
             first = False
             # JSON 键必须是字符串；非 str 键对齐 json.dumps 的字符串化行为。
             if isinstance(key, str):
-                out.append(json.dumps(key, ensure_ascii=False))
+                out.append(encode_basestring(key))
             elif key is None:
                 out.append('"null"')
             elif key is True:
@@ -83,7 +85,7 @@ def _render(value: Any, out: list[str]) -> None:
             elif key is False:
                 out.append('"false"')
             elif isinstance(key, (int, float, Decimal)):
-                out.append(json.dumps(str(key), ensure_ascii=False))
+                out.append(encode_basestring(str(key)))
             else:
                 raise TypeError(f"JSON 出口不支持的键类型: {type(key)!r}")
             out.append(":")

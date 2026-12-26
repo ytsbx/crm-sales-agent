@@ -10,6 +10,8 @@ from .schema import SkuUpdate
 
 FIELDS = ("bulk_length", "bulk_width", "bulk_height", "carton_length",
           "carton_width", "carton_height", "carton_qty")
+PACKING_ISSUES = {"box": FIELDS[3:], "inner": FIELDS[:3], "outer": FIELDS[3:6],
+                  "qty": ("carton_qty",), "net": ("unit_net_weight",), "gross": ("unit_gross_weight",)}
 HEADER = ("商品编码", "SKU 名称", "颜色及规格", "资料检查", "基本售价", "成本价", "库存",
           "内箱长(cm)", "内箱宽(cm)", "内箱高(cm)", "外箱长(cm)", "外箱宽(cm)", "外箱高(cm)",
           "装箱数", "包装版本")
@@ -32,17 +34,17 @@ def issues(row):
         result.append("sale_price")
     if row.get("factory_cost") is None:
         result.append("cost")
-    if any(not row.get(k) for k in FIELDS[3:]):
-        result.append("box")
-    for key,fields in [('inner',FIELDS[:3]), ('outer',FIELDS[3:6]), ('qty',('carton_qty',)),
-                       ('net',('unit_net_weight',)), ('gross',('unit_gross_weight',))]:
-        if any(not row.get(k) for k in fields):
-            result.append(key)
-    if row.get("packing_warnings"):
-        result.append("abnormal")
+    result.extend(packaging_issues(row))
     qty = stock(row)
     if qty is not None and qty <= 0:
         result.append("stock")
+    return result
+
+
+def packaging_issues(row):
+    result = [key for key, fields in PACKING_ISSUES.items() if any(not row.get(k) for k in fields)]
+    if row.get("packing_warnings"):
+        result.append("abnormal")
     return result
 
 

@@ -1,5 +1,7 @@
 """Only contacts blocked by a real issue should require intervention."""
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -10,7 +12,7 @@ from app.core.errors import AppError
 from app.modules.customer.model import Customer
 from app.modules.lead.model import Lead, LeadFollower
 from app.modules.user.model import User
-from app.modules.wecom import service
+from app.modules.wecom import lead_import, service
 from app.modules.wecom.lead_import import auto_generate, HOLD_UNMAPPED, HOLD_NO_FOLLOWER, HOLD_NAME
 from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship, WeComSyncJob, WeComUser
 from conftest import make_engine, SyncSessionAsAsync
@@ -96,3 +98,80 @@ async def test_company_exception_reasons_match_individual_leads(contacts):
     assert count == 1 and filtered[0]["contact_count"] == 1
     assert filtered[0]["follower_names"] == ["成员3"]
     assert filtered[0]["hold_reasons"] == [HOLD_UNMAPPED]
+
+
+@pytest.mark.anyio
+async def test_unchanged_held_contacts_skip_full_read_but_manual_preview_still_works(contacts, monkeypatch):
+    db, session = contacts
+    # 1 的名字必须以实际添加人备注为准，不能选用后加员工的有效备注。
+    follows = db.query(WeComFollowRelationship).filter_by(external_contact_id=1)
+    first = follows.filter_by(wecom_userid="W2").one()
+    first.add_time = datetime(2026, 1, 2, tzinfo=UTC)
+    first.remark = "甲" * 65
+    later = follows.filter_by(wecom_userid="W1").one()
+    later.add_time = first.add_time + timedelta(days=1)
+    later.remark = "同事的备注"
+    db.add(Lead(name="已归档", external_userid="X6", status="invalid"))
+    db.commit()
+    snapshot = AsyncMock(wraps=lead_import._snapshot)
+    monkeypatch.setattr(lead_import, "_snapshot", snapshot)
+    for _ in range(2):
+        assert await auto_generate(session) == 0
+    snapshot.assert_not_awaited()
+    assert db.query(WeComSyncJob).count() == 0
+    assert db.query(AuditLog).count() == 0
+    summary = await lead_import.preview_lead_import(session)
+    assert summary["existing_leads"] == 1 and summary["held_contacts"] == 4
+    snapshot.assert_awaited_once()
+    # 老好友仅修改备注，无需依赖联系人同步时间。仍按原路径复核并保留共同跟进人。
+    first.remark = "　" + "甲" * 64 + "\n"
+    db.commit()
+    assert await auto_generate(session) == 1
+    assert snapshot.await_args.kwargs["lock"] is True
+    lead = db.query(Lead).filter_by(external_userid="X1").one()
+    assert lead.name == "甲" * 64
+    assert set(db.scalars(select(LeadFollower.user_id).where(LeadFollower.lead_id == lead.id))) == {1, 2}
+
+
+@pytest.mark.anyio
+async def test_recheck_binding_relationship_name_and_existing_lead_without_timestamp_changes(contacts, monkeypatch):
+    db, session = contacts
+    db.query(WeComExternalContact).filter(WeComExternalContact.id != 2).update({"normalize_status": "ignored"})
+    contact = db.get(WeComExternalContact, 2)
+    follow = db.query(WeComFollowRelationship).filter_by(external_contact_id=2).one()
+    member = db.get(User, 3)
+    snapshot = AsyncMock(wraps=lead_import._snapshot)
+    monkeypatch.setattr(lead_import, "_snapshot", snapshot)
+
+    async def held():
+        db.commit()
+        assert await auto_generate(session) == 0
+        snapshot.assert_not_awaited()
+
+    await held()
+    member.wecom_userid = "W3"
+    member.status = "inactive"
+    await held()
+    member.status = "active"
+    db.get(User, 2).wecom_userid = "W3"
+    await held()  # 两个在职账号，不能确定归属。
+    db.get(User, 2).wecom_userid = "W2"
+    follow.status = "transferred"
+    await held()
+    follow.status = "active"
+    contact.name = "\t　"
+    await held()
+    contact.name = "已补姓名"
+    contact.crm_customer_id = 9
+    await held()
+    contact.crm_customer_id = None
+    contact.crm_contact_id = 3
+    await held()
+    contact.crm_contact_id = None
+    prior = Lead(name="已有", external_userid="X2")
+    db.add(prior)
+    await held()
+    prior.external_userid = None
+    db.commit()
+    assert await auto_generate(session) == 1
+    assert db.query(Lead).filter_by(external_userid="X2").one().name == "已补姓名"

@@ -11,6 +11,7 @@ export interface Quote {
   archive_reason?: string | null
   customer_address?: string | null
   product_summary?: string[]
+  order_freight_reason?: string | null
   estimated_freight?: { payer: string | null; amount: string | null }[]
   id: number
   quote_no: string
@@ -127,6 +128,7 @@ export interface QuoteItemRow {
   recommended_price_snapshot?: number | null
   recommended_price_snapshot_exact?: string | null
   minimum_price_snapshot?: number | null
+  review_floor?: string
   /** 价格来源快照（方案 §4.1）：customer_specific/level/general，空=手工价 */
   price_source?: string | null
   customer_level_snapshot?: string | null
@@ -198,6 +200,8 @@ export interface ApprovalRecordRow {
 export type WithMasterWarnings<T> = T & { master_warnings?: string[] }
 
 export interface QuoteVersionDetail {
+  /** 当前操作者的整单价格权限。正式提交时由后端复核。 */
+  price_review?: { requires_approval?: boolean; blocked_reason?: string }
   cancelled_jst_orders?: { order_id: string; submitted_at: string | null; cancelled_at: string }[]
   cancelled_jst_order_id?: string | null
   order_progress?: string | null
@@ -211,10 +215,11 @@ export interface QuoteVersionDetail {
   /** 后端统一的金额汇总（货款/运费/其他费用/优惠/合计），页面直接用它 */
   summary?: QuoteAmountSummary
   /**
-   * 运费尚未确认时的人话原因（后端给）；`null`/缺省 = 已确认可以正式发送。
+   * 审批时只检查已录入费用异常。正式下单额外检查承担方和金额。
    * 与 `master_warnings` 同一性质：要**持续显示**，不能只闪一次 Toast。
    */
   freight_unconfirmed_reason?: string | null
+  order_freight_reason?: string | null
   freight_info?: FreightInfo
   quote: Quote | null
   items: QuoteItemRow[]
@@ -547,7 +552,7 @@ export function deleteQuoteCharge(chargeId: number) {
 }
 
 export function submitApproval(versionId: number, reason?: string) {
-  return api.post<{ approval_required: boolean; approval_id: number | null; version: QuoteVersion }>(
+  return api.post<{ approval_required: boolean; approval_id: number | null; auto_passed?: boolean; version: QuoteVersion }>(
     `/quote-versions/${versionId}/submit-approval`,
     { reason },
   )

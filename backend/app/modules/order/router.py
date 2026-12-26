@@ -357,6 +357,46 @@ async def distribution_orders(
                                summary_only=summary_only, detail_code=detail_code))
 
 
+async def _page_names(session, rows, customer_ids, sales_ids):
+    """只补全当前页。已有多个归属时仍留空，不以对照表覆盖。"""
+    from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstSalesLink
+    from app.modules.shipment.service import customer_link_key
+
+    customers = {oid: next(iter(ids)) for oid, ids in customer_ids.items() if len(ids) == 1}
+    staff = {oid: next(iter(ids)) for oid, ids in sales_ids.items() if len(ids) == 1}
+    missing_customers = {"drp_link": {}, "buyer_link": {}}
+    missing_staff = {}
+    for row in rows:
+        oid = row["order_id"]
+        if not customer_ids.get(oid) and (row.get("buyer_id") or row.get("distributor_id")):
+            kind, key = customer_link_key({
+                "buyer_id": row.get("buyer_id"), "drp_co_id_from": row.get("distributor_id"),
+                "order_type": row.get("order_type"),
+            })
+            if key:
+                missing_customers[kind][oid] = key
+        if not sales_ids.get(oid) and row.get("sales_staff_name"):
+            missing_staff[oid] = row["sales_staff_name"]
+
+    for missing, key, target, result in (
+        (missing_customers["drp_link"], JstDrpLink.drp_co_id, JstDrpLink.customer_id, customers),
+        (missing_customers["buyer_link"], JstBuyerLink.buyer_id, JstBuyerLink.customer_id, customers),
+        (missing_staff, JstSalesLink.jst_name, JstSalesLink.user_id, staff),
+    ):
+        if missing:
+            linked = dict((await session.execute(select(key, target).where(key.in_(set(missing.values()))))).all())
+            result.update({oid: linked[k] for oid, k in missing.items() if linked.get(k) is not None})
+
+    customer_names = dict((await session.execute(select(Customer.id, Customer.name).where(
+        Customer.id.in_(set(customers.values())), Customer.deleted_at.is_(None),
+    ))).all()) if customers else {}
+    staff_names = dict((await session.execute(select(User.id, User.name).where(
+        User.id.in_(set(staff.values())),
+    ))).all()) if staff else {}
+    return ({oid: customer_names[cid] for oid, cid in customers.items() if cid in customer_names},
+            {oid: staff_names[uid] for oid, uid in staff.items() if uid in staff_names})
+
+
 @jst_router.get("/orders/jst")
 async def list_jst_orders(
     date_from: date | None = None,
@@ -380,9 +420,8 @@ async def list_jst_orders(
 ):
     """按首批已确认出库时间列出聚水潭订单。"""
     from app.modules.order.jst_order_store import fill_distributor_names, grouped_outbound, read_orders, shipment_order_fields
-    from app.modules.shipment.model import JstSalesLink, JstShipmentItem
-    from app.modules.shipment.service import order_link_map, resolve_customer
-    from app.modules.user.model import User
+    from app.modules.shipment.model import JstShipmentItem
+    from app.modules.shipment.service import order_link_map
 
     _validate_order_dates(date_from, date_to)
     owner_ids = await scoped_owner_ids(session, user)
@@ -508,38 +547,23 @@ async def list_jst_orders(
             if row.get("paid_amount") is None:
                 row["paid_amount"] = str(totals[0])
     await fill_distributor_names(session, rows)
+    customer_names, staff_names = await _page_names(session, rows, customer_ids, sales_ids)
     for row in rows:
         order_id = row["order_id"]
         crm_id, crm_no = linked.get(order_id, (None, None))
-        buyer_id = row.pop("buyer_id", None)
+        row.pop("buyer_id", None)
         row.pop("original_order_id", None)
         row.pop("split_checked", None)
         row.pop("is_split", None)
-        shop_id = row.pop("shop_id", None)
+        row.pop("shop_id", None)
         distributor_id = row.pop("distributor_id", None)
         staff_name = row.pop("sales_staff_name", None)
         row.pop("labels", None)
-        customers, salespeople = customer_ids.get(order_id, set()), sales_ids.get(order_id, set())
-        if not customers and (buyer_id or distributor_id):
-            customer_id, _ = await resolve_customer(session, {
-                "buyer_id": buyer_id, "shop_id": shop_id, "drp_co_id_from": distributor_id,
-                "order_type": row.get("order_type"),
-            })
-            if customer_id is not None:
-                customers = {customer_id}
         hints = staff_hints.get(order_id, set()).copy()
         if (staff_name or "").strip():
             hints.add(staff_name.strip())
-        if not salespeople and len(hints) == 1 and row.get("channel") == "线下批发":
+        if not sales_ids.get(order_id) and len(hints) == 1 and row.get("channel") == "线下批发":
             row["unmatched_staff_name"] = next(iter(hints))
-        if not salespeople and staff_name:
-            user_id = await session.scalar(
-                select(JstSalesLink.user_id).where(JstSalesLink.jst_name == staff_name),
-            )
-            if user_id is not None:
-                salespeople = {user_id}
-        customer = await session.get(Customer, next(iter(customers))) if len(customers) == 1 else None
-        salesperson = await session.get(User, next(iter(salespeople))) if len(salespeople) == 1 else None
         row.update(
             payment_status=payment_statuses.get(order_id),
             product_gross=margins.get(order_id), cost_adjustment=adjustments.get(order_id),
@@ -548,15 +572,15 @@ async def list_jst_orders(
             confirmed_goods=[{"sku": sku, "name": name, "quantity": format(quantity.normalize(), "f")}
                              for (sku, name), quantity in confirmed_goods.get(order_id, {}).items()],
             buyer_accounts=(
-                [] if row.get("channel") == "供销分销" or (customer and customer.deleted_at is None)
+                [] if row.get("channel") == "供销分销" or order_id in customer_names
                 else list(buyer_accounts.get(order_id, {}))
             ),
             receiver_hints=(
                 [] if row.get("channel") == "供销分销" else list(receiver_hints.get(order_id, {}).values())
             ),
             distributor_id=str(distributor_id) if row.get("channel") == "供销分销" and distributor_id else None,
-            customer_name=customer.name if customer and customer.deleted_at is None else None,
-            salesperson_name=salesperson.name if salesperson else None,
+            customer_name=customer_names.get(order_id),
+            salesperson_name=staff_names.get(order_id),
         )
     return ok(result)
 

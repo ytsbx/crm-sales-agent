@@ -6,6 +6,7 @@ import { Button, Checkbox, DatePicker, Input, Radio, RadioGroup, Select, SideShe
 
 import { listAuditLogs, type AuditLogRow } from '../../shared/api/analytics'
 import { listUsers } from '../../shared/api/system'
+import { usePermissions } from '../../shared/hooks/permissions'
 import { emptyTextNode } from '../../shared/components/EmptyState'
 import {
   auditActionLabel,
@@ -39,9 +40,7 @@ import {
  *    （`app/core/audit_search.py`）；前端这边**只把用户输入原样传过去**，
  *    不要在本地先翻译 —— 不然"按编号搜""按人名搜"这些就都被拦掉了。
  *
- * 2. **操作人下拉的数据源**。审计只能管理员看，而 `/users` 也是管理员才有的权限，
- *    所以这里可以放心用；但**不要**因为拿不到用户列表就让筛选失效 ——
- *    下拉是空的，搜索框仍然要能用。
+ * 2. 操作人选项沿用 /users 的权限，未授权读取员工列表时仍可按人名搜索日志。
  */
 /* 默认每页 30（原来 15）：登录/登出占了全部记录的八成，一页 15 条时
    一眼望去全是登录，想翻到一条业务变更要翻十几页（2026-11-16 主人「看的慢」）。 */
@@ -193,6 +192,7 @@ function truncateSummary(summary: string): string {
 }
 
 export interface AuditLogPanelProps {
+  viewerId: number | undefined
   /** 当前是否在审计页签（不在时不发请求，避免无谓的拉取） */
   active: boolean
 }
@@ -225,7 +225,21 @@ function auditDetailFields(record: AuditLogRow) {
   })
 }
 
-export default function AuditLogPanel({ active }: AuditLogPanelProps) {
+function auditRange(value: unknown): [Date, Date] | undefined {
+  if (!Array.isArray(value) || value.length !== 2 ||
+      !value.every(day => day instanceof Date && Number.isFinite(day.getTime()))) return undefined
+  // 保留选择器的日历日。复制后再取首尾边界，查询过程中不修改组件状态。
+  const start = new Date(value[0])
+  const end = new Date(value[1])
+  start.setHours(0, 0, 0, 0)
+  end.setHours(23, 59, 59, 999)
+  return [start, end]
+}
+
+export default function AuditLogPanel({ active, viewerId }: AuditLogPanelProps) {
+  const { can } = usePermissions()
+  const canListUsers = can('user:manage') || can('customer:assign') || can('lead:assign')
+  const [operatorOpen, setOperatorOpen] = useState(false)
   const [showSystem, setShowSystem] = useState(false)
   const [view, setView] = useState<AuditView>('all')
   const [keywordInput, setKeywordInput] = useState('')
@@ -247,49 +261,46 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
 
   // 输入防抖：审计是海量流水，逐字发请求既慢又吵
   useEffect(() => {
+    const next = keywordInput.trim()
+    if (next === keyword) return
     const timer = setTimeout(() => {
-      setKeyword(keywordInput.trim())
+      setKeyword(next)
       setPage(1)
     }, 300)
     return () => clearTimeout(timer)
-  }, [keywordInput])
+  }, [keywordInput, keyword])
 
   const usersQuery = useQuery({
-    queryKey: ['audit-operator-options'],
-    // 操作人筛选要覆盖全部员工：超过一页时继续翻，不能只取前 200 个。
-    queryFn: async () => {
-      const first = await listUsers({ page: 1, page_size: 200 })
-      const all = [...first.items]
-      for (let page = 2; all.length < first.total; page += 1) {
-        const next = await listUsers({ page, page_size: 200 })
-        if (!next.items.length) break
-        all.push(...next.items)
+    queryKey: ['audit-operator-options', viewerId],
+    // 历史日志包含离职员工。读取完整分页，只缓存下拉所需的编号和名称。
+    queryFn: async ({ signal }) => {
+      const options: { value: number; label: string }[] = []
+      for (let page = 1; ; page++) {
+        const { items, total } = await listUsers({ page, page_size: 200 })
+        signal.throwIfAborted()
+        for (const user of items) options.push({ value: user.id, label: user.name || user.username })
+        if (!items.length || options.length >= total) return options
       }
-      return { ...first, items: all }
     },
-    enabled: active,
+    enabled: active && canListUsers && operatorOpen,
     staleTime: 5 * 60 * 1000,
   })
 
+  const params = {
+    page,
+    page_size: pageSize,
+    keyword: keyword || undefined,
+    business_type: businessType,
+    action: view === 'login' ? 'login' : action,
+    exclude_actions: view === 'biz' ? LOGIN_ACTIONS : undefined,
+    operator_id: canListUsers ? operatorId : undefined,
+    exclude_system: !showSystem,
+    start: range?.[0].toISOString(),
+    end: range?.[1].toISOString(),
+  }
   const query = useQuery({
-    queryKey: ['audit-logs', showSystem, view, page, pageSize, keyword, businessType, action, operatorId, range?.[0]?.toISOString(), range?.[1]?.toISOString()],
-    queryFn: () =>
-      listAuditLogs({
-        page,
-        page_size: pageSize,
-        keyword: keyword || undefined,
-        business_type: businessType,
-        // 「只看业务变更」= 把登录/登出/刷新令牌三类排除掉，其余照常分页；
-        // 「只看登录」= 后端 action 精确匹配 login（登出、刷新这一档看不到）。
-        action: view === 'login' ? 'login' : action,
-        exclude_actions: view === 'biz' ? LOGIN_ACTIONS : undefined,
-        operator_id: operatorId,
-        exclude_system: !showSystem,
-        // 时间范围：后端按 created_at 过滤。结束那天要**含当天**
-        // （用户选"到今天"是想看到今天发生的，而不是到昨天 24:00 为止）。
-        start: range?.[0] ? new Date(range[0].setHours(0, 0, 0, 0)).toISOString() : undefined,
-        end: range?.[1] ? new Date(range[1].setHours(23, 59, 59, 999)).toISOString() : undefined,
-      }),
+    queryKey: ['audit-logs', viewerId, params],
+    queryFn: () => listAuditLogs(params),
     enabled: active,
     // 翻页/切筛选时保留上一屏数据，只叠表格加载态，避免页面整块变空白
     placeholderData: keepPreviousData,
@@ -298,10 +309,6 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
   const rows = query.isError ? [] : query.data?.items ?? []
   const total = query.isError ? 0 : query.data?.total ?? 0
   const detailFields = detail ? auditDetailFields(detail) : []
-  const operatorOptions = (usersQuery.data?.items ?? []).map((u: { id: number; name?: string | null; username?: string }) => ({
-    value: u.id,
-    label: u.name || u.username,
-  }))
 
   const hasFilter = Boolean(
     showSystem || view !== 'all' || keyword || businessType || action || operatorId || range,
@@ -372,25 +379,28 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
           }}
           optionList={ACTION_OPTIONS}
         />
-        <Select
+        {canListUsers && <Select
           style={{ width: 130, flexShrink: 0 }}
           placeholder="全部操作人"
           showClear
           filter
+          loading={usersQuery.isLoading}
+          emptyContent={usersQuery.isError ? '员工列表加载失败，请重新展开或按姓名搜索日志' : '暂无匹配的员工'}
+          onDropdownVisibleChange={setOperatorOpen}
           value={operatorId}
           onChange={(v) => {
             setOperatorId(v as number | undefined)
             setPage(1)
           }}
-          optionList={operatorOptions}
-        />
+          optionList={usersQuery.data ?? []}
+        />}
         <DatePicker
           type="dateRange"
           className="audit-log-range"
           placeholder={['开始日期', '结束日期']}
           value={range}
           onChange={(v) => {
-            setRange(v as [Date, Date] | undefined)
+            setRange(auditRange(v))
             setPage(1)
           }}
         />

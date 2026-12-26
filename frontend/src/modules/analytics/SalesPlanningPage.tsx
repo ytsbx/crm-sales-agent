@@ -6,7 +6,8 @@ import { formatBeijingDate } from '../../shared/beijing-time'
 import { formatMoney } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
-import { actOnPlan, generatePlan, loadGoals, loadPlans, saveGoal, savePlan, type GoalRow, type PlanItem, type WeekPlan } from './planning-api'
+import { actOnPlan, generatePlan, loadGoals, loadMyGoal, loadGoalDetails, loadPlans, saveGoal, savePlan, type GoalRow, type PlanItem, type WeekPlan } from './planning-api'
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import HelpTip from '../../shared/components/HelpTip'
 import './sales-planning.css'
 
@@ -27,12 +28,38 @@ function endOfWeek(week: string) {
 const cny = (value: string | null) => value === null ? '未设置' : formatMoney(value, 'CNY')
 const failure = (error: unknown) => Toast.error(error instanceof Error ? error.message : '操作失败，请重试')
 
+function GoalDetails({ row, viewer }: { row: GoalRow; viewer?: number }) {
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useRememberedPageSize()
+  const query = useQuery({
+    queryKey: ['sales-planning', row.period, viewer, 'details', row.user_id],
+    queryFn: ({ signal }) => loadGoalDetails(row.period, row.user_id, signal),
+  })
+  if (query.isError) return <p role="alert">明细加载失败 <Button onClick={() => void query.refetch()}>重试</Button></p>
+  if (!query.data) return <p role="status">正在加载业绩明细</p>
+  if (!query.data.length) return <p role="status">本月暂无计入业绩的出库单</p>
+  const current = Math.min(page, Math.ceil(query.data.length / size))
+  return <>
+    <div className="sales-plan-detail-table" key={current + '-' + size}><table>
+      <thead><tr><th>出库单号</th><th>建单日期</th><th>状态</th><th>计入金额</th></tr></thead>
+      <tbody>{query.data.slice((current - 1) * size, current * size).map(item => <tr key={item.io_id}>
+        <td>{item.io_id}</td><td>{formatBeijingDate(item.created_date)}</td>
+        <td>{item.status === 'Confirmed' ? '已确认' : item.status === 'WaitConfirm' ? '待出库' : item.status}</td>
+        <td>{item.amount === null ? item.amount_note ?? '金额待补齐' :
+          <>{cny(item.amount)}{item.amount_note && <div>{item.amount_note}</div>}</>}</td>
+      </tr>)}</tbody>
+    </table></div>
+    <AppPagination total={query.data.length} page={current} pageSize={size} onPageChange={setPage}
+      onPageSizeChange={value => { setPage(1); setSize(value) }} />
+  </>
+}
+
 export function PersonalGoal() {
   const id = useAuthStore(state => state.user?.id)
   const month = currentDay().slice(0, 7)
-  const goals = useQuery({ queryKey: ['sales-planning', month, id], queryFn: () => loadGoals(month), enabled: !!id })
-  const row = goals.data?.rows.find(item => item.user_id === id)
-  if (!id || !row) return null
+  const { data: row } = useQuery({ queryKey: ['sales-planning', month, id, 'mine'],
+    queryFn: ({ signal }) => loadMyGoal(month, signal), enabled: !!id })
+  if (!id || !row || row.user_id !== id) return null
   const rate = row.complete && !row.attribution_pending ? row.achievement : null
   return <Link className="sales-personal-goal" to={'/tasks?view=goals&month=' + month}>
     <span>我的月度目标<small>{Number(month.slice(5))} 月</small><strong>{cny(row.target_amount)}</strong></span>
@@ -69,10 +96,11 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
   const [editor, setEditor] = useState<{ plan: WeekPlan; items: PlanItem[] } | null>(null)
   const [details, setDetails] = useState<GoalRow | null>(null)
   const [review, setReview] = useState<{ plan: WeekPlan; action: 'issue' | 'return'; note: string } | null>(null)
-  const goals = useQuery({ queryKey: ['sales-planning', period, me?.id], queryFn: () => loadGoals(period), enabled: /^\d{4}-\d{2}$/.test(period) })
-  const plans = useQuery({ queryKey: ['sales-plans', week, me?.id], queryFn: () => loadPlans(week), enabled: tab === 'weeks' && can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
-  const selectedPlan = plans.data?.find(plan => plan.owner_id === Number(owner))
-  const manager = !readOnly && !!goals.data?.can_manage
+  const goals = useQuery({ queryKey: ['sales-planning', period, me?.id], queryFn: ({ signal }) => loadGoals(period, signal), enabled: tab === 'goals' && /^\d{4}-\d{2}$/.test(period) })
+  const plans = useQuery({ queryKey: ['sales-plans', week, me?.id, 'with-people'], queryFn: ({ signal }) => loadPlans(week, signal), enabled: tab === 'weeks' && can('task:view') && /^\d{4}-\d{2}-\d{2}$/.test(week) })
+  const selectedPlan = plans.data?.plans.find(plan => plan.owner_id === Number(owner))
+  const active = tab === 'weeks' ? plans : goals
+  const manager = !readOnly && !!active.data?.can_manage
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['sales-planning'] }),
@@ -109,7 +137,6 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
   const openGoal = (row?: GoalRow) => setGoal({ row, amount: row?.target_amount ?? '',
     scope: row?.department_id ? `department:${row.department_id}` : row?.user_id ? `person:${row.user_id}`
       : row ? 'company' : `person:${goals.data?.people[0]?.id ?? me?.id}` })
-  const detailRows = goals.data?.details.filter(item => details?.user_id == null || item.sales_owner_id === details.user_id) ?? []
   return <div className="sales-planning">
     {tab === 'goals' && <div className="sales-plan-toolbar">
       <input aria-label="目标月份" type="month" value={period} onChange={event => setPeriod(event.target.value)} />
@@ -118,10 +145,15 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
       {readOnly && <Link className="sales-goals-entry" to={'/tasks?view=goals&month=' + period}>前往月度目标 →</Link>}
       {manager && <Button theme="solid" type="primary" onClick={() => openGoal()}>设置月度目标</Button>}
     </div>}
-    {goals.isError && <Banner type="danger" description="目标读取失败" closeIcon={null}><Button onClick={() => void goals.refetch()}>重试</Button></Banner>}
-    {goals.isPending && <p role="status">正在读取聚水潭业绩…</p>}
-    {goals.data && <>
-      {tab === 'goals' && <>
+    {tab === 'weeks' && <div className="sales-plan-toolbar">
+      <label>计划所在周<input aria-label="计划所在周" type="date" value={week} onChange={event => event.target.value && setWeek(weekOf(event.target.value))} /></label>
+      <span>{week} 至 {endOfWeek(week)}</span>
+      {plans.data && <label>计划员工<select aria-label="计划员工" value={owner} onChange={event => setOwner(event.target.value)}>{plans.data.people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
+      {plans.data && can('task:manage') && !selectedPlan && <Button theme="solid" disabled={!owner || !plans.isSuccess} loading={generate.isPending} onClick={() => generate.mutate(undefined)}>制定周计划</Button>}
+    </div>}
+    {active.isError && <Banner type="danger" description={tab === 'weeks' ? '周计划读取失败' : '目标读取失败'} closeIcon={null}><Button onClick={() => void active.refetch()}>重试</Button></Banner>}
+    {active.isPending && <p role="status">{tab === 'weeks' ? '正在读取周计划…' : '正在读取聚水潭业绩…'}</p>}
+    {tab === 'goals' && goals.data && <>
         {goals.data.rows.some(row => row.attribution_pending) &&
           <div className="sales-plan-notice">部分线下订单尚未归属，个人及部门业绩仅显示已归属金额，达成率待核实</div>}
         <div className="sales-goal-table">
@@ -161,17 +193,11 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
             {goals.data.supply.missing_amount_count > 0 && ` · 缺金额 ${goals.data.supply.missing_amount_count} 笔`}
             {goals.data.supply.missing_date_count > 0 && ` · 缺日期 ${goals.data.supply.missing_date_count} 张`}</span></div>}
       </>}
-      {tab === 'weeks' && <>
-        <div className="sales-plan-toolbar"><label>计划所在周<input aria-label="计划所在周" type="date" value={week} onChange={event => event.target.value && setWeek(weekOf(event.target.value))} /></label>
-          <span>{week} 至 {endOfWeek(week)}</span>
-          <label>计划员工<select aria-label="计划员工" value={owner} onChange={event => setOwner(event.target.value)}>{goals.data.people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-          {can('task:manage') && !selectedPlan && <Button theme="solid" disabled={!owner || !plans.isSuccess} loading={generate.isPending} onClick={() => generate.mutate(undefined)}>制定周计划</Button>}</div>
+    {tab === 'weeks' && plans.data && <>
         <p><span className="sales-plan-basis">周目标可单独填写。已设置个人月目标时，每周一自动生成草稿。</span></p>
-        {plans.isError && <Banner type="danger" description="周计划读取失败" closeIcon={null}><Button onClick={() => void plans.refetch()}>重试</Button></Banner>}
-        {plans.isPending && <p role="status">正在读取周计划…</p>}
         {plans.isSuccess && !selectedPlan && <p className="sales-plan-empty">{can('task:manage') ? '所选员工本周还没有计划。点击「制定周计划」，添加任务后提交主管确认，派发后可在「任务列表」查看。' : '所选员工本周暂无计划'}</p>}
-        {plans.data?.slice().sort((a, b) => Number(b === selectedPlan) - Number(a === selectedPlan)).map(plan => <article className="sales-week-card" key={plan.id}>
-          <div className="sales-plan-heading"><h3>{goals.data.people.find(person => person.id === plan.owner_id)?.name ?? `员工 ${plan.owner_id}`} · {statusLabels[plan.status]}</h3><span>第 {plan.version} 版 · 已完成 {plan.completed_count} 项</span></div>
+        {plans.data.plans.slice().sort((a, b) => Number(b === selectedPlan) - Number(a === selectedPlan)).map(plan => <article className="sales-week-card" key={plan.id}>
+          <div className="sales-plan-heading"><h3>{plans.data.people.find(person => person.id === plan.owner_id)?.name ?? `员工 ${plan.owner_id}`} · {statusLabels[plan.status]}</h3><span>第 {plan.version} 版 · 已完成 {plan.completed_count} 项</span></div>
           {plan.target_changed && <Banner type="warning" closeIcon={null} description="月目标已修改，需要更新计划依据并重新确认。原派发任务保留" />}
           <p>{plan.generation_note}</p>{plan.review_note && <p>主管意见：{plan.review_note}</p>}
           <div className="sales-plan-snapshots"><span>本周销售目标 · {plan.weekly_amount ? cny(plan.weekly_amount) : '未设置'}</span>{Object.entries(plan.target_snapshot).map(([month, snapshot]) => <span key={month}>{month} 月目标 {cny(snapshot.target_amount)} · 制定时还差 {cny(snapshot.remaining_amount)}{!snapshot.complete ? '（待补齐）' : ''}</span>)}</div>
@@ -189,7 +215,6 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
           </div>
           {!!plan.history.length && <details><summary>查看审核与修改记录</summary>{plan.history.map((event, index) => <p key={index}>第 {event.version} 版 · {eventLabels[event.action] ?? event.action} · {formatBeijingDate(event.at)}</p>)}</details>}
         </article>)}
-      </>}
     </>}
     <Modal title="设置聚水潭月度业绩目标" visible={goal !== null} onCancel={() => setGoal(null)}
       confirmLoading={saveGoalMutation.isPending} onOk={() => saveGoalMutation.mutate()} okText="保存目标" width={560}>
@@ -203,7 +228,7 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
         <p>原新客、老客目标保留，待历史数据核全后再启用相关达成率</p>
       </div>}
     </Modal>
-    <Modal title={`编辑周计划 · ${goals.data?.people.find(p => p.id === editor?.plan.owner_id)?.name ?? ''} ${editor?.plan.week_start ?? ''}`} visible={editor !== null} onCancel={() => setEditor(null)} width={1000}
+    <Modal title={`编辑周计划 · ${active.data?.people.find(p => p.id === editor?.plan.owner_id)?.name ?? ''} ${editor?.plan.week_start ?? ''}`} visible={editor !== null} onCancel={() => setEditor(null)} width={1000}
       confirmLoading={save.isPending} okButtonProps={{ disabled: editor?.items.some(item => item.restricted) }} onOk={() => save.mutate()} okText="保存计划" className="sales-plan-edit-modal">
       {editor && <div className="sales-plan-form"><label>本周销售目标（元，选填）<input inputMode="decimal" placeholder="不填也能安排任务" value={editor.plan.weekly_amount ?? ''} onChange={event => setEditor({ ...editor, plan: { ...editor.plan, weekly_amount: event.target.value } })} /></label>
         {Object.entries(editor.plan.target_snapshot).map(([month, snap]) => <div key={month}>{month} 月目标 {cny(snap.target_amount)} · 制定时还差 {cny(snap.remaining_amount)}{!snap.complete && '（仅供参考）'}</div>)}
@@ -225,7 +250,7 @@ export default function SalesPlanningPage({initialMonth, tab = 'goals', onTabCha
     </Modal>
     <Modal title="计入业绩明细" visible={details !== null} footer={null} onCancel={() => setDetails(null)} width={880}>
       <p>仅统计有建单日期的单据，日期缺失时单独提示，不以出库日期替代</p>
-      <div className="sales-plan-detail-table"><table><thead><tr><th>出库单号</th><th>建单日期</th><th>状态</th><th>计入金额</th></tr></thead><tbody>{detailRows.map(row => <tr key={row.io_id}><td>{row.io_id}</td><td>{formatBeijingDate(row.created_date)}</td><td>{row.status === 'Confirmed' ? '已确认' : row.status === 'WaitConfirm' ? '待出库' : row.status}</td><td>{row.amount === null ? row.amount_note ?? '金额待补齐' : <>{cny(row.amount)}{row.amount_note && <div>{row.amount_note}</div>}</>}</td></tr>)}</tbody></table></div>
+      {details && <GoalDetails row={details} viewer={me?.id} />}
     </Modal>
   </div>
 }

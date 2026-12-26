@@ -11,20 +11,23 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 
-function render({ fail = false, summary = {}, trend = [], team = { is_team_view: false }, activities = [] } = {}) {
-  const calls = { completed: [], refreshed: 0, errors: [] }
+function render({ fail = false, summary = {}, trend = [], team = { is_team_view: false }, activities = [], taskView = true } = {}) {
+  const calls = { completed: [], refreshed: [], queries: [], errors: [] }
   const task = { id: 7, title: '需确认的任务', due_at: new Date().toISOString(), priority: 'normal' }
   const jsx = (type, props) => ({ type, props: props ?? {} })
   const components = new Proxy({}, { get: (_, name) => name })
-  const query = ({ queryKey }) => ({
-    data: queryKey[0] === 'customer-margin' ? undefined : queryKey[0] === 'dashboard-tasks' ? [task]
-      : queryKey[0] === 'dashboard-summary' ? summary
-        : queryKey[0] === 'dashboard-trend' ? trend
-        : queryKey[0] === 'dashboard-team' ? team
-        : queryKey[0] === 'dashboard-activities' ? activities
-          : queryKey[0] === 'workbench-opportunities' ? { items: [] } : [],
-    refetch: async () => { calls.refreshed++ },
-  })
+  const query = ({ queryKey }) => {
+    calls.queries.push(queryKey[0])
+    return {
+      data: queryKey[0] === 'customer-margin' ? undefined : queryKey[0] === 'dashboard-tasks' ? [task]
+        : queryKey[0] === 'dashboard-summary' ? summary
+          : queryKey[0] === 'dashboard-trend' ? trend
+          : queryKey[0] === 'dashboard-team' ? team
+          : queryKey[0] === 'dashboard-activities' ? activities
+            : queryKey[0] === 'workbench-opportunities' ? { items: [] } : [],
+      refetch: async () => { calls.refreshed.push(queryKey[0]) },
+    }
+  }
   const mocks = {
     '../../shared/audit-labels': { AUDIT_ACTION_LABEL: JSON.parse(readFileSync(
       new URL('../backend/app/core/audit_action_labels.json', import.meta.url), 'utf8')) },
@@ -37,7 +40,7 @@ function render({ fail = false, summary = {}, trend = [], team = { is_team_view:
     '../../shared/components/AppPagination': { useRememberedPageSize: () => [20, () => {}] },
     '../../shared/store/auth': { useAuthStore: selector => selector({ user: { name: '测试用户' } }) },
     '../../shared/store/copilot': { useCopilotStore: selector => selector({ openWith() {} }) },
-    '../../shared/hooks/permissions': { usePermissions: () => ({ can: () => true }) },
+    '../../shared/hooks/permissions': { usePermissions: () => ({ can: code => code !== 'task:view' || taskView }) },
     // 「标签全家」：mock 必须覆盖 WorkbenchPage 实际用到的 beijing-time 全部导出。
     // 2026-11-17 教训：日期统一新增 formatBeijingWeekdayCN 后 mock 没跟上，
     // 调用即 TypeError（is not a function），两条用例连环红。
@@ -91,11 +94,37 @@ for (const fail of [false, true]) {
     assert.equal(calls.completed.length, 0, 'cancelling must not complete')
     await gate.props.onConfirm()
     assert.deepEqual(calls.completed, [7])
-    assert.equal(calls.refreshed, 2)
+    assert.deepEqual(calls.refreshed.sort(), ['dashboard-summary', 'dashboard-tasks'])
     assert.equal(calls.errors.length, fail ? 1 : 0)
   })
 }
 
+
+test('workbench requests personal counts with the summary', () => {
+  const apiSource = readFileSync(new URL('../frontend/src/shared/api/analytics.ts', import.meta.url), 'utf8')
+  const script = ts.transpileModule(apiSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const exports = {}
+  const api = { get: (path, options) => ({ path, options }) }
+  runInNewContext(script, { exports, require: () => ({ api }) })
+  const { path, options } = exports.getDashboardSummary()
+  assert.equal(path, '/dashboard/summary')
+  assert.equal(options.personal_tasks_only, true)
+  assert.equal(options.include_receivables, false)
+})
+
+test('workbench shows personal counts without a team request or a fallback to scoped totals', () => {
+  const summary = { todo_count: 83, overdue_task_count: 12, my_todo_count: 15, my_overdue_task_count: 2 }
+  const { tree, calls } = render({ summary })
+  assert.ok(!calls.queries.includes('dashboard-team'))
+  const card = tree => find(tree, node => node.props?.items?.some?.(item => item.label === '我的待办'))
+    ?.props.items.find(item => item.label === '我的待办')
+  assert.equal(card(tree).value, '15')
+  assert.equal(card(tree).hint, '逾期 2 项')
+  assert.equal(card(tree).tone, 'error')
+  assert.equal(card(render({ summary: { my_todo_count: 0, my_overdue_task_count: 0 } }).tree).value, '0')
+  assert.equal(card(render({ summary: { todo_count: 83 } }).tree).value, '—')
+  assert.equal(card(render({ summary, taskView: false }).tree), undefined)
+})
 
 test('workbench uses JST monthly totals, preserves cents and distinguishes unverified sales', () => {
   const { tree } = render({ summary: {
@@ -103,10 +132,10 @@ test('workbench uses JST monthly totals, preserves cents and distinguishes unver
     month_won_amount: 999, month_received_amount: 12.34, pending_unverified: 3,
     pending_receivable_amount: 40.25,
   } })
-  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月销售业绩'))
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月销售业绩（截至昨日）'))
   const cards = strip.props.items
-  assert.equal(cards.find(item => item.label === '本月销售业绩').value, '¥123.45')
-  const sales = cards.find(item => item.label === '本月销售业绩')
+  const sales = cards.find(item => item.label === '本月销售业绩（截至昨日）')
+  assert.equal(sales.value, '¥123.45')
   assert.match(sales.hint, /已计 2 笔.*3 笔待核/)
   assert.equal(sales.tone, 'warning')
   assert.match(sales.help, /出库单建单月/)

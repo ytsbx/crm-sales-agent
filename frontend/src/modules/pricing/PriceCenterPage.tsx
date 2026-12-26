@@ -1,8 +1,8 @@
+import { useSkuOptions } from '../../shared/components/useSkuOptions'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { customerRuleLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
-import { skuLabel } from '../../shared/sku-label'
 import { formatBeijingTime } from '../../shared/beijing-time'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -611,7 +611,7 @@ export default function PriceCenterPage() {
   const [customerPriceForm, setCustomerPriceForm] = useState(emptyCustomerPriceForm)
 
   const [permissionTarget, setPermissionTarget] = useState<PricePermissionRow | null>(null)
-  const [permissionForm, setPermissionForm] = useState({ minimum_margin: '0.15', can_approve: false })
+  const [permissionForm, setPermissionForm] = useState({ minimum_margin: '0', can_approve: false })
   const [historySkuId, setHistorySkuId] = useState<number | undefined>()
   const [historyPage, setHistoryPage] = useState(1)
   const [historyPageSize, setHistoryPageSize] = useState(20)
@@ -824,11 +824,11 @@ export default function PriceCenterPage() {
     mutationFn: () => {
       // 同上：填字母会静默变成 0% 门槛 → 审批条件被悄悄放宽
       const margin = parseOptionalDecimal(permissionForm.minimum_margin)
-      if (typeof margin === 'number' && Number.isNaN(margin)) {
-        throw new Error('最低利润率只能填数字')
+      if (margin == null || !Number.isFinite(Number(margin)) || Number(margin) < 0 || Number(margin) > 1) {
+        throw new Error('请填写 0 到 1 之间的最低利润率')
       }
       return savePricePermission(permissionTarget!.role_id, {
-        minimum_margin: margin ?? 0,
+        minimum_margin: margin,
         can_approve: permissionForm.can_approve,
       })
     },
@@ -889,11 +889,8 @@ export default function PriceCenterPage() {
     setCustomerPriceVisible(true)
   }
 
-  const skuImages = new Map(skusQuery.data?.map(s => [s.id, s.source_image_url]))
-  const skuOptions = (skusQuery.data ?? []).map((sku) => ({
-    value: sku.id,
-    label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{skuLabel(sku)}</ProductChoice>,
-  }))
+  const skuImages = useMemo(() => new Map(skusQuery.data?.map(s => [s.id, s.source_image_url])), [skusQuery.data])
+  const skuOptions = useSkuOptions(skusQuery.data)
 
   return (
     <div className="page-container">
@@ -956,7 +953,7 @@ export default function PriceCenterPage() {
                   placeholder="选择 SKU 查看基本售价"
                   value={costSkuId}
                   onChange={(value) => setCostSkuId(value as number)}
-                  optionList={skuOptions}
+                  {...skuOptions}
                   filter={optionMatcher}
                   style={{ width: 360 }}
                 />
@@ -1021,7 +1018,7 @@ export default function PriceCenterPage() {
                   placeholder="选择 SKU 查看价格"
                   value={costSkuId}
                   onChange={(value) => setCostSkuId(value as number)}
-                  optionList={skuOptions}
+                  {...skuOptions}
                   filter={optionMatcher}
                   style={{ width: 360 }}
                 />
@@ -1366,7 +1363,7 @@ export default function PriceCenterPage() {
                   title: (
                     <span className="crm-help-label">
                       最低利润率
-                      <HelpTip forLabel="最低利润率" text="这个角色能批准的最低利润率。低于它的报价，需要更高层级审批" />
+                      <HelpTip forLabel="最低利润率" text="报价低于角色要求时需送审。设为 0 时仍会核对成本和适用控价。" />
                     </span>
                   ),
                   dataIndex: 'minimum_margin',
@@ -1382,7 +1379,7 @@ export default function PriceCenterPage() {
                   ),
                   dataIndex: 'discount_limit',
                   width: 120,
-                  render: (v: number | null) => (v === null ? '-' : `${(v * 100).toFixed(0)}%`),
+                  render: (v: number | null) => (v === null ? '不限' : `${(v * 100).toFixed(0)}%`),
                 },
                 {
                   title: '可审批报价',
@@ -1434,7 +1431,7 @@ export default function PriceCenterPage() {
                     setHistorySkuId(value as number | undefined)
                     setHistoryPage(1)
                   }}
-                  optionList={skuOptions}
+                  {...skuOptions}
                   filter={optionMatcher}
                   showClear
                   style={{ width: 320 }}
@@ -1610,7 +1607,7 @@ export default function PriceCenterPage() {
             <Select
               value={ruleForm.sku_id ?? undefined}
               onChange={(value) => setRuleForm({ ...ruleForm, sku_id: value as number })}
-              optionList={skuOptions}
+              {...skuOptions}
               filter={optionMatcher}
               style={{ width: '100%' }}
               disabled={Boolean(ruleEditing)}
@@ -1767,7 +1764,7 @@ export default function PriceCenterPage() {
             <Select
               value={customerPriceForm.sku_id ?? undefined}
               onChange={(value) => setCustomerPriceForm({ ...customerPriceForm, sku_id: value as number })}
-              optionList={skuOptions}
+              {...skuOptions}
               filter={optionMatcher}
               style={{ width: '100%' }}
               disabled={Boolean(customerPriceEditing)}
@@ -1851,7 +1848,7 @@ export default function PriceCenterPage() {
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div>
-            <div style={{ marginBottom: 4 }}>最低利润率（0.15 = 15%）</div>
+            <div style={{ marginBottom: 4 }}>最低利润率（填 0 表示不加毛利要求）</div>
             <Input
               value={permissionForm.minimum_margin}
               onChange={(value) => setPermissionForm({ ...permissionForm, minimum_margin: value })}

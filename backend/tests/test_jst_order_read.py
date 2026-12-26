@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.modules.customer.stage import historical_order_counts_map
-from app.modules.integration.model import ExternalRecord
+from app.modules.integration.model import ExternalRecord, ExternalSyncWatermark
 from app.modules.order import jst_order_read, jst_order_sync
 from app.modules.order.jst_after_sales import import_after_sales
 from app.modules.order.router import get_jst_order_detail, get_jst_order_shipment, list_jst_orders
@@ -369,11 +369,10 @@ def test_payment_date_and_after_sale_fields_are_normalized():
 @pytest.mark.anyio
 async def test_order_sync_only_stores_shipped_orders_and_backfills_delayed_outbound(monkeypatch):
     engine = make_engine()
-    for model in (JstOrder, JstShipment, ExternalRecord):
+    for model in (JstOrder, JstShipment, ExternalRecord, ExternalSyncWatermark):
         model.__table__.create(engine, checkfirst=True)
     monkeypatch.setattr(jst_order_sync.settings, "jst_order_offline_shop_ids", "7")
-    for key, value in (("_missing_order_cursor", 0), ("_last_success_at", None),
-                       ("_last_after_sale_success_at", None), ("_after_sale_cursor", None)):
+    for key, value in (("_missing_order_cursor", 0), ("_last_success_at", None)):
         monkeypatch.setattr(jst_order_sync, key, value)
     stamp = datetime(2026, 12, 10, 8, tzinfo=UTC)
     calls = []
@@ -570,11 +569,32 @@ async def test_unassigned_offline_staff_hint_requires_consistent_visible_batches
     engine.dispose()
 
 
+@pytest.fixture
+def after_sale_db(monkeypatch):
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, ExternalRecord, ExternalSyncWatermark):
+        model.__table__.create(engine, checkfirst=True)
+
+    class Sessions:
+        @asynccontextmanager
+        async def __call__(self):
+            with Session(engine) as raw:
+                yield SyncSessionAsAsync(raw)
+
+        @staticmethod
+        @asynccontextmanager
+        async def begin():
+            with Session(engine) as raw, raw.begin():
+                yield SyncSessionAsAsync(raw)
+
+    monkeypatch.setattr(jst_order_sync, "SessionLocal", Sessions())
+    yield engine
+    engine.dispose()
+
+
 @pytest.mark.anyio
-async def test_after_sale_resume_filtered_pages_and_failure(monkeypatch):
+async def test_after_sale_resume_filtered_pages_and_failure(monkeypatch, after_sale_db):
     now = datetime(2026, 12, 17, 12, tzinfo=UTC)
-    monkeypatch.setattr(jst_order_sync, "_after_sale_cursor", None)
-    monkeypatch.setattr(jst_order_sync, "_last_after_sale_success_at", None)
     calls = []
 
     async def read(params, *, after_sales):
@@ -586,37 +606,125 @@ async def test_after_sale_resume_filtered_pages_and_failure(monkeypatch):
 
     monkeypatch.setattr(jst_order_sync, "read_page", read)
     sync = jst_order_sync._sync_after_sales
-    await sync(now, 1)
-    assert jst_order_sync._last_after_sale_success_at is None
+    assert await sync(now, 1) is None
+    assert await sync(now - timedelta(minutes=1), 2) is None
+    assert len(calls) == 1
+    with Session(after_sale_db) as raw:
+        cursor = raw.query(ExternalSyncWatermark).one()
+        assert cursor.watermark is None and cursor.page_no == 2 and cursor.page_token
     with pytest.raises(TimeoutError):
         await sync(now + timedelta(minutes=1), 2)
+    with Session(after_sale_db) as raw:
+        cursor = raw.query(ExternalSyncWatermark).one()
+        assert cursor.status == "failed" and cursor.retry_count == 1 and cursor.page_no == 2
     await sync(now + timedelta(minutes=2), 7)
     assert calls[1] == calls[2] and calls[2]["page_index"] == 2
     assert calls[3]["modified_begin"] == calls[2]["modified_end"]
-    assert jst_order_sync._last_after_sale_success_at == now
-    assert jst_order_sync._after_sale_cursor is None
+    assert await sync(now - timedelta(minutes=1), 2) is None
+    assert await sync(now, 1) is None
+    with Session(after_sale_db) as raw:
+        cursor = raw.query(ExternalSyncWatermark).one()
+        assert cursor.watermark == now.isoformat() and not cursor.page_token
+        assert cursor.status == "idle" and cursor.retry_count == 0
     await sync(now + timedelta(minutes=3), 1)
     assert calls[-1]["modified_begin"] == "2026-12-17 11:58:00"
 
 
 @pytest.mark.anyio
-async def test_after_sale_over_200_pages_with_replays(monkeypatch):
-    from app.modules.order.jst_after_sales import order_deductions
-    engine = make_engine()
-    for model in (JstOrder, JstShipment, ExternalRecord):
-        model.__table__.create(engine, checkfirst=True)
+async def test_after_sale_interrupted_worker_resumes_only_after_lease(monkeypatch, after_sale_db):
+    import asyncio
+
     now = datetime(2026, 12, 17, 12, tzinfo=UTC)
-    monkeypatch.setattr(jst_order_sync, "_last_after_sale_success_at", now - timedelta(minutes=5))
-    monkeypatch.setattr(jst_order_sync, "_after_sale_cursor", None)
-    with Session(engine) as raw:
+    calls = []
+
+    async def read(params, *, after_sales):
+        calls.append(params)
+        if len(calls) == 2:
+            raise asyncio.CancelledError()
+        return {"items": [], "has_next": len(calls) == 1}
+
+    monkeypatch.setattr(jst_order_sync, "read_page", read)
+    sync = jst_order_sync._sync_after_sales
+    with pytest.raises(asyncio.CancelledError):
+        await sync(now, 10)
+    assert await sync(now + timedelta(seconds=10), 10) is None
+    assert len(calls) == 2
+    with Session(after_sale_db) as raw:
+        cursor = raw.query(ExternalSyncWatermark).one()
+        assert cursor.status == "running" and cursor.page_no == 2
+        cursor.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        raw.commit()
+    assert await sync(now + timedelta(minutes=5), 10) == 0
+    assert calls[1] == calls[2]
+    with Session(after_sale_db) as raw:
+        cursor = raw.query(ExternalSyncWatermark).one()
+        assert cursor.watermark == now.isoformat() and cursor.page_token is None
+
+
+@pytest.mark.anyio
+async def test_after_sale_atomic_page_rollback_and_alert_recovery(monkeypatch, after_sale_db):
+    from app.modules.notification.model import Notification
+    from app.modules.settings.model import SystemSetting
+    from app.modules.user.model import Role, User, user_roles
+
+    now = datetime(2026, 12, 17, 12, tzinfo=UTC)
+    for table in (Role.__table__, user_roles, SystemSetting.__table__, Notification.__table__):
+        table.create(after_sale_db, checkfirst=True)
+    with Session(after_sale_db) as raw:
+        raw.add(Role(id=1, code="admin", name="管理员", status="active"))
+        for uid, login in [(5, "liutao"), (6, "other")]:
+            raw.add(User(id=uid, username=login, name="测试", password_hash="x", status="active"))
+            raw.execute(user_roles.insert().values(user_id=uid, role_id=1))
+        raw.add(ExternalSyncWatermark(system_type="JST", shop_id="*", object_type="order_after_sale",
+                                     watermark=(now - timedelta(minutes=5)).isoformat()))
+        raw.add(JstShipment(io_id=101, o_id=101, shop_id="7", status="Confirmed", io_date=now))
+        raw.commit()
+
+    calls = []
+
+    async def read(params, *, after_sales):
+        calls.append(params)
+        return {"items": [{"order_id": "101", "case_id": "41", "status": "Confirmed", "type": "仅退款",
+                           "modified_at": "2026-12-17 11:59:00", "refund_amount": "7"}], "has_next": False}
+
+    async def fail_after_import(session, items, *, captured_at):
+        await import_after_sales(session, items, captured_at=captured_at)
+        await session.flush()
+        raise RuntimeError("中断本页事务")
+
+    monkeypatch.setattr(jst_order_sync, "read_page", read)
+    monkeypatch.setattr(jst_order_sync, "import_after_sales", fail_after_import)
+    sync = jst_order_sync._sync_after_sales
+    for n in range(4):
+        with pytest.raises(RuntimeError, match="中断本页事务"):
+            await sync(now + timedelta(minutes=n), 10)
+        with Session(after_sale_db) as raw:
+            cursor = raw.query(ExternalSyncWatermark).one()
+            assert cursor.retry_count == n + 1 and cursor.records_collected == 0
+            assert cursor.watermark == (now - timedelta(minutes=5)).isoformat()
+            assert raw.query(ExternalRecord).count() == 0
+            assert raw.query(Notification).count() == int(n >= 2)
+    monkeypatch.setattr(jst_order_sync, "import_after_sales", import_after_sales)
+    assert await sync(now + timedelta(minutes=5), 10) == 1
+    assert calls == [calls[0]] * 5
+    with Session(after_sale_db) as raw:
+        cursor = raw.query(ExternalSyncWatermark).one()
+        assert cursor.watermark == now.isoformat() and cursor.records_collected == 1
+        assert raw.query(ExternalRecord).count() == 1
+        assert [(a.user_id, a.title) for a in raw.query(Notification).order_by(Notification.id)] == [
+            (5, "聚水潭售后同步连续失败"), (5, "聚水潭售后同步已恢复")]
+
+
+@pytest.mark.anyio
+async def test_after_sale_over_200_pages_with_replays(monkeypatch, after_sale_db):
+    from app.modules.order.jst_after_sales import order_deductions
+    now = datetime(2026, 12, 17, 12, tzinfo=UTC)
+    with Session(after_sale_db) as raw:
+        raw.add(ExternalSyncWatermark(system_type="JST", shop_id="*", object_type="order_after_sale",
+                                     watermark=(now - timedelta(minutes=5)).isoformat()))
         raw.add(JstShipment(io_id=101, o_id=101, shop_id="7", status="Confirmed", io_date=now))
         raw.commit()
         db = SyncSessionAsAsync(raw)
-
-        @asynccontextmanager
-        async def begin():
-            yield db
-            raw.commit()
 
         async def read(params, *, after_sales):
             n = params["page_index"]
@@ -624,15 +732,15 @@ async def test_after_sale_over_200_pages_with_replays(monkeypatch):
                       "modified_at": "2026-12-17 11:59:00", "refund_amount": "7"}] if n in (1, 201) else []
             return {"items": items, "has_next": n < 201}
 
-        monkeypatch.setattr(jst_order_sync, "SessionLocal", SimpleNamespace(begin=begin))
         monkeypatch.setattr(jst_order_sync, "read_page", read)
-        assert await jst_order_sync._sync_after_sales(now, 200) == 1
-        assert jst_order_sync._after_sale_cursor[2] == 201
+        assert await jst_order_sync._sync_after_sales(now, 200) is None
+        assert raw.query(ExternalSyncWatermark).one().page_no == 201
+        assert raw.query(ExternalRecord).count() == 1
         assert await jst_order_sync._sync_after_sales(now, 200) == 0
-        assert jst_order_sync._after_sale_cursor is None
+        raw.expire_all()
+        assert raw.query(ExternalSyncWatermark).one().page_token is None
         assert raw.query(ExternalRecord).count() == 1
         assert await order_deductions(db, [101]) == {101: 7}
-    engine.dispose()
 
 
 @pytest.mark.anyio

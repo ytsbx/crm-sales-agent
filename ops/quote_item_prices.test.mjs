@@ -18,6 +18,8 @@ function loadTs(path, mocks) {
 }
 const money = loadTs('../frontend/src/shared/components/money.ts', {})
 const numbers = loadTs('../frontend/src/shared/number-input.ts', {})
+const labels = loadTs('../frontend/src/shared/sku-label.ts', {})
+const preview = loadTs('../frontend/src/modules/quote/quoteLinePreview.ts', {})
 function component({ business = {}, applicable = {} } = {}) {
   const ready = data => ({ data, isPending: false, isError: false })
   const queries = []
@@ -35,6 +37,8 @@ function component({ business = {}, applicable = {} } = {}) {
     '../../shared/api/pricing': { getBusinessPrices() {}, lookupPrice() {} },
     '../../shared/components/money': money,
     '../../shared/number-input': numbers,
+    '../../shared/sku-label': labels,
+    './quoteLinePreview': preview,
     '../../shared/store/auth': { useAuthStore: selector => selector({user:{id:7}}) },
   })
   const render = props => renderToStaticMarkup(React.createElement(mod.default, {

@@ -238,12 +238,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       const { done, backfilled } = await preview.confirm(payload)
       return { done, backfilled, skipped: 0, customerId: customer }
     },
-    onSuccess: ({ done, backfilled, skipped, customerId }, row) => {
+    onSuccess: ({ done, backfilled, skipped, customerId }) => {
       const message = claimMessage(done, backfilled, skipped)
       if (skipped) Toast.warning(message)
       else Toast.success(message)
-      const orderFilter = done === 1 && !backfilled && row.o_id ? `&jst_order=${row.o_id}` : ''
-      setClaimResultLink(customerId && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
+      setClaimResultLink(customerId && can('customer:view') && can('order:view')
+        ? `/customers/${customerId}?tab=orders` : undefined)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
     },
@@ -283,7 +283,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         {claimResultLink && (
           <Banner type="success" fullMode={false}
             onClose={() => setClaimResultLink(undefined)}
-            description={<Link to={claimResultLink} onClick={onClose}>在客户档案查看已认领订单</Link>} />
+            description={<Link to={claimResultLink} onClick={onClose}>查看客户产品销售汇总</Link>} />
         )}
         {breakdown ? (
           <>
@@ -294,8 +294,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               )}
               <span className="claim-queue__chip claim-queue__chip--count">共 {total} 张</span>
               {queue.data?.scoped && <span className="claim-queue__hint">仅显示你可查看的订单</span>}
-              {breakdown.view === 'customers' && breakdown.entry !== 'unassigned' && (
-                <Link className="claim-queue__link" to={`/customers/${breakdown.entry}?tab=orders`} onClick={onClose}>查看客户档案</Link>
+              {breakdown.view === 'customers' && breakdown.entry !== 'unassigned' && can('customer:view') && can('order:view') && (
+                <Link className="claim-queue__link" to={`/customers/${breakdown.entry}?tab=orders`} onClick={onClose}>查看产品销售汇总</Link>
               )}
             </div>
             {/* 待归属供销：先按分销商分堆，业务员不用在 290 张里翻（2026-12-12） */}

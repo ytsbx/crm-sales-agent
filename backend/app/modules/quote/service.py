@@ -1,5 +1,6 @@
 """报价业务逻辑：编号、明细快照、金额汇总、审批判定。"""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -238,7 +239,7 @@ COMPANY_DELIVERY_TERMS = "运费由本公司承担，客户无需另付运费。
 def mark_logistics_confirmed(charge: QuoteCharge, *, at: datetime | None = None) -> None:
     """把这条费用标成"运费已由业务确认"；不是物流费用则清空确认时刻。
 
-    口径（2026-10-09）：**草稿允许尚未填写运费，正式发送时必须已经确认具体金额**。
+    报价送审可暂不填运费，显式保存的金额记作已确认。
     金额列本身分不出"没填"和"明确是零运费"（都是 0），所以另记一个确认时刻。
 
     - 是物流费用 → 打上确认时刻。**每次经接口保存都重新打一次**：改的是
@@ -415,6 +416,26 @@ def quote_charge_freight_payer(charge: QuoteCharge) -> str | None:
     return "customer" if charge.amount > ZERO else "company"
 
 
+def order_freight_reason(charges: list[QuoteCharge]) -> str | None:
+    """正式下单前必须有明确运费。报价审批仍允许先送审、后补运费。"""
+    logistics = [c for c in charges if is_logistics_charge(c)]
+    if not logistics:
+        return "下单前请选择运费承担方并填写运费"
+    for charge in logistics:
+        payer = quote_charge_freight_payer(charge)
+        if payer == "customer":
+            if charge.amount is None or charge.amount <= ZERO:
+                return "请填写客户承担的运费金额"
+        elif payer == "company":
+            if charge.amount != ZERO:
+                return "公司承担运费时，向客户计收运费应为 0"
+            if charge.company_freight is None or charge.company_freight < ZERO:
+                return "请填写公司承担的运费，无运费请填 0"
+        else:
+            return "下单前请确认运费承担方和金额"
+    return None
+
+
 def internal_freight_info(charges: list[QuoteCharge]) -> dict:
     """仅用于内部报价和下单预览，客户另付金额仍使用原有报价计算结果。"""
     rows = [(quote_charge_freight_payer(c), c) for c in charges if is_logistics_charge(c)]
@@ -424,7 +445,7 @@ def internal_freight_info(charges: list[QuoteCharge]) -> dict:
         frozenset(["customer"]): "客户承担",
         frozenset(["company"]): "公司承担",
         frozenset(["customer", "company"]): "公司和客户分别承担",
-    }.get(frozenset(payers), "待确认")
+    }.get(frozenset(payers), "待确认" if rows else "未填写")
     return {
         "payer": label,
         "has_company": bool(estimates),
@@ -1005,6 +1026,15 @@ async def linked_order_id(session: AsyncSession, quote_id: int) -> int | None:
     ).scalars().first()
 
 
+async def ensure_no_live_jst_submission(session: AsyncSession, quote_id: int) -> None:
+    """持报价锁的写操作不能改动已提交或等待回查的聚水潭订单依据。"""
+    from .jst_order_submit import CANCELLED, latest_submission
+
+    action, _ = await latest_submission(session, quote_id)
+    if action and action != CANCELLED:
+        raise AppError(ErrorCode.QUOTE_VERSION_LOCKED, "报价已提交聚水潭，请先核对原订单", 409)
+
+
 async def ensure_quote_voidable(session: AsyncSession, quote: Quote) -> None:
     """Shared rule for the write endpoint and read-only diagnosis."""
     if quote.status not in ("sent", "accepted"):
@@ -1013,6 +1043,7 @@ async def ensure_quote_voidable(session: AsyncSession, quote: Quote) -> None:
             "只有已发送或已接受的报价可以作废；草稿请直接删除",
             422,
         )
+    await ensure_no_live_jst_submission(session, quote.id)
     order_id = await linked_order_id(session, quote.id)
     if order_id is not None:
         raise AppError(
@@ -1037,6 +1068,7 @@ async def create_version(
     from app.modules.order.service import ensure_no_active_order_for_quote
 
     await ensure_no_active_order_for_quote(session, quote.id, user=user)
+    await ensure_no_live_jst_submission(session, quote.id)
     latest = (
         await session.execute(
             select(QuoteVersion)
@@ -1373,7 +1405,7 @@ async def _build_custom_item_snapshot(
     # 界面上看起来配好了、实际只在部分路径生效 —— 这不是设计选择，是漏改。
     #
     # "角色没配价格权限时退回系统配置"这层兜底在 `resolve_min_margin` 里已经有了，
-    # 所以统一之后并不会失去"没人配过就用 15%"的保护。
+    # 未配置的角色采用系统默认值。
     min_ratio, _can_approve = await pricing_service.resolve_min_margin(
         session, role_codes or []
     )
@@ -2012,33 +2044,16 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
 
 
 def quote_freight_unconfirmed_reason(charges: list[QuoteCharge], version: QuoteVersion | None = None) -> str | None:
-    """正式发送前，运费是否"还没有被确认"（返回人话原因；None = 已确认，可以发）。
-
-    口径（2026-10-09）：**草稿允许尚未填写运费，正式发送时必须已经确认具体金额**。
-    所以判据不能是"运费金额是不是 0" —— 明确确认的零运费是合法的，
-    而空输入不能被当成已确认的零元。
-
-    判据分两种情况，都只看"有没有被确认过"：
-
-    - **这一版还没有任何物流费用条目**：说明业务员压根没填 → 拦住，让他去填；
-      确实零运费就新增一条 0 元并确认，走下面那一种。
-    - **有物流费用条目**：每一条都必须确认过（`logistics_confirmed_at` 非空）。
-      只要有一条没确认，就拦住 —— 有条目不等于金额已经确认。
-    """
+    """报价阶段只拦截已有费用中的冲突或未确认金额，正式下单另查承担方和金额。"""
     if getattr(version, "distribution_pricing", False):
         return DISTRIBUTION_CONFLICT if has_customer_freight(charges) else None
     logistics = [c for c in charges if is_logistics_charge(c)]
-    if not logistics:
-        return "请在「附加费用」填写客户承担运费。客户无需付运费时填 0"
     unconfirmed = [c for c in logistics if c.logistics_confirmed_at is None]
     if unconfirmed:
         names = "、".join(
             (c.description or f"物流费用编号 {c.id}") for c in unconfirmed
         )
-        return (
-            f"以下客户承担运费尚未确认：{names}。"
-            "请确认金额后再正式发送。客户无需付运费时填 0"
-        )
+        return f"请在「金额汇总」确认运费（{names}）或删除该费用"
     return None
 
 
@@ -2118,17 +2133,7 @@ async def ensure_items_master_confirmed(session: AsyncSession, *, version_id: in
 
 
 async def ensure_freight_confirmed(session: AsyncSession, *, version_id: int) -> None:
-    """正式发送前的**硬校验**：运费必须已经确认具体金额（2026-10-09 口径）。
-
-    口径：**草稿允许尚未填写运费，正式发送时必须已经确认具体金额**。
-
-    为什么不能只看金额：`0` 同时代表"没填"和"明确是零运费"。空输入被默认当成
-    已确认的零元，客户文件上就会印出"运费 0.00"并声称"代收代付已确认" ——
-    实际运费一毛钱都还没确认，这是静默的错。所以判据是
-    `QuoteCharge.logistics_confirmed_at`（确认时刻），不是金额。
-
-    判据落在 `quote_freight_unconfirmed_reason` 一份上，与前端提示同源。
-    """
+    """报价审批和导出只校验已录入的运费。正式下单使用 order_freight_reason。"""
     charges = await version_charges(session, version_id)
     reason = quote_freight_unconfirmed_reason(charges, await session.get(QuoteVersion, version_id))
     if reason is None:
@@ -2167,11 +2172,7 @@ async def copy_version_charges(
 ) -> int:
     """把源版本的费用行整份抄到目标版本，返回复制条数。
 
-    **两个复制入口共用这一份**（`create_version` 与 `POST /quotes/{id}/clone`）。
-    以前只有前者抄了费用，后者只抄明细 —— 于是"复制报价"出来的新单
-    货款对、**运费与折扣全丢**，而且因为缺运费，正式发送还会被
-    `ensure_freight_confirmed` 拦下，用户看到的是"这单发不出去"
-    （`/tmp/verify_freight_rules.py` 的场景6 就是这么发现的）。
+    新建版本与复制报价均保留已有费用，不为缺省运费增加占位行。
 
     运费的**确认时刻一并带过来**：源版本的运费是业务按承运商确认过的实际金额
     （口径：客户全额承担、公司原额代收代付），这个事实对同一笔生意的新版本
@@ -2374,55 +2375,29 @@ async def refresh_cost_snapshots(session: AsyncSession, *, version: QuoteVersion
     return {"refreshed": refreshed}
 
 
-async def submit_for_approval(
+@dataclass
+class QuotePriceAssessment:
+    min_margin: Decimal
+    offending: list[dict]
+    item_reasons: dict[int, str]
+    floors: dict[int, Decimal]
+
+
+async def assess_quote_prices(
     session: AsyncSession,
     *,
     quote: Quote,
     version: QuoteVersion,
-    applicant_id: int,
+    items: list[QuoteItem],
     user_roles: list[str],
-    reason: str | None = None,
     can_see_floor: bool = False,
-) -> tuple[ApprovalInstance | None, bool]:
-    """提交审批。若没有任何明细超出权限，则直接通过，不进审批流。
-
-    是否需要审批以**申请人的价格权限**重新判定，而不是信前端传来的标志位。
-    """
-    if version.approval_status in ("pending", "approved"):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该版本已提交或已通过，无需重复提交")
-
-    items = await version_items(session, version.id)
-    if not items:
-        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "报价单没有任何明细，不能提交")
-    await ensure_items_cost_complete(session, version_id=version.id)
-    await _check_registered_costs(session, items)
-    # ⚠️ **运费闸提前到提交审批**（主人 2026-10-12 拍板，方案 A）。
-    #
-    # 从前这里对运费零要求，而「附加费用」入口在版本锁死之后一律拒绝 ——
-    # 两道闸错开一拍，于是"报批时还没问准运费"的单子必然死锁：
-    #
-    #     提交审批（不查运费）→ 通过 → 版本锁死 → 发送时才发现缺运费
-    #     → 撤回也救不了（撤回只对「审批中」有效）→ 只能新建版本重走审批
-    #
-    # 现在提前到这一环：**要么先确认运费再报批，要么批完用"只补运费"那条路**。
-    # 报关口径：运费代收代付、不进产品价（`version_logistics_in_base_cost` 恒 False），
-    # 所以"确认运费"是所有报价都要做的最后一步，与有没有超权限无关。
-    await ensure_freight_confirmed(session, version_id=version.id)
-
-    min_margin, can_approve = await pricing_service.resolve_min_margin(session, user_roles)
+) -> QuotePriceAssessment:
+    """草稿预览与正式提交共用价格判定。只读，超权限后由提交入口按规则路由。"""
+    min_margin, _ = await pricing_service.resolve_min_margin(session, user_roles)
     discount_limit = await pricing_service.resolve_discount_limit(session, user_roles)
     discount_limit_pct = (
         Decimal(str(discount_limit)) * 100 if discount_limit is not None else None
     )
-    # 审批判定统一在**人民币口径**下做：成本快照与 minimum_price_snapshot 都是人民币存的，
-    # 而 quoted_price 可能是外币。不折算就会拿 3.92 美元去比 25.44 人民币，必然误判需审批。
-    # ---- 审批分档也要用**人民币**金额（第二轮审查 P2，2026-10-12）----
-    #
-    # `version.total_amount` 是**计价币种**的金额。外币报价直接拿它比档位，
-    # 会按原币数字选层级：USD 10000（折人民币 70000）会被落进"≤50000 主管"
-    # 那一档 —— 金额判定全对、授权层级整个错了。
-    # 折算只认**这一版快照里的汇率**（与上面所有金额判定同一个 fx），
-    # 缺汇率时不猜（按 1:1 顶上去等于把美元当人民币报批）。
     currency_code = (version.currency or "CNY").upper()
     # 外币死行拆除（主人确认无外币数据）：非 CNY 显式拒绝，档位金额直取人民币原值
     if currency_code != "CNY":
@@ -2431,21 +2406,16 @@ async def submit_for_approval(
             f"版本币种是 {currency_code}：本系统只支持人民币，外币折算已拆除",
             400,
         )
-    tier_amount = version.total_amount or Decimal(0)
-    # 分档比较与留痕都用 Decimal 原值（float→Decimal 批2）：比较本已 Decimal
-    # （见下方 tier_amount <= Decimal(cap)），这里不再为留痕提前转 float 丢分。
-    total_amount_cny = tier_amount
-    # 产品核价是否含运费，由**这一版的口径**决定（见 `item_unit_product_cost`）。
-    # 新报价：运费代收代付，不进产品成本与利润；历史版本：沿用含运费的老口径。
-    from .tax import net_unit_price
+    from .tax import goods_tax, net_unit_price
     included_tax = (version.invoice_tax_amount or ZERO) if version.price_includes_tax else ZERO
+    # 按优惠后的商品净额核价，税费、代收运费和其他附加费用不能掩盖让价。
+    cost_includes_freight = version_logistics_in_base_cost(version)
+    goods_net = version.subtotal_amount - included_tax + (version.discount_amount or ZERO)
 
     def assessed_price(item):
         if version.price_includes_tax:
             return net_unit_price(item.quoted_price, version.invoice_tax_rate or ZERO)
         return item.quoted_price
-
-    cost_includes_freight = version_logistics_in_base_cost(version)
 
     # ---- 绝对底价（D7 判定层）：命中即 422 硬拒，不生成任何可批的审批单 ----
     # 必须排在审批规则引擎（免审/极速通道）之前：auto_pass 不能把低于硬底的价放过去，
@@ -2481,9 +2451,7 @@ async def submit_for_approval(
             total_qty += item.quantity
         # 整单优惠摊到单价后的加权均价同样不得低于加权硬底
         if not hard_hits and total_qty:
-            revenue_cny = version.total_amount - included_tax
-            if not cost_includes_freight:
-                revenue_cny -= version.logistics_amount
+            revenue_cny = goods_net
             # 零/负产品收入也必须硬拒；代收运费不能抵消优惠后的产品亏损。
             if revenue_cny is not None:
                 avg_price = revenue_cny / total_qty
@@ -2507,23 +2475,47 @@ async def submit_for_approval(
             )
 
     # 只豁免不低于当前有效约定价的明细。整单额外优惠会使约定价失效。
+    sku_ids = {item.sku_id for item in items if item.sku_id is not None}
+    agreements = await pricing_service.find_customer_prices(
+        session, customer_id=quote.customer_id, sku_ids=sku_ids,
+    )
     special_exempt = set()
     if (version.discount_amount or ZERO) >= ZERO:
         for item in items:
-            if item.sku_id is None:
-                continue
-            agreement = await pricing_service.find_customer_price(
-                session, customer_id=quote.customer_id, sku_id=item.sku_id, quantity=item.quantity,
-            )
+            agreement = agreements.get(item.sku_id)
             if agreement is not None and assessed_price(item) >= agreement.agreed_price:
                 special_exempt.add(item.id)
     regular_items = [item for item in items if item.id not in special_exempt]
+    # 混合报价只对普通行拆税。先汇总含税货款再拆一次，避免四位未税单价乘大数量放大误差。
+    regular_net = goods_net
+    if special_exempt and regular_items:
+        regular_net = sum((line_amount(i.quantity, i.quoted_price) for i in regular_items), ZERO)
+        if version.price_includes_tax:
+            regular_net -= goods_tax(regular_net, version.invoice_tax_rate or ZERO, included=True)
+
+    # 保护价可能在草稿建立后上调。保留更严的旧快照，显式重新核价才更新快照。
+    customer = await session.get(Customer, quote.customer_id) if sku_ids else None
+    rules = await pricing_service.find_price_rules(
+        session, sku_ids={i.sku_id for i in regular_items if i.sku_id is not None},
+        customer_level=customer.level if customer else None,
+    )
+    floors: dict[int, Decimal] = {}
+    for item in regular_items:
+        rule = rules.get(item.sku_id)
+        agreement = agreements.get(item.sku_id)
+        cost = item_unit_product_cost(item, includes_freight=cost_includes_freight)
+        role_floor = cost / (1 - min_margin) if 0 < min_margin < 1 else cost
+        floors[item.id] = max(
+            role_floor,
+            item.minimum_price_snapshot or ZERO,
+            (rule.minimum_price or ZERO) if rule else ZERO,
+            (agreement.minimum_price or ZERO) if agreement else ZERO,
+        )
 
     offending: list[dict] = []
+    item_reasons: dict[int, str] = {}
     for item in items:
         if item.id in special_exempt:
-            item.approval_required = False
-            item.approval_reason = None
             continue
         base_cost = item_unit_product_cost(item, includes_freight=cost_includes_freight)
         price = assessed_price(item)
@@ -2539,8 +2531,7 @@ async def submit_for_approval(
         #
         # 有记录但缺项必须人工审批（包含合计为零）；无记录继续走保护价判据。
         if item_cost_is_incomplete(item):
-            item.approval_required = True
-            item.approval_reason = (
+            item_reasons[item.id] = (
                 "该明细的成本不完整（成本记录里有未填写的项），"
                 "按残缺成本算出的毛利不可信，"
                 "需要人工审批；补齐成本四项后自动恢复"
@@ -2559,10 +2550,9 @@ async def submit_for_approval(
             # A06/D5：成本快照为 0 说明"没有成本记录"而不是"成本为零"。
             # 利润类判定（授权底价/负利润/利润率）全部无从谈起，停用；
             # 保护价是绝对口径，仍然生效。
-            floor = item.minimum_price_snapshot
-            if floor is not None and price_cny < floor - Decimal("0.0001"):
-                item.approval_required = True
-                item.approval_reason = (
+            floor = floors[item.id]
+            if price_cny < floor:
+                item_reasons[item.id] = (
                     f"报价 ¥{price_cny:.2f}（折人民币）低于最低保护价 ¥{floor:.2f}"
                     f"（该明细无成本记录，利润未评估）"
                 )
@@ -2575,18 +2565,15 @@ async def submit_for_approval(
                         "profit_rate": None,
                     }
                 )
-            else:
-                item.approval_required = False
-                item.approval_reason = None
             continue
         profit = price_cny - base_cost
         profit_rate = (profit / price_cny) if price_cny else ZERO
-        floor = max(item.minimum_price_snapshot or ZERO, base_cost)
-        if price_cny < floor - Decimal("0.0001") or profit_rate < min_margin - Decimal("0.000001"):
-            item.approval_required = True
-            item.approval_reason = (
-                f"报价 ¥{price_cny:.2f}（折人民币）低于最低允许价 ¥{floor:.2f}，"
-                f"利润率 {exact_decimal_text(profit_rate * 100)}%（授权 {min_margin * 100:.0f}%）"
+        floor = floors[item.id]
+        if price_cny < floor or profit_rate < min_margin - Decimal("0.000001"):
+            item_reasons[item.id] = (
+                f"报价 ¥{exact_decimal_text(price_cny)} 低于最低允许价 ¥{exact_decimal_text(floor)}"
+                if price_cny < floor else
+                f"利润率 {exact_decimal_text(profit_rate * 100)}% 低于授权要求 {exact_decimal_text(min_margin * 100)}%"
             )
             offending.append(
                 {
@@ -2597,9 +2584,6 @@ async def submit_for_approval(
                     "profit_rate": float(profit_rate),  # 纯比率保留 float（Q3）
                 }
             )
-        else:
-            item.approval_required = False
-            item.approval_reason = None
 
     # 成本缺失时折扣限制仍有效；所有明细都按申请人的当前角色重新判定。
     if discount_limit_pct is not None:
@@ -2609,12 +2593,11 @@ async def submit_for_approval(
             )
             if discount_pct <= discount_limit_pct:
                 continue
-            item.approval_required = True
             discount_reason = (
                 f"折扣 {discount_pct:.2f}% 超过角色上限 {discount_limit_pct:.2f}%"
             )
-            item.approval_reason = "；".join(
-                part for part in (item.approval_reason, discount_reason) if part
+            item_reasons[item.id] = "；".join(
+                part for part in (item_reasons.get(item.id), discount_reason) if part
             )
             offending.append({"sku_code": item.sku_code_snapshot, "reason": discount_reason})
         # 整单优惠也不得绕过折扣限制。没有标准价的定制项不假定标准价。
@@ -2622,9 +2605,7 @@ async def submit_for_approval(
             standard_total = sum(
                 (line_amount(item.quantity, item.standard_price_snapshot) for item in regular_items), ZERO
             )
-            discount_pct = pricing_service.discount_percentage(
-                version.subtotal_amount - included_tax + version.discount_amount - sum((line_amount(item.quantity, assessed_price(item)) for item in items if item.id in special_exempt), ZERO), standard_total
-            )
+            discount_pct = pricing_service.discount_percentage(regular_net, standard_total)
             if discount_pct > discount_limit_pct:
                 offending.append({"sku_code": "整单（优惠后）", "reason":
                     f"整单折扣 {discount_pct:.2f}% 超过角色上限 {discount_limit_pct:.2f}%"})
@@ -2665,17 +2646,14 @@ async def submit_for_approval(
     # 只排成本 → 利润率被抬得极高（该拦的拦不住）。两边都不排 → 靠运费收入
     # 抵消产品低价，正是口径明确禁止的。
     #
-    # ⚠️ 老口径（legacy）版本**一个字不改**：那时运费本来就含在产品价里，
-    # 收入与成本的重心与今天不同，改了就成了改写历史结论。
-    revenue = version.total_amount - included_tax
-    if revenue and revenue > 0 and regular_items:
+    if regular_items:
         # 存在无成本明细时，整单利润率等于"拿 0 成本算出来的"，不可信——
         # 利润率维度跳过（D5），加权保护价是绝对口径仍生效
         any_missing_cost = any(
             item_unit_product_cost(item, includes_freight=cost_includes_freight) <= 0
             for item in regular_items
         )
-        revenue_cny = revenue - sum((line_amount(item.quantity, assessed_price(item)) for item in items if item.id in special_exempt), ZERO)
+        revenue_cny = regular_net
         cost_total = sum(
             (
                 item_unit_product_cost(item, includes_freight=cost_includes_freight)
@@ -2684,23 +2662,12 @@ async def submit_for_approval(
             ),
             ZERO,
         )
-        # 非运费口径：收入与成本一起把运费剔除（用**本版拆分列**，不重新猜分类）
-        if not cost_includes_freight:
-            logistics_cny = (
-                version.logistics_amount
-            ) or ZERO
-            revenue_cny = revenue_cny - logistics_cny
-        total_qty = sum((item.quantity for item in regular_items), ZERO)
         whole_margin = ((revenue_cny - cost_total) / revenue_cny) if revenue_cny else ZERO
-        weighted_floor_hit = False
-        if total_qty:
-            weighted_min = sum(
-                ((item.minimum_price_snapshot or ZERO) * item.quantity for item in regular_items), ZERO
-            ) / total_qty
-            effective_avg = revenue_cny / total_qty
-            weighted_floor_hit = effective_avg < weighted_min - Decimal("0.0001")
+        # 逐行按货款相同的精度汇总，整单差一分钱也要核对，不能用单价容差乘以件数。
+        floor_total = sum((line_amount(i.quantity, floors[i.id]) for i in regular_items), ZERO)
+        weighted_floor_hit = revenue_cny < floor_total
         if (
-            not any_missing_cost
+            not any_missing_cost and min_margin > ZERO
             and whole_margin < min_margin - Decimal("0.000001")
         ) or weighted_floor_hit:
             reason = (
@@ -2708,7 +2675,7 @@ async def submit_for_approval(
                 f"（授权 {min_margin * 100:.0f}%）"
             )
             if weighted_floor_hit:
-                reason += "，或加权均价已低于加权保护价"
+                reason += "，优惠后货款低于整单核价底线"
             offending.append(
                 {
                     "sku_code": "整单（优惠后）",
@@ -2718,6 +2685,45 @@ async def submit_for_approval(
                 }
             )
 
+    return QuotePriceAssessment(min_margin, offending, item_reasons, floors)
+
+
+async def submit_for_approval(
+    session: AsyncSession,
+    *,
+    quote: Quote,
+    version: QuoteVersion,
+    applicant_id: int,
+    user_roles: list[str],
+    reason: str | None = None,
+    can_see_floor: bool = False,
+) -> tuple[ApprovalInstance | None, bool]:
+    """提交审批。若没有任何明细超出权限，则直接通过，不进审批流。
+
+    是否需要审批以**申请人的价格权限**重新判定，而不是信前端传来的标志位。
+    """
+    if version.approval_status in ("pending", "approved"):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该版本已提交或已通过，无需重复提交")
+
+    items = await version_items(session, version.id)
+    if not items:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "报价单没有任何明细，不能提交")
+    await ensure_items_cost_complete(session, version_id=version.id)
+    await _check_registered_costs(session, items)
+    # 价格审批时可暂不填运费，已录入的费用须有效。
+    await ensure_freight_confirmed(session, version_id=version.id)
+
+    assessment = await assess_quote_prices(
+        session, quote=quote, version=version, items=items,
+        user_roles=user_roles, can_see_floor=can_see_floor,
+    )
+    for item in items:
+        item.approval_reason = assessment.item_reasons.get(item.id)
+        item.approval_required = item.id in assessment.item_reasons
+    offending = assessment.offending
+    min_margin = assessment.min_margin
+    currency_code = (version.currency or "CNY").upper()
+    tier_amount = total_amount_cny = version.total_amount or ZERO
     version.submitted_at = datetime.now(UTC)
     version.approval_required = bool(offending)
 

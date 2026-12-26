@@ -848,6 +848,14 @@ async def test_customer_transaction_prices_dedup_and_freight_basis(board):
     high = next(r for r in result['items'] if r['unit_price'] == '55')
     assert high['count'] == 1 and high['last_order_id'] == '4'
     assert result['order_count'] == 4
+    summary = await customer_transaction_prices(
+        session, customer_id=71, user=SimpleNamespace(data_scope='all', id=1, has=lambda k: True),
+        summary_only=True,
+    )
+    assert summary['items'] == [
+        {k: v for k, v in item.items() if k not in ('orders', 'last_order_id')}
+        for item in result['items']
+    ]
 
 
 @pytest.mark.anyio

@@ -27,7 +27,7 @@
 /** 报价当前所处阶段。顺序即推进顺序，`blocked` 单独一档。 */
 export type QuoteStage =
   | 'master'      // 明细/主数据还没准备好
-  | 'cost'        // 费用（运费）还没确认
+  | 'cost'        // 成本或运费待确认
   | 'draft'       // 可以提交审批
   | 'approving'   // 审批中
   | 'rejected'    // 审批被拒，要改
@@ -39,6 +39,7 @@ export type QuoteStage =
 
 export interface QuoteTodoInput {
   canCreateSandboxOrder?: boolean
+  distribution?: boolean
   itemCount: number
   costProblems?: readonly string[]
   /** 版本详情接口附带的 `master_warnings`（后端按快照算） */
@@ -83,6 +84,51 @@ export const STAGE_LABEL: Record<QuoteStage, string> = {
   converted: '已关联订单',
 }
 
+/** 普通报价的正式下单入口。价格权限由后端按整单复核，分销和沙箱保留原流程。 */
+export function quoteOrderMode(
+  status: string, approval: string | null | undefined, distribution?: boolean, requiresApproval = false,
+) {
+  if (distribution) return null
+  if (status === 'draft' && approval === 'not_submitted') return requiresApproval ? 'approval' : 'check'
+  return approval === 'approved' && ['approved', 'sent', 'accepted'].includes(status) ? 'ready' : null
+}
+
+const missingLabels: Record<string, string> = {
+  cost_incomplete: '待补成本',
+  master_unconfirmed: '待补商品资料',
+  freight_unconfirmed: '待确认运费',
+}
+
+/** 保留审批中的处理人提示。其余情况按缺项展示，避免把同阶段的运费误报为成本。 */
+export function quoteGuide(
+  todos: readonly QuoteTodo[], orderMode: ReturnType<typeof quoteOrderMode> = null, priceBlock?: string,
+  orderFreightReason?: string | null,
+) {
+  const primary = todos.find(todo => todo.key === 'approval_pending') ?? todos[0]
+  if (!primary) return null
+  if (primary.key === 'submit_approval' && priceBlock) {
+    return { ...primary, stage: 'cost' as const, label: '需调整报价', reasons: [priceBlock], action: null }
+  }
+  if (primary.key === 'submit_approval' && orderMode === 'approval') {
+    return { ...primary, label: '待提交审批', reasons: [primary.reason], action: '提交审批' }
+  }
+  if (orderMode && ['submit_approval', 'send_to_customer', 'await_customer', 'record_in_jst'].includes(primary.key)) {
+    return {
+      ...primary,
+      label: orderFreightReason ? '待补运费' : '可下单',
+      reasons: orderFreightReason ? [orderFreightReason] : [orderMode === 'check'
+        ? '价格在权限内，点击「下单」确认本版报价并填写订单。'
+        : '点击「下单」核对收货信息和付款方式。'],
+    }
+  }
+  const missing = missingLabels[primary.key] ? todos.filter(todo => missingLabels[todo.key]) : []
+  return {
+    ...primary,
+    label: missing.length > 1 ? '待补信息' : missingLabels[primary.key] ?? STAGE_LABEL[primary.stage],
+    reasons: missing.length ? missing.map(todo => todo.reason) : [primary.reason],
+  }
+}
+
 /** 阶段顺序（用于"第几步 / 共几步"与进度感）；终态不进进度条。 */
 export const STAGE_ORDER: readonly QuoteStage[] = [
   'master',
@@ -125,7 +171,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
   const todos: QuoteTodo[] = []
   if (input.costProblems?.length) {
     todos.push({ key: 'cost_incomplete', stage: 'cost',
-      reason: `成本未完整确认，只能保存草稿：${input.costProblems[0]}`,
+      reason: `${input.costProblems[0]}${input.costProblems.length > 1 ? `（共 ${input.costProblems.length} 条成本待补）` : ''}`,
       source: 'detail.cost_problems（后端成本完整性校验）',
       anchor: 'quote-cost-status', action: '查看成本缺项' })
   }
@@ -136,14 +182,14 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'master_unconfirmed',
       stage: 'master',
-      reason: `有 ${master.length} 条明细缺少商品资料，正式发送前请补齐`,
+      reason: `有 ${master.length} 条明细缺少商品资料，请在正式发送前补齐。${master[0]}`,
       source: 'detail.master_warnings（后端 §8.14 快照判据）',
       anchor: 'quote-items',
       action: '刷新商品资料',
     })
   }
 
-  // ② 运费未确认：后端给的人话原因（前端不自己判，避免两套口径）。
+  // ② 审批前检查已录入的费用异常，缺少运费在正式下单前提示。
   if (input.freightUnconfirmedReason) {
     todos.push({
       key: 'freight_unconfirmed',
@@ -151,7 +197,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       reason: input.freightUnconfirmedReason,
       source: 'detail.freight_unconfirmed_reason（后端运费闸）',
       anchor: 'quote-charges',
-      action: '补填运费',
+      action: null,
     })
   }
 
@@ -197,7 +243,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'approval_pending',
       stage: 'approving',
-      reason: '审批通过后，可将本版报价发给客户',
+      reason: input.distribution ? '审批通过后，可将本版报价发给客户' : '审批通过且运费已填写后即可下单',
       source: 'version.approval_status = pending',
       anchor: null,
       action: '撤回审批',
@@ -230,10 +276,10 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
   // 页面会把它们排在这个前面（数组顺序即优先级）。
   const approvalItemCount = input.approvalItemCount ?? 0
   let reason = '核对商品、单价和费用后，请点击「确认报价」，系统将按整单价格判断是否需要审批'
-  if (approvalItemCount > 0) {
-    reason = `有 ${approvalItemCount} 条明细需审批，请调整单价或点击「确认报价」校验送审条件`
-  } else if (input.approvalRequired) {
-    reason = '当前报价需审批，请核对单价和优惠后点击「确认报价」校验送审条件'
+  if (!input.distribution && approvalItemCount > 0) {
+    reason = `有 ${approvalItemCount} 条明细超出价格权限，可调整单价或提交审批。`
+  } else if (!input.distribution && input.approvalRequired) {
+    reason = '单项价格均在权限内，整单核价超出权限。请核对优惠和费用，或提交审批。'
   }
   todos.push({
     key: 'submit_approval',

@@ -199,13 +199,27 @@ def shipment_order_key():
     return func.coalesce(original_order_id(), JstShipment.o_id)
 
 
+def shipment_candidate_ids(roots):
+    """按索引取原单和拆单的候选单号。调用方仍须核对归并后的原单键与可见范围。"""
+    ids = select(JstShipment.o_id).where(JstShipment.o_id.in_(roots)).union_all(
+        select(JstOrder.order_id).where(JstOrder.q_original_order_id.in_(roots))
+    ).cte()
+    return select(ids.c.o_id)
+
+
 def grouped_outbound(roots, *, owner_ids=None, include_cancelled=True):
     """Read visible physical batches for logical orders, retaining child IDs."""
     key = shipment_order_key()
     stmt = (select(key, JstShipment).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
             .where(key.in_(roots), *confirmed_outbound_filters()))
+    candidates = None
+    if isinstance(roots, (list, tuple, set)) and 0 < len(roots) <= 6000:
+        # 跨表 COALESCE 无法直接查索引。先按本页原单号和拆单关联找物理单号，
+        # 再沿用原条件校验，避免把本身也是子单的编号误算成另一张原单。
+        candidates = shipment_candidate_ids(roots)
+        stmt = stmt.where(JstShipment.o_id.in_(candidates))
     if owner_ids is not None:
-        stmt = stmt.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)))
+        stmt = stmt.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids, candidates=candidates)))
     if not include_cancelled:
         status = JstOrder.q_status
         stmt = stmt.where(or_(status.is_(None), status.not_in(("Cancelled", "SentCancelled", "Delete"))))
@@ -415,6 +429,14 @@ async def read_orders(
                    .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), *external_scope))
         if quote_only:
             batches = batches.where(quote_submission_filter(key))
+        if order_center and quote_matched is True:
+            # 默认页仅查已关联报价的订单。按原单号预筛选，保留所有兄弟批次，
+            # 之后仍按可见范围判断关联、首批时间、供销与运费，不能由此扩大权限。
+            linked = JstOrder.quote_version_id.is_not(None)
+            candidates = select(JstOrder.order_id).where(linked).union_all(
+                select(JstOrder.q_original_order_id).where(linked, JstOrder.q_original_order_id.is_not(None))
+            )
+            batches = batches.where(key.in_(candidates) | quote_submission_filter(key))
         if refresh_roots is not None:
             batches = batches.where(key.in_(refresh_roots))
         if assigned_ids is not None:
@@ -517,10 +539,14 @@ async def read_orders(
     union = listing.subquery()
     columns = (union.c.ordered_at, union.c.origin, union.c.record_id)
     order_by = [column.desc() if sort == "newest" else column.asc() for column in columns]
-    total = await session.scalar(select(func.count()).select_from(union))
+    # 复杂聚合只执行一次，页码超出范围才单独回查总数。
     keys = (await session.execute(
-        select(union).order_by(*order_by).offset((page - 1) * page_size).limit(page_size),
+        select(union, func.count().over().label("total")).order_by(*order_by)
+        .offset((page - 1) * page_size).limit(page_size),
     )).all()
+    total = keys[0].total if keys else 0
+    if not keys and page > 1:
+        total = await session.scalar(select(func.count()).select_from(union))
     external_ids = [key.record_id for key in keys if key.origin == "jst"]
     crm_ids = [key.record_id for key in keys if key.origin == "crm"]
     by_external = {

@@ -1,3 +1,4 @@
+import { useSkuOptions } from '../../shared/components/useSkuOptions'
 import { SampleSituation } from './SampleSituation'
 import { useAuthStore } from '../../shared/store/auth'
 import { newRequestKey } from '../../shared/api/requestKey'
@@ -9,7 +10,7 @@ import { humanizeBackendText } from '../../shared/humanize-text'
 import { formatBeijingTime, formatBeijingDate } from '../../shared/beijing-time'
 import SampleDingTalkModal from './SampleDingTalkModal'
 import FormLabel from '../../shared/components/FormLabel'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -408,7 +409,7 @@ function sampleNextStep(row: SampleRequestRow) {
 export default function SampleListPage() {
   const queryClient = useQueryClient()
   const { can, isReviewer, isAdmin } = usePermissions()
-  const currentUserId = useAuthStore(state => state.user?.id)
+  const currentUser = useAuthStore(state => state.user)
   const canManage = can('sample:manage')
   const workActionsRef = useRef<HTMLDivElement>(null)
   const customerConfirmRef = useRef<HTMLDivElement>(null)
@@ -568,7 +569,11 @@ export default function SampleListPage() {
     queryFn: () => getCustomer(form.customer_id!),
     enabled: createVisible && Boolean(form.customer_id),
   })
-  const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing })
+  const canAddItem = canUpdateSample && !!detail && detail.source_context?.type !== 'direct_shipment'
+    && !detail.source_context?.dingtalk_oa?.submitted && !['shipped', 'signed'].includes(detail.status)
+  const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing,
+    enabled: !!directKey || canAddItem })
+  const directOptions = useSkuOptions(directKey ? skusQuery.data : undefined)
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['timeline', 'customer'] })
@@ -632,7 +637,7 @@ export default function SampleListPage() {
     return {
       use_dingtalk: true,
       customer_id: form.customer_id ?? null,
-      owner_id: form.owner_id,
+      owner_id: form.owner_id ?? currentUser?.id,
       remark: form.remark.trim() || null,
     }
   }
@@ -1185,11 +1190,11 @@ export default function SampleListPage() {
     },
   ]
 
-  const skuOptions = (skusQuery.data ?? []).map((sku) => ({
+  const skuOptions = useMemo(() => (canAddItem ? skusQuery.data ?? [] : []).map((sku) => ({
     value: sku.id,
     // 下拉里带上 SKU 名称：只有 `编码 · 规格` 时，一个产品下几个 SKU 认不出区别
     label: skuLabel(sku), image: sku.source_image_url, references: sku.reference_images,
-  }))
+  })), [canAddItem, skusQuery.data])
 
   useEffect(() => {
     if (detail && searchParams.get('oa') === '1') {
@@ -1415,7 +1420,7 @@ export default function SampleListPage() {
           {directItems.map((item,i) => <div className="direct-sample-line" key={i}>
             <Select aria-label="寄送商品" placeholder="搜索商品名称或编码" filter={optionMatcher}
               loading={skusQuery.isFetching} value={item.sku_id} style={{width:'100%'}}
-              optionList={skuOptions.map(sku => ({value:sku.value,label:<ProductChoice src={sku.image} references={sku.references}>{sku.label}</ProductChoice>}))}
+              {...directOptions}
               onChange={id => setDirectItems(rows => rows.map((r,j)=> i===j ? {...r,sku_id:Number(id)} : r))}/>
             <Input aria-label="寄送数量" prefix="数量" inputMode="decimal" value={item.quantity}
               onChange={quantity => setDirectItems(rows => rows.map((r,j)=> i===j ? {...r,quantity} : r))}/>
@@ -1458,8 +1463,8 @@ export default function SampleListPage() {
                 <UserSearchSelect
                   queryScope="sample-owner"
                   enabled={createVisible}
-                  placeholder="默认自己，可搜索同事"
-                  value={form.owner_id}
+                  fallbackLabel={(form.owner_id ?? currentUser?.id) === currentUser?.id ? currentUser?.name : undefined}
+                  value={form.owner_id ?? currentUser?.id}
                   onChange={(value) => setForm({ ...form, owner_id: value })}
                   style={{ width: '100%' }}
                 />
@@ -1735,7 +1740,7 @@ export default function SampleListPage() {
                 ]}
               />
               )}
-              {canUpdateSample && detail.source_context?.type !== 'direct_shipment' && !detail.source_context?.dingtalk_oa?.submitted && !['shipped', 'signed'].includes(detail.status) && (
+              {canAddItem && (
                 <div className="sample-add-item">
                   <SampleProductName
                     item={newItem}
@@ -1846,7 +1851,7 @@ export default function SampleListPage() {
                 ) && (
                   <DetailCard title="寄样审批">
                     {detail.ship_approval?.status === 'pending' && !detail.is_deleted &&
-                      (isAdmin || (currentUserId != null && detail.ship_approval.applicant_id === currentUserId)) && (
+                      (isAdmin || (currentUser?.id != null && detail.ship_approval.applicant_id === currentUser?.id)) && (
                       <Popconfirm
                         title="撤回寄样申请？"
                         content="撤回后主管将不能再审批本次寄样。样品资料和打样审批记录会保留。"

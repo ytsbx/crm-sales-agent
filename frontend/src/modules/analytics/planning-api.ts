@@ -32,10 +32,20 @@ export interface WeekPlan {
   completed_count: number; history: { version: number; status: string; action: string; at: string }[]
 }
 const root = '/sales-planning'
-export const loadGoals = (period: string) => api.get<GoalOverview>(`${root}/overview`, { period })
+export const loadMyGoal = (period: string, signal: AbortSignal) =>
+  api.get<GoalRow | null>(`${root}/my-goal`, { period }, { signal })
+export const loadGoals = (period: string, signal?: AbortSignal) =>
+  api.get<GoalOverview>(`${root}/overview`, { period, include_details: false }, { signal })
+export async function loadGoalDetails(period: string, owner: number | null, signal: AbortSignal) {
+  const result = await api.get<GoalOverview>(`${root}/overview`,
+    { period, include_details: true, detail_user_id: owner ?? undefined }, { signal })
+  return owner == null ? result.details : result.details.filter(row => row.sales_owner_id === owner)
+}
 export const saveGoal = (data: { period: string; amount: string; user_id: number | null; department_id: number | null; expected_updated_at?: string }) =>
   api.post<{ plan_note?: string }>(`${root}/goal`, { ...data, currency: 'CNY' })
-export const loadPlans = (week_start: string) => api.get<WeekPlan[]>(`${root}/weeks`, { week_start })
+export const loadPlans = (week_start: string, signal: AbortSignal) =>
+  api.get<Pick<GoalOverview, 'people' | 'can_manage'> & { plans: WeekPlan[] }>(
+    `${root}/weeks`, { week_start, with_people: true }, { signal })
 export const generatePlan = (data: { owner_id: number; week_start: string; expected_version?: number }) => api.post<WeekPlan>(`${root}/weeks/generate`, data)
 export const savePlan = (plan: WeekPlan, items: PlanItem[]) => api.put<WeekPlan>(`${root}/weeks/${plan.id}`, {
   expected_version: plan.version,

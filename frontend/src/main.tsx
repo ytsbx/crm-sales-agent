@@ -27,6 +27,7 @@ import './styles/modules-unify.css'
 import './shared/styles/motion.css'
 import './shared/styles/select-focus-guard.css'
 
+import { BootReady } from './app/BootReady'
 import { router } from './app/router'
 import { installToastGuard } from './shared/toast-guard'
 import { queryClient } from './shared/query-client'
@@ -58,7 +59,7 @@ function waitForDeferredStyles(): Promise<boolean> {
 /** 首屏骨架已挂载且主样式就绪，淡出 index.html 的启动加载屏。 */
 function dismissBootScreen() {
   const boot = document.getElementById('crm-boot')
-  if (!boot) return
+  if (!boot || boot.style.opacity === '0') return
   boot.style.opacity = '0'
   boot.style.pointerEvents = 'none'
   window.setTimeout(() => boot.remove(), 180)
@@ -115,7 +116,11 @@ async function finishApprovalCallback(params: URLSearchParams) {
     if (params.get('iss')) body.iss = params.get('iss')!
   }
   window.history.replaceState({}, '', '/sso/callback')
-  renderApprovalStatus('正在完成 OA 授权', '请稍候，完成后会自动返回 CRM')
+  const embedded = window.parent !== window
+  const notifyParent = (authorized: boolean) => {
+    window.parent.postMessage({ type: 'crm-approval-read', state, authorized }, window.location.origin)
+  }
+  if (!embedded) renderApprovalStatus('正在完成 OA 授权', '请稍候，完成后会自动返回 CRM')
   try {
     const response = await fetch('/api/v1/oa/approval-read/exchange', {
       method: 'POST',
@@ -132,6 +137,7 @@ async function finishApprovalCallback(params: URLSearchParams) {
     if (!response.ok || envelope?.code !== 0 || envelope.data?.authorized !== true) {
       throw new Error(envelope?.message || 'OA 授权未完成，请返回 CRM 重试')
     }
+    if (embedded) return notifyParent(true)
     renderApprovalStatus('授权成功', '请返回 CRM 查看审批意见和报价评论')
     if (typeof BroadcastChannel !== 'undefined') {
       const channel = new BroadcastChannel('crm-approval-read')
@@ -140,6 +146,7 @@ async function finishApprovalCallback(params: URLSearchParams) {
     }
     window.setTimeout(() => window.close(), 300)
   } catch (error) {
+    if (embedded) return notifyParent(false)
     renderApprovalStatus('授权未完成', error instanceof Error ? error.message : 'OA 授权未完成，请返回 CRM 重试')
   }
 }
@@ -229,14 +236,11 @@ void (publicPage ? Promise.resolve() : consumeOaTicket()).finally(() => {
           <ConfigProvider locale={zh_CN}>
             <RouterProvider router={router} />
             {!publicPage && <UploadDock openQuote={id => void router.navigate(`/quotes/${id}`)} />}
+            <BootReady onReady={dismissBootScreen} />
           </ConfigProvider>
         </QueryClientProvider>
       </StrictMode>,
     )
-    // 两帧后再淡出：确保 React 首屏和已生效的样式至少完成一次绘制
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(dismissBootScreen)
-    })
     window.setTimeout(() => {
       const message = sessionStorage.getItem('crm-oa-sso-error')
       if (message) {

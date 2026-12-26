@@ -160,7 +160,7 @@ class PricePermission(Base, IdMixin):
     __table_args__ = (Index("ix_price_permissions_role", "role_id"),)
 
     role_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("roles.id"))
-    minimum_margin: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0.15"))
+    minimum_margin: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0"))
     discount_limit: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
     can_approve: Mapped[bool] = mapped_column(default=False)
     status: Mapped[str] = mapped_column(String(16), default="active")

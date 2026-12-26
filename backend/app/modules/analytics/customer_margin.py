@@ -2,7 +2,6 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from app.modules.analytics.performance_snapshot import amounts as snapshot_amounts
 from sqlalchemy import select
 
 from app.core.errors import AppError, ErrorCode
@@ -16,8 +15,8 @@ from .return_difference import render_differences
 from .return_cost import apply_after_sales, outbound_total
 from app.modules.shipment.model import JstFreightBill, JstShipment
 from app.modules.shipment.service import (
-    _board_created_column, _board_date_filters, _board_filters,
-    _board_time, _missing_board_dates,
+    _board_amounts, _board_created_column, _board_date_filters, _board_filters,
+    _board_ids, _board_source, _board_time, _missing_board_dates, _prepare_board_read,
 )
 from app.modules.user.model import User
 
@@ -27,7 +26,7 @@ async def billed_fees(session, ships):
     for offset in range(0, len(ships), 3000):
         batch = ships[offset:offset+3000]
         bills.update({b.io_id: b for b in (await session.scalars(select(JstFreightBill).where(
-            JstFreightBill.io_id.in_([s.io_id for s in batch])))).all()})
+            _board_ids(session, JstFreightBill.io_id, [s.io_id for s in batch])))).all()})
 
     fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
             for s in ships}
@@ -157,9 +156,11 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     start = datetime.combine(date_from, time.min)
     end = datetime.combine(date_to + timedelta(days=1), time.min)
     owners = await scoped_owner_ids(session, user)
-    scope = _board_filters(owners)
+    await _prepare_board_read(session)
+    scope = _board_filters(owners, joined_order=True)
+    source = _board_source()
     if order_view:
-        from app.modules.order.jst_order_store import JstOrder, shipment_order_key
+        from app.modules.order.jst_order_store import shipment_candidate_ids, shipment_order_key
         from .customer_orders import customer_orders
         visible = select(Customer.id).where(Customer.id == customer_id, Customer.deleted_at.is_(None))
         clause = customer_scope_clause_from(owners)
@@ -169,17 +170,24 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             raise AppError(ErrorCode.NOT_FOUND, "客户不存在或无权查看", 404)
         # 连同同一原单的其他可见批次一起核算，在返回前再按客户筛选。
         key = shipment_order_key()
-        roots = select(key).select_from(JstShipment).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+        roots = select(key.label("root")).select_from(source).where(
             *scope, JstShipment.customer_id == customer_id, *_board_date_filters(start, end)
-        ).correlate(None)
-        related = select(JstShipment.id).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
-            key.in_(roots)).correlate(None)
-        scope.append((JstShipment.customer_id == customer_id) | JstShipment.id.in_(related))
-    ships = (await session.scalars(select(JstShipment).where(
-        *scope, *_board_date_filters(start, end)).order_by(JstShipment.id))).all()
+        ).correlate(None).distinct().cte()
+        root_ids = select(roots.c.root)
+        related = JstShipment.o_id.in_(shipment_candidate_ids(root_ids)) & key.in_(root_ids)
+        scope.append((JstShipment.customer_id == customer_id) | related)
+    from . import margin_store
+    stmt = select(JstShipment).select_from(source).where(*scope, *_board_date_filters(start, end))
+    if not order_view and await margin_store.available(session):
+        ships, live, saved = await margin_store.load(session, stmt, customer_id)
+    else:
+        ships = (await session.scalars(stmt.order_by(JstShipment.id))).all()
+        live, saved = ships, []
     from app.modules.shipment.service import daily_fee_ids
-    excluded = await daily_fee_ids(session, ships)
-    ships = [s for s in ships if s.id not in excluded]
+    excluded = await daily_fee_ids(session, live)
+    if excluded:
+        ships = [s for s in ships if s.id not in excluded]
+        live = [s for s in live if s.id not in excluded]
     if order_view and not ships:
         return await customer_orders(session, [], [], customer_id, owners, user)
     customer_ids = {s.customer_id for s in ships if s.customer_id}
@@ -196,19 +204,22 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         raise AppError(ErrorCode.NOT_FOUND, "当前范围内无该客户的销售明细", 404)
     users = dict((await session.execute(select(User.id, User.name).where(
         User.id.in_(owner_ids)))).all()) if owner_ids else {}
-    old = set((await session.scalars(select(JstShipment.customer_id).where(
-        *scope, JstShipment.customer_id.in_(customer_ids), _board_created_column() < _board_time(start),
-        _board_created_column() > "").distinct())).all()) if customer_ids else set()
-    new = sorted(names.keys() - old)
-
     service_estimates = {} if order_view else None
     billed_main = set() if order_view else None
     differences = {}
     external = []
-    net, first, refunds, costs, fees, personal, _, reports = await financials(
-        session, ships, snapshot_amounts, external=external, service_estimates=service_estimates, billed_main=billed_main,
+    # 变更单和明细按当前原单重算。仅凭单号、建单日和币种无法判断历史金额是否修订。
+    amounts = await financials(
+        session, live, _board_amounts, external=external, service_estimates=service_estimates, billed_main=billed_main,
         differences=differences if customer_id is None else None,
     )
+    margin_store.restore(saved, amounts)
+    net, first, refunds, costs, fees, personal, _, reports = amounts
+    if saved:
+        # 已核实没有同单批次、父子单或退回记录，外部订单的归组仅含本批。
+        from .external_orders import summarize
+        external.extend(summarize((s for s, _ in saved), {}, net, costs, reports, {}))
+        external.sort(key=lambda row: (not row["review"], row["root"]))
     customers, sellers, details = {}, {}, []
     missing = owner_missing = waiting = owner_waiting = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
@@ -283,6 +294,12 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         return {"period": period, "customer": {"id": customer_id, "name": names[customer_id]},
                 "items": sorted(details, key=lambda r: (r["created"], r["io_id"]), reverse=True)}
 
+    # 只有汇总使用新客数。只需核实当前有权显示名称的客户是否有历史建单。
+    old = set((await session.scalars(select(JstShipment.customer_id).select_from(source).where(
+        *scope, JstShipment.customer_id.in_(names.keys()), _board_created_column() < _board_time(start),
+        _board_created_column() > "").distinct())).all()) if names else set()
+    new = sorted(names.keys() - old)
+
     def render(rows):
         result = []
         for row in rows:
@@ -293,9 +310,13 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
 
     from app.modules.order.review_reasons import review_reasons
     return {
-        "review_reasons": await review_reasons(session, ships, owners) if hasattr(user, "has") and user.has("order:view") else [],
+        # 命中的独立单已排除售后与撤销发货，只有实时核算的单据可能有待核实原因。
+        "review_reasons": await review_reasons(session, live, owners) if hasattr(user, "has") and user.has("order:view") else [],
         "external_orders": external,
-        "return_differences": await render_differences(session, [x for x in differences.values() if x.get("mismatch", True)], user, owners),
+        # 退货的分批查询顺序随命中情况变化，按出库记录固定顺序。
+        "return_differences": await render_differences(session, [
+            row for _, row in sorted(differences.items()) if row.get("mismatch", True)
+        ], user, owners),
         "contribution": customer_contribution(customers, names, ships, net, first),
         "period": period,
         "shipment_count": len(ships), "missing_margin_count": missing,

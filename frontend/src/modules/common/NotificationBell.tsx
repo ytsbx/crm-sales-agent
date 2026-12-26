@@ -4,7 +4,7 @@ import { humanizeBackendText } from '../../shared/humanize-text'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, DatePicker, Popconfirm, Popover, Tag, Toast } from '@douyinfe/semi-ui'
+import { Button, Popconfirm, Popover, Tag, Toast } from '@douyinfe/semi-ui'
 import { IconBell, IconCalendar } from '@douyinfe/semi-icons'
 
 
@@ -136,9 +136,17 @@ export default function NotificationBell() {
     queryFn: getUnreadCount,
     refetchInterval: 60_000,
   })
+  // 顶栏常驻，日历只在打开通知时与通知列表并行加载。
+  const calendar = useQuery({
+    queryKey: ['notification-calendar-module'],
+    queryFn: async () => (await import('./notification-calendar')).default,
+    enabled: open,
+    staleTime: Infinity,
+  })
+  const DatePicker = calendar.data
   const listQuery = useQuery({
-    queryKey: ['notifications', unreadOnly, dateFrom, dateTo, page],
-    queryFn: () => listNotifications(unreadOnly, dateFrom, dateTo, page),
+    queryKey: open ? ['notifications', unreadOnly, dateFrom, dateTo, page] : ['notifications', 'closed'],
+    queryFn: ({ signal }) => listNotifications(unreadOnly, dateFrom, dateTo, page, signal),
     enabled: open,
   })
 
@@ -226,7 +234,7 @@ export default function NotificationBell() {
             </button>
           ))}
         </div>
-        <DatePicker
+        {DatePicker ? <DatePicker
           type="dateRange"
           size="small"
           value={dateRange ?? undefined}
@@ -270,7 +278,9 @@ export default function NotificationBell() {
               </div>
             )
           }}
-        />
+        /> : calendar.isError
+          ? <Button size="small" onClick={() => void calendar.refetch()}>重新加载日期筛选</Button>
+          : <div aria-busy="true" className="notice-range-field is-empty">时间范围</div>}
       </div>
       <div className="notice-list" ref={listRef} aria-busy={listQuery.isFetching}>
         {listQuery.isPending ? <div className="notice-empty">正在读取通知…</div> :

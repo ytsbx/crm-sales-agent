@@ -146,7 +146,7 @@ async def candidate(monkeypatch):
         now = int(time.time())
         claims = dict(sub=remote["claim_subject"], tenant_id=tenant, sid=str(uuid4()),
                       auth_version=remote["claim_version"], nonce=remote["query"]["nonce"][0],
-                      iss=ISSUER, aud="crm-login", iat=now, exp=now + 60)
+                      iss=ISSUER, aud=remote.get("app", "crm-login"), iat=now, exp=now + 60)
         return httpx2.Response(200, json=dict(
             access_token=OA_BEARER, token_type="Bearer", scope=remote["scope"], expires_in=3600,
             id_token=jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test"}),
@@ -159,21 +159,68 @@ async def candidate(monkeypatch):
     engine.dispose()
 
 
-async def start(browser, headers, remote):
-    response = await browser.post(BASE + "/authorize", headers=headers)
+async def start(browser, headers, remote, *, silent=False):
+    url = BASE + "/authorize" + ("?silent=true" if silent else "")
+    response = await browser.post(url, headers=headers)
     assert response.status_code == 200, response.text
     cookie = response.headers["set-cookie"]
     for part in ("Secure", "HttpOnly", "SameSite=lax", "Path=/"):
         assert part in cookie
     assert response.headers["cache-control"] == "no-store"
     query = parse_qs(urlsplit(response.json()["data"]["authorization_url"]).query)
-    assert query["client_id"] == ["crm-login"]
+    assert query["client_id"] == [remote.get("app", "crm-login")]
     assert query["redirect_uri"] == ["https://crm.invalid/sso/callback"]
     assert query["scope"] == ["openid approvals.read"]
-    assert query["prompt"] == ["consent"]
+    assert query["prompt"] == ["none" if silent else "consent"]
     assert query["code_challenge_method"] == ["S256"]
     remote["query"] = query
     return dict(code="synthetic-oauth-code", state=query["state"][0])
+
+
+@pytest.mark.parametrize("approval_app", ["crm-login", "crm-approval"])
+async def test_existing_oa_session_no_prompt_and_one_time_exchange(candidate, monkeypatch, approval_app):
+    browser, _, credentials, remote = candidate
+    remote["app"] = approval_app
+    monkeypatch.setattr(cfg, "oa_approval_read_client_id", approval_app)
+    _, headers = credentials[0]
+    params = await start(browser, headers, remote, silent=True)
+    assert (await browser.post(BASE + "/exchange", json=params)).status_code == 200
+    assert (await browser.get(BASE + "/forms", headers=headers)).status_code == 200
+    assert (await browser.post(BASE + "/exchange", json=params)).status_code == 403
+
+
+async def test_silent_no_oa_session_and_manual_flow_not_replaced(candidate):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    params = await start(browser, headers, remote, silent=True)
+    denied = await browser.post(BASE + "/exchange", json={"error": "login_required", "state": params["state"]})
+    assert denied.json()["code"] == 40304
+    assert (await browser.get(BASE + "/forms", headers=headers)).json()["code"] == 40304
+    manual = await start(browser, headers, remote)
+    blocked = await browser.post(BASE + "/authorize?silent=true", headers=headers)
+    assert blocked.json()["code"] == 40304
+    assert (await browser.post(BASE + "/exchange", json=manual)).status_code == 200
+
+
+async def test_signed_in_after_silent_login_required(candidate):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    first = await start(browser, headers, remote, silent=True)
+    denied = await browser.post(BASE + "/exchange", json={"state": first["state"], "error": "login_required"})
+    assert denied.status_code == 403
+    assert remote["token_calls"] == 0
+    second = await start(browser, headers, remote, silent=True)
+    assert (await browser.post(BASE + "/exchange", json=second)).status_code == 200
+    assert (await browser.get(BASE + "/approvals/" + remote["crm"], headers=headers)).status_code == 200
+
+
+async def test_silent_other_employee_cannot_grant(candidate):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    params = await start(browser, headers, remote, silent=True)
+    remote["claim_subject"] = str(uuid4())
+    assert (await browser.post(BASE + "/exchange", json=params)).status_code == 403
+    assert (await browser.get(BASE + "/forms", headers=headers)).json()["code"] == 40304
 
 
 async def test_shared_flow_and_employee_projection(candidate):

@@ -6,7 +6,12 @@ import test from 'node:test'
 const require=createRequire(new URL('../frontend/package.json',import.meta.url))
 const ts=require('typescript'), React=require('react')
 const {renderToStaticMarkup}=require('react-dom/server')
+// Semi 图标入口会同时加载样式表，Node 无 CSS 加载器。
+const icon=()=>null
+const icons={IconBox:icon,IconInbox:icon,IconMapPin:icon,IconSend:icon,
+ IconComment:icon,IconInfoCircle:icon,IconList:icon}
 function load(path,mocks={}) {
+ mocks={'@douyinfe/semi-icons':icons,...mocks}
  const exports={}
  const js=ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText
  runInNewContext(js,{exports,URLSearchParams,require:name=>Object.hasOwn(mocks,name)?mocks[name]:require(name)})
@@ -14,14 +19,24 @@ function load(path,mocks={}) {
 }
 const quantity=load('../frontend/src/modules/logistics/freight-quantity.ts')
 const money=load('../frontend/src/shared/components/money.ts')
-function render({overrides={},rates=[{provider:'金华申通',total:11.69}],city='杭州',count='27',mode='carton',tail={length_cm:'50',width_cm:'30',height_cm:'30',weight_kg:'22.7'},props={},packaging={unit:'件',length_cm:36,width_cm:28,height_cm:16,weight_kg:3.2,carton_qty:10,carton:{length_cm:60,width_cm:40,height_cm:50,weight_kg:32.5}}}={}) {
- const states=[1,'金华','浙江',city,count,'2',mode,undefined,tail,overrides]
- let payload;let index=0;let request;const buttons=[]
+const productChoice={ProductChoice:({children})=>children}
+const skuOptions=load('../frontend/src/shared/components/useSkuOptions.tsx',{
+ '../sku-label':load('../frontend/src/shared/sku-label.ts'),
+ './ProductChoice':productChoice,
+})
+const freightAddress=load('../frontend/src/modules/logistics/freightAddress.ts',{
+ 'china-division/dist/pca.json':require('china-division/dist/pca.json'),
+ '../../../../backend/app/modules/pricing/freight_destinations.json':require('../backend/app/modules/pricing/freight_destinations.json'),
+})
+function render({overrides={},cartonQtyOverride,rates=[{provider:'金华申通',total:11.69}],city='杭州',count='27',mode='carton',tail={length_cm:'50',width_cm:'30',height_cm:'30',weight_kg:'22.7'},props={},packaging={unit:'件',length_cm:36,width_cm:28,height_cm:16,weight_kg:3.2,carton_qty:10,carton:{length_cm:60,width_cm:40,height_cm:50,weight_kg:32.5}}}={}) {
+ const states=[1,'金华','',{province:'浙江',city,district:''},count,'2',mode,cartonQtyOverride,tail,overrides]
+ let payload;let index=0;let request;const buttons=[], enabledRates=[]
  const ready=data=>({data,isError:false,isFetching:false})
  const {default:Panel}=load('../frontend/src/modules/logistics/ExpressFreightPanel.tsx',{
   react:{...React,useState:()=>[states[index++],()=>{}]},
   '@tanstack/react-query':{useQuery:options=>{
    const key=options.queryKey[0]
+   if(options.enabled && (key==='parcel-rate'||key==='parcel-bill-rate'))enabledRates.push(key)
    if(key==='express-freight-catalog')return ready({origins:['金华','山东'],provinces:['浙江'],destination_cities:{浙江:['杭州','宁波']},version:'2026-12-11'})
    if(key==='skus-for-pricing')return ready([{id:1,name:'隔离SKU',sku_code:'S1',unit:'件'}])
    if(key==='express-freight-packaging')return ready(packaging)
@@ -38,19 +53,20 @@ function render({overrides={},rates=[{provider:'金华申通',total:11.69}],city
   },
   '../../shared/api/client':{api:{}},
   '../../shared/api/pricing':{listSkusForPricing(){}},
-  '../../shared/sku-label':{quoteSkuLabel:s=>s.name},
-  '../../shared/components/ProductChoice':{ProductChoice:({children})=>children},
+  '../../shared/components/useSkuOptions':skuOptions,
+  '../../shared/components/ProductChoice':productChoice,
   '../../shared/components/optionMatch':{optionMatcher(){}},
   '../../shared/components/money':money,
   '../../shared/components/SectionCard':props=>React.createElement('section',null,props.children),
   '../../shared/use-debounced-value':{useDebouncedValue:value=>value},
   '../../shared/store/auth':{useAuthStore:select=>select({user:{id:7}})},
   './freight-quantity':quantity,
+  './freightAddress':freightAddress,
   './FreightHistory':props=>{request=props;return null},
   './express-freight.css':{},
  })
  const html=renderToStaticMarkup(React.createElement(Panel,props))
- return {html,request,buttons,payload}
+ return {html,request,buttons,payload,enabledRates}
 }
 test('整箱加尾箱按各自包装累计方数，缺少尾箱资料时仍可查历史单',()=>{
  const {request,html}=render()
@@ -62,8 +78,13 @@ test('整箱加尾箱按各自包装累计方数，缺少尾箱资料时仍可�
  assert.equal(render({count:'7'}).request.packedVolume,0.045)
 })
 test('按包手填时包数和商品数分开，按件发货支持整数小数形式',()=>{
- assert.equal(render({mode:'manual'}).request.quantity,'27')
- assert.equal(render({mode:'manual'}).request.packedVolume,0.032256)
+ const blank=render({mode:'manual'})
+ assert.equal(blank.request.quantity,'27')
+ assert.equal(blank.request.packedVolume,undefined)
+ assert.equal(blank.payload,undefined)
+ const custom=render({mode:'manual',overrides:{length_cm:'36',width_cm:'28',height_cm:'16',weight_kg:'3.2'}})
+ assert.equal(custom.request.packedVolume,0.032256)
+ assert.equal(custom.payload.packages[0].package_count,2)
  assert.equal(render({mode:'single',count:'27.000'}).request.quantity,'27.000')
 })
 test('仅允许与报价商品数量一致的单商品报价带入',()=>{
@@ -73,12 +94,69 @@ test('仅允许与报价商品数量一致的单商品报价带入',()=>{
  assert.equal(render({props,count:'28'}).request.onApply,undefined)
  assert.equal(render({props:{...props,quoteItems:[item,item]}}).request.onApply,undefined)
 })
-test('非法目的地不传给历史查询，旧快递价格不展示',()=>{
+test('报价页非法目的地不传给历史查询，不启用快递计费或展示旧价格',()=>{
+ const props={quoteItems:[{sku_id:1,quantity:'27',label:'报价SKU'}],onApply:()=>{}}
  for(const city of ['','22223','深圳']){
-  const {html,request}=render({city})
+  const {html,request,enabledRates}=render({city,props})
   assert.equal(request.city,'')
+  assert.deepEqual(enabledRates,[])
   assert.doesNotMatch(html,/快递试算|金华极兔|可用渠道/)
  }
+})
+test('独立试算页非法目的地仅显示空态，不启用快递计费或展示旧价格',()=>{
+ for(const city of ['','22223','深圳']){
+  const {html,request,enabledRates}=render({city})
+  assert.equal(request.city,'')
+  assert.deepEqual(enabledRates,[])
+  assert.match(html,/freight-placeholder" aria-label="线上快递试算"/)
+  assert.match(html,/选好商品、数量和目的地后自动试算/)
+  assert.doesNotMatch(html,/金华申通|金华极兔|可用渠道|11\.69|¥/)
+ }
+})
+
+test('两处试算按单件内箱和毛重自动带值，手改一边不影响原值',()=>{
+ const packaging={length_cm:'36.000',width_cm:'28.00',height_cm:'16.000',weight_kg:'3.200',single_size_source:'inner',single_weight_source:'unit'}
+ for(const props of [{},{quoteItems:[{sku_id:1,quantity:'3',label:'商品'}]}]){
+  const opts={mode:'single',count:'3',props,packaging}
+  const original=render(opts)
+  assert.match(original.html,/已带入内箱尺寸/)
+  assert.match(original.html,/已带入单件毛重/)
+  assert.deepEqual(original.payload.packages[0],{label:'单件包裹',length_cm:'36',width_cm:'28',height_cm:'16',weight_kg:'3.2',package_count:3})
+  const edited=render({...opts,overrides:{length_cm:'42'}})
+  assert.equal(edited.payload.packages[0].length_cm,'42')
+  assert.equal(edited.payload.packages[0].width_cm,'28')
+  assert.match(edited.html,/恢复原值/)
+  assert.equal(render(opts).payload.packages[0].length_cm,'36')
+  assert.equal(render({...opts,overrides:{width_cm:''}}).payload,undefined)
+ }
+})
+test('整箱自动取外箱和装箱数，改装数后重新核对毛重，尾箱分开填写',()=>{
+ const full=render({count:'20',tail:{}})
+ assert.match(full.html,/已带入外箱尺寸/)
+ assert.deepEqual(full.payload.packages,[{label:'整箱（10件/箱）',length_cm:'60',width_cm:'40',height_cm:'50',weight_kg:'32.5',package_count:2}])
+ const short=render({count:'1',tail:{}})
+ assert.match(short.html,/标准外箱 60 × 40 × 50 cm/)
+ assert.match(short.html,/不足一整箱/)
+ assert.equal(short.payload,undefined)
+ for(const cartonQtyOverride of ['','30']){
+  const partial=render({count:'20',cartonQtyOverride,tail:{}})
+  assert.match(partial.html,/恢复原值/)
+  assert.equal(partial.payload,undefined)
+ }
+ const changed={count:'20',cartonQtyOverride:'5',tail:{}}
+ assert.equal(render(changed).payload,undefined)
+ assert.equal(render({...changed,overrides:{weight_kg:'17'}}).request.grossKg,68)
+ const mixed=render({count:'27'})
+ assert.equal(mixed.payload.packages[0].package_count,2)
+ assert.equal(mixed.payload.packages[1].weight_kg,'22.7')
+ assert.equal(mixed.payload.packages[1].length_cm,'50')
+})
+test('有多种装箱方案时不擅自取第一套外箱或代入单件重量',()=>{
+ const choices=[{carton_qty:10,length_cm:60,width_cm:40,height_cm:30},{carton_qty:12,length_cm:70,width_cm:45,height_cm:32}]
+ const r=render({packaging:{carton_options:choices,sku_weight_kg:1.5,unit:'个'},tail:{}})
+ assert.match(r.html,/装箱方案/)
+ assert.equal(r.payload,undefined)
+ assert.equal(r.request.packedVolume,undefined)
 })
 
 test('单件缺包装毛重时取聚水潭单重，缺尺寸只发送重量',()=>{

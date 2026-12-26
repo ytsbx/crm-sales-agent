@@ -7,7 +7,8 @@ import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import KpiStrip, { type KpiItem } from '../../shared/components/KpiStrip'
 import SectionCard from '../../shared/components/SectionCard'
 import { shipmentDailyBoard, type SkuStatus } from '../../shared/api/shipment'
-import ShipmentClaimQueue, { type BoardBreakdown } from '../shipment/ShipmentClaimQueue'
+import type { BoardBreakdown } from '../shipment/ShipmentClaimQueue'
+import ShipmentClaimQueue from '../shipment/DeferredShipmentClaimQueue'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { IconArrowRight } from '@douyinfe/semi-icons'
@@ -270,7 +271,11 @@ export function TeamOverview() {
   const { can } = usePermissions()
   const canViewCustomers = can('customer:view')
   const canViewTasks = can('task:view')
-  const teamQuery = useQuery({ queryKey: ['dashboard-team'], queryFn: getTeamSummary, enabled: canViewCustomers })
+  const viewer = useAuthStore(state => state.user)
+  const teamQuery = useQuery({
+    queryKey: ['dashboard-team', viewer?.id, viewer?.data_scope, viewer?.department, viewer?.roles, viewer?.permissions],
+    queryFn: getTeamSummary, enabled: canViewCustomers,
+  })
   const team = teamQuery.data
   const disabled = team?.disabled_members
   const disabledMembers = disabled && ((disabled.todo_count ?? 0) > 0 || disabled.month_order_amount !== undefined)

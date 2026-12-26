@@ -1,3 +1,5 @@
+import { useAuthStore } from '../../shared/store/auth'
+import { useSkuOptions } from '../../shared/components/useSkuOptions'
 import FactoryPriceSelect from './FactoryPriceSelect'
 import { factoryPrices, type FactoryPrice } from '../../shared/api/inquiry'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
@@ -12,8 +14,6 @@ import { Button, Input, Modal, Select, Toast } from '@douyinfe/semi-ui'
 
 import { getCustomer, listCustomers } from '../../shared/api/customer'
 import { listSkusForPricing } from '../../shared/api/pricing'
-import { ProductChoice } from '../../shared/components/ProductChoice'
-import { quoteSkuLabel } from '../../shared/sku-label'
 import { createQuote } from '../../shared/api/quote'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { optionMatcher, optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
@@ -39,6 +39,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
   })
   const canViewCustomers = can('customer:view')
   const [selectedCustomer, setSelectedCustomer] = useState<{ label: string; value: number } | null>(null)
+  const currentUser = useAuthStore(state => state.user)
   const [quoteOwnerId, setQuoteOwnerId] = useState<number | undefined>(undefined)
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
@@ -66,7 +67,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
   const quoteCustomer = fixedCustomer ?? selectedCustomer ?? (initialCustomer?.channels?.ordinary ? { label: initialCustomer.name, value: initialCustomer.id } : null)
 
   const skus = useQuery({queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing, enabled: can('quote:manage')})
-  const options = (skus.data ?? []).map(sku => ({value: sku.id, label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{quoteSkuLabel(sku)}</ProductChoice>}))
+  const options = useSkuOptions(skus.data, true)
   const customerOptions = optionsWithCodeOnDuplicate(
     customersQuery.data?.pages.flatMap((result) => result.items) ?? [],
     (item) => item.name,
@@ -80,7 +81,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
     mutationFn: (customerId: number) =>
       createQuote({
         customer_id: customerId,
-        owner_id: quoteOwnerId,
+        owner_id: quoteOwnerId ?? currentUser?.id,
         stock_lines: lines.map(line => line.custom
           ? {inquiry_id:line.inquiry!, quantity:line.qty.trim(), quoted_price:line.price!.trim(), unit_cost:line.cost.trim(), spec_snapshot:line.spec || undefined}
           : ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
@@ -140,7 +141,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
         okButtonProps={{ disabled: !canViewCustomers || !quoteCustomer }}
         okText="创建报价"
       >
-        <p className="modal-desc">{distributionPricing ? '单价含基础运费，仅用于分销核价，不能从 CRM 下单' : '选客户和商品 → 创建报价 → 核对费用并确认报价'}</p>
+        <p className="modal-desc">{distributionPricing ? '单价含基础运费，仅用于分销核价，不能从 CRM 下单' : '选客户和商品 → 创建报价 → 下单'}</p>
         <div className="form-cards">
           <section className="form-card">
             <div className="form-card-grid is-single">
@@ -178,8 +179,8 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
                 <UserSearchSelect
                   queryScope="quote-owner"
                   enabled
-                  placeholder="默认自己，可搜索同事"
-                  value={quoteOwnerId}
+                  fallbackLabel={(quoteOwnerId ?? currentUser?.id) === currentUser?.id ? currentUser?.name : undefined}
+                  value={quoteOwnerId ?? currentUser?.id}
                   onChange={(value) => setQuoteOwnerId(value)}
                   style={{ width: '100%' }}
                 />
@@ -233,7 +234,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
                 </> : <>
                 <div style={{minWidth:0}}>商品
                   <Select style={{width:'100%'}} aria-label={'商品'+(i+1)} placeholder="搜索商品名称或编码" filter={optionMatcher}
-                    optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined})}/>
+                    {...options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined})}/>
                 </div>
                 <label style={{minWidth:0}}>数量<Input value={line.qty} onChange={qty => patch({qty})}/></label>
                 <QuoteItemPrices preview distributionPricing={distributionPricing} sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
@@ -247,7 +248,7 @@ export default function CreateQuoteDialog({ fixedCustomer, customerFromLink, ini
             <Button disabled={lines.length >= 100} onClick={() => setLines([...lines,blankLine()])}>＋ 添加商品</Button>
             <p className="quote-cost-guide">{distributionPricing
               ? '创建后核对含运单价并确认报价，客户接受后用于分销核价。'
-              : '创建后核对运费和其他费用，再确认报价。如需审批，通过后再发给客户。客户接受后可下单。'}</p>
+              : '超出价格权限可先提交审批。下单前须填写运费。'}</p>
           </section>
         </div>
       </Modal>

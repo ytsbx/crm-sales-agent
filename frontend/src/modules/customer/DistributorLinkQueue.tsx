@@ -21,7 +21,10 @@ export default function DistributorLinkQueue() {
       Toast.success(linked_shipments ? `已关联客户并归档 ${linked_shipments} 条出库记录` : '已关联到原客户档案')
       setConfirm(undefined)
       setPage(1)
-      for (const key of ['pending-distributor-links', 'customers', 'customer', 'customer-shipments', 'shipment-claim-queue']) {
+      for (const key of [
+        'pending-distributor-links', 'customers', 'customer', 'shipment-claim-queue',
+        'customer-product-sales', 'customer-transaction-prices',
+      ]) {
         void client.invalidateQueries({ queryKey: [key] })
       }
     },

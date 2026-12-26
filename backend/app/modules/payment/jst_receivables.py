@@ -1,6 +1,7 @@
 """One current receivable per original ERP order, calculated from its unique outbound slips."""
 
 import asyncio
+import re
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -9,6 +10,7 @@ from sqlalchemy import Boolean, cast, case, func, select, text
 
 from app.core.data_scope import scoped_owner_ids
 from app.core.timebase import to_business
+from app.modules.contact_util import mask_contact_value
 from app.modules.customer.model import Customer
 from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, original_order_id, shipment_order_key
 from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export, paid_value
@@ -40,6 +42,19 @@ def display(amount: Decimal) -> str:
     return format(amount.quantize(CENT, rounding=ROUND_HALF_UP), "f")
 
 
+def _party_name(value: str | None) -> str | None:
+    """买家和收件人仅用于辨认，名称中夹带的联系方式仍需打码。"""
+    value = (value or "").strip()
+    if not value or value == "0":
+        return None
+    value = re.sub(r"[\w.%+-]+@[\w.-]+\.\w+", lambda m: mask_contact_value(m.group(), "email"), value)
+    return re.sub(r"\d(?:[\s()（）.+‐‑–—-]*\d){6,}", lambda m: mask_contact_value(m.group()), value)
+
+
+def _buyer_accounts(slips):
+    return list(dict.fromkeys(name for slip in slips if (name := _party_name(slip.shop_buyer_id))))
+
+
 def monthly_order(snapshot, slips):
     if "monthly_billing" in snapshot:
         return snapshot["monthly_billing"] is True
@@ -69,7 +84,7 @@ def payment_status(amount, received, issues, *, refund=ZERO, adjusted=False):
     return "部分付款" if paid else "未付款"
 
 
-def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str], list[dict]]:
+def summarize_batches(batches, snapshot: dict, *, include_parties=False) -> tuple[Decimal | None, list[str], list[dict]]:
     issues = []
     entries = []
     freight_parts = []
@@ -89,6 +104,9 @@ def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str
             "amount_excluding_freight": display(pay - freight) if verified else None,
             "source_freight": display(freight) if verified else None,
         })
+        if include_parties:
+            entries[-1].update(buyer_account=_party_name(batch.shop_buyer_id),
+                               receiver_name=_party_name(batch.receiver_name))
         if not verified:
             issues.append(f"出库单 {batch.io_id} 的金额待核")
             continue
@@ -119,7 +137,7 @@ def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str
 
 def _visible_roots(owner_ids, order_no=None, channel=None, *, page_ids=None):
     from app.modules.order.jst_order_store import (
-        center_scope, daily_fee_flag, offline_flag, quote_submission_filter, supply_flag,
+        center_scope, daily_fee_flag, offline_flag, quote_submission_filter, shipment_candidate_ids, supply_flag,
     )
     key = shipment_order_key()
     physical_status = JstOrder.q_status
@@ -136,6 +154,10 @@ def _visible_roots(owner_ids, order_no=None, channel=None, *, page_ids=None):
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
     if page_ids is not None:
         batches = batches.where(key.in_(page_ids))
+    candidates = [int(order_no)] if order_no else page_ids
+    if candidates and len(candidates) <= 6000:
+        # 按原单定位全部子单后再做完整归属、结算范围核验。
+        batches = batches.where(JstShipment.o_id.in_(shipment_candidate_ids(candidates)))
     if channel == "center":
         batches = batches.add_columns(supply_flag(), offline_flag(), daily_fee_flag())
     elif channel == "quote":
@@ -234,15 +256,34 @@ async def page_payment_statuses(session, owner_ids, order_ids):
     return {row["jst_order_id"]: row["payment_status"] for row in rows}
 
 
+async def _plan_by_batch(session):
+    # 同一连接反复传入数千个原单号后，通用计划可能按极少量 ID 估算
+    # 并为每个原单扫描全部出库记录。只在本事务使用实际批量大小规划。
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
+
+
 async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None, review_index: bool = False, channel=None, ledger_tab=None, group_key=None) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
     if channel == "center" and session.get_bind().dialect.name == "postgresql":
         await session.execute(text("SET LOCAL jit = off"))
+    if ledger_tab or review_index or review_offset is not None or outstanding_only:
+        await _plan_by_batch(session)
     batch_rows, groups = _visible_roots(owner_ids, order_no, channel)
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size
+
+    async def page_details(ids):
+        if not ids:
+            return []
+        # 分页之后只定位本页原单和拆单。仍按原单键、渠道及有效出库条件核对。
+        batches, _ = _visible_roots(owner_ids, order_no, channel, page_ids=ids)
+        can_view_order = "admin" in getattr(user, "roles", ()) or (hasattr(user, "has") and user.has("order:view"))
+        return await _resolve_orders(session, batches, ids, owner_ids, details=True, channel=channel,
+                                     can_view_order=can_view_order)
+
     if ledger_tab:
         candidates = (await session.scalars(ordered)).all()
         buckets, selected = {}, []
@@ -261,7 +302,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
             return dict(items=[], groups=[dict(g, amount=display(g["amount"])) for g in page_groups],
                         total=len(buckets), page=page, page_size=page_size)
         ids = selected[start:start+page_size]
-        rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True) if ids else []
+        rows = await page_details(ids)
         return dict(items=rows, total=len(selected), page=page, page_size=page_size)
     if review_index:
         # Return page boundaries only. Detail requests recheck scope and balances.
@@ -297,7 +338,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
                 ids.append(root)
             if next_offset is not None:
                 break
-        rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True) if ids else []
+        rows = await page_details(ids)
         return {"items": rows, "next_offset": next_offset, "page": page, "page_size": page_size}
     if outstanding_only:
         candidates = (await _possible_pending(session, ordered, groups) if channel else
@@ -309,16 +350,20 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         total = len(pending)
         ids = pending[start:start + page_size]
     else:
-        total = await session.scalar(select(func.count()).select_from(groups))
-        ids = (await session.scalars(ordered.offset(start).limit(page_size))).all()
-    if not ids:
-        return {"items": [], "total": total, "page": page, "page_size": page_size}
+        # 先按完整可见原单汇总，再同时取总数和页内 ID，避免两次全量分组。
+        keys = (await session.execute(
+            ordered.add_columns(func.count().over()).offset(start).limit(page_size)
+        )).all()
+        ids = [row[0] for row in keys]
+        total = keys[0][1] if keys else 0
+        if not keys and start:
+            total = await session.scalar(select(func.count()).select_from(groups))
 
-    rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True)
+    rows = await page_details(ids)
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
-async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False, review_ids=False, ledger=None, channel=None):
+async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False, review_ids=False, ledger=None, channel=None, can_view_order=False):
     batch_map = defaultdict(list)
     customer_ids = set()
     unlinked_roots = set()
@@ -328,6 +373,11 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
     ]
     if ledger == "monthly":
         projection.extend([JstShipment.drp_co_id_from, JstShipment.buyer_id, JstShipment.shop_buyer_id])
+    # 报价转单也可能是供销单。任一批次属于供销时，整单隐藏下游买家。
+    show_buyers = channel == "center" and (details or ledger == "monthly")
+    supply_roots = set()
+    if show_buyers:
+        projection.append(batch_rows.c.supply)
     roots = ids
     if len(ids) > 100 and session.get_bind().dialect.name == "postgresql":
         # A semi-join avoids checking every parameter for every computed root.
@@ -342,6 +392,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         root, unlinked_split = result[0], result[1]
         row = result[2] if details else result
         batch_map[root].append(row)
+        if show_buyers and (result.supply or "供销" in (row.order_type or "")):
+            supply_roots.add(root)
         if unlinked_split:
             unlinked_roots.add(root)
         if row.customer_id is not None:
@@ -426,8 +478,9 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
         if not source:  # A concurrent cancellation can remove this order between the reads.
             continue
         snapshot = snapshots.get(root) or {}
+        can_show_buyer = show_buyers and root not in supply_roots and snapshot.get("channel") != "供销分销"
         if details:
-            _, _, entries = summarize_batches(source, snapshot)
+            _, _, entries = summarize_batches(source, snapshot, include_parties=can_view_order and can_show_buyer)
         issues = []
         amount = paid_value(snapshot.get("amount"))
         invalid_currency = (snapshot.get("unsupported_currency") or snapshot.get("currency") not in (None, "CNY", "RMB")
@@ -536,7 +589,12 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                     elif customer_name:
                         key, name = f"customer:{customer_id}", customer_name
                     elif len(buyers) == 1 and not buyers.intersection({"", "0"}):
-                        key, name = "buyer:" + next(iter(buyers)), source[0].shop_buyer_id or name
+                        key = "buyer:" + next(iter(buyers))
+                        if channel == "center":
+                            if can_show_buyer:
+                                name = "、".join(_buyer_accounts(source)) or name
+                        else:
+                            name = source[0].shop_buyer_id or name
                     rows.append((root, key, name, amount))
             elif review_ids:
                 if balance is None and not (settlement == "历史未打标" and not issues):
@@ -571,6 +629,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             "order_freight": display(order_freight) if order_freight is not None else None,
             "freight_note": freight_note,
             "jst_order_id": str(root), "customer_name": customer_name,
+            "buyer_accounts": _buyer_accounts(source) if can_show_buyer and ids_for_customer == {None} else [],
             "confirmed_batches": len(source), "amount": display(amount) if amount is not None else None,
             "received_amount": display(received) if received is not None else None,
             "received_source": received_source,
@@ -590,6 +649,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
 
 async def outstanding_summary(session, user):
     """Resolve the same roots once, avoiding offset drift when new shipments arrive."""
+    await _plan_by_batch(session)
     owner_ids = await scoped_owner_ids(session, user)
     batch_rows, groups = _visible_roots(owner_ids)
     ids = (await session.scalars(select(groups.c.root))).all()

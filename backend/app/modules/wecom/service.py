@@ -14,6 +14,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -1045,9 +1046,12 @@ async def unbound_contacts(
                 WeComExternalContact.raw_data['corp_full_name'].as_string().ilike(like),
             )
         )
-    ids = list((await session.execute(stmt)).scalars().all())
-    if exceptions_only:
-        ids = [cid for cid in ids if cid in hold_reasons]
+    if not keyword and (exceptions_only or hold_reason):
+        ids = list(hold_reasons)
+    else:
+        ids = list((await session.execute(stmt)).scalars().all())
+        if exceptions_only:
+            ids = [cid for cid in ids if cid in hold_reasons]
     if hold_reason:
         ids = [contact_id for contact_id in ids if hold_reasons.get(contact_id) == hold_reason]
     total = len(ids)
@@ -2898,34 +2902,21 @@ def serialize_job(job: WeComSyncJob) -> dict:
 
 async def unmatched_user_impacts(session: AsyncSession) -> dict:
     """与自动生成线索一致，只统计确实被账号匹配阻断的好友。"""
-    from app.modules.wecom.lead_import import HOLD_UNMAPPED, _plan, _snapshot
+    from app.modules.wecom.lead_import import HOLD_UNMAPPED, lead_review
 
-    snapshot = await _snapshot(session)
-    _, users, followers, _ = snapshot
-    _, _, held_map = _plan(snapshot)
-    blocked_ids = {cid for cid, reason in held_map.items() if reason == HOLD_UNMAPPED}
-    contacts_by_member: dict[str, set[int]] = {}
-    for relation in followers:
-        if relation.external_contact_id in blocked_ids:
-            contacts_by_member.setdefault(relation.wecom_userid, set()).add(
-                relation.external_contact_id
-            )
-
-    member_ids = list(contacts_by_member)
+    _, held_map, contacts_by_member = await lead_review(session)
     member_rows = (await session.execute(
-        select(WeComUser).where(WeComUser.wecom_userid.in_(member_ids))
-    )).scalars().all() if member_ids else []
+        select(WeComUser.wecom_userid, WeComUser.name, WeComUser.user_id, User.status)
+        .outerjoin(User, User.id == WeComUser.user_id)
+    )).all()
     member_map = {member.wecom_userid: member for member in member_rows}
-    user_map = {user.id: user for user in users}
-    all_members = (await session.execute(select(WeComUser))).scalars().all()
     # 与首页「未匹配账号」指标同口径：只按 WeComUser.user_id 是否为空统计。
-    total_unmatched = sum(1 for member in all_members if member.user_id is None)
+    total_unmatched = sum(1 for member in member_rows if member.user_id is None)
 
     items = []
     for wecom_userid, contact_ids in contacts_by_member.items():
         member = member_map.get(wecom_userid)
-        crm_user = user_map.get(member.user_id) if member and member.user_id else None
-        if crm_user is not None and crm_user.status == 'active':
+        if member is not None and member.user_id and member.status == 'active':
             crm_status_label = 'CRM 账号未匹配此企微'
         elif member is not None and member.user_id is not None:
             crm_status_label = 'CRM 账号不可用'
@@ -2948,7 +2939,7 @@ async def unmatched_user_impacts(session: AsyncSession) -> dict:
     return {
         'total_unmatched_users': total_unmatched,
         'blocking_users': blocking_users,
-        'blocked_contacts': len(blocked_ids),
+        'blocked_contacts': sum(reason == HOLD_UNMAPPED for reason in held_map.values()),
         'blocked_relations': sum(len(ids) for ids in contacts_by_member.values()),
         'other_unmatched_users': max(total_unmatched - blocking_users, 0),
         'items': items,
@@ -2957,34 +2948,23 @@ async def unmatched_user_impacts(session: AsyncSession) -> dict:
 
 async def readiness(session: AsyncSession) -> dict:
     """企微配置与数据就绪度：界面据此显示"还差什么"，不用瞎猜。"""
-    counts = {
-        "wecom_users": (
-            await session.execute(select(func.count()).select_from(WeComUser))
-        ).scalar_one(),
-        "external_contacts": (
-            await session.execute(select(func.count()).select_from(WeComExternalContact))
-        ).scalar_one(),
-        "follow_relations": (
-            await session.execute(select(func.count()).select_from(WeComFollowRelationship))
-        ).scalar_one(),
-        "unmatched_users": (
-            await session.execute(
-                select(func.count())
-                .select_from(WeComUser)
-                .where(WeComUser.user_id.is_(None))
-            )
-        ).scalar_one(),
-    }
+    counts = dict((await session.execute(select(
+        select(func.count()).select_from(WeComUser).label("wecom_users"),
+        select(func.count()).select_from(WeComExternalContact).label("external_contacts"),
+        select(func.count()).select_from(WeComFollowRelationship).label("follow_relations"),
+        select(func.count()).select_from(WeComUser)
+        .where(WeComUser.user_id.is_(None)).label("unmatched_users"),
+        select(func.count()).select_from(WeComExternalContact)
+        .where(WeComExternalContact.normalize_status == "leaded").label("generated_leads"),
+    ))).mappings().one())
     # 「可导入联系人」：2026-12-05 起改成「可生成线索」的人数，
     # 与「预览生成线索」同一套判定；字段名保留是为了不动旧前端与既有调用方。
-    from app.modules.wecom.lead_import import preview_lead_import
+    from app.modules.wecom.lead_import import lead_review
 
-    preview = await preview_lead_import(session)
-    counts["importable_contacts"] = preview["import_leads"]
-    counts["unbound_contacts"] = preview["held_contacts"]
-    counts["hold_reasons"] = preview["held_reasons"]
-    counts["generated_leads"] = await session.scalar(select(func.count()).select_from(
-        WeComExternalContact).where(WeComExternalContact.normalize_status == "leaded"))
+    ready, held, _ = await lead_review(session)
+    counts["importable_contacts"] = ready
+    counts["unbound_contacts"] = len(held)
+    counts["hold_reasons"] = dict(Counter(held.values()))
     from app.core.config import settings
 
     return {

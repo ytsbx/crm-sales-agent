@@ -49,9 +49,9 @@ def paid_sample_report(ship, p, due):
             and all(number(p.get(k)) == 0 for k in zero))
 
 
-def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
+def matches_shipment(ship, order, p, *, group_verified=False):
     if not isinstance(p, dict) or not isinstance(order, dict):
-        return None
+        return False
     kinds = set(str(ship.order_type).split(','))
     if (p.get('source') != '聚胜算订单利润' or p.get('reversal') is not False
             or p.get('freightOnly') or not ship.io_date or not p.get('ref')
@@ -64,6 +64,12 @@ def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
             or order.get('unsupported_currency') or order.get('service_case_id')
             or any(str(r.get('currency') or 'CNY').upper() not in ('CNY','RMB','人民币')
                    for r in (ship.raw, order))):
+        return False
+    return True
+
+
+def checked(ship, order, p, *, returned=None, codes=(), group_verified=False):
+    if not matches_shipment(ship, order, p, group_verified=group_verified):
         return None
 
     def amount(key):
@@ -147,6 +153,7 @@ def refund_only(case):
 
 
 async def verified(session, ships, *, returns=None, company_refunds=None):
+    from app.modules.shipment.service import _board_ids
     candidates = {s.id: s for s in ships if s.o_id and s.status == 'Confirmed' and s.raw and closed_day(s)}
     ids = list(candidates)
     evidence = select(E.external_id, E.shop_id, E.payload, E.last_seen_at).where(
@@ -167,23 +174,24 @@ async def verified(session, ships, *, returns=None, company_refunds=None):
         part = ids[pos:pos+1000]
         keys = [str(candidates[i].o_id) for i in part]
         saved = {(oid, shop): (payload, seen) for oid, shop, payload, seen in
-                 await session.execute(evidence.where(E.external_id.in_(keys)))}
+                 await session.execute(evidence.where(_board_ids(session, E.external_id, keys)))}
         part = [i for i in part if (str(candidates[i].o_id), candidates[i].shop_id) in saved]
         if not part:
             continue
         oids = [candidates[i].o_id for i in part]
-        scope = [S.o_id.in_(oids)]
+        keys = {str(oid) for oid in oids}
+        scope = [_board_ids(session, S.o_id, oids)]
         if returns is not None:
             scope.append(S.status != 'Delete')
         blocked = set(await session.scalars(select(S.o_id).where(*scope)
                                            .group_by(S.o_id).having(func.count() > 1)))
-        blocked.update(await session.scalars(select(O.q_original_order_id).where(O.q_original_order_id.in_(oids))))
-        parents = set(await session.scalars(select(O.q_service_parent_id).where(O.q_service_parent_id.in_(keys))))
+        blocked.update(await session.scalars(select(O.q_original_order_id).where(_board_ids(session, O.q_original_order_id, oids))))
+        parents = set(await session.scalars(select(O.q_service_parent_id).where(_board_ids(session, O.q_service_parent_id, keys))))
         part = [i for i in part if candidates[i].o_id not in blocked and str(candidates[i].o_id) not in parents]
         kits = {str(candidates[i].o_id) for i in part if (returns or {}).get(i, {}).get('company_ok')}
         refunds = {}
         histories = {}
-        for oid, case, seen in await session.execute(cases.where(E.order_key.in_(keys))):
+        for oid, case, seen in await session.execute(cases.where(_board_ids(session, E.order_key, keys))):
             if company_refunds is not None:
                 histories.setdefault(oid, []).append((case, seen))
                 continue
@@ -200,7 +208,7 @@ async def verified(session, ships, *, returns=None, company_refunds=None):
                 refunds[oid] = None
             else:
                 refunds[oid] = (number(case.get('refund_amount')), seen)
-        for sid, order, updated, synced in await session.execute(stmt.where(S.id.in_(part))):
+        for sid, order, updated, synced in await session.execute(stmt.where(_board_ids(session, S.id, part))):
             ship = candidates[sid]
             payload, captured = saved[str(ship.o_id), ship.shop_id]
             if not updated or not synced or captured < max(updated, synced):

@@ -382,7 +382,7 @@ export function listPricePermissions() {
 }
 
 export function savePricePermission(roleId: number, payload: Record<string, unknown>) {
-  return api.put<PricePermissionRow>(`/price-permissions/${roleId}`, payload)
+  return api.patch<PricePermissionRow>(`/price-permissions/${roleId}`, payload)
 }
 
 export function listSkusForPricing() {

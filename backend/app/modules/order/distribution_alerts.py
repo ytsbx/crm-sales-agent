@@ -55,10 +55,13 @@ async def _low_prices(session, cid, index, owners):
             kit = item.get('combine_sku_id')
             if kit and kit in index:
                 codes[root].add(kit)
-    from .distribution_evidence import lookup, matches_kit
+    from .distribution_evidence import lookup, matches_kit, CHECK
     roots = list(shipments)
     for offset in range(0, len(roots), 500):
-        for oid, proof in (await lookup(session, roots[offset:offset+500])).items():
+        chunk = roots[offset:offset+500]
+        proofs = await lookup(session, chunk, kind=CHECK)
+        proofs.update(await lookup(session, chunk))
+        for oid, proof in proofs.items():
             kit = proof.get('catalog_kit')
             if (kit and kit['sku'] in index and len(shipments[oid]) == 1
                     and matches_kit(kit, *shipments[oid][0])):

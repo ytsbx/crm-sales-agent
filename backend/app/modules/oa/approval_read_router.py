@@ -117,10 +117,11 @@ async def live_flow(session: AsyncSession, flow: access.Flow):
 async def authorize(
     response: Response, user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
+    silent: bool = False,
 ):
     access.require_config()
     state_store.cipher()
-    url, state, flow = await access.authorization_url(user)
+    url, state, flow = await access.authorization_url(user, silent=silent)
     await state_store.start(session, state, flow)
     response.set_cookie(access.COOKIE, state, max_age=access.FLOW_TTL,
                         secure=True, httponly=True, samesite="lax")

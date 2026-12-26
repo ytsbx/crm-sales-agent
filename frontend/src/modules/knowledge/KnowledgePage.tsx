@@ -1572,9 +1572,12 @@ export default function KnowledgePage() {
         bodyStyle={{ maxHeight: '72vh', overflowY: 'auto' }}
       >
         {approvalTarget?.crm_review?.status === 'pending' && <p>审批中心 · 周星聿或刘帅帅一人同意即可</p>}
-        {approvalTarget && !approvalTarget.crm_review && <AutoOaSync enabled={can('quote:manage')} row={approvalRows[0]} invalidateKeys={[
-          ['inquiry-approvals', approvalTarget.id], ['custom-inquiries'], ['inquiry-history', approvalTarget.id],
-        ]} />}
+        {approvalTarget && !approvalTarget.crm_review && <AutoOaSync enabled={can('quote:manage')} row={approvalRows[0]}
+          pendingKeys={[[ 'inquiry-approvals', approvalTarget.id ]]}
+          invalidateKeys={[
+            ['inquiry-approvals', approvalTarget.id], ['custom-inquiries'], ['inquiry-history', approvalTarget.id],
+            ['custom-inquiry-summary'],
+          ]} />}
         {approvalsQuery.isError && <div role="alert">审批记录加载失败，请核实审批状态后再提交
           <button type="button" className="crm-text-action" onClick={() => void approvalsQuery.refetch()}>重新加载</button>
         </div>}

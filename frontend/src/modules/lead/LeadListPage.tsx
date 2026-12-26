@@ -250,6 +250,7 @@ export default function LeadListPage() {
   const customerLevelsQuery = useQuery({
     queryKey: ['dictionaries', 'customer_level'],
     queryFn: () => listDictionaries('customer_level'),
+    enabled: Boolean(convertTarget),
   })
   const convertLevelOptions = [
     UNRATED_OPTION,

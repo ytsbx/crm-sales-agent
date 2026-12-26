@@ -37,6 +37,97 @@ async def test_shared_profile_and_no_duplicates():
         assert await service.channel_flags(session, 2) == dict(ordinary=False, distribution=True)
 
 
+@pytest.fixture
+def channel_session():
+    from datetime import UTC, datetime
+    from conftest import SyncSessionAsAsync, make_engine
+    from app.core.base import Base
+    from app.modules.customer.model import CustomerFollower, Tag, customer_tags
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.quote.model import Quote, QuoteVersion
+    from app.modules.settings.model import SystemSetting
+    from app.modules.shipment.model import JstBuyerLink, JstDrpLink, JstShipment
+    from app.modules.user.model import User
+
+    engine = make_engine()
+    Base.metadata.create_all(engine, tables=[
+        JstBuyerLink.__table__, JstDrpLink.__table__, JstShipment.__table__, JstOrder.__table__,
+        SystemSetting.__table__, Tag.__table__, customer_tags,
+    ])
+    now = datetime.now(UTC)
+    try:
+        with Session(engine) as db:
+            for uid, dept in [(1, 10), (2, 10), (3, 20)]:
+                db.add(User(id=uid, department_id=dept, name=str(uid), username=str(uid), password_hash="x"))
+            for cid, uid in enumerate([1, 1, 2, None, 3, 1, 1, 1], 1):
+                db.add(Customer(id=cid, name=f"客户{cid}", pool_status="public" if uid is None else "private",
+                                deleted_at=now if cid == 7 else None, last_contact_unknown=cid != 2))
+                if uid:
+                    db.add(CustomerFollower(customer_id=cid, user_id=uid, source="manual",
+                                            deleted_at=now if cid == 8 else None))
+                if cid != 1:
+                    db.add(JstDrpLink(customer_id=cid, drp_co_id=str(cid)))
+            # 客户 2 只有分销业务，3、4、5、7、8 同时有线下出库，6 只有普通报价草稿。
+            for io_id, (cid, status, kind, drp) in enumerate([
+                (None, "Confirmed", None, None),
+                (2, "Cancelled", None, None), (2, "Delete", None, None),
+                (2, "Confirmed", "普通订单,供销Plus", None), (2, "Confirmed", None, " 91 "),
+                (3, "Confirmed", None, None), (3, "Confirmed", "普通", " 0 "),
+                (4, "WaitConfirm", None, " 0 "), (5, "Confirmed", "普通", ""),
+                (7, "Confirmed", None, None), (8, "Confirmed", None, None),
+            ], 1):
+                db.add(JstShipment(io_id=io_id, customer_id=cid, status=status, shop_id="1",
+                                   order_type=kind, drp_co_id_from=drp))
+            for cid in (2, 6):
+                db.add(Quote(id=cid, quote_no=f"Q{cid}", customer_id=cid, owner_id=1,
+                             current_version_id=cid, status="draft"))
+                db.add(QuoteVersion(id=cid, quote_id=cid, created_at=now, distribution_pricing=cid == 2))
+            db.flush()
+            yield SyncSessionAsAsync(db)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("scope,ordinary,distribution", [
+    ("self", [6, 4, 1], [6, 4, 2]),
+    ("department", [6, 4, 3, 1], [6, 4, 3, 2]),
+    ("all", [8, 6, 5, 4, 3, 1], [8, 6, 5, 4, 3, 2]),
+])
+async def test_channel_scope_pages_and_counts(channel_session, scope, ordinary, distribution):
+    from conftest import make_user
+    from app.modules.customer import router
+
+    user = make_user(1, permissions=("customer:view", "quote:view"), data_scope=scope)
+    user.department_id = 10
+    for mode, ids in [(False, ordinary), (True, distribution)]:
+        args = dict(session=channel_session, user=user, is_distributor=mode)
+        stages = (await router.customers_stage_distribution(**args))["data"]
+        assert {stage["total"] for stage in stages} == {len(ids)}
+        assert next(stage["count"] for stage in stages if stage["stage"] == "quote") == len({2, 6} & set(ids))
+        count = await router.list_customers(**args, activity="unknown_contact", count_only=True, page=1, page_size=2)
+        assert count["data"]["total"] == len(set(ids) - {2})
+        for start in range(0, len(ids), 2):
+            data = (await router.list_customers(**args, page=start // 2 + 1, page_size=2))["data"]
+            assert data["total"] == len(ids)
+            assert [row["id"] for row in data["items"]] == ids[start:start + 2]
+        own = (await router.list_customers(**args, mine=True, page=1, page_size=20))["data"]
+        assert [row["id"] for row in own["items"]] == [cid for cid in ids if cid in (1, 2, 6)]
+
+
+@pytest.mark.anyio
+async def test_only_ordinary_list_uses_shipment_set(channel_session):
+    from conftest import make_user
+
+    regular = await service.filtered_customers(channel_session, make_user(1), is_distributor=False)
+    assert "customers.id IN (SELECT jst_shipments.customer_id" in str(regular)
+    distributor = await service.filtered_customers(channel_session, make_user(1), is_distributor=True)
+    assert "jst_shipments" not in str(distributor)
+    with patch.object(channel_session, "execute", wraps=channel_session.execute) as execute:
+        assert await service.channel_flags(channel_session, 4) == {"ordinary": True, "distribution": True}
+        assert "jst_shipments.customer_id = customers.id" in str(execute.call_args.args[0])
+
+
 @pytest.mark.anyio
 async def test_similar_existing_customer_needs_claim():
     from unittest.mock import MagicMock

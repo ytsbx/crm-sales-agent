@@ -1,6 +1,5 @@
 import CreateQuoteDialog from '../quote/CreateQuoteDialog'
-import { PurchaseTags, useSignals } from '../order/PurchaseSignals'
-import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
+import { useRememberedPageSize } from '../../shared/components/AppPagination'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
 import { displayCustomerSource } from '../../shared/customer-source'
@@ -47,7 +46,6 @@ import { ApiError } from '../../shared/api/client'
 import { listDictionaries } from '../../shared/api/settings'
 import { getCustomerTimeline, listFollowups, type FollowUp } from '../../shared/api/followup'
 import CustomerOrders from './CustomerOrders'
-import { listShipments, type Shipment } from '../../shared/api/shipment'
 import { listQuotes, type Quote } from '../../shared/api/quote'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -57,7 +55,6 @@ import type { Contact, ContactWecomRemark } from '../../shared/types'
 import MaskedContact, { maskPhone, maskWechat } from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import DetailHeader from '../../shared/components/DetailHeader'
-import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
 import ContractDocsPanel from '../../shared/components/ContractDocsPanel'
 import AgentInsight from '../../shared/components/AgentInsight'
@@ -70,32 +67,18 @@ import DecisionMakerCard from '../common/DecisionMakerCard'
 import FormLabel from '../../shared/components/FormLabel'
 import BlockedHint from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
-// 金额一律带**实际币种**（第九批 §9.9）：这几张表原来都写死 `¥`，
-// 同一客户同时有 CNY / USD 订单时，旁边那张表显示的就是错的。
-import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
+import { formatMoney, formatUnitPrice } from '../../shared/components/money'
 import EmptyState from '../../shared/components/EmptyState'
 import PageLoading from '../../shared/components/PageLoading'
 import './customer-followers.css'
 import './customer-quote-history.css'
-
-/** 货值副行：没核价时直说是哪种情况（无/待核/异常），有语义色但不占一整列。 */
-const AMOUNT_LABEL_TEXT: Record<string, string> = {
-  no_price: '无价',
-  pending: '待核',
-  anomaly: '异常',
-}
-const AMOUNT_SUB_COLOR: Record<string, string> = {
-  no_price: 'var(--crm-text-3)',
-  pending: 'var(--crm-warning, #d97706)',
-  anomaly: 'var(--crm-error, #dc2626)',
-}
 
 const TABS = [
   { tab: '概览', itemKey: 'overview' },
   { tab: '联系人', itemKey: 'contacts' },
   { tab: '跟进', itemKey: 'followups' },
   { tab: '报价', itemKey: 'quotes' },
-  { tab: '订单', itemKey: 'orders' },
+  { tab: '产品销售', itemKey: 'orders' },
   { tab: '文件', itemKey: 'files' },
   { tab: '日志', itemKey: 'logs' },
 ]
@@ -150,14 +133,11 @@ export default function CustomerDetailPage() {
   const tabParam = searchParams.get('tab')
   const requestedTab = tabParam === 'shipments' ? 'orders' : tabParam
   const activeKey = TABS.some((tab) => tab.itemKey === requestedTab) ? requestedTab! : 'overview'
-  const orderParam = searchParams.get('jst_order')
-  const showShipments = activeKey === 'orders'
-  const shipmentOrder = showShipments && orderParam && /^[1-9][0-9]{0,18}$/.test(orderParam)
-    ? orderParam : undefined
+  const canViewSales = can('customer:view') && can('order:view')
   const openTab = (key: string) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous)
     next.set('tab', key)
-    if (key === 'orders') next.delete('jst_order')
+    next.delete('jst_order')
     return next
   })
   // 详情页业务表使用服务端分页：50 条一页，第 51 条在第 2 页、第 101 条在第 3 页。
@@ -165,12 +145,10 @@ export default function CustomerDetailPage() {
   const [listPageSize, setListPageSize] = useRememberedPageSize(50)
   const [followupPage, setFollowupPage] = useState(1)
   const [quotePage, setQuotePage] = useState(1)
-  const [shipmentPage, setShipmentPage] = useState(1)
   useEffect(() => {
     setFollowupPage(1)
     setQuotePage(1)
   }, [customerId])
-  useEffect(() => setShipmentPage(1), [customerId, shipmentOrder])
   // 跟进表七列是这套详情页里最宽的一张表：1440 卡内 1130 放得下，1024 卡内 699 放不下，
   // 不做窄屏分档就会在 1024 弹一条横向滚动条、「附件」只剩半个字（2026-11-19 实拍）。
   // 这里只做"读窗口宽度"，不做路由级适配：改宽度时重算列宽即可。
@@ -403,6 +381,11 @@ export default function CustomerDetailPage() {
   const aiMatchesCustomer = aiMutation.variables?.id === customerId
   const aiPendingKind = aiMatchesCustomer && aiMutation.isPending ? aiMutation.variables?.kind : null
 
+  const refreshSales = (id: number) => {
+    void queryClient.invalidateQueries({ queryKey: ['customer-product-sales', id] })
+    void queryClient.invalidateQueries({ queryKey: ['customer-transaction-prices', id] })
+  }
+
   const invalidateCustomer = () => {
     void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
     void queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -439,7 +422,8 @@ export default function CustomerDetailPage() {
       setTransferCustomerId(null)
       setTransferFrom(null)
       invalidateCustomer()
-      for (const key of ['customer-opportunities', 'customer-orders', 'customer-quotes']) {
+      refreshSales(result.id)
+      for (const key of ['customer-opportunities', 'customer-quotes']) {
         void queryClient.invalidateQueries({ queryKey: [key, result.id] })
       }
     },
@@ -482,6 +466,7 @@ export default function CustomerDetailPage() {
         : claimCustomer(customerId),
     onSuccess: (_data, { action }) => {
       Toast.success(action === 'release' ? '已放入公海' : '领取成功')
+      refreshSales(customerId)
       invalidateCustomer()
     },
     onError: async (error: Error, { action }) => {
@@ -570,6 +555,11 @@ export default function CustomerDetailPage() {
       Toast.success(`已合并，迁移：${movedText ? movedText + more : '无关联资料'}`)
       setMergeModal(false)
       setMergeResolutions({})
+      refreshSales(customerId)
+      refreshSales(result.target_customer_id)
+      void queryClient.invalidateQueries({ queryKey: ['customer', result.target_customer_id] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-quotes', result.target_customer_id] })
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
       // 来源客户已被软删，跳去目标客户继续操作
       navigate(`/customers/${result.target_customer_id}`)
     },
@@ -599,7 +589,6 @@ export default function CustomerDetailPage() {
     lines: Array<{ sku_id: number; unit_price: string }>
   } | null>(null)
   const [historySelection, setHistorySelection] = useState<string[]>([])
-  const [historyOrders, setHistoryOrders] = useState<HistoricalTransactionPrice | null>(null)
   const customerChannels = customerQuery.data?.channels
   const channels = {
     ordinary: Boolean(customerChannels?.ordinary),
@@ -613,7 +602,6 @@ export default function CustomerDetailPage() {
     setQuotePage(1)
     setQuoteChannel('ordinary')
     setHistorySelection([])
-    setHistoryOrders(null)
     setQuoteDialog(null)
   }, [customerId])
   useEffect(() => {
@@ -630,32 +618,17 @@ export default function CustomerDetailPage() {
   const quotesSummaryQuery = useQuery({
     queryKey: ['customer-quotes', customerId, 'summary'],
     queryFn: () => listQuotes({ customer_id: customerId, page: 1, page_size: 1 }),
-    // 概览页签读取全部报价的 total（业务全景四个数字之一）
+    // 业务全景只读取报价总数。
     enabled: Number.isFinite(customerId) && activeKey === 'overview',
   })
   const transactionPricesQuery = useQuery({
     queryKey: ['customer-transaction-prices', customerId],
     queryFn: () => getCustomerTransactionPrices(customerId),
     enabled: Number.isFinite(customerId) && activeKey === 'quotes'
-      && activeQuoteChannel === 'distribution' && channels.distribution && can('order:view'),
+      && activeQuoteChannel === 'distribution' && channels.distribution && canViewSales,
     staleTime: 60000,
     retry: false,
   })
-  // 订单明细按聚水潭出库批次显示，一笔订单可以对应多个批次。
-  const [batchView, setBatchView] = useState(false)
-  const showBatches = showShipments && (batchView || !!shipmentOrder)
-  useEffect(() => setBatchView(false), [customerId, shipmentOrder])
-  const shipmentsQuery = useQuery({
-    queryKey: ['customer-shipments', customerId, shipmentPage, listPageSize, shipmentOrder],
-    queryFn: () => listShipments({
-      customer_id: customerId, jst_o_id: shipmentOrder, page: shipmentPage, page_size: listPageSize,
-    }),
-    enabled: Number.isFinite(customerId) && showBatches && can('order:view'),
-  })
-
-  const signals = useSignals(showBatches && can('order:view') ? (shipmentsQuery.data?.items ?? [])
-    .filter(row => row.status === 'Confirmed' && row.o_id != null)
-    .map(row => String(row.original_order_id ?? row.o_id)) : [])
   const customerError = customerQuery.error
   const customerUnavailable = customerError instanceof ApiError && (customerError.status === 403 || customerError.status === 404)
   const customer = customerUnavailable ? undefined : customerQuery.data
@@ -707,7 +680,7 @@ export default function CustomerDetailPage() {
 
   const historyRowKey = (row: HistoricalTransactionPrice) =>
     `${row.sku_code}|${row.unit_price}|${row.freight_basis}|${row.extra_freight ?? ''}`
-  const historyItems = transactionPricesQuery.data?.items ?? []
+  const historyItems = canViewSales ? transactionPricesQuery.data?.items ?? [] : []
   const selectedHistory = historyItems.filter(row => historySelection.includes(historyRowKey(row)))
   const historyFreightLabel = (row: HistoricalTransactionPrice) =>
     row.freight_basis === 'included' ? '含基础运费'
@@ -1336,27 +1309,17 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
 
-              {/* 业务全景：原来概览里只有七八条静态字段，而这家客户其实有 5 个商机、
-                  3 份报价、2 张订单 —— 全藏在别的页签里，一进详情看不出它走到哪一步，
-                  卡片又矮，页面下半截空着一大片（2026-11-17 主人选了"把空白换成信息"）。
-                  四个数字各自可点，点一下直接跳到对应页签。 */}
               <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--crm-border)', paddingTop: 16, marginTop: 2 }}>
                 <div className="customer-info-head">
                   <span className="customer-info-icon" style={{ background: '#e8efff', color: '#1c55dc' }}>
                     <IconHistogram size="small" />
                   </span>
                   业务全景
-                  <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
-                    点数字直接跳到对应页签
-                  </span>
                 </div>
                 <div className="pano-strip">
-                  {/* 2026-12-24 v3：三格各自铺一层语义浅底（蓝=联系人 / 橙=报价 / 绿=订单），
-                      只做小块淡彩，标签同色加粗，数字深色；不再全白一片。 */}
                   {([
                     { key: 'contacts', label: '联系人', value: contactsQuery.data?.length, tone: 'tone-primary' },
                     { key: 'quotes', label: '报价', value: quotesSummaryQuery.data?.total, tone: 'tone-caution' },
-                    { key: 'orders', label: '订单', value: can('order:view') ? customer.historical_order_count : undefined, tone: 'tone-success' },
                   ] as const).map((tile) => {
                     const jump = () => openTab(tile.key)
                     return (
@@ -1369,8 +1332,6 @@ export default function CustomerDetailPage() {
                       >
                         <span className="cust-pano-label">{tile.label}</span>
                         <span className="cust-pano-value">
-                          {/* 查不到就是查不到：没权限时接口会 403，这里显示「—」
-                              而不是 0 —— 0 会被读成"这家客户没有订单"。 */}
                           {tile.value === undefined || tile.value === null ? '-' : tile.value}
                           {tile.value !== undefined && tile.value !== null && (
                             <span className="cust-pano-unit">条</span>
@@ -1379,6 +1340,15 @@ export default function CustomerDetailPage() {
                       </button>
                     )
                   })}
+                  <button
+                    type="button"
+                    className="cust-pano-tile tone-success"
+                    disabled={!canViewSales}
+                    onClick={() => openTab('orders')}
+                  >
+                    <span className="cust-pano-label">产品销售</span>
+                    <span className="cust-pano-sales">{canViewSales ? '查看汇总 →' : '无查看权限'}</span>
+                  </button>
                 </div>
               </div>
 
@@ -1821,7 +1791,7 @@ export default function CustomerDetailPage() {
                 <div className="customer-history-head">
                   <div>
                     <strong>分销报价 · 历史成交价</strong>
-                    <small>已确认分销出库 · 卖的哪些产品、卖多少钱，按商品、单价、运费口径去重 · 勾选可带入正式分销报价草稿</small>
+                    <small>按商品、成交单价和运费方式汇总{canViewSales && can('quote:manage') && '，勾选后可带入分销报价草稿'}</small>
                   </div>
                   {can('quote:manage') && selectedHistory.length > 0 && (
                     <Button theme="solid" type="primary" size="small"
@@ -1834,7 +1804,7 @@ export default function CustomerDetailPage() {
                     </Button>
                   )}
                 </div>
-                {!can('order:view') ? <p role="status">没有查看订单的权限，无法读取历史成交价</p>
+                {!canViewSales ? <p role="status">无权查看历史成交价</p>
                   : transactionPricesQuery.isLoading ? <p role="status">正在整理历史成交价</p>
                   : transactionPricesQuery.isError ? (
                     <Button onClick={() => void transactionPricesQuery.refetch()}>历史成交价加载失败，重试</Button>
@@ -1842,7 +1812,7 @@ export default function CustomerDetailPage() {
                     <>
                       <Table<HistoricalTransactionPrice>
                         size="small"
-                        scroll={{ x: 760 }}
+                        scroll={{ x: 620 }}
                         rowKey={row => row ? historyRowKey(row) : ''}
                         dataSource={historyItems}
                         pagination={historyItems.length > 10 ? { pageSize: 10 } : false}
@@ -1888,196 +1858,22 @@ export default function CustomerDetailPage() {
                           },
                           { title: '成交次数', dataIndex: 'count', width: 90 },
                           { title: '最近成交', dataIndex: 'last_date', width: 110 },
-                          {
-                            title: '最近订单',
-                            width: 150,
-                            render: (_: unknown, row: HistoricalTransactionPrice) => (
-                              <span>
-                                <Link to={`/orders/jst/${row.last_order_id}`}>{row.last_order_id}</Link>
-                                {row.count > 1 && <>
-                                  {' '}<button type="button" className="co-link"
-                                    onClick={() => setHistoryOrders(row)}>全部 {row.count} 单</button>
-                                </>}
-                              </span>
-                            ),
-                          },
                         ]}
                       />
                       <small className="customer-history-note">
-                        共 {historyItems.length} 个价格档，来自 {transactionPricesQuery.data?.order_count ?? 0} 笔已确认分销出库订单；仅人民币，按订单明示单价展示
+                        共 {historyItems.length} 个价格档，单价以聚水潭分销成交记录为准
                       </small>
                     </>
                   )}
               </section>
             )}
-            {historyOrders && (
-              <Modal visible width={520} title={`${historyOrders.sku_name} · 历史成交订单`} footer={null}
-                onCancel={() => setHistoryOrders(null)}>
-                <Table rowKey="id" size="small" pagination={false} dataSource={historyOrders.orders}
-                  columns={[
-                    { title: '成交日期', dataIndex: 'date' },
-                    {
-                      title: '原订单号',
-                      render: (_: unknown, row: { id: string }) => (
-                        <Link to={`/orders/jst/${row.id}`} onClick={() => setHistoryOrders(null)}>{row.id}</Link>
-                      ),
-                    },
-                  ]} />
-              </Modal>
-            )}
             </div>
             </>
           )}
 
-          {showShipments && !can('order:view') && <div role="status">没有查看订单的权限</div>}
-          {showShipments && can('order:view') && !showBatches && (
-            <CustomerOrders key={customerId} customerId={customerId} batches={() => setBatchView(true)} channels={customer.channels} />
-          )}
-          {showBatches && can('order:view') && (
-            <>
-              <div className="customer-shipments-hint">
-                {!shipmentOrder && <Button theme="borderless" onClick={() => setBatchView(false)}>返回订单概览</Button>}
-                {shipmentOrder && (
-                  <>
-                    聚水潭订单 {shipmentOrder} ·{' '}
-                    <Link to={`/customers/${customerId}?tab=orders`} onClick={() => setShipmentPage(1)}>查看全部订单</Link>
-                    {' · '}
-                  </>
-                )}
-                {shipmentsQuery.data && !shipmentsQuery.isError && (
-                  <>
-                    {shipmentsQuery.data.total} 批出库 · 已核货值{' '}
-                    {formatMoney(toTwoDecimals(shipmentsQuery.data.goods_amount_total), 'CNY')}
-                  </>
-                )}
-              </div>
-              <div className="customer-shipments-table">
-                <Table<Shipment>
-                  rowKey="id"
-                  size="small"
-                  pagination={false}
-                  dataSource={shipmentsQuery.data?.items ?? []}
-                  loading={shipmentsQuery.isLoading}
-                  empty={emptyHint(shipmentsQuery.isError, '该客户暂无出货记录', shipmentsQuery.error)}
-                  columns={[
-                    {
-                      title: '聚水潭订单号',
-                      dataIndex: 'o_id',
-                      className: 'customer-shipments-number',
-                      width: '15%',
-                      render: (value: number | null, row: Shipment) => {
-                        const orderId = row.original_order_id ?? value
-                        if (orderId == null) return '—'
-                        return (
-                          <>
-                            {row.status === 'Confirmed' ? <Link to={`/orders/jst/${orderId}`}>{orderId}</Link> : orderId}
-                            {row.status === 'Confirmed' && <PurchaseTags detail info={signals.data?.[String(orderId)]} />}
-                            {row.original_order_id && value !== orderId && (
-                              <span className="customer-shipments-sub">子单 {value}</span>
-                            )}
-                          </>
-                        )
-                      },
-                    },
-                    {
-                      title: '出库日期',
-                      dataIndex: 'io_date',
-                      width: '16%',
-                      render: (v: string | null) => {
-                        if (!v) return '-'
-                        const text = formatBeijingTime(v)
-                        // 「2026-12-09 15:40」在窄列会折成两行且断在空格处很难看，
-                        // 干脆拆成 日期 / 时间 两行：日期在上、时间灰字在下。
-                        const [day, time] = text.split(' ')
-                        return (
-                          <span style={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
-                            <span>{day}</span>
-                            {time && <span className="customer-shipments-sub">{time}</span>}
-                          </span>
-                        )
-                      },
-                    },
-                    {
-                      title: '出库单号',
-                      dataIndex: 'io_id',
-                      className: 'customer-shipments-number',
-                      width: '15%',
-                      render: (v: number) => (
-                        <span style={{ display: 'block' }}>
-                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
-                        </span>
-                      ),
-                    },
-                    {
-                      title: '出货商品',
-                      dataIndex: 'items_brief',
-                      className: 'customer-shipments-items-cell',
-                      width: '29%',
-                      render: (v: string | null) => (v
-                        ? <span className="customer-shipment-items" title={v}>{v}</span>
-                        : <span style={{ color: 'var(--crm-text-3)' }}>-</span>),
-                    },
-                    {
-                      title: '件数',
-                      dataIndex: 'qty_total',
-                      className: 'customer-shipments-amount',
-                      width: '8%',
-                      align: 'right' as const,
-                      render: (v: string | null) => (
-                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v ?? '-'}</span>
-                      ),
-                    },
-                    {
-                      title: (
-                        <span className="crm-help-label">
-                          货值
-                          <HelpTip forLabel="货值" text="货值为出库商品金额合计，下方显示聚水潭源单应付金额" />
-                        </span>
-                      ),
-                      dataIndex: 'goods_amount',
-                      className: 'customer-shipments-amount',
-                      width: '17%',
-                      align: 'right' as const,
-                      render: (_: unknown, record: Shipment) => {
-                        const counted = record.amount_status === 'verified'
-                        return (
-                          <span style={{ display: 'block', textAlign: 'right' }}>
-                            <span style={{
-                              fontVariantNumeric: 'tabular-nums',
-                              color: counted ? 'var(--crm-text-1)' : 'var(--crm-text-3)',
-                            }}>
-                              {record.goods_amount ? formatMoney(toTwoDecimals(record.goods_amount), 'CNY') : '—'}
-                            </span>
-                            <span
-                              className="customer-shipments-sub customer-shipments-amount-note"
-                              style={{ color: counted ? undefined : AMOUNT_SUB_COLOR[record.amount_status] }}
-                            >
-                              {counted
-                                ? (record.pay_amount
-                                  ? <>应付 <span>{formatMoney(toTwoDecimals(record.pay_amount), 'CNY')}</span></>
-                                  : '')
-                                : (AMOUNT_LABEL_TEXT[record.amount_status] ?? '未计入')}
-                            </span>
-                          </span>
-                        )
-                      },
-                    },
-                  ]}
-                />
-              </div>
-              {/* 只有超过一页才出现表脚：张数上面那行已经说了，不重复报一遍。 */}
-              {((shipmentsQuery.data?.total ?? 0) > listPageSize || shipmentPage > 1) && (
-                <div className="customer-shipments-foot">
-                  <AppPagination
-                    page={shipmentPage}
-                    pageSize={listPageSize}
-                    total={shipmentsQuery.data?.total ?? 0}
-                    onPageChange={(nextPage) => setShipmentPage(nextPage)}
-                    onPageSizeChange={(size) => { setListPageSize(size); setShipmentPage(1) }}
-                  />
-                </div>
-              )}
-            </>
+          {activeKey === 'orders' && (canViewSales
+            ? <CustomerOrders key={customerId} customerId={customerId} />
+            : <div role="status">无权查看产品销售汇总</div>
           )}
 
           {activeKey === 'files' && (

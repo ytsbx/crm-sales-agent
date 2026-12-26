@@ -54,6 +54,12 @@ def fail(message: str) -> None:
 # ---------------------------------------------------------------- 解析清单
 
 # 每项形如  key: 'xxx', 或 key: "xxx" 之后跟着 anchor / action / source
+# 客户接受后按实际下单方式生成待办，两个分支共用一套来源、锚点和动作。
+todo_text = re.sub(
+    r"key:\s*input\.canCreateSandboxOrder\s*\?\s*'([a-z_]+)'\s*:\s*'([a-z_]+)'(?P<fields>.*?action:\s*null,)",
+    r"key: '\1'\g<fields> key: '\2'\g<fields>",
+    todo_text, flags=re.S,
+)
 entries = re.findall(
     r"key:\s*'([a-z_]+)'.*?source:\s*'([^']+)'.*?anchor:\s*(null|'([a-z-]+)').*?action:\s*(null|'([^']+)')",
     todo_text,
@@ -90,7 +96,8 @@ SOURCE_GATES: dict[str, tuple[Path, str]] = {
     "approval_rejected": (QUOTE_PAGE, "approval_status === 'rejected'"),
     "send_to_customer": (QUOTE_PAGE, "approval_status === 'approved'"),
     "await_customer": (QUOTE_PAGE, "canRespond"),
-    "convert_to_order": (QUOTE_PAGE, "转销售订单"),
+    "record_in_jst": (QUOTE_PAGE, "<QuoteOrderButton key={version.id} prominent beforeOpen={prepareOrder}"),
+    "sandbox_order": (QUOTE_PAGE, "guideTodo.key === 'sandbox_order'"),
     "declined": (QUOTE_PAGE, "客户拒绝"),
     "converted": (QUOTE_PAGE, "quote.status"),
 }
@@ -226,11 +233,10 @@ for item in parsed:
         if item["anchor"] != "quote-cost-status" or item["action"] != "查看成本缺项":
             fail("'cost_incomplete' 的成本导航说明或目标锚点与现有处理入口不一致")
         navigation = re.search(
-            # 017d20ca a11y 把锚点导航从 <a> 改成了 <button type="button">，
-            # 跳转本体（getElementById(...).scrollIntoView）没变——两种标签都认。
-            r"guideTodo\.anchor\s*&&\s*\(\s*<button\b.*?"
+            r"guideTodo\.anchor\s*&&[^{}]*?<button\b[^>]*?"
             r"onClick=\{\(\)\s*=>\s*\{\s*"
-            r"document\.getElementById\(guideTodo\.anchor!\)\?\.scrollIntoView\(",
+            r"const\s+section\s*=\s*document\.getElementById\(guideTodo\.anchor!\)\s*"
+            r"section\?\.scrollIntoView\(",
             page_text,
             re.S,
         )
@@ -278,7 +284,8 @@ REQUIRED_KEYS = {
     "approval_rejected",
     "send_to_customer",
     "await_customer",
-    "convert_to_order",
+    "record_in_jst",
+    "sandbox_order",
 }
 missing = REQUIRED_KEYS - covered_keys
 if missing:
@@ -289,6 +296,11 @@ if missing:
 
 if "quoteTodos(" not in page_text:
     fail("QuoteDetailPage 没有调用 quoteTodos() —— 清单算了但没显示，等于没做")
+if "quoteGuide(quoteTodoList" not in page_text or "guideTodo?.key" not in page_text or "'record_in_jst'" not in page_text:
+    fail("报价指引必须逐项显示实际缺项原因")
+reason_block = page_text.partition('className="quote-todo-reason"')[2].partition("</span>")[0]
+if "guideTodo.stage" in reason_block or "guideTodo.reasons.map(" not in reason_block:
+    fail("成本和运费共用阶段，不能按阶段覆盖缺项原因")
 if "quote-todo" not in page_text:
     fail("QuoteDetailPage 没有从 shared/quote-todo 引入 —— 判据可能被复制了一份，会漂移")
 
@@ -317,6 +329,11 @@ for name, label in RENDERED_GATES:
         rf"\{{\s*\(?\s*{re.escape(name)}\s*(?:\?\?\s*\[\s*\]\s*\)?)?\s*(?:\.length\s*>\s*0\s*)?&&\s*\(\s*<",
         page_text,
     )
+    if guard is None and name == "detail.cost_problems":
+        guard = re.search(
+            r'\{Boolean\(detail\.cost_problems\?\.length\)\s*&&\s*<div id="quote-cost-status"',
+            page_text,
+        )
     if guard is None:
         fail(
             f"「{label}」在页面上没有渲染条件（找不到 `{{ {name} &&` 或 `{name}.length > 0 &&`）"

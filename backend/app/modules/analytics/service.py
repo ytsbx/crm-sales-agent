@@ -675,7 +675,7 @@ async def monthly_jst_orders(session, start, end, owner_ids, *, include_paid=Fal
 async def _performance_entries(session, start, end, owner_ids):
     """Use the shipment board's dates, visibility, first-batch and adjustment rules."""
     from app.modules.shipment.model import JstShipment
-    from app.modules.shipment.service import _board_amounts, _board_filters, _board_date_filters
+    from app.modules.shipment.service import _board_filters, _board_date_filters
 
     from . import performance_snapshot
     await performance_snapshot.wait_for_first_build(start, end)
@@ -691,7 +691,7 @@ async def _performance_entries(session, start, end, owner_ids):
     ).order_by(JstShipment.id).limit(1000)
     page = query
     while rows := (await session.scalars(page)).all():
-        counted, first, _ = await _board_amounts(session, rows)
+        counted, first, _ = await performance_snapshot.sales_amounts(session, rows)
         for row in rows:
             if row.id in counted or first.get(row.o_id, row.id) == row.id:
                 yield row.sales_owner_id, counted.get(row.id), row.raw["created"][:7]
@@ -727,44 +727,38 @@ async def _performance_totals(session, start, end, owner_ids):
     return totals
 
 
-async def dashboard_summary(session: AsyncSession, user: CurrentUser, *, include_receivables=True) -> dict:
+async def dashboard_summary(
+    session: AsyncSession, user: CurrentUser, *, include_receivables=True, personal_tasks_only=False,
+) -> dict:
     now = datetime.now(UTC)
     # "本月"按**业务时区**取（§9.10 复审）：原来用 UTC 月初，北京时间凌晨那 8 小时
     # 会把上个月最后一天的成交算成"本月"。`now` 本身仍用于"已逾期"这类瞬时比较。
     today = today_business()
     month_start = business_day_start(today.year, today.month, 1)
 
-    todo_count = (
-        await session.execute(
-            await _scope_filter(
-                select(func.count(Task.id)).where(
-                    Task.status.in_(["pending", "doing"]), Task.owner_id.is_not(None)
-                ),
-                user,
-                Task.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
-    overdue_count = (
-        await session.execute(
-            await _scope_filter(
-                select(func.count(Task.id)).where(
-                    Task.due_at < now, Task.status.in_(["pending", "doing"])
-                ),
-                user,
-                Task.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
+    _dash_owner_ids = await scoped_owner_ids(session, user)
+    task_counts = {}
+    if not personal_tasks_only or "admin" in user.roles or user.has("task:view"):
+        # 卡片统计全部未完成任务，不能用下方限条数、限周计划日期的任务清单代替。
+        # 保留旧范围接口的未指派口径：待办只数有负责人的记录，逾期数所有到期记录。
+        tasks = select(
+            func.count(Task.owner_id), func.count(Task.id).filter(Task.due_at < now),
+        ).where(Task.status.in_(("pending", "doing")))
+        if personal_tasks_only:
+            tasks = tasks.where(Task.owner_id == user.id)
+        elif _dash_owner_ids is not None:
+            tasks = tasks.where(Task.owner_id.in_(_dash_owner_ids))
+        todo, overdue = (await session.execute(tasks)).one()
+        if personal_tasks_only:
+            task_counts = {"my_todo_count": todo, "my_overdue_task_count": overdue}
+        else:
+            task_counts = {"todo_count": todo, "overdue_task_count": overdue}
 
     # 同明细/团队口径：有效活动超过配置阈值；无记录时从建档起算。
     from app.modules.settings import service as settings_service
 
     stale_days = int(await settings_service.get_number(session, "customer_stale_days", "days", 30))
     stale_date = now - timedelta(days=stale_days)
-    _dash_owner_ids = await scoped_owner_ids(session, user)
     from app.modules.customer.visibility import customer_scope_clause_from as _cust_clause
 
     _stale_stmt = select(func.count(Customer.id)).where(
@@ -827,15 +821,14 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser, *, include
         Lead.status.in_(["pending", "assigned", "following"]),
     )
     open_lead_clause = lead_scope_clause(
-        await scoped_owner_ids(session, user), include_unassigned=user.has("lead:assign")
+        _dash_owner_ids, include_unassigned=user.has("lead:assign")
     )
     if open_lead_clause is not None:
         open_lead_stmt = open_lead_stmt.where(open_lead_clause)
     open_leads = (await session.execute(open_lead_stmt)).scalar_one()
 
     return {
-        "todo_count": int(todo_count),
-        "overdue_task_count": int(overdue_count),
+        **task_counts,
         "stale_customer_count": int(stale_customers),
         "stale_customer_days": stale_days,
         "open_opportunity_count": int(open_count),

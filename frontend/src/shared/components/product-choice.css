@@ -7,3 +7,10 @@
 .crm-choice-empty { width:2em; font-size:11px; line-height:14px; text-align:center; white-space:normal; color:var(--semi-color-text-2); }
 .semi-select-selection .crm-choice-image:has(.crm-choice-empty) {width:48px}
 .semi-select-selection .crm-choice-empty {width:auto;white-space:nowrap}
+.crm-sku-window .crm-choice-copy {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  line-height: 19px;
+}

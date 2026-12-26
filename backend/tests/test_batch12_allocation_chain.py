@@ -145,6 +145,58 @@ async def test_complete_allocation_all_consumers(case):
     assert overdue['data']['total']==0
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("scope", ["self", "all"])
+async def test_workbench_counts_only_my_active_tasks_and_refreshes_after_completion(case, scope):
+    from app.modules.analytics.router import dashboard_summary
+
+    raw, session, _, _ = case
+    user = make_user(1, data_scope=scope, permissions=("customer:view", "task:view"))
+    past = NOW - timedelta(days=1)
+    overdue = Task(title="逾期", owner_id=1, due_at=past, status="doing")
+    raw.add_all([
+        overdue, Task(title="无期限", owner_id=1),
+        Task(title="未来周计划", owner_id=1, source_business_type="sales_week_plan",
+             due_at=NOW + timedelta(days=5)),
+        Task(title="同事", owner_id=2, due_at=past),
+        Task(title="已完成", owner_id=1, status="done", due_at=past),
+        Task(title="已取消", owner_id=1, status="cancelled", due_at=past),
+        Task(title="未指派", due_at=past),
+    ])
+    raw.commit()
+
+    async def counts():
+        data = (await dashboard_summary(user=user, session=session, personal_tasks_only=True))["data"]
+        assert "todo_count" not in data and "overdue_task_count" not in data
+        return data["my_todo_count"], data["my_overdue_task_count"]
+
+    assert await counts() == (3, 1)
+    legacy = await analytics.dashboard_summary(session, user)
+    # 旧全范围统计未指派的逾期任务，但待办只统计有负责人的任务。
+    assert (legacy["todo_count"], legacy["overdue_task_count"]) == ((4, 3) if scope == "all" else (3, 1))
+    overdue.status = "done"
+    raw.commit()
+    assert await counts() == (2, 0)
+
+
+@pytest.mark.anyio
+async def test_workbench_task_counts_follow_task_permission(case):
+    from app.modules.pricing.model import PricePermission
+    from app.modules.user.model import Role
+
+    raw, session, _, _ = case
+    for model in (Role, PricePermission):
+        model.__table__.create(raw.bind, checkfirst=True)
+    raw.add(Task(title="本人任务", owner_id=1))
+    raw.commit()
+    user = make_user(1, data_scope="all", permissions=("customer:view",))
+    data = await analytics.dashboard_summary(session, user, personal_tasks_only=True)
+    assert {"my_todo_count", "my_overdue_task_count", "todo_count", "overdue_task_count"}.isdisjoint(data)
+    admin = make_user(1, data_scope="all", roles=("admin",))
+    data = await analytics.dashboard_summary(session, admin, personal_tasks_only=True)
+    assert (data["my_todo_count"], data["my_overdue_task_count"]) == (1, 0)
+
+
+@pytest.mark.anyio
 async def test_dashboard_excludes_crm_orders_and_restricts_payment_data(case, monkeypatch):
     monkeypatch.setattr(analytics, "today_business", lambda: datetime(2026, 12, 2).date())
     monkeypatch.setattr(analytics, "now_business", lambda: datetime(2026, 12, 2))

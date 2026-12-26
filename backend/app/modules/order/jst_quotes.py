@@ -1,4 +1,4 @@
-"""Connect a confirmed outbound group to an accepted CRM quote, without creating an order."""
+"""Trace verified CRM submissions and match other outbound groups to accepted quotes."""
 from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -193,6 +193,24 @@ def unavailable():
     raise AppError(ErrorCode.NOT_FOUND, '未找到可关联的订单或报价', 404)
 
 
+def _linked_version():
+    # 无客户反馈的版本只能用于追溯已核实的 CRM 下单，不能据此推荐或新建关联。
+    return or_(QuoteVersion.accepted_at.is_not(None),
+               (QuoteVersion.approval_status == 'approved') &
+               QuoteVersion.distribution_pricing.is_not(True) & QuoteVersion.declined_at.is_(None))
+
+
+async def _verified_submissions(session, quote_versions):
+    if not quote_versions:
+        return {}
+    from app.modules.quote.jst_order_submit import VERIFIED, submission_records
+
+    # 按报价与版本取最新结果。后续撤单或待回查时，不能继续使用旧的核实记录。
+    records = await submission_records(session, quote_versions)
+    return {qid: (data['version_id'], str(data['order_id']), data.get('customer_id'))
+            for qid, (action, data) in records.items() if action == VERIFIED}
+
+
 async def resolve(session, root, *, user=None, confirm=None, automatic=False):
     """Only sync runs automatic matching. A scoped reader never narrows the uniqueness test."""
     if (user is None) != automatic or (automatic and confirm is not None):
@@ -254,7 +272,7 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
     else:
         stmt = stmt.where(Quote.customer_id == customer)
     if linked:
-        stmt = stmt.where(QuoteVersion.id == linked, QuoteVersion.accepted_at.is_not(None))
+        stmt = stmt.where(QuoteVersion.id == linked, _linked_version())
     else:
         eligible = (Quote.status == 'accepted') & QuoteVersion.accepted_at.is_not(None)
         if automatic:
@@ -276,6 +294,11 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
         if not linked and not writing:
             return {**empty, 'notice': '未找到可关联的已接受报价，本单仅记录成交。'}
         return empty
+    if linked and pairs[0][1].accepted_at is None:
+        qid = pairs[0][0].id
+        verified = await _verified_submissions(session, {qid: linked})
+        if verified.get(qid) != (linked, str(root), customer):
+            return empty
     versions = [v.id for _, v in pairs]
     used = set((await session.scalars(select(JstOrder.quote_version_id).where(
         JstOrder.quote_version_id.in_(versions), JstOrder.order_id != root))).all())
@@ -412,7 +435,7 @@ async def linked_orders(session, version_id, user):
 
 
 async def list_quote_refs(session, batches, owners):
-    """Load visible accepted versions once per page, including verified receipts before snapshot sync."""
+    """Load visible accepted quotes or verified submissions, even before snapshot sync."""
     from sqlalchemy import String, cast
     from app.core.audit import AuditLog
 
@@ -448,20 +471,27 @@ async def list_quote_refs(session, batches, owners):
             refs[int(oid)].add((int(vid), None, qid))
     if not refs:
         return {}
-    stmt = (select(QuoteVersion.id, QuoteVersion.version_no, Quote.id, Quote.quote_no, Quote.customer_id)
+    stmt = (select(QuoteVersion.id, QuoteVersion.version_no, Quote.id, Quote.quote_no, Quote.customer_id,
+                   QuoteVersion.accepted_at)
             .join(Quote, Quote.id == QuoteVersion.quote_id).join(Customer, Customer.id == Quote.customer_id)
             .where(QuoteVersion.id.in_({v for values in refs.values() for v, _, _ in values}),
-                   QuoteVersion.accepted_at.is_not(None), QuoteVersion.currency == "CNY",
+                   _linked_version(), QuoteVersion.currency == "CNY",
                    Quote.deleted_at.is_(None), Customer.deleted_at.is_(None)))
     if owners is not None:
         stmt = stmt.where(Quote.owner_id.in_(owners))
-    versions = {v: (n, q, no, c) for v, n, q, no, c in (await session.execute(stmt)).all()}
+    versions = {v: (n, q, no, c, accepted) for v, n, q, no, c, accepted in (await session.execute(stmt)).all()}
+    verified = await _verified_submissions(session, {
+        quote_id: vid for vid, (_, quote_id, _, _, accepted) in versions.items() if accepted is None
+    })
     result = {}
     for root, values in refs.items():
         found = {}
         for vid, customer, qid in values:
             if vid in versions:
-                n, q, no, c = versions[vid]
+                n, q, no, c, accepted = versions[vid]
+                if accepted is None and (qid != q or verified.get(q) != (vid, str(root), c)
+                                         or any(b.customer_id not in (None, c) for b in groups[root])):
+                    continue
                 if (qid == q if qid is not None else customer == c):
                     found[vid] = dict(quote_id=q, quote_no=no, version_id=vid, version_no=n)
         result[str(root)] = [found[v] for v in sorted(found)]

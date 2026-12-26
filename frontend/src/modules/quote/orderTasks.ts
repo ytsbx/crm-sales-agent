@@ -63,7 +63,7 @@ function result(receipt: Receipt): Pick<Task, 'stage' | 'message' | 'orderId' | 
 }
 
 // 请求归属于当前登录会话。收货地址、电话和付款明细不进入任务列表或本地存储。
-export function startOrder(ref: Reference, payload?: Record<string, unknown>) {
+export function startOrder(ref: Reference, payload?: Record<string, unknown>, onCreated?: (id: string) => void) {
   const { quoteId, versionId, quoteNo, path } = ref
   const previous = useOrderTasks.getState().tasks.find(t => t.quoteId === quoteId)
   if (previous && (inFlight(previous) || (payload && previous.stage === 'unknown'))) return false
@@ -80,6 +80,11 @@ export function startOrder(ref: Reference, payload?: Record<string, unknown>) {
     for (const queryKey of [['quote-version', versionId], ['quote-versions', quoteId], ['quote-jst-orders', versionId],
       ['quote-order-submission', path], ['quotes'], ['customer-quotes']]) {
       void queryClient.invalidateQueries({ queryKey })
+    }
+    if (done.orderId) {
+      void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['jst-order-detail', String(done.orderId)] })
+      if (payload) onCreated?.(String(done.orderId))
     }
   }
   // 写单只发一次。超时或回执不完整时仅允许主动回查。

@@ -3,7 +3,7 @@ import { SpecialOrders, useSpecialOrders } from './SpecialOrders'
 import { ShipmentBoardCard, TeamOverview } from './SalesBoard'
 import { PeriodFilter, usePeriod } from './PeriodFilter'
 import { detailFields, downloadContribution } from './contributionCsv'
-import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, type ReturnDifference, getTeamSummary, getDashboardTrend } from '../../shared/api/analytics'
+import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, type ReturnDifference, getDashboardTrend } from '../../shared/api/analytics'
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
 import SalesPlanningPage from './SalesPlanningPage'
@@ -169,10 +169,11 @@ function ContributionDrill({ id, start, end, close }: {
 }
 
 function CustomerMargin({start, end: today}: {start: string; end: string}) {
+  const viewer = useAuthStore(state => state.user)
   const [drill, setDrill] = useState<{ id: number; start: string; end: string } | null>(null)
   const [view, setView] = useState<MarginView>('contribution')
   const query = useQuery({
-    queryKey: ['customer-margin', start, today],
+    queryKey: ['customer-margin', start, today, viewer?.id, viewer?.data_scope, viewer?.department, viewer?.roles, viewer?.permissions],
     queryFn: () => getCustomerMargin(start, today),
   })
   const report = query.data
@@ -501,11 +502,12 @@ export default function AnalyticsPage() {
   const user = useAuthStore((state) => state.user)
   const canViewSatisfaction = user?.roles.some((role) => surveyLinkRoles.includes(role)) ?? false
   const {start, end} = usePeriod()
-  const team = useQuery({queryKey:['dashboard-team'],queryFn:getTeamSummary,enabled:can('customer:view')})
+  // 与后端 TEAM_SCOPES 一致。只有进入团队概览时才读取团队指标。
+  const canViewTeam = can('customer:view') && ['department', 'department_and_sub', 'all'].includes(user?.data_scope ?? '')
   const specialAdmin = user?.roles?.includes('admin') && can('order:view')
   const orderView = specialAdmin ? ORDER_VIEWS.find(item => item.id === params.get('view'))?.id : undefined
   const specials = useSpecialOrders(orderView ? user?.id : undefined)
-  const views = ANALYTICS_VIEWS.filter(({ id }) => (id !== 'exceptions' || specialAdmin) && (id !== 'team' || team.data?.is_team_view) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
+  const views = ANALYTICS_VIEWS.filter(({ id }) => (id !== 'exceptions' || specialAdmin) && (id !== 'team' || canViewTeam) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
   const retiredReport = params.get('view') === 'reports' && params.has('report') && params.get('report') !== 'freight'
   const view = retiredReport ? 'overview' : orderView ?? views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
   const selectView = (nextView: AnalyticsView) => {

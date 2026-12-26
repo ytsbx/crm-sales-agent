@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Tag, Toast } from '@douyinfe/semi-ui'
 import { api, ApiError } from '../../shared/api/client'
+import { withOaSession } from './oaSession'
 import { formatBeijingTime } from '../../shared/beijing-time'
 
 type ApprovalComment = {
@@ -20,12 +21,12 @@ export default function InquiryOaDiscussion({ approvalId, row, commentsOnly }: {
   const path = '/oa/approval-read/approvals/' + encodeURIComponent(approvalId)
   const result = useQuery({
     queryKey: ['inquiry-oa-discussion', approvalId, row.status, page],
-    queryFn: async () => {
+    queryFn: () => withOaSession(async () => {
       const detail = await api.get<ApprovalDetail>(path)
       const comments = await api.get<{ has_next: boolean; results: ApprovalComment[] }>(path + '/comments', { page })
       const unique = new Map(comments.results.map(item => [item.id, item]))
       return { detail, comments: [...unique.values()], hasNext: comments.has_next }
-    },
+    }),
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -68,8 +69,8 @@ export default function InquiryOaDiscussion({ approvalId, row, commentsOnly }: {
     </header>
     {needsAuthorization ? (
       <div className="inq-discussion-message">
-        <div><strong>授权查看审批意见和评论</strong><p>使用本人绑定的天初 OA 账号授权，完成后自动加载，无需退出 CRM。</p></div>
-        <Button theme="solid" size="small" loading={authorize.isPending} onClick={() => void openAuthorization()}>使用 OA 授权</Button>
+        <div><strong>需要确认 OA 身份</strong><p>请使用本人绑定的 OA 账号，确认后自动显示审批意见和评论。</p></div>
+        <Button theme="solid" size="small" loading={authorize.isPending} onClick={() => void openAuthorization()}>去 OA 确认</Button>
       </div>
     ) : (
       <div className="inq-discussion-body">

@@ -27,7 +27,7 @@ const key = ['quote-version', 10]
 
 try {
   auth.getState().setAuth('A', { id: 1 })
-  for (const list of ['customers', 'jst-orders', 'jst-distributors', 'quotes', 'dashboard-trend']) {
+  for (const list of ['customers', 'jst-orders', 'jst-distributors', 'quotes', 'dashboard-trend', 'skus-for-pricing']) {
     let calls = 0
     const options = {queryKey: [list, {page: 1}], queryFn: async () => ++calls}
     assert.equal(await queryClient.fetchQuery(options), 1)

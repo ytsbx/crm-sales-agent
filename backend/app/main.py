@@ -11,6 +11,7 @@ from app.core.auth_host_guard import auth_callback_host_guard
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.jsonio import DecimalJSONResponse
+from app.core.read_performance import ReadPerformanceMiddleware
 from app.core.response import ok
 from app.modules.approval.router import router as approval_router
 from app.modules.approval.rules_router import router as approval_rules_router
@@ -142,6 +143,7 @@ if "*" in _cors_origins:
 # B11-11：钉钉扫码登录的回调地址用请求 Host 拼，应用层按白名单再守一道
 # （名单为空 = 不启用，见 core/auth_host_guard）。放在 CORS 之前注册，
 # 让 CORS 成为外层：被拦下的 400 也带上跨域头。
+app.add_middleware(ReadPerformanceMiddleware, prefix=settings.api_prefix)
 app.middleware("http")(auth_callback_host_guard)
 app.add_middleware(
     CORSMiddleware,

@@ -105,7 +105,7 @@ export interface Sku {
   jst_id?: string | null
   source_image_url?: string | null
   /** 字段级人工维护标记；聚水潭同步只跳过这里列出的字段。 */
-  manual_fields?: { packaging_reference?: { standard_kg: number; sheet: string; row: number }; fields?: Record<string, { by?: number | null; at?: string }> } | null
+  manual_fields?: { packing_parent?: number; packaging_reference?: { standard_kg: number; sheet: string; row: number }; fields?: Record<string, { by?: number | null; at?: string }> } | null
   outer_carton_code?: string | null
   unit_package_volume?: number | null
   carton_length?: number | null
@@ -180,6 +180,7 @@ export interface SkuOverview extends Sku {
   style_category_code?: string | null
   product_image_url?: string | null
   display_photo_id?: number | null
+  real_photo_id?: number | null
   sku_type: 'single' | 'bundle'
   factory_cost?: number | null
   sale_price?: number | null

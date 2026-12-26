@@ -88,6 +88,7 @@ class Flow:
     client_id: str
     nonce: str
     verifier: str
+    silent: bool = False
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ class ReadGrant:
     expires: datetime
 
 
-async def authorization_url(user) -> tuple[str, str, Flow]:
+async def authorization_url(user, *, silent: bool = False) -> tuple[str, str, Flow]:
     if not user.sid:
         raise authorization_required()
     identity = await read_identity(user.id, user.oa_identity)
@@ -110,10 +111,10 @@ async def authorization_url(user) -> tuple[str, str, Flow]:
     meta = await oidc.discovery()
     async with read_oauth() as client:
         url, _ = client.create_authorization_url(
-            meta["authorization_endpoint"], state=state, nonce=nonce, code_verifier=verifier, prompt="consent",
+            meta["authorization_endpoint"], state=state, nonce=nonce, code_verifier=verifier, prompt="none" if silent else "consent",
         )
     return url, state, Flow(user.id, user.sid, user.token_id, dict(identity),
-                            cfg.oa_approval_read_client_id, nonce, verifier)
+                            cfg.oa_approval_read_client_id, nonce, verifier, silent=silent)
 
 
 async def exchange(code: str, flow: Flow) -> ReadGrant:

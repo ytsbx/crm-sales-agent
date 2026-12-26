@@ -8,7 +8,7 @@ import asyncio
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.core.database import SessionLocal
 from app.core.security import hash_password
@@ -846,61 +846,19 @@ async def seed() -> None:
                         )
                     )
 
-        # 11. 价格权限（**行业通用占位值**，业务确认后直接在「价格中心 → 价格权限」替换）
-        #
-        # 三档拉开而不是一刀切：业务员最严（15% 利润率 + 折扣上限 10% + 不能自批），
-        # 主管放宽并可审批，管理员不受限。`discount_limit=None` 表示**不设折扣上限**
-        # ——pricing/service.resolve_discount_limit 会跳过 None 的角色。
-        #
-        # 写法必须是"有则更新"而不是"无则插入"：回归套件为了演示「低价弹审批」会把
-        # 业务员权限临时改成 5%/可审批，跑完若没恢复，只插不更的老写法会让这处漂移
-        # 永久留在库里（09-业务参数配置说明 §二 就记着这个警告）。就地更新 = 重跑种子
-        # 即可修复。
-        permission_defs = [
-            {
-                "role_code": "admin",
-                "minimum_margin": Decimal("0.0"),
-                "discount_limit": None,
-                "can_approve": True,
-                "remark": "管理员不受价格限制（不设折扣上限）",
-            },
-            {
-                "role_code": "sales_manager",
-                "minimum_margin": Decimal("0.08"),
-                "discount_limit": Decimal("0.15"),
-                "can_approve": True,
-                "remark": "占位值：主管可审批低价报价，折扣上限 15%",
-            },
-            {
-                "role_code": "salesperson",
-                "minimum_margin": Decimal("0.15"),
-                "discount_limit": Decimal("0.10"),
-                "can_approve": False,
-                "remark": "占位值：业务员低于 15% 利润率或折扣超 10% 需审批",
-            },
-            {
-                # 评审人不是销售岗，价格权限按最严给：他不需要报价，
-                # 但缺了这条记录，`resolve_discount_limit` 会走到"角色没配置"的分支。
-                "role_code": "product_reviewer",
-                "minimum_margin": Decimal("0.15"),
-                "discount_limit": Decimal("0.10"),
-                "can_approve": False,
-                "remark": "占位值：评审岗不参与报价，按最严档位",
-            },
-        ]
-        for definition in permission_defs:
-            role = role_map[definition["role_code"]]
-            fields = {k: v for k, v in definition.items() if k != "role_code"}
-            permission = (
-                await session.execute(
-                    select(PricePermission).where(PricePermission.role_id == role.id)
-                )
-            ).scalar_one_or_none()
-            if permission is None:
-                session.add(PricePermission(role_id=role.id, status="active", **fields))
-            else:
-                for field, value in fields.items():
-                    setattr(permission, field, value)
+        # 11. 价格权限只补没有记录的角色，保留人工设置和停用状态。
+        for role_code in ("admin", "sales_manager", "salesperson", "product_reviewer"):
+            role = role_map[role_code]
+            existing_id = await session.scalar(
+                select(PricePermission.id).where(PricePermission.role_id == role.id).limit(1)
+            )
+            if existing_id is None:
+                session.add(PricePermission(
+                    role_id=role.id,
+                    minimum_margin=Decimal("0"),
+                    discount_limit=None,
+                    can_approve=role_code in ("admin", "sales_manager"),
+                ))
 
         # 13. 客户特殊价（宏远包装 3000 件以上执行的一客一价）
         customer_for_price = (
@@ -994,30 +952,15 @@ async def seed() -> None:
             ),
             ("company_name", {"text": "mandla（示例，请替换为公司全称）"}, "报价单抬头公司名"),
             ("default_target_margin", {"ratio": 0.3}, "无价格规则时的默认目标利润率（0.3=30%）"),
-            ("default_min_margin", {"ratio": 0.15}, "角色未配价格权限时的最低利润率（0.15=15%）"),
+            ("default_min_margin", settings_service.DEFAULT_SETTINGS["default_min_margin"], "角色未配价格权限时的最低利润率"),
             ("price_range_ratio", {"ratio": 0.04}, "核价建议区间的上下浮动比例（0.04=±4%）"),
             ("customer_stale_days", {"days": 30}, "多久没跟进算「待跟进客户」（天）"),
             ("opportunity_risk_days", {"days": 7}, "预计成交日临近的阈值（天）"),
             ("opportunity_stale_days", {"days": 14}, "商机多久没更新算风险（天）"),
             (
                 "approval_levels",
-                {
-                    "levels": [
-                        {
-                            "node": "manager",
-                            "label": "销售主管",
-                            "max_amount": 50000,
-                            "role_codes": ["sales_manager"],
-                        },
-                        {
-                            "node": "director",
-                            "label": "销售经理",
-                            "max_amount": None,
-                            "role_codes": ["sales_manager"],
-                        },
-                    ]
-                },
-                "审批分级：报价总额不超过 max_amount 走到该级；max_amount 为 null 表示兜底",
+                settings_service.DEFAULT_SETTINGS["approval_levels"],
+                "报价超出价格权限时默认由销售主管审批，不设金额上限",
             ),
             (
                 "dedup_scoring",
@@ -1047,100 +990,13 @@ async def seed() -> None:
                     SystemSetting(key=key, value=value, description=description)
                 )
 
-        # 默认审批规则发布 V1 并启用，条件互斥。
-        # 只对"有明细超权限"的报价生效；不满足任何规则时仍走金额分档，行为不变。
-        from app.modules.approval.model import ApprovalRule, ApprovalRuleVersion
-
-        default_rules = [
-            {
-                "name": "高毛利小额自动免审",
-                "kind": "auto_pass",
-                "priority": 10,
-                "description": "毛利率达标的小额报价，不必占用主管审批时间（条件可按业务实际调整）",
-                "conditions": [
-                    {"field": "gross_margin", "op": "gte", "value": 25},
-                    {"field": "total_amount", "op": "lte", "value": 100000},
-                    {"field": "customer_has_overdue", "op": "eq", "value": False},
-                ],
-                "action": {},
-            },
-            {
-                "name": "小额让价极速通道",
-                "kind": "express",
-                "priority": 20,
-                "description": "让价金额很小且客户无逾期：跳过高层级，主管一级直接审完",
-                "conditions": [
-                    {"field": "gross_margin", "op": "gt", "value": 22},
-                    {"field": "gross_margin", "op": "lt", "value": 25},
-                    {"field": "concession_amount", "op": "lte", "value": 1000},
-                    {"field": "customer_has_overdue", "op": "eq", "value": False},
-                ],
-                "action": {},
-            },
-            {
-                "name": "小额让价极速通道（高毛利大额报价）",
-                "kind": "express",
-                "priority": 21,
-                "description": "让价金额很小且客户无逾期：跳过高层级，主管一级直接审完",
-                "conditions": [
-                    {"field": "gross_margin", "op": "gte", "value": 25},
-                    {"field": "total_amount", "op": "gt", "value": 100000},
-                    {"field": "concession_amount", "op": "lte", "value": 1000},
-                    {"field": "customer_has_overdue", "op": "eq", "value": False},
-                ],
-                "action": {},
-            },
-            {
-                "name": "低毛利强制财务会签",
-                "kind": "exception_route",
-                "priority": 30,
-                "description": "毛利率过低或账期过长：业务审批通过后，财务会签，一票否决",
-                "conditions": [
-                    {"field": "gross_margin", "op": "lte", "value": 22},
-                ],
-                "action": {
-                    "add_node_permission": "quote:finance_approve",
-                    "add_node_label": "财务会签",
-                    "veto": True,
-                },
-            },
-        ]
-        has_rules = await session.scalar(select(ApprovalRule.id).limit(1))
-        # Existing installations may have customized the routing or removed a default.
-        for spec in default_rules if has_rules is None else []:
-            rule = ApprovalRule(
-                name=spec["name"],
-                kind=spec["kind"],
-                priority=spec["priority"],
-                enabled=True,
-                conditions=spec["conditions"],
-                action=spec["action"],
-                description=spec["description"],
-                published_version_no=1,
-                published_at=func.now(),
-            )
-            session.add(rule)
-            await session.flush()
-            session.add(
-                ApprovalRuleVersion(
-                    rule_id=rule.id,
-                    version_no=1,
-                    payload={
-                        "name": rule.name,
-                        "kind": rule.kind,
-                        "priority": rule.priority,
-                        "conditions": rule.conditions,
-                        "action": rule.action,
-                        "description": rule.description,
-                    },
-                )
-            )
+        # 报价只初始化人工审批设置，不创建、发布或重启自动路由规则。
 
         await session.commit()
         print(
             "种子数据完成：3 个角色、权限清单、3 个账号、3 个示例客户、3 个示例产品、"
             "9 个商机阶段、9 类失单原因、2 条示例线索、1 个示例商机"
-            "、成本与价格规则（占位值）、价格权限、初始化审批规则"
+            "、成本与价格规则（占位值）、价格权限及人工审批设置"
         )
         print("登录账号：admin / admin123     zhangsan / 123456     lisi / 123456")
 

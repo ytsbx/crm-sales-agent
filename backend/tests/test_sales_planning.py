@@ -151,6 +151,53 @@ async def test_supply_separate_first_created_batch_and_scope(bench):
 
 
 @pytest.mark.anyio
+async def test_month_query_skips_only_proven_other_months(bench, monkeypatch):
+    from sqlalchemy import true
+
+    db, session, users = bench
+    outside = ["2026-01-31 23:59:59", "2026-02-28 11:30:00", "2026-04-30 00:00:00",
+               "2026-09-29 10:00:00", "2026-11-30 23:59:59", "2027-01-01 00:00:00"]
+    legacy = ["2024-02-29 12:00:00", "2026/12/24", "2026-12-01 00:00:00", "2026-12-31 23:59:59"]
+    invalid = [None, "", "2026-02-29 01:02:03", "2026-09-31 12:00:00", "2026-08-19 24:00:00",
+               "2026-13-01 00:00:00", "2026-02-01 20:60:00", "2026-10-01 10:00:61"]
+    for i, stamp in enumerate(outside + legacy + invalid, 1):
+        shipment(db, i, created=stamp)
+    db.commit()
+    ids = set(await session.scalars(select(JstShipment.io_id).where(goals._month_candidates("2026-12"))))
+    assert ids == set(range(len(outside) + 1, len(outside + legacy + invalid) + 1))
+    periods = ("2026-12", "2024-02", "2026-11")
+    result = [await goals.overview(session, users[2], period) for period in periods]
+    monkeypatch.setattr(goals, "_month_candidates", lambda _: true())
+    for period, actual in zip(periods, result):
+        original = await goals.overview(session, users[2], period)
+        for key in original.keys() - {"computed_at"}:
+            assert actual[key] == original[key]
+        assert actual["rows"][0]["missing_date_count"] == len(invalid)
+
+
+@pytest.mark.anyio
+async def test_overview_summary_and_lazy_detail_have_identical_scoped_amounts(bench):
+    db, session, users = bench
+    for i, stamp in enumerate(("2026-12-01 00:00:00", "2026/12/31 23:59:59", "2026-11-30 23:59:59",
+                               "2026-11-31 15:10:00", "2026-12-24"), 1):
+        shipment(db, i, owner=2, created=stamp)
+    shipment(db, 6, owner=4)
+    shipment(db, 7, owner=2, supply=True)
+    db.commit()
+    for user in users.values():
+        full = await goals.overview(session, user, "2026-12")
+        summary = await goals.overview(session, user, "2026-12", include_details=False)
+        other = await goals.overview(session, user, "2026-12", detail_user_id=4)
+        assert summary["details"] == []
+        assert other["details"] == [r for r in full["details"] if r["sales_owner_id"] == 4]
+        for key in full.keys() - {"details", "computed_at"}:
+            assert full[key] == summary[key] == other[key]
+        if user.id == 2:
+            assert {r["io_id"] for r in full["details"]} == {"1", "2", "5"}
+            assert not other["details"] and summary["rows"][0]["missing_date_count"] == 1
+
+
+@pytest.mark.anyio
 async def test_goal_optimistic_lock_legacy_preserved_and_permission(bench):
     db, session, users = bench
     db.add(SalesTarget(period="2026-12", user_id=2, sales_target=Decimal("123"), new_customer_target=3,

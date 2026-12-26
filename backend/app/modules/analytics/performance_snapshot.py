@@ -1,7 +1,7 @@
 """Rolling sales facts with a durable checkpoint. Never store users' permissions or rendered responses."""
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -23,6 +23,7 @@ class Snapshot:
     net: dict[int, Decimal]
     first: dict[int, int]
     refunds: dict[int, Decimal]
+    sales_only: set[int] = field(default_factory=set)
 
 
 _current: Snapshot | None = None
@@ -51,11 +52,12 @@ async def build(session, now, *, on_recent=None):
         on_recent(recent)
     older = await _range_snapshot(session, start, recent_start, now)
     return Snapshot(start, end, now, older.identity | recent.identity, older.net | recent.net,
-                    older.first | recent.first, older.refunds | recent.refunds)
+                    older.first | recent.first, older.refunds | recent.refunds,
+                    older.sales_only | recent.sales_only)
 
 
 async def _range_snapshot(session, start, end, now):
-    from app.modules.shipment.service import _board_filters, _board_date_filters, _board_amounts
+    from app.modules.shipment.service import _board_filters, _board_date_filters
     data = Snapshot(start, end, now, {}, {}, {}, {})
     query = select(JstShipment).where(*_board_filters(None), *_board_date_filters(start, end))
     cursor = 0
@@ -64,7 +66,7 @@ async def _range_snapshot(session, start, end, now):
                                      .order_by(JstShipment.id).limit(_PAGE_SIZE))).all()
         if not rows:
             return data
-        net, first, refunds = await _board_amounts(session, rows)
+        net, first, refunds = await sales_amounts(session, rows, data.sales_only)
         data.identity.update((r.id, identity(r)) for r in rows)
         data.net.update(net)
         data.first.update(first)
@@ -104,18 +106,21 @@ async def refresh() -> bool:
 
 async def retry_missing(session, data, ids):
     """Reprice only missing first shipments from local evidence, never call ERP here."""
-    from app.modules.shipment.service import _board_amounts, _board_filters
+    from app.modules.shipment.service import _board_filters
     rows = (await session.scalars(select(JstShipment).where(
         JstShipment.id.in_(ids), *_board_filters(None)))).all()
     rows = [r for r in rows if data.identity.get(r.id) == identity(r) and r.id not in data.net]
     if not rows:
         return
-    net, first, refunds = await _board_amounts(session, rows)
+    extra = set()
+    net, first, refunds = await sales_amounts(session, rows, extra)
     # Publish together without yielding. A changed split belongs to a full rebuild.
     for r in rows:
         if (r.id in net and first.get(r.o_id, r.id) == r.id
                 and data.first.get(r.o_id, r.id) == r.id):
             data.net[r.id] = net[r.id]
+            if r.id in extra:
+                data.sales_only.add(r.id)
             if r.id in refunds:
                 data.refunds[r.id] = refunds[r.id]
 
@@ -241,12 +246,22 @@ async def entries(session, data, start, end, owner_ids):
                 yield owner, data.net.get(sid), key[1][:7]
 
 
-async def amounts(session, rows):
+async def sales_amounts(session, rows, sales_only=None):
     from app.modules.shipment.service import _board_amounts
+    from .split_sales import verified_sales
+    net, first, refunds = await _board_amounts(session, rows)
+    extra = await verified_sales(session, rows, net, first, refunds)
+    net.update(extra)
+    if sales_only is not None:
+        sales_only.update(extra)
+    return net, first, refunds
+
+
+async def amounts(session, rows):
     await wait_for_first_build()
     data = _current
     if data is None or any(data.identity.get(r.id) != identity(r) for r in rows):
-        return await _board_amounts(session, rows)
+        return await sales_amounts(session, rows)
     return project_amounts(data, rows)
 
 
@@ -269,6 +284,10 @@ async def grouped_amounts(session, groups):
     if not cached:
         return await _board_amounts(session, live)
     result = project_amounts(data, cached)
+    # Distribution profit must see only the original accounting inputs.
+    for sid in data.sales_only.intersection(result[0]):
+        del result[0][sid]
+        result[2].pop(sid, None)
     if live:
         for target, source in zip(result, await _board_amounts(session, live)):
             target.update(source)

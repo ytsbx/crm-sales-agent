@@ -235,7 +235,7 @@ const SETTING_FIELD_META: Record<string, SettingFieldMeta> = {
   customer_active_days: { unit: '天', presets: [7, 15, 30] },
   customer_stale_days: { unit: '天', presets: [30, 60, 90] },
   quote_valid_days: { unit: '天', presets: [7, 15, 30, 60] },
-  default_min_margin: { kind: 'percent', hint: '填 15 表示最低毛利 15%' , presets: [10, 15, 20, 25] },
+  default_min_margin: { kind: 'percent', hint: '仅用于未设置价格权限的角色。填 0 时仍核对成本和适用控价。' },
   default_target_margin: { kind: 'percent', hint: '填 30 表示目标毛利 30%' , presets: [20, 25, 30, 35] },
   price_range_ratio: { kind: 'percent', hint: '报价区间宽度，填 4 表示 ±4%' , presets: [3, 4, 5] },
   hard_floor: {
@@ -598,6 +598,7 @@ export default function SettingsPage() {
   // 支持深链：/settings?tab=rules
   const [searchParams, setSearchParams] = useSearchParams()
   const { can, isAdmin } = usePermissions()
+  const viewerId = useAuthStore((state) => state.user?.id)
   const identityPlatformEnabled = useAuthStore((state) => state.user?.identity_platform_bindings_enabled)
   const canManageLocalOaBinding = isAdmin && identityPlatformEnabled === false
   const canManageUsers = can('user:manage')
@@ -654,6 +655,8 @@ export default function SettingsPage() {
   const [userDeptId, setUserDeptId] = useState<number | undefined>(undefined)
   const [userPage, setUserPage] = useState(1)
   const [userPageSize, setUserPageSize] = useState(20)
+  const [userModal, setUserModal] = useState(false)
+  const [deptModal, setDeptModal] = useState(false)
   // 任一条件变了都要回到第一页：翻到第 3 页再改条件，"第 3 页"多半已经不存在了
   const resetUserPage = () => setUserPage(1)
   const usersQuery = useQuery({
@@ -667,17 +670,21 @@ export default function SettingsPage() {
         page: userPage,
         page_size: userPageSize,
       }),
-    enabled: canManageUsers,
+    enabled: canManageUsers && activeKey === 'users',
   })
   // 角色 / 部门：这两个接口一次就把全部数据返回了（角色就几个、部门通常也就几十个），
   // 后端没有搜索参数 —— 在页面上本地筛就够了，不必为它去改后端。
   const [roleKeyword, setRoleKeyword] = useState('')
   const [deptKeyword, setDeptKeyword] = useState('')
-  const rolesQuery = useQuery({ queryKey: ['settings-roles'], queryFn: listRoles, enabled: canManageUsers })
+  const rolesQuery = useQuery({
+    queryKey: ['settings-roles'],
+    queryFn: listRoles,
+    enabled: canManageUsers && (activeKey === 'roles' || userModal),
+  })
   const deptsQuery = useQuery({
     queryKey: ['settings-departments'],
     queryFn: listDepartments,
-    enabled: canManageUsers,
+    enabled: canManageUsers && (activeKey === 'users' || activeKey === 'departments' || userModal || deptModal),
   })
   const queryClient = useQueryClient()
   const taskRulesQuery = useQuery({
@@ -931,7 +938,6 @@ export default function SettingsPage() {
   // 对不上的人是要管理员去处理的，一闪而过的提示等于没给。
   const [dtSyncVisible, setDtSyncVisible] = useState(false)
   const [dtSyncResult, setDtSyncResult] = useState<DingTalkSyncResult | null>(null)
-  const [userModal, setUserModal] = useState(false)
   const [userEditTarget, setUserEditTarget] = useState<SystemUser | null>(null)
   const [userForm, setUserForm] = useState<{
     name: string
@@ -962,7 +968,6 @@ export default function SettingsPage() {
     permission_codes: string[]
   }>({ code: '', name: '', description: '', data_scope: 'self', status: 'active', permission_codes: [] })
 
-  const [deptModal, setDeptModal] = useState(false)
   const [deptEditTarget, setDeptEditTarget] = useState<SystemDepartment | null>(null)
   const [deptForm, setDeptForm] = useState<{
     name: string
@@ -986,8 +991,10 @@ export default function SettingsPage() {
 
   // 列表刷新统一走这里：**先取消在途请求再失效**，否则旧请求晚回来会把新数据盖掉。
   const refreshUsers = () => {
-    void queryClient.cancelQueries({ queryKey: ['settings-users'] })
-    void queryClient.invalidateQueries({ queryKey: ['settings-users'] })
+    for (const key of ['settings-users', 'audit-operator-options']) {
+      void queryClient.cancelQueries({ queryKey: [key] })
+      void queryClient.invalidateQueries({ queryKey: [key] })
+    }
   }
   const refreshRoles = () => {
     void queryClient.invalidateQueries({ queryKey: ['settings-roles'] })
@@ -2019,7 +2026,7 @@ export default function SettingsPage() {
                原来这里是一个写死 `{page:1, page_size:50}`、`pagination={false}` 的表格 ——
                **只能看最近 50 条、没有搜索、没有筛选**，所以主人说"太乱了"。
                后端一直支持那六个筛选参数，是页面没接。 */
-            <AuditLogPanel active={activeKey === 'audit'} />
+            <AuditLogPanel key={viewerId} active={activeKey === 'audit'} viewerId={viewerId} />
           )}
           {activeKey === 'rules' && canManageSettings && (
             // 必须写 gridTemplateColumns: 'minmax(0, 1fr)'：单列 grid 的默认列宽是 auto，
@@ -2431,6 +2438,7 @@ export default function SettingsPage() {
               multiple
               style={{ width: '100%' }}
               placeholder="选择角色"
+              loading={rolesQuery.isLoading}
               value={userForm.role_ids}
               onChange={(value) => setUserForm({ ...userForm, role_ids: (value as number[]) ?? [] })}
               optionList={roleOptions}

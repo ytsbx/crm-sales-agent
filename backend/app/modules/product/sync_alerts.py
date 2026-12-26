@@ -7,7 +7,8 @@ from app.modules.notification.model import Notification
 from app.modules.notification.service import TECH_ACCOUNT, notify_roles
 
 
-async def report_sync(session, cursor, label: str) -> None:
+async def report_sync(session, cursor, label: str, *, business_type: str = "jst_product_sync",
+                      failure_content: str | None = None, recovery_content: str | None = None) -> None:
     failed = cursor.status == "failed"
     previous_count = cursor.retry_count or 0
     cursor.retry_count = previous_count + 1 if failed else 0
@@ -19,17 +20,22 @@ async def report_sync(session, cursor, label: str) -> None:
             previous = await session.scalar(select(Notification.title).where(
                 Notification.user_id == TECH_ACCOUNT[0],
                 Notification.type == "system_alert",
-                Notification.business_type == "jst_product_sync",
+                Notification.business_type == business_type,
                 Notification.business_id == cursor.id,
             ).order_by(Notification.id.desc()).limit(1))
             if failed == (previous == failure_title):
                 return
+            if failed:
+                content = failure_content or (
+                    f"已连续 {cursor.retry_count} 轮未完成，数据可能延迟。系统将自动重试，请检查聚水潭同步日志。"
+                )
+            else:
+                content = recovery_content or "本轮同步已完成，请以最新同步数据为准。"
             await notify_roles(
                 session, role_codes=["admin"], type_="system_alert",
-                business_type="jst_product_sync", business_id=cursor.id,
+                business_type=business_type, business_id=cursor.id,
                 title=failure_title if failed else f"{label}同步已恢复",
-                content=(f"已连续 {cursor.retry_count} 轮未完成，数据可能延迟。系统将自动重试，请检查聚水潭同步日志。"
-                         if failed else "本轮同步已完成，请以最新同步数据为准。"),
+                content=content,
             )
     except Exception:
         logging.getLogger(__name__).exception("同步通知记录失败，任务编号 %s", cursor.id)

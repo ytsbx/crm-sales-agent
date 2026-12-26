@@ -1,6 +1,7 @@
 import { OrderNumber } from '../../shared/components/OrderNumber'
 import CreateQuoteDialog from './CreateQuoteDialog'
 import QuoteOrderButton from './QuoteOrderButton'
+import { quoteOrderMode } from '../../shared/quote-todo'
 import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
 import './quote-list.css'
@@ -50,6 +51,12 @@ const STATUS_TONE: Record<string, TagTone> = {
   declined: 'red',
   approval_rejected: 'red',
   voided: 'grey',
+}
+
+function needsOrderFreight(row: Quote) {
+  return !!row.order_freight_reason && !row.submitted_jst_order_id &&
+    (!row.order_progress || row.order_progress === '订单已取消') &&
+    quoteOrderMode(row.status, row.approval_status, row.distribution_pricing) === 'ready'
 }
 
 export default function QuoteListPage() {
@@ -140,7 +147,7 @@ export default function QuoteListPage() {
     </div>
   )
   const fields = [
-    { title: '预估运费', width: 120, render: (row: Quote) => row.estimated_freight?.length
+    { title: tab === 'distribution' ? '预估运费' : '运费', width: 120, render: (row: Quote) => row.estimated_freight?.length
       ? row.estimated_freight.map(({amount, payer}, index) => (
         <div key={index} className="quote-list-freight">
           {amount != null && <strong>{formatMoney(amount, 'CNY')}</strong>}
@@ -219,7 +226,7 @@ export default function QuoteListPage() {
       title: '订单进度', width: 146,
       render: (_: unknown, row: Quote) => {
         const id = row.submitted_jst_order_id
-        const label = row.order_progress ?? (row.distribution_pricing ? '仅分销核价' : row.status === 'accepted' ? '待下单' : null)
+        const label = needsOrderFreight(row) && !row.order_progress ? '待补运费' : row.order_progress ?? (row.distribution_pricing ? '仅分销核价' : quoteOrderMode(row.status, row.approval_status) === 'ready' ? '待下单' : null)
         return label ? <div style={{ display: 'grid', justifyItems: 'start', gap: 2 }}>
           <span>{label}</span>
           {id && <OrderNumber id={id} linked={can('order:view')} />}
@@ -238,8 +245,10 @@ export default function QuoteListPage() {
           <Button size="small" theme="borderless" type="danger" disabled={!row.deletable}
             title={row.deletable ? undefined : '有未取消或待核实的订单，暂不能删除'}
             onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
-        {listScope === 'active' && !row.distribution_pricing && row.status === 'accepted' && row.current_version_id && !row.submitted_jst_order_id && row.order_progress !== '已关联订单' &&
-          <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />}
+        {listScope === 'active' && !row.distribution_pricing && quoteOrderMode(row.status, row.approval_status) === 'ready' && row.current_version_id && !row.submitted_jst_order_id && row.order_progress !== '已关联订单' && (
+          needsOrderFreight(row)
+            ? <Link to={`/quotes/${row.id}?focus=freight`}>{row.status === 'accepted' ? '查看报价' : '填写运费'}</Link>
+            : <QuoteOrderButton label={row.order_progress === '订单已取消' ? '重新下单' : row.order_progress ? '回查原单' : '下单'} quoteNo={row.quote_no} customerName={row.customer_name} customerId={row.customer_id} customerAddress={row.customer_address} quoteId={row.id} versionId={row.current_version_id} />)}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
       </>
     )}] : []),
@@ -255,7 +264,7 @@ export default function QuoteListPage() {
       )}
       <PageHeader
         title="报价中心"
-        subtitle={tab === 'distribution' ? '正式分销报价从分销客户档案发起；历史成交价按商品和单价去重，也列在客户档案的分销报价里' : tab === 'history' ? '按报价类型查找已归档的报价单' : '线下报价可包含现货和定制商品，客户接受后可下单'}
+        subtitle={tab === 'distribution' ? '正式分销报价从分销客户档案发起；历史成交价按商品和单价去重，也列在客户档案的分销报价里' : tab === 'history' ? '按报价类型查找已归档的报价单' : '价格超出权限须先审批，下单前请填好运费'}
       />
 
       <SectionCard>

@@ -78,7 +78,7 @@ DEFAULT_SETTINGS: dict[str, dict] = {
     "default_delivery_terms": {"text": DEFAULT_DELIVERY_TERMS},
     # 核价
     "default_target_margin": {"ratio": 0.30},
-    "default_min_margin": {"ratio": 0.15},
+    "default_min_margin": {"ratio": 0},
     "price_range_ratio": {"ratio": 0.04},
     # 绝对底价（D7 判定层 C 步，方案 §8）：命中即 422 硬拒、不生成审批单——
     # 与最低保护价（触发审批、可被批准）严格区分，任何审批角色都不能通过。
@@ -114,16 +114,10 @@ DEFAULT_SETTINGS: dict[str, dict] = {
     "customer_active_days": {"days": 30},
     "opportunity_risk_days": {"days": 7},
     "opportunity_stale_days": {"days": 14},
-    # 审批分级：按报价总额决定走到哪一级；role_codes 决定谁有权批这一级
+    # 新装默认仅一级人工审批，不按金额分档。已有配置优先。
     "approval_levels": {
         "levels": [
-            {"node": "manager", "label": "销售主管", "max_amount": 50000, "role_codes": ["sales_manager"]},
-            {
-                "node": "director",
-                "label": "销售经理",
-                "max_amount": None,
-                "role_codes": ["sales_manager"],
-            },
+            {"node": "manager", "label": "销售主管", "max_amount": None, "role_codes": ["sales_manager"]},
         ]
     },
     # 客户查重：各维度权重，总分 ≥ 阈值即视为"疑似重复"

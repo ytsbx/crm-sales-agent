@@ -151,11 +151,14 @@ def verified(lines, shop, quantities, due, estimate):
                 amount=str(due), items=items, channel='供销分销')
 
 
-async def lookup(session, roots):
+CHECK = 'supply_price_check'
+
+
+async def lookup(session, roots, *, kind=KIND):
     if not roots:
         return {}
     return {int(r.external_id):r.payload for r in await session.scalars(select(Fact).where(
-        Fact.system_type == SYSTEM, Fact.shop_id == '*', Fact.object_type == KIND,
+        Fact.system_type == SYSTEM, Fact.shop_id == '*', Fact.object_type == kind,
         Fact.currency == 'CNY', Fact.external_id == Fact.dedupe_key,
         Fact.external_id.in_([str(k) for k in roots])))}
 
@@ -208,6 +211,66 @@ async def catalog_kit(session, lines, ship, physical, api):
     return kit if matches_kit(kit, ship.io_id, ship.raw) else None
 
 
+def checked_item(ship, api, proof):
+    """Revalidate a price-only export against today's snapshot and physical shipment."""
+    raw = ship.raw or {}
+    items, exported = api.get('items') or [], proof.get('items') or []
+    if (len(items) != 1 or len(exported) != 1 or proof.get('io_id') != str(ship.io_id)
+            or api.get('status') != 'Sent' or '供销Plus' not in (ship.order_type or '')
+            or any(api.get(k) for k in ('is_merge','merged_split','original_order_id',
+                                         'service_parent_id','unsupported_currency'))
+            or api.get('currency') not in (None, 'RMB', 'CNY')
+            or str(raw.get('currency') or '').strip().upper() not in ('','CNY','RMB','人民币')
+            or str(api.get('shop_id')) != ship.shop_id or proof.get('shop_id') != ship.shop_id
+            or paid_value(api.get('freight')) != 0 or paid_value(proof.get('freight')) != 0):
+        return
+    item, sale = items[0], exported[0]
+    sku, qty, price = sale.get('sku'), paid_value(sale.get('quantity')), paid_value(sale.get('price'))
+    if (not sku or not qty or not price or sale.get('gift') is not False
+            or item.get('gift') not in (None, False, '0') or item.get('sku') != sku
+            or paid_value(item.get('quantity')) != qty
+            or (item.get('price') is not None and paid_value(item['price']) != price)
+            or paid_value(api.get('amount')) != qty * price or paid_value(proof.get('amount')) != qty * price):
+        return
+    kit = proof.get('catalog_kit')
+    if kit:
+        if (not api.get('is_split') and not api.get('split_receipt') and not item.get('bundle')
+                and kit['sku'] == sku and paid_value(kit['quantity']) == qty and matches_kit(kit, ship.io_id, raw)):
+            return sale
+        return
+    lines = raw.get('items') or []
+    label = proof.get('source_bundle')
+    if len(lines) != 1 or not label or label == sku or item.get('bundle') not in (None, '', label):
+        return
+    line = lines[0]
+    if (not line.get('oi_id') and not line.get('combine_sku_id') and not line.get('combine_sku_qty')
+            and line.get('sku_id') == sku and paid_value(line.get('qty')) == qty
+            and paid_value(line.get('sale_price')) == price and paid_value(line.get('sale_amount')) == qty * price):
+        return sale
+
+
+async def price_check(session, line, ship, physical, api):
+    if len(api.get('items') or []) != 1 or paid_value(line['商品金额']) != paid_value(api.get('amount')):
+        return
+    label = str(line['原组合装商品编码'] or '').strip()
+    kit = None
+    if not label:
+        original = api['items'][0]
+        if original.get('price') is not None:
+            return
+        # Fill only a missing unit price for the catalog comparison, never edit the snapshot.
+        kit = await catalog_kit(session, [line], ship, physical,
+                                dict(api, items=[dict(original, price=line['商品单价'])]))
+        if not kit:
+            return
+        physical = {kit['sku']: Decimal(kit['quantity'])}
+    proof = verified([{**line, '原组合装商品编码': None}], ship.shop_id, physical, paid_value(api.get('amount')), None)
+    if proof:
+        proof.update(io_id=str(ship.io_id), source_bundle=label, catalog_kit=kit)
+        if checked_item(ship, api, proof):
+            return proof
+
+
 async def ingest(session, path, expected, estimates, *, dry=False):
     groups = read_lines(path, expected)
     dues = await exported_supply_totals(session, set(groups))
@@ -222,6 +285,7 @@ async def ingest(session, path, expected, estimates, *, dry=False):
     now = datetime.now(UTC)
     saved = set()
     existing = await lookup(session, expected)
+    checks = await lookup(session, expected, kind=CHECK)
     for oid, lines in groups.items():
         rows = ships[oid]
         if len(rows)!=1 or '供销Plus' not in (rows[0].order_type or ''):
@@ -259,6 +323,12 @@ async def ingest(session, path, expected, estimates, *, dry=False):
                     candidate['web_supply_line'] = [str(rows[0].io_id), str(raw_items[0].get('oi_id'))]
                     if direct_supply_line(rows[0], candidate):
                         payload = candidate
+        kind = KIND
+        if not payload and api and len(lines) == 1 and oid not in existing:
+            payload = await price_check(session, lines[0], rows[0], quantities[oid], api)
+            kind = CHECK
+            if oid in checks and not checked_item(rows[0], api, checks[oid]):
+                continue
         if not payload:
             continue
         if kit:
@@ -266,9 +336,9 @@ async def ingest(session, path, expected, estimates, *, dry=False):
         payload['file_name'] = path.name
         if payload['estimated_freight'] is not None:
             payload['estimate_source'] = estimates[str(oid)]['formula']
-        record = dict(system_type=SYSTEM, shop_id='*', object_type=KIND, external_id=str(oid),
+        record = dict(system_type=SYSTEM, shop_id='*', object_type=kind, external_id=str(oid),
                       dedupe_key=str(oid), currency='CNY', payload=payload, first_seen_at=now, last_seen_at=now)
-        if not dry and oid not in existing:
+        if not dry and oid not in (checks if kind == CHECK else existing):
             session.add(Fact(**record, raw_digest=record_digest(record)))
         saved.add(oid)
     if not dry:

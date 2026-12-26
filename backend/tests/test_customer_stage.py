@@ -71,7 +71,9 @@ async def test_stage_filters_before_paging_and_preserves_scope(monkeypatch):
     from app.modules.customer.model import Customer, CustomerFollower
 
     facts = [(0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)]
+    calls = []
     async def counts(session, ids, user):
+        calls.append(tuple(ids))
         return {cid: facts[(cid - 1) % 6] for cid in ids}
     monkeypatch.setattr(stage, 'stage_counts_map', counts)
     from app.core.base import Base
@@ -100,9 +102,12 @@ async def test_stage_filters_before_paging_and_preserves_scope(monkeypatch):
                             if entry["stage"] in stage.customer_stages(*facts[(cid-1) % 6])]
                 assert entry["count"] == len(expected)
                 for page in (1, 2):
+                    calls.clear()
                     data = (await router.list_customers(**args, stage=entry["stage"], page=page, page_size=1))["data"]
+                    assert len(calls) == 1
                     assert data["total"] == entry["count"]
                     assert [item["id"] for item in data["items"]] == [expected[page-1]]
+                    assert data["items"][0]["recent_order_count"] == facts[(expected[page - 1] - 1) % 6][0]
             args["keyword"] = "其他"
             assert (await router.list_customers(**args, stage="quote", page=1, page_size=20))["data"]["total"] == 0
     finally:

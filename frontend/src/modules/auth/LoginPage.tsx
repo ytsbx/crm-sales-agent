@@ -18,6 +18,7 @@ import {
 import { api } from '../../shared/api/client'
 import { dingtalkAuthorize, dingtalkExchange, fetchMe, login } from '../../shared/api/auth'
 import { currentAuthEpoch, useAuthStore } from '../../shared/store/auth'
+import { queryClient } from '../../shared/query-client'
 import { loginReturnPath } from '../../shared/safe-url'
 import './login.css'
 
@@ -73,6 +74,8 @@ export default function LoginPage() {
     try {
       const me = await fetchMe()
       if (epoch !== currentAuthEpoch()) return
+      // 只交接本次登录刚获取的资料，切换账号时 setAuth/clear 会清空缓存。
+      queryClient.setQueryData(['auth-me', useAuthStore.getState().token], me)
       setUser(me)
       setProfileRetry(null)
       navigate(path, { replace: true })

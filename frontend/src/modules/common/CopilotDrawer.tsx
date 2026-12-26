@@ -1,5 +1,5 @@
 import { useAgentOlderMessages } from '../../shared/hooks/useAgentOlderMessages'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Card, Input, Tag, Toast } from '@douyinfe/semi-ui'
@@ -20,7 +20,13 @@ import { newRequestKey } from '../../shared/api/requestKey'
 import { currentAuthEpoch, useAuthStore } from '../../shared/store/auth'
 import { useCopilotStore } from '../../shared/store/copilot'
 import type { TagTone } from '../../shared/types'
-import MarkdownMessage from '../../shared/components/MarkdownMessage'
+
+// 首次实际展示回复时才加载 Markdown。资源更新或网络失败时保留可读原文。
+function PlainReply({ content }: { content: string }) {
+  return <div style={{ whiteSpace: 'pre-wrap' }}>{content}</div>
+}
+const MarkdownMessage = lazy<ComponentType<{ content: string }>>(() => import('../../shared/components/MarkdownMessage')
+  .catch(() => ({ default: PlainReply })))
 
 /**
  * 全局右侧 Copilot 抽屉（UI 设计稿：详情页右侧常驻 AI 栏 / Sales Copilot）。
@@ -434,7 +440,9 @@ export default function CopilotDrawer() {
                 <div className="agent-message-main">
                   <div className="agent-message-card">
                     <div className="agent-message-label">Copilot</div>
-                    <MarkdownMessage content={message.content ?? ''} />
+                    <Suspense fallback={<PlainReply content={message.content ?? ''} />}>
+                      <MarkdownMessage content={message.content ?? ''} />
+                    </Suspense>
                   </div>
                 </div>
               </div>

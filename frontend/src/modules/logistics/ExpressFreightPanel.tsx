@@ -1,3 +1,4 @@
+import { useSkuOptions } from '../../shared/components/useSkuOptions'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -7,7 +8,6 @@ import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { formatMoney } from '../../shared/components/money'
 import { api } from '../../shared/api/client'
 import { listSkusForPricing } from '../../shared/api/pricing'
-import { quoteSkuLabel } from '../../shared/sku-label'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import SectionCard from '../../shared/components/SectionCard'
 import { useAuthStore } from '../../shared/store/auth'
@@ -23,7 +23,11 @@ export type FreightSelection = {
   feedback?: {estimate: object; provider: string; source_version: string; baseline_total: number; reason: 'estimate_only'}
 }
 type QuoteFreightItem = {sku_id:number;quantity:string;label:string}
+type CartonOption = Omit<Measurements, 'weight_kg'> & { carton_qty: number }
 type Packaging = Measurements & {
+  single_size_source?: 'express' | 'inner' | null
+  single_weight_source?: 'express' | 'unit' | null
+  carton_options?: CartonOption[]
   parcel_contract?: {
     origin: string; provider: string; reference_kg: string; first_fee: string
     routes: Record<string, {samples: number; max_bill: string}>
@@ -36,6 +40,14 @@ function validMeasurement(value: string, max: number) {
 }
 
 const dimensions = [['length_cm','长'], ['width_cm','宽'], ['height_cm','高']] as const
+function measurementText(value: number | string | null | undefined) {
+  return value == null || value === '' ? '' : String(Number(value))
+}
+function boxSize(box?: Partial<Measurements>) {
+  return box && dimensions.every(([key]) => Number(box[key]) > 0)
+    ? dimensions.map(([key]) => Number(box[key])).join(' × ') + ' cm'
+    : ''
+}
 function dimensionIssue(packages: Array<Record<keyof Measurements,string> & {label:string}>) {
   for (const pkg of packages) {
     const missing = []
@@ -57,6 +69,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
   const userId = useAuthStore(state=>state.user?.id)
   const catalog = useQuery({queryKey:['express-freight-catalog'],queryFn:()=>api.get<Catalog>('/logistics/express-catalog')})
   const skus = useQuery({queryKey:['skus-for-pricing'],queryFn:listSkusForPricing})
+  const skuOptions = useSkuOptions(quoteItems?.length ? undefined : skus.data, true)
   const [skuId,setSkuId] = useState<number | undefined>(quoteItems?.[0]?.sku_id ?? initialSkuId)
   const [origin,setOrigin] = useState('金华')
   const [address, setAddress] = useState('')
@@ -72,24 +85,66 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
   const [cartonQtyOverride,setCartonQtyOverride] = useState<string>()
   const [tail,setTail] = useState<Partial<Record<keyof Measurements,string>>>({})
   const [overrides,setOverrides] = useState<Partial<Record<keyof Measurements,string>>>({})
-  const packaging = useQuery({queryKey:['express-freight-packaging',skuId],queryFn:()=>api.get<Packaging>(`/logistics/express-packaging/${skuId}`),enabled:Boolean(skuId)})
+  const packaging = useQuery({queryKey:['express-freight-packaging',skuId],queryFn:()=>api.get<Packaging>(`/logistics/express-packaging/${skuId}`),enabled:Boolean(skuId),staleTime:0})
   const single = packaging.data
   const useSkuWeight = mode === 'single' && Number(single?.sku_weight_kg) > 0
   const sample = single?.parcel_adjustment
   const suggestion = useSkuWeight && !Number(single?.weight_kg) && sample?.origin === origin && sample.provinces.includes(province)
     && overrides.weight_kg == null ? sample : null
   const billWeight = suggestion?.provider && suggestion.route_counts?.[province] ? suggestion.weight_kg : undefined
-  const selectedPackaging = mode === 'carton' ? single?.carton : {
-    ...single, weight_kg: useSkuWeight ? single?.sku_weight_kg : single?.weight_kg,
-  }
-  const inputs = Object.fromEntries(fields.map(({key})=>[key,overrides[key] ?? (selectedPackaging?.[key] == null ? '' : String(selectedPackaging[key]))])) as Record<keyof Measurements,string>
-  const packageValues = (values: Partial<Record<keyof Measurements,string>>) =>
-    Object.fromEntries(fields.map(({key})=>[key,values[key] ?? ''])) as Record<keyof Measurements,string>
-  const measurements = packageValues(inputs)
+  const unit = single?.unit || skus.data?.find(s=>s.id===skuId)?.unit || '件'
+  const cartonQty = cartonQtyOverride ?? (single?.carton_qty == null ? '' : String(single.carton_qty))
+  const plan = freightQuantityPlan(mode, mode === 'manual' ? manualPackages : count, cartonQty, unit)
+  const cartonOptions = single?.carton_options ?? []
+  const customQty = cartonQtyOverride != null && Number(cartonQtyOverride) !== Number(single?.carton_qty)
+  // 变更装箱数后原整箱毛重不再适用，单件重也不能代替整箱毛重。
+  const selectedPackaging = mode === 'carton'
+    ? { ...single?.carton, weight_kg: customQty ? null : single?.carton?.weight_kg }
+    : mode === 'single'
+      ? { ...single, weight_kg: useSkuWeight ? single?.sku_weight_kg : single?.weight_kg }
+      : undefined
+  const packageValues = (values: Partial<Record<keyof Measurements,string>>, defaults?: Partial<Measurements>) =>
+    Object.fromEntries(fields.map(({key})=>[key,values[key] ?? measurementText(defaults?.[key])])) as Record<keyof Measurements,string>
+  const measurements = packageValues(overrides, selectedPackaging)
   const tailMeasurements = packageValues(tail)
-  const unit = packaging.data?.unit || skus.data?.find(s=>s.id===skuId)?.unit || '件'
-  const cartonQty = cartonQtyOverride ?? (packaging.data?.carton_qty == null ? '' : String(packaging.data.carton_qty))
-  const plan = freightQuantityPlan(mode,mode === 'manual' ? manualPackages : count,cartonQty,unit)
+  const sizeEdited = dimensions.some(([key]) => overrides[key] != null)
+  const originalWeight = selectedPackaging?.weight_kg
+  const restorePacking = () => {
+    setOverrides({})
+    setCartonQtyOverride(undefined)
+    if (customQty) setTail({})
+  }
+  const activeOption = cartonOptions.findIndex(option => Number(option.carton_qty) === Number(cartonQty)
+    && dimensions.every(([key]) => Number(option[key]) === Number(measurements[key])))
+  const chooseCarton = (index: number) => {
+    const option = cartonOptions[index]
+    if (!option) return
+    setCartonQtyOverride(String(option.carton_qty))
+    setOverrides({
+      length_cm: measurementText(option.length_cm),
+      width_cm: measurementText(option.width_cm),
+      height_cm: measurementText(option.height_cm),
+    })
+    setTail({})
+  }
+  const canRestore = mode !== 'manual' && (sizeEdited || cartonQtyOverride != null)
+  const packingHint = () => {
+    if (!plan.full) {
+      if (mode !== 'carton') return ''
+      const size = boxSize(single?.carton)
+      const weight = Number(single?.carton?.weight_kg)
+      if (size) return `标准外箱 ${size}${weight > 0 ? ` · ${weight} kg/箱` : ''}`
+      return canRestore ? '本次装箱方案' : ''
+    }
+    if (mode === 'manual') return '按实际包装填写'
+    if (activeOption >= 0 && mode === 'carton') return '已带入所选方案的外箱尺寸'
+    if (sizeEdited || customQty) return '自定义包装，仅本次试算有效'
+    if (!skuId || packaging.isLoading || packaging.isError) return ''
+    if (!boxSize(selectedPackaging)) return '缺少包装尺寸，可补填'
+    if (mode === 'carton') return '整箱 · 已带入外箱尺寸'
+    return single?.single_size_source === 'inner' ? '单件 · 已带入内箱尺寸' : '已带入单件包装尺寸'
+  }
+  const packingLabel = packingHint()
   const packages = [
     ...(plan.full ? [{label:mode==='carton'?`整箱（${cartonQty}${unit}/箱）`:mode==='manual'?'手动填写包裹':'单件包裹',...measurements,package_count:plan.full}] : []),
     ...(plan.tail ? [{label:`尾箱（${plan.tail}${unit}）`,...tailMeasurements,package_count:1}] : []),
@@ -173,25 +228,29 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         <div className="freight-step-head"><span className="ds-icon is-sm tone-blue"><IconBox size="small" /></span><span>商品与数量</span></div>
         <label>商品</label>
         <Select aria-label="商品" placeholder="搜索商品名称或编码" filter={optionMatcher} showClear value={skuId}
-          optionList={quoteItems?.length ? quoteItems.map(item => {
+          {...(quoteItems?.length ? { optionList: quoteItems.map(item => {
             const sku = skus.data?.find(s => s.id === item.sku_id)
             return {
               value: item.sku_id, sku_code: sku?.sku_code,
               label: <ProductChoice src={sku?.source_image_url} references={sku?.reference_images}>{item.label}</ProductChoice>,
             }
-          }) : (skus.data ?? []).map(sku => ({
-            value: sku.id,
-            label: <ProductChoice src={sku.source_image_url} references={sku.reference_images}>{quoteSkuLabel(sku)}</ProductChoice>,
-          }))}
+          }) } : skuOptions)}
           onChange={v=>{setSkuId(v as number|undefined);setOverrides({});setTail({});setCartonQtyOverride(undefined);const item=quoteItems?.find(i=>i.sku_id===v);if(item)setCount(item.quantity)}} style={{width:'100%'}} />
         {quoteItems && quoteItems.length>1 && <p className="freight-hint">仅试算所选商品，多商品订单请核对后手动填写整单运费</p>}
         <div className="freight-locations">
           <label>发货方式<Select aria-label="发货方式" value={mode} optionList={[{value:'single',label:'单件发货（每件1包）'},{value:'carton',label:'整箱发货'},{value:'manual',label:'手动填写包裹'}]}
-            onChange={v=>{setMode(v as FreightMode);setOverrides({});setTail({})}}/></label>
+            onChange={v=>{setMode(v as FreightMode);setOverrides({});setCartonQtyOverride(undefined);setTail({})}}/></label>
           <label>{`商品数量（${unit}）`}<Input autoComplete="off" aria-label="发货数量" value={count} onChange={v=>{setCount(v);setTail({})}} inputMode="numeric"/></label>
           {mode==='manual' && <label>相同包装包数<Input autoComplete="off" value={manualPackages} onChange={setManualPackages} inputMode="numeric" /></label>}
           {mode==='carton' && <label>每箱装数（{unit}/箱）<Input autoComplete="off" aria-label="每箱装数" value={cartonQty} onChange={v=>{setCartonQtyOverride(v);setTail({})}} placeholder="读取商品箱规，缺失可补填" inputMode="numeric"/></label>}
         </div>
+        {mode === 'carton' && cartonOptions.length > 0 && <label>装箱方案
+          <Select aria-label="装箱方案" placeholder="有多种装法，选择一种或手填" style={{width:'100%'}}
+            value={activeOption < 0 ? undefined : activeOption} onChange={v=>chooseCarton(Number(v))}
+            optionList={cartonOptions.map((option, index)=>({
+              value:index, label:`${option.carton_qty} ${unit}/箱 · ${boxSize(option)}`
+            }))} />
+        </label>}
         {mode === 'carton' && !plan.error && <div className="freight-plan">{plan.summary}</div>}
         <section className="freight-address" aria-label="收货地区">
           <div className="freight-address-title">
@@ -234,21 +293,32 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         <div className="freight-step-head"><span className="ds-icon is-sm tone-green"><IconInbox size="small" /></span><span>包装与毛重</span></div>
         {packaging.isFetching && <span className="freight-hint">正在读取商品包装…</span>}
         {packaging.isError && <Banner type="warning" description="未能读取商品包装，请重新读取或手工补填" closeIcon={null}><Button onClick={()=>void packaging.refetch()}>重新读取</Button></Banner>}
-        {plan.full>0 && <><label>{mode==='carton'?'每整箱外包装与毛重':mode==='manual'?'每包实际包装与毛重':'每单件包裹外包装与毛重'}</label>
-        <div className="freight-measures">{fields.map(({key,label})=><label key={key}>{label}<Input autoComplete="off" id={`${formId}-package-${key}`} aria-label={label} value={inputs[key]} onChange={v=>{setOverrides(current=>({...current,[key]:v}))}} placeholder="可补填" inputMode="decimal" /></label>)}</div>
-        {mode === 'single' && <div className="freight-hint">
-          {single?.computed_net_kg && <div>组合净重 {Number(single.computed_net_kg)} kg（不含包装）</div>}
-          {overrides.weight_kg != null ? <>
-            本次试算使用手动填写的重量
-            {Number(selectedPackaging?.weight_kg) > 0 && <Button size="small" theme="borderless"
-              onClick={()=>{setOverrides(({weight_kg, ...rest})=>rest)}}>恢复原重 {selectedPackaging?.weight_kg} kg</Button>}
-          </> : <>
-            {useSkuWeight ? `聚水潭单重 ${single?.sku_weight_kg} kg，可直接修改` :
-              Number(single?.weight_kg) > 0 ? '已带入单包毛重，可直接修改' : '请填写实际单包毛重'}
-            {suggestion && !suggestion.provider && <span> · 历史参考重 {suggestion.weight_kg} kg，承运商未核实，未用于计费</span>}
-          </>}
-        </div>}</>}
-        {plan.tail>0 && <div className="freight-tail"><strong>尾箱：{plan.tail} {unit}合装1箱</strong><p className="freight-hint">填写实际尾箱外尺寸和毛重，不自动套整箱或单件尺寸</p>
+        {(packingLabel || canRestore) && <div className="freight-packing-source">
+          <span>{packingLabel}</span>
+          {canRestore && <Button size="small" theme="borderless" onClick={restorePacking}>恢复原值</Button>}
+        </div>}
+        {plan.full > 0 && <>
+          <div className="freight-measures">{fields.map(({key,label})=>{
+            const caption = key === 'weight_kg' && mode === 'carton' ? '整箱毛重（kg）' : label
+            return <label key={key}>{caption}<Input autoComplete="off" id={`${formId}-package-${key}`} aria-label={caption}
+              value={measurements[key]} onChange={v=>setOverrides(current=>({...current,[key]:v}))}
+              placeholder="可补填" inputMode="decimal" /></label>
+          })}</div>
+          {mode !== 'manual' && <div className="freight-hint">
+            {mode === 'single' && Number(single?.computed_net_kg) > 0 && <div>组合净重 {Number(single?.computed_net_kg)} kg（不含包装）</div>}
+            {overrides.weight_kg != null ? <>
+              手填重量仅本次有效
+              {Number(originalWeight) > 0 && <Button size="small" theme="borderless"
+                onClick={()=>setOverrides(({weight_kg, ...rest})=>rest)}>恢复原重 {measurementText(originalWeight)} kg</Button>}
+            </> : <>
+              {useSkuWeight ? `聚水潭单重 ${measurementText(single?.sku_weight_kg)} kg，可直接修改` :
+                Number(originalWeight) > 0 ? (mode === 'carton' ? '已带入整箱毛重，可直接修改' : single?.single_weight_source === 'unit' ? '已带入单件毛重，可直接修改' : '已带入单包毛重，可直接修改') :
+                mode === 'carton' ? '请填写实际整箱毛重' : '请填写实际单包毛重'}
+              {suggestion && !suggestion.provider && <span> · 历史参考重 {suggestion.weight_kg} kg，承运商未核实，未用于计费</span>}
+            </>}
+          </div>}
+        </>}
+        {plan.tail>0 && <div className="freight-tail"><strong>尾箱：{plan.tail} {unit}合装1箱</strong><p className="freight-hint">{!plan.full && '不足一整箱，'}请填尾箱实测尺寸和毛重</p>
           <div className="freight-measures">{fields.map(({key,label})=><label key={key}>{label.replace('单包','尾箱')}<Input autoComplete="off" id={`${formId}-tail-${key}`} aria-label={`尾箱${label}`} value={tail[key] ?? ''} onChange={v=>setTail(current=>({...current,[key]:v}))} placeholder="实际值" inputMode="decimal"/></label>)}</div>
         </div>}
         {plan.error && <span className="freight-hint">{plan.error}</span>}

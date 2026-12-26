@@ -57,6 +57,9 @@ export function useCurrentUserSync(): void {
       return fetchMe()
     },
     enabled: Boolean(token),
+    // 登录页刚核验过同一份资料时，首帧复用一次。冷启动、失效、聚焦和轮询仍照常请求。
+    refetchOnMount: ({ state }) => state.isInvalidated || state.dataUpdateCount !== 1
+      || state.data !== useAuthStore.getState().user || Date.now() - state.dataUpdatedAt >= 1000,
     // 见上面第 2 条：权限变更要能"不用刷新就生效"
     refetchInterval: 60_000,
     // 窗口重新聚焦时也拉一次：用户切回来看到的就是最新的
@@ -66,7 +69,7 @@ export function useCurrentUserSync(): void {
   })
 
   useEffect(() => {
-    if (!query.data) return
+    if (!query.data || query.data === useAuthStore.getState().user) return
     // 见上面第 3 条：这次结果出发之后，用户可能已经退出 / 换号了
     if (currentAuthEpoch() !== epochAtFetch.current) return
     setUser(query.data)

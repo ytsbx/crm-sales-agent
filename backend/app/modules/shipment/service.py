@@ -283,12 +283,21 @@ def _distributor_key_present():
     return or_(~_without_distributor_key(), func.coalesce(JstShipment.buyer_id, "") == "")
 
 
+def customer_link_key(row: dict) -> tuple[str, str | None]:
+    """单笔归属和列表补全共用同一套买家、分销商选择规则。"""
+    drp_key = _text(row.get("drp_co_id_from"))
+    buyer_id = _text(row.get("buyer_id"))
+    if drp_key and (settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or "") or not buyer_id):
+        return "drp_link", drp_key
+    return "buyer_link", buyer_id
+
+
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
     # 分销商按编号对照归档，普通买家沿用人工确认的对照。
-    drp_key = _text(row.get("drp_co_id_from"))
-    if drp_key and (settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or "") or not _text(row.get("buyer_id"))):
+    kind, key = customer_link_key(row)
+    if kind == "drp_link":
         link = (
-            await session.execute(select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key))
+            await session.execute(select(JstDrpLink).where(JstDrpLink.drp_co_id == key))
         ).scalars().first()
         if link is not None:
             return link.customer_id, "drp_link"
@@ -299,11 +308,10 @@ async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None
         receipt = await verified_link(session, row.get("so_id"), row.get("shop_id"), row.get("o_id"))
         if receipt:
             return receipt["customer_id"], "quote_order"
-    buyer_id = _text(row.get("buyer_id"))
-    if buyer_id:
+    if key:
         # 买家号是聚水潭全局买家档案，跨店同一个（2026-12-11 主人拍板）：只按买家号认。
         link = (
-            await session.execute(select(JstBuyerLink).where(JstBuyerLink.buyer_id == buyer_id))
+            await session.execute(select(JstBuyerLink).where(JstBuyerLink.buyer_id == key))
         ).scalars().first()
         if link is not None:
             return link.customer_id, "buyer_link"
@@ -1470,7 +1478,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          board_only: bool = False,
                          board_owner_ids: list[int] | None = None,
                          customer_unassigned: bool = False):
-    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
+    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_candidate_ids, shipment_order_key
 
     stmt = select(JstShipment)
     if queue_kind == "customer":
@@ -1512,8 +1520,10 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.customer_id == customer_id)
     if jst_o_id is not None:
         root = await session.scalar(select(original_order_id()).where(JstOrder.order_id == jst_o_id))
+        target = root or jst_o_id
         stmt = stmt.outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
-            shipment_order_key() == (root or jst_o_id),
+            JstShipment.o_id.in_(shipment_candidate_ids([target])),
+            shipment_order_key() == target,
         )
     if sales_owner_id:
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
@@ -1856,19 +1866,24 @@ def _quality_parts_filter():
             & ~lines.where(or_(item.sku_id.is_(None), item.sku_id != PART_SKU)).exists())
 
 
-def _board_filters(owner_ids: list[int] | None) -> list:
+def _board_filters(owner_ids: list[int] | None, *, joined_order=False) -> list:
     from app.modules.order.jst_order_store import JstOrder
 
     from app.modules.order.jst_order_read import service_order_filter
 
     # Both sources can arrive first. Keep physical movements in the ledger only.
-    excluded = select(JstOrder.order_id).where(or_(
+    excluded = or_(
         service_order_filter(JstOrder.q_order_type),
         JstOrder.q_status.in_((*BOARD_VOID_STATUSES, "Merged")),
-    ))
+    )
+    if joined_order:
+        # 已按出库单的物理单号 LEFT JOIN 时复用同一行。无订单或状态为空仍保留。
+        eligible = excluded.is_not(True)
+    else:
+        blocked = select(JstOrder.order_id).where(excluded)
+        eligible = or_(JstShipment.o_id.is_(None), JstShipment.o_id.notin_(blocked))
     filters = [JstShipment.status.notin_(BOARD_VOID_STATUSES), ~service_order_filter(JstShipment.order_type),
-               ~_quality_parts_filter(),
-               or_(JstShipment.o_id.is_(None), JstShipment.o_id.notin_(excluded))]
+               ~_quality_parts_filter(), eligible]
     if owner_ids is not None:
         filters.append(JstShipment.sales_owner_id.in_(owner_ids))
     return filters
@@ -1888,10 +1903,24 @@ def _board_date_filters(start: datetime, end: datetime) -> list:
     return [_board_created_column() >= _board_time(start), _board_created_column() < _board_time(end)]
 
 
+async def _prepare_board_read(session):
+    # 月报和单日榜单共用 SQL。仅在当前事务关闭短查询不需要的即时编译。
+    if session.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        await session.execute(text("SET LOCAL jit = off"))
+        await session.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
+
+
+def _board_source():
+    # 物理订单号为主键。先到出库、后到原单时必须保留未匹配的批次。
+    from app.modules.order.jst_order_store import JstOrder
+    return JstShipment.__table__.outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+
+
 async def _missing_board_dates(session, owner_ids):
     # 无日期的单据无法归到某一天，按当前可见范围单独提示，不能当作当天缺单数。
-    return await session.scalar(select(func.count(JstShipment.id)).where(
-        *_board_filters(owner_ids), func.trim(func.coalesce(_board_created_column(), "")) == "",
+    return await session.scalar(select(func.count(JstShipment.id)).select_from(_board_source()).where(
+        *_board_filters(owner_ids, joined_order=True), func.trim(func.coalesce(_board_created_column(), "")) == "",
     ))
 
 
@@ -1899,8 +1928,8 @@ SKU_STATUS_LABELS = {"all": None, "confirmed": ("Confirmed",), "wait": ("WaitCon
 
 
 def _board_ids(session, column, values):
-    # A single PostgreSQL array preserves aggregate ordering over large windows.
-    if len(values) > 12000 and session.get_bind().dialect.name == "postgresql":
+    # 大批单号用一个有类型的数组，避免每次重新编译成千上万个绑定参数。
+    if len(values) >= 256 and session.get_bind().dialect.name == "postgresql":
         from sqlalchemy import any_, literal
         from sqlalchemy.dialects.postgresql import ARRAY
         return column == any_(literal(list(values), type_=ARRAY(column.type)))
@@ -2096,7 +2125,7 @@ _BOARD_ROOT_BATCH = 4000
 async def daily_fee_ids(session, rows):
     """Check siblings outside the current day/page before excluding a whole order."""
     from .outbound_cost import daily_fee_only, fee_codes
-    from app.modules.order.jst_order_store import JstOrder, shipment_order_key
+    from app.modules.order.jst_order_store import shipment_candidate_ids, shipment_order_key
 
     codes = await fee_codes(session) if rows else set()
     candidates = [s for s in rows if daily_fee_only(s.raw, codes)]
@@ -2104,10 +2133,13 @@ async def daily_fee_ids(session, rows):
     mixed = set()
     if keys:
         key = shipment_order_key()
-        source = JstShipment.__table__.outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-        roots = select(key).select_from(source).where(JstShipment.o_id.in_(keys)).correlate(None)
+        source = _board_source()
+        roots = select(key.label("root")).select_from(source).where(
+            _board_ids(session, JstShipment.o_id, keys)).correlate(None).distinct().cte()
+        root_ids = select(roots.c.root)
         siblings = await session.execute(select(key, JstShipment.o_id, JstShipment.raw)
-            .select_from(source).where(key.in_(roots), *_board_filters(None)))
+            .select_from(source).where(JstShipment.o_id.in_(shipment_candidate_ids(root_ids)),
+                                      key.in_(root_ids), *_board_filters(None, joined_order=True)))
         by_id, ordinary = {}, set()
         for root, oid, raw in siblings:
             by_id[oid] = root
@@ -2126,11 +2158,10 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
             first.update(group[1])
             deductions.update(group[2])
         return net, first, deductions
-    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
+    from app.modules.order.jst_order_store import JstOrder, shipment_candidate_ids, shipment_order_key
     from app.modules.order.jst_paid import performance_due, exported_supply_totals
 
     ids = {r.o_id for r in rows if r.o_id}
-    parent = original_order_id()
     snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
         .where(JstOrder.order_id.in_(ids)))).all()) if ids else {}
     # Keep legacy offline slip totals only where there is no original-order snapshot.
@@ -2159,12 +2190,12 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
         root_list = sorted(roots)
         for start in range(0, len(root_list), _BOARD_ROOT_BATCH):
             part = set(root_list[start:start + _BOARD_ROOT_BATCH])
-            children = select(JstOrder.order_id).where(parent.in_(part))
+            candidates = shipment_candidate_ids(part)
             batches = (await session.execute(
                 select(shipment_order_key(), JstShipment.id)
                 .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-                .where(or_(JstShipment.o_id.in_(part), JstShipment.o_id.in_(children)),
-                       *_board_filters(None), func.trim(func.coalesce(_board_created_column(), "")) != "")
+                .where(JstShipment.o_id.in_(candidates), *_board_filters(None, joined_order=True),
+                       func.trim(func.coalesce(_board_created_column(), "")) != "")
                 .order_by(_board_created_column(), JstShipment.id)
             )).all()
             for root, sid in batches:
@@ -2379,7 +2410,8 @@ async def daily_board(
     owner_ids = await scoped_owner_ids(session, ranking_user) if ranking_user is not None else None
     from app.modules.analytics import performance_snapshot as snapshot
 
-    filters = [*_board_date_filters(start, end), *_board_filters(owner_ids)]
+    await _prepare_board_read(session)
+    filters = [*_board_date_filters(start, end), *_board_filters(owner_ids, joined_order=True)]
     data = snapshot.current(start, end)
     if data is not None:
         # The ranking uses only scalar fields. Avoid decoding full shipment JSON
@@ -2390,11 +2422,11 @@ async def daily_board(
             ship.customer_id, ship.order_type, ship.drp_co_id_from, ship.sales_owner_id,
             ship.sales_staff_name, ship.shop_name, ship.shop_id, ship.amount_status,
             ship.pay_amount, ship.freight, ship.free_amount, ship.so_id, ship.buyer_paid_amount,
-        ).where(*filters))).all()
+        ).select_from(_board_source()).where(*filters))).all()
         if any(data.identity.get(r.id) != (r.o_id, r.q_created, r.q_currency) for r in rows):
             data = None
     if data is None:
-        rows = (await session.execute(select(JstShipment).where(*filters))).scalars().all()
+        rows = (await session.execute(select(JstShipment).select_from(_board_source()).where(*filters))).scalars().all()
         counted_amounts, first_shipments, _ = await snapshot_amounts(session, rows)
     else:
         counted_amounts, first_shipments, _ = snapshot.project_amounts(data, rows)

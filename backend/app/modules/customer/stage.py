@@ -53,7 +53,7 @@ def derive_stage(order_count: int, sample_count: int, quote_count: int) -> str:
 
 
 async def stage_counts_map(
-    session: AsyncSession, customer_ids: list[int], user=None
+    session: AsyncSession, customer_ids: list[int], user=None, *, history: dict[int, int] | None = None,
 ) -> dict[int, tuple[int, int, int]]:
     """一批客户的三项事实计数（订单/打样/报价），返回 {customer_id: (单, 样, 报)}。
 
@@ -70,6 +70,7 @@ async def stage_counts_map(
     # 按聚水潭原订单下单时间计入近一年，分批、拆单仅算一次。
     recent = await historical_order_counts_map(
         session, customer_ids, since=now_business() - timedelta(days=REPURCHASE_LOOKBACK_DAYS),
+        history=history,
     )
     for cid, count in recent.items():
         counts[cid][0] = count
@@ -113,7 +114,8 @@ def historical_orders_stmt(customer_ids, *columns):
     from app.modules.shipment.service import VOID_STATUSES
 
     cancelled = (*VOID_STATUSES, "SentCancelled")
-    status = JstOrder.payload["status"].as_string()
+    # 与原单、拆单查询共用随快照更新的状态列，不逐单解码完整商品 JSON。
+    status = JstOrder.q_status
     return (
         select(*columns).select_from(JstShipment)
         .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
@@ -127,9 +129,9 @@ def historical_orders_stmt(customer_ids, *columns):
 
 
 async def historical_order_counts_map(
-    session: AsyncSession, customer_ids: list[int], *, since=None
+    session: AsyncSession, customer_ids: list[int], *, since=None, history: dict[int, int] | None = None,
 ) -> dict[int, int]:
-    """仅统计聚水潭有效原单。未提供起始日时包含仍缺原单快照的已关联记录。"""
+    """仅统计聚水潭有效原单。传入 history 时，同一次查询同时填充全部历史订单数。"""
     if not customer_ids:
         return {}
     from app.modules.order.jst_order_store import JstOrder, shipment_order_key
@@ -144,10 +146,23 @@ async def historical_order_counts_map(
 
         cancelled = (*VOID_STATUSES, "SentCancelled")
         root = aliased(JstOrder)
-        root_status = root.payload["status"].as_string()
-        stmt = stmt.join(root, root.order_id == key).where(
-            root.ordered_at >= since, or_(root_status.is_(None), root_status.not_in(cancelled)))
-    return {int(cid): int(count) for cid, count in await session.execute(stmt)}
+        valid = or_(root.q_status.is_(None), root.q_status.not_in(cancelled))
+        if history is not None:
+            # 历史保留尚未取到原单快照的出库记录。仅近一年计数要求原单有效且时间达标。
+            stmt = stmt.outerjoin(root, root.order_id == key).add_columns(
+                func.count(key.distinct()).filter(root.ordered_at >= since, valid)
+            )
+            recent = {}
+            for cid, total, count in await session.execute(stmt):
+                history[int(cid)] = int(total)
+                if count:
+                    recent[int(cid)] = int(count)
+            return recent
+        stmt = stmt.join(root, root.order_id == key).where(root.ordered_at >= since, valid)
+    counts = {int(cid): int(count) for cid, count in await session.execute(stmt)}
+    if history is not None:
+        history.update(counts)
+    return counts
 
 
 async def current_opportunity_counts_map(

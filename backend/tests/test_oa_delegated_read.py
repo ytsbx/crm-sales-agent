@@ -114,6 +114,47 @@ async def test_delegated_flow(setup_access, method):
     assert len(state["requests"]) == n
 
 
+@pytest.mark.parametrize("method", ["oa_oidc", "dingtalk", "password"])
+async def test_separate_legacy_app_is_not_used_for_discussion(setup_access, monkeypatch, method):
+    """线上登录、原个人审批读取是两个应用。代理详情和评论均只用登录应用。"""
+    client, headers, path, login, state = setup_access
+    monkeypatch.setattr(cfg, "oa_approval_read_client_id", "legacy-personal-read")
+    await login(method)
+    for url in (path, path + "/comments?page=2"):
+        assert (await client.get(url, headers=headers)).status_code == 200
+    # OA 撤销应用许可后，不能使用旧应用再授权，也不能沿用刚读过的评论。
+    state["failures"] = [(403, "approval_read_forbidden")]
+    denied = await client.get(path + "/comments?page=2", headers=headers)
+    assert denied.status_code == 403
+    assert denied.json()["code"] != 40304 and "标准 36" not in denied.text
+    assert len(state["requests"]) == 3
+
+
+async def test_existing_local_session_needs_fresh_sign_in(candidate, setup_access, monkeypatch):
+    """开关启用前的本地会话没有登录时绑定，刷新不能为它补发员工身份。"""
+    client, headers, path, _, state = setup_access
+    from app.core.audit import AuditLog
+
+    _, engine, credentials, _ = candidate
+    AuditLog.__table__.create(engine, checkfirst=True)
+    with Session(engine) as db:
+        row = db.scalar(select(LoginSession).where(LoginSession.sid == credentials[0][0]))
+        row.oa_identity = None
+        monkeypatch.setattr(cfg, "oa_delegated_read_enabled", False)
+        await delegated.pin_local_binding(row, "password", verified=True)
+        assert row.oa_identity is None
+        headers["Authorization"] = "Bearer " + issue_session_token(row, "test")
+        db.commit()
+    monkeypatch.setattr(cfg, "oa_delegated_read_enabled", True)
+    refreshed = await client.post("/api/v1/auth/refresh", headers=headers)
+    assert refreshed.status_code == 200
+    auth = {"Authorization": "Bearer " + refreshed.json()["data"]["access_token"]}
+    result = await client.get(path, headers=auth)
+    assert result.status_code == 403 and result.json()["code"] != 40304
+    assert "重新登录" in result.json()["message"]
+    assert not state["requests"]
+
+
 async def test_shared_password_and_missing_binding(setup_access):
     client, headers, path, login, state = setup_access
     await login("password", False)

@@ -1,58 +1,20 @@
-import { usePackingLinks, PackingChoices, Impact, impactText } from './PackingLinks'
+import { type usePackingLinks, PackingChoices, Impact } from './PackingLinks'
+import { canBatchPacking, packingClearMessage } from './packingUi'
+import { SkuSummary } from './SkuPhoto'
 import { skuCodeLabel } from './skuCodeLabel'
 import { useState, type ReactNode } from 'react'
 import { IconEdit } from '@douyinfe/semi-icons'
-import { Button, Modal, Popover, Toast } from '@douyinfe/semi-ui'
+import { Button, Popover, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Sku, SkuOverview } from '../../shared/types'
-import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess, useCover } from './ProductPhotoUpload'
-import { isSafeExternalUrl } from '../../shared/safe-url'
-import { useImageUrl } from './InsightImages'
-
-export function SkuPhoto({row}: {row: SkuOverview}) {
-  const {can} = usePermissions()
-  const [preview, setPreview] = useState(false)
-  const canEdit = usePhotoAccess()
-  const local = !row.source_image_url && can('file:view') && row.display_photo_id
-  const cover = !local && !row.source_image_url && row.has_crm_cover && can('file:view')
-  const coverUrl = useCover(cover ? 'skus/' + row.id : undefined)
-  const src = local ? 'file:' + local : row.source_image_url || row.main_image_url || ''
-  const external = useImageUrl(src)
-  const url = cover ? (coverUrl === 'error' ? '' : coverUrl) : external.url
-  const failed = cover ? coverUrl === 'error' : external.failed
-  const [broken, setBroken] = useState(false)
-  const show = url && !broken
-  const canUpload = canEdit && (row.sku_type === 'bundle'
-    ? !local && !row.source_image_url && !row.has_crm_cover && !!row.jst_bundle_code
-    : acceptsPhoto(row, row.jst_style_code))
-  const loading = (cover || local || isSafeExternalUrl(src)) && !url && !failed
-  const origin = cover ? 'CRM 组合图' : row.main_image_url ? '主品图 · ' + row.main_image_code : local ? 'CRM 实拍图' : '聚水潭商品图'
-  const label = show ? origin + ' · 查看图片' : canUpload ? '暂无图片 · 点击补图' : '暂无图片'
-  return <div className="sku-photo" onClick={e => e.stopPropagation()}>
-    <button type="button" title={label} aria-label={label + skuCodeLabel(row)} disabled={!!loading || (!show && !canUpload)}
-      onClick={() => setPreview(true)}>
-      {show ? <img src={url} alt={row.name || skuCodeLabel(row)} loading="lazy" referrerPolicy="no-referrer"
-        onError={() => setBroken(true)} /> : loading ? '…' : <span className="sku-empty-photo">{failed || broken ? '加载失败' : canUpload ? '＋补图' : '暂无图片'}</span>}
-    </button>
-    {show && row.main_image_url && <small>主品图</small>}
-    {show && local && <small>实拍图</small>}
-    {preview && <Modal visible title={skuCodeLabel(row) + ' · ' + (row.name || '商品图片')} footer={null} width={560}
-      style={{maxWidth:'94vw'}} bodyStyle={{maxHeight:'70vh',overflow:'auto'}} onCancel={() => setPreview(false)}>
-      {show && <>
-        <p>{origin}</p>
-        <img src={url} alt={skuCodeLabel(row)} referrerPolicy="no-referrer" style={{width:'100%',maxHeight:'45vh',objectFit:'contain'}}/>
-      </>}
-      {canUpload && <ProductPhotoUpload sku={row} close={() => setPreview(false)} />}
-    </Modal>}
-  </div>
-}
 
 type Group = 'bulk' | 'carton' | 'carton_qty' | 'unit_gross_weight'
-export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;children:ReactNode}) {
+export function QuickCell({row,group,children,links}: {
+  row: SkuOverview; group: Group; children: ReactNode; links: ReturnType<typeof usePackingLinks>
+}) {
   const {can} = usePermissions()
-  const links = usePackingLinks(row.id)
-  const [edit,setEdit] = useState<{values:string[];original:(string|null)[]}|null>(null)
+  const [edit,setEdit] = useState<{values:string[];original:(string|null)[]; opened: SkuOverview}|null>(null)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const size = group !== 'carton_qty' && group !== 'unit_gross_weight'
@@ -66,10 +28,10 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
       return v == null ? null : String(v)
     })
     setError('')
-    setEdit({original,values:original.map(v => v == null ? '' : size ? String(Number((Number(v)/10).toFixed(4))) : v)})
+    setEdit({opened: row,original,values:original.map(v => v == null ? '' : size ? String(Number((Number(v)/10).toFixed(4))) : v)})
   }
-  const hasSize = size && !!edit?.original.some(v => v !== null)
-  const clearing = hasSize && edit?.values.every(v => !v.trim())
+  const canClear = !restricted && !!edit?.original.some(v => v !== null)
+  const clearing = canClear && edit?.values.every(v => !v.trim())
   async function pick(plan:number[]) {
     if (busy) return
     const keys = ['carton_length','carton_width','carton_height','carton_qty'] as const
@@ -77,6 +39,10 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     const patch = Object.fromEntries(fields.map(k=>[k,plan[keys.indexOf(k)]]))
     setBusy(true)
     try {
+      if (canBatchPacking(row)) {
+        if (await links.request(row, patch)) setEdit(null)
+        return
+      }
       await api.patch('/skus/'+row.id+'/packaging',{...patch,expected_fields:Object.fromEntries(fields.map(k=>[k,null]))})
       setEdit(null)
       await links.refresh()
@@ -97,12 +63,14 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
     const expected_fields = Object.fromEntries(fields.map((k,i) => [k,edit.original[i]]))
     setBusy(true)
     try {
+      if (!restricted && canBatchPacking(edit.opened)) {
+        if (await links.request(edit.opened, patch)) setEdit(null)
+        return
+      }
       const saved = await api.patch<Sku>('/skus/'+row.id+(restricted ? '' : '/packaging'), {...patch,expected_fields})
       setEdit(null)
       await links.refresh()
-      if (group==='bulk' && !clearing) await links.suggest()
-      const affected = impactText(saved?.packing_impact)
-      Toast.success(clearing ? title + '已清空' : affected ? '已保存，关联更新 '+affected : '已保存')
+      Toast.success(clearing ? packingClearMessage(saved, group) : '已保存')
     } catch(e) { setError(e instanceof Error ? e.message : '保存失败，请刷新重试') }
     finally { setBusy(false) }
   }
@@ -134,7 +102,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
       {children}{held && <small> · 固定</small>}{source && <small style={{color:"var(--semi-color-primary)"}}>关联</small>}<IconEdit size="small" />
     </button>
   )
-  if (!edit) return <>{trigger}{links.dialog(()=>{})}</>
+  if (!edit || (busy && links.reviewing)) return trigger
   function cancel() { if (!busy) setEdit(null) }
   return (
     <Popover trigger="custom" visible position="bottom" showArrow={false} onClickOutSide={cancel}
@@ -145,7 +113,7 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
           if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); void save() }
         }}>
           <strong>编辑{title}</strong>
-          <div className="sku-edit-product" title={row.name || skuCodeLabel(row)}>{skuCodeLabel(row)} · {row.name}</div>
+          <SkuSummary item={row} compact />
           {group==='bulk' && <Impact sku={row}/>}
           {(source || held) && <div style={{margin:'8px 0',fontSize:12}}>
             {held?'已固定，恢复后使用最新关联值':'来源 · '+source}
@@ -171,8 +139,11 @@ export function QuickCell({row,group,children}: {row:SkuOverview;group:Group;chi
             </label>)}
           </div>
           {hint && !source && <div className="sku-edit-product">{hint}</div>}
+          {clearing && <div className="packing-note">{row.jst_bundle_code ? '清空后可重新取用主品的包装资料' : '只清空本次确认的商品及所选项目'}</div>}
           {error && <div role="alert">{error}</div>}
           <div className="sku-edit-actions">
+            {canClear && !clearing && <Button style={{marginRight:'auto'}} theme="borderless" disabled={busy}
+              onClick={() => { setEdit({...edit, values: fields.map(() => '')}); setError('') }}>清空</Button>}
             <Button type="tertiary" disabled={busy} onClick={cancel}>取消</Button>
             <Button theme="solid" loading={busy} onClick={() => void save()}>保存</Button>
           </div>

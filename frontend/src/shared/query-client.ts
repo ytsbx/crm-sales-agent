@@ -15,7 +15,8 @@ for (const key of [
 }
 
 // 短时间切换页签复用同一账号和筛选条件的结果，写入仍主动失效。
-for (const key of ['sales-planning', 'sales-plans', 'purchase-signals', 'sku-overview']) {
+// 商品选项只有名称、图片和规格等目录资料，核价、库存和订单提交仍按各自接口校验。
+for (const key of ['sales-planning', 'sales-plans', 'purchase-signals', 'sku-overview', 'skus-for-pricing']) {
   queryClient.setQueryDefaults([key], { staleTime: 15_000 })
 }
 

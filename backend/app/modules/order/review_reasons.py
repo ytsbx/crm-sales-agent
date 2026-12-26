@@ -41,13 +41,14 @@ def describe(ship, cases, cancelled, bill):
 
 
 async def review_reasons(session, ships, owners):
+    from app.modules.shipment.service import _board_ids
     visible = {s.id:s for s in ships if s.o_id and s.status == 'Confirmed'}
     results = []
     keys = sorted(visible)
     seen = set()
     for start in range(0, len(keys), 2000):
         stmt = select(S.id).outerjoin(O, O.order_id == S.o_id).where(
-            S.id.in_(keys[start:start+2000]),
+            _board_ids(session, S.id, keys[start:start+2000]),
             (offline_flag() == 1) | (supply_flag() == 1) | quote_submission_filter(S.o_id))
         group = [visible[k] for k in await session.scalars(stmt)]
         if not group:
@@ -55,7 +56,7 @@ async def review_reasons(session, ships, owners):
         cases, old, bills = defaultdict(list), defaultdict(list), {}
         for key, p in await session.execute(select(E.order_key, E.payload).where(
                 E.system_type=='jushuitan', E.object_type=='order_after_sale', E.shop_id=='*',
-                E.order_key.in_({str(s.o_id) for s in group}))):
+                _board_ids(session, E.order_key, {str(s.o_id) for s in group}))):
             if isinstance(p,dict):
                 cases[key].append(p)
         changed = [s for s in group if '撤销发货' in (s.labels or '').split(',')]

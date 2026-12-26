@@ -367,22 +367,50 @@ async def cancel_order(session, user, order_id):
     return {"order_id": str(order_id), "status": row["status"]}
 
 
-async def prepare(session, user, quote_id, version_id):
+async def _order_source(session, user, quote_id, version_id):
+    """锁定当前版。登记发送、客户答复和下单是不同事实，不在这里代填。"""
     quote = await service.get_visible_quote(session, user, quote_id, for_update=True)
-    require(quote.status == "accepted" and quote.current_version_id == version_id and not quote.in_archive,
-            "请选择未归档且客户已接受的最新报价")
-    version = await session.get(QuoteVersion, version_id)
-    require(version and version.quote_id == quote_id and version.currency == "CNY"
-            and version.approval_status == "approved" and version.sent_at and version.accepted_at,
-            "仅可使用审批通过、已发送且客户已接受的人民币报价")
+    require(quote.current_version_id == version_id and not quote.in_archive,
+            "请在未归档报价的最新版本操作")
+    version = await session.scalar(select(QuoteVersion).where(
+        QuoteVersion.id == version_id, QuoteVersion.quote_id == quote_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    require(version and version.currency == "CNY", "仅可使用当前报价的人民币版本")
     require(not version.distribution_pricing, "分销报价仅用于核价，不能从 CRM 下单")
+    require(quote.status in ("approved", "sent", "accepted") and version.approval_status == "approved"
+            and version.declined_at is None, "请先确认报价并完成所需审批")
+    action, record = await latest_submission(session, quote_id)
+    if quote.status == "accepted":
+        require(version.sent_at and version.accepted_at, "客户接受记录不完整，请核对报价")
+    else:
+        require(not version.accepted_at, "报价状态已变化，请刷新页面")
+        # 首次直下及取消后重新下单，保留原先在正式发送时执行的校验。
+        # 同版已提交时只回查原单，防止报价到期后无法核对已提交的结果。
+        if action == CANCELLED or not record or record.get("version_id") != version_id:
+            require(not service.quote_is_expired(quote.valid_until), "报价已过有效期，请新建版本后下单")
+            await service.ensure_items_cost_complete(session, version_id=version_id)
+            await service.ensure_items_master_confirmed(session, version_id=version_id)
+    return quote, version, action, record
+
+
+async def prepare(session, user, quote_id, version_id):
+    quote, version, _, _ = await _order_source(session, user, quote_id, version_id)
+    return quote, await _order_data(session, version)
+
+
+async def _order_data(session, version, *, existing_receipt=False):
+    version_id = version.id
     tax = version.invoice_tax_amount or Decimal(0)
     rate = version.invoice_tax_rate or Decimal(0)
     extra_tax = Decimal(0) if version.price_includes_tax else tax
     require((version.other_charge_amount or 0) == extra_tax,
             "报价含税费以外的附加费用，请先核对费用明细")
-    await service.ensure_freight_confirmed(session, version_id=version_id)
     charges = await service.version_charges(session, version_id)
+    # 历史回执只能回查原单，不因新规则要求补录；取消后重下仍是新单。
+    if not existing_receipt:
+        reason = service.order_freight_reason(charges)
+        if reason:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, reason, 422)
     freight = sum((charge.amount for charge in charges
                    if service.quote_charge_freight_payer(charge) == "customer"), Decimal(0))
     specs = []
@@ -428,7 +456,7 @@ async def prepare(session, user, quote_id, version_id):
                 item["amount"] = value + Decimal(share) / 100
             require(sum(item["amount"] for item in goods) == subtotal + tax, "含税商品金额与报价不一致")
         data.update(tax_in_price=True, pay_amount=version.total_amount)
-    return quote, data
+    return data
 
 
 def customer_account(customer_id: int) -> str:
@@ -466,9 +494,9 @@ async def check_order_codes(session, items):
 
 
 async def preview(session, user, quote_id, version_id):
-    quote, data = await prepare(session, user, quote_id, version_id)
-    action, record = await latest_submission(session, quote_id)
+    quote, version, action, record = await _order_source(session, user, quote_id, version_id)
     cancelled_order_id = record["order_id"] if action == CANCELLED else None
+    data = await _order_data(session, version, existing_receipt=bool(record) and action != CANCELLED)
     if cancelled_order_id:
         record = None
     elif action == VERIFIED and record and str(record.get("order_id")).isdecimal():
@@ -985,14 +1013,11 @@ async def validate_fulfillment(session, sku_id, code):
 async def bind_fulfillment(session, user, quote_id, version_id, item_id, choice):
     from app.modules.quote.model import QuoteItem
 
-    quote = await service.get_visible_quote(session, user, quote_id, for_update=True)
-    require(quote.current_version_id == version_id and quote.status == "accepted" and not quote.in_archive,
-            "请在客户已接受的最新报价操作")
+    _, _, action, record = await _order_source(session, user, quote_id, version_id)
     item = await session.get(QuoteItem, item_id)
     require(item and item.quote_version_id == version_id and item.inquiry_id and item.sku_id is None,
             "请选择该报价的定制明细")
     require(item.fulfillment_sku_id == choice.previous_sku_id, "商品已由他人更新，请刷新报价")
-    action, record = await latest_submission(session, quote_id)
     require(not record or action == CANCELLED, "已提交或待回查的订单不允许更换商品")
     await require_unlinked(session, quote_id, version_id)
     sku = await validate_fulfillment(session, choice.sku_id, choice.sku_code)

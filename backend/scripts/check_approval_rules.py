@@ -1,27 +1,7 @@
-"""审批规则引擎回归测试（设计稿 `_6` 的国内业务版）。
+"""隔离 CRM 报价审批验收。仅使用一次性测试库、测试服务和初始化的账号及 SKU。
 
-跑法（后端必须先起来，默认 http://127.0.0.1:8000）：
-    cd backend
-    PYTHONPATH=. .venv/bin/python scripts/check_approval_rules.py
-
-脚本自带清库，可反复执行。不依赖 DEEPSEEK_API_KEY。
-
-## 覆盖
-
-1. 条件求值纯函数（gte/lte/eq/in、字段缺失、边界相等）——离线可验；
-2. 规则 CRUD + 发布 + 版本：草稿不生效、发布才生效、发布两次出两个版本、
-   未发布不能启用、has_draft_changes 标记；
-3. 沙盒试算：上下文字段齐全、逐条规则给出命中明细；
-4. 三类路由端到端（用 zhangsan 提交、lisi 主管批、wangwu 财务会签）：
-   - 免审：高毛利 + 小额 + 无逾期 + 破保护价 → 提交即通过（auto_passed）；
-   - 异常加签：低毛利（<22%）→ 主管通过后进入财务会签；财务否决 → 一票否决；
-   - 极速通道：让价 ≤1000 + 毛利 ≥22%（借保护价触发审批）→ 落到第一级主管，一步批完。
-
-## 价格构造原理
-
-salesperson 授权利润率 15%。要让"高毛利"的单子也进审批流，用一条
-`price_rules` 保护价（minimum_price 高于报价）触发 offending——这正是
-免审规则的实战场景：价格破了保护价、但毛利其实很好。
+覆盖条件求值、规则管理与发布、试算、普通人工审批及拒绝、权限和有效约定价。
+实际超权的报价无论金额和整单毛利均需人工审批，送审时无需填写运费。
 """
 
 import asyncio
@@ -30,7 +10,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from _test_support import confirm_freight_before_submit, require_api_base, require_isolated_db
+from _test_support import require_api_base, require_isolated_db
 
 require_isolated_db()
 
@@ -153,17 +133,11 @@ async def clean(verbose=False):
         ('报价版本', "delete from quote_versions where quote_id in "
                  f"(select id from quotes where customer_id in (select id from customers where name like 'CHK{RUN}%'))"),
         ('报价单', f"delete from quotes where customer_id in (select id from customers where name like 'CHK{RUN}%')"),
-        # D8：用例报价挂在快捷商机上，客户删除前先清商机（FK 依赖）
-        ('商机需求明细', f"delete from opportunity_items where opportunity_id in (select id from opportunities where customer_id in (select id from customers where name like 'CHK{RUN}%'))"),
-        ('商机阶段历史', f"delete from opportunity_stage_history where opportunity_id in (select id from opportunities where customer_id in (select id from customers where name like 'CHK{RUN}%'))"),
-        ('商机', f"delete from opportunities where customer_id in (select id from customers where name like 'CHK{RUN}%')"),
         ('客户特殊价', f"delete from customer_price_rules where remark = 'CHK{RUN}保护价'"),
-        ('测试成本', f"delete from product_costs where remark = 'CHK{RUN}成本'"),
-        # 规则一律按 CHK 前缀清（都是测试产物，不可能是业务数据）；
-        # 之前按时间戳后缀清，中途崩掉的运行会留下别的后缀的残留
+        # 仅清理本次的测试规则，保留其他用例的数据。
         ('测试规则版本', "delete from approval_rule_versions where rule_id in "
-                     "(select id from approval_rules where name like 'CHK%')"),
-        ('测试规则', "delete from approval_rules where name like 'CHK%'"),
+                     f"(select id from approval_rules where name like 'CHK{RUN}%')"),
+        ('测试规则', f"delete from approval_rules where name like 'CHK{RUN}%'"),
         ('通知', f"delete from notifications where title like '%CHK{RUN}%' or content like '%CHK{RUN}%'"),
         ('客户归属历史', f"delete from customer_owner_history where customer_id in (select id from customers where name like 'CHK{RUN}%')"),
         ('客户', f"delete from customers where name like 'CHK{RUN}%'"),
@@ -196,11 +170,10 @@ async def main():
 
     status, res = call('GET', '/approval-rules', token=admin)
     check('规则列表', res.get('code'), 0)
-    seeded = {r['name']: r for r in res['data']}
-    check_true('三条种子规则在', {'高毛利小额自动免审', '小额让价极速通道', '低毛利强制财务会签'} <= set(seeded),
-               str(list(seeded)))
-    check_true('种子规则已发布启用',
-               all(seeded[n]['enabled'] and seeded[n]['published_version_no'] >= 1 for n in seeded), '')
+    enabled = [r['name'] for r in res['data'] if r['enabled']]
+    check('默认没有生效的自动审批或加签规则', enabled, [])
+    if enabled:
+        return
 
     # 张三无 settings:manage，不能改规则；但能看（沙盒要用）
     status, res = call('POST', '/approval-rules', token=zhangsan,
@@ -247,7 +220,7 @@ async def main():
 
     # ------------------------------------------------ 准备报价材料
     print()
-    print('=== 4. 造报价材料（客户/保护价/三张单）===')
+    print('=== 4. 造报价材料（客户/保护价/报价）===')
     status, res = call('POST', '/customers', token=admin,
                        body={'name': f'CHK{RUN}审批规则客户', 'level': 'A', 'region': '浙江'})
     check('建 A 级客户', res.get('code'), 0)
@@ -260,177 +233,90 @@ async def main():
                        body={'to_user_id': zhangsan_id})
     check('客户转移给张三', res.get('code'), 0)
 
-    status, res = call('GET', '/skus?page_size=1', token=admin)
-    sku = res['data']['items'][0]
+    # seed 的 CR-500-3 出厂价 10 元，使用客户专属的保护价，不改动公共价格数据。
+    status, res = call('GET', '/skus?keyword=CR-500-3&page_size=100', token=admin)
+    sku = next(s for s in res['data']['items'] if s.get('sku_code') == 'CR-500-3')
     sku_id = sku['id']
-    check_true('有测试 SKU', bool(sku_id), str(sku.get('sku_code') or sku.get('code') or sku_id))
-    # 给测试 SKU 自建成本：其他回归套件会清产品成本，不能假设第一个 SKU 有成本。
-    # 成本 10 元/件 → 场景毛利可控（单 A 100 元≈89%，单 B 11 元≈-19%，单 C 100 元≈89%）。
-    # 用 **UTC** 日期：成本生效日与业务判据同一个钟。本地 date.today() 在
-    # UTC 16:00 后（本地已跨天）会变成"明天生效"，成本当场查不到。
-    from datetime import UTC as _UTC
-    from datetime import datetime as _datetime
-
-    # ⚠️ **四项都要填**（第七批 P1-1）。原来只填 `purchase_cost`，其余三项为 NULL：
-    # 成本"合计"仍按 0 计入（看着是 10），但那属于**不完整成本** —— 现在
-    # 不完整的成本算不出可信毛利（`gross_margin=None`），"低毛利强制财务会签"
-    # 这类**基于毛利**的规则就命中不了，本套件随之变红。
-    # 本套件要验的是毛利规则本身，所以夹具给一份**完整**成本（显式 0 也算填）。
-    status, res = call('POST', f'/skus/{sku_id}/costs', token=admin, body={
-        'purchase_cost': 10, 'production_cost': 0, 'package_cost': 0,
-        'processing_cost': 0, 'effective_from': str(_datetime.now(_UTC).date()),
-        'remark': f'CHK{RUN}成本'})
-    check('给测试 SKU 建成本', res.get('code'), 0)
-
-    # 保护价走**客户特殊价**：对本测试客户独占，不会被种子的 SKU 价格规则遮蔽。
-    # 报价远低于 99999 → 高毛利单也"破保护价"而进审批（免审/极速的实战触发场景）。
     status, res = call('POST', '/customer-price-rules', token=admin, body={
         'customer_id': customer_id, 'sku_id': sku_id,
-        'agreed_price': 100, 'minimum_price': 99999, 'remark': f'CHK{RUN}保护价'})
+        'agreed_price': 110, 'minimum_price': 111, 'remark': f'CHK{RUN}保护价'})
     check('设客户保护价', res.get('code'), 0)
     price_rule_id = res['data']['id'] if res.get('code') == 0 else None
 
     def make_quote(price, qty):
-        """建报价：先建快捷商机（D8：报价必须挂商机），再整版替换明细（显式报价价）。"""
-        status, res = call('POST', '/opportunities', token=zhangsan, body={
-            'customer_id': customer_id, 'title': f'CHK{RUN}商机-{price}x{qty}',
+        _, result = call('POST', '/quotes', token=zhangsan, body={
+            'customer_id': customer_id, 'stock_lines': [
+                {'sku_id': sku_id, 'quantity': qty, 'quoted_price': price}
+            ],
         })
-        if res.get('code') != 0:
-            return None, res
-        opp_id = res['data']['id']
-        status, res = call('POST', '/quotes', token=zhangsan, body={'opportunity_id': opp_id})
-        if res.get('code') != 0:
-            return None, res
-        quote_id, version_id = res['data']['quote_id'], res['data']['version_id']
-        status, res = call('POST', f'/quote-versions/{version_id}/items/batch', token=zhangsan,
-                           body=[{'sku_id': sku_id, 'quantity': qty, 'quoted_price': price}])
-        if res.get('code') != 0:
-            return None, res
-        return {'quote_id': quote_id, 'version_id': version_id}, res
+        check(f'创建报价 {price} × {qty}', result.get('code'), 0)
+        if result.get('code') != 0:
+            raise AssertionError(result.get('message'))
+        return result['data']['version_id']
 
-    # 单 A：高毛利（约 60%）小额 → 免审；单价 100 高于成本、但破 99999 保护价
-    quote_a, res_a = make_quote(100, 50)
-    check_true('单 A 建好（高毛利小额）', quote_a is not None, str(res_a)[:120])
-    # 单 B：低毛利（约 10%）→ 异常加签；单价 11（成本约 10）
-    quote_b, res_b = make_quote(11, 100)
-    check_true('单 B 建好（低毛利）', quote_b is not None, str(res_b)[:120])
-    # 单 C：毛利 ≥22%（约 66%）+ 小让价 + 大额 12 万（超出免审规则的 10 万上限）
-    # → 免审不中、极速通道命中；金额 >5 万也验证"跳过高层级"
-    quote_c, res_c = make_quote(100, 1200)
-    check_true('单 C 建好（大额高毛利）', quote_c is not None, str(res_c)[:120])
+    # 高毛利小单、高毛利大单和亏损单都低于保护价，不能用整单毛利抵消。
+    version_a = make_quote(100, 50)
+    version_b = make_quote(8, 100)
+    version_c = make_quote(100, 1200)
 
     def submit_and_fetch(version_id, reason):
-        confirm_freight_before_submit(call, zhangsan, version_id)
-        status, res = call('POST', f'/quote-versions/{version_id}/submit-approval',
-                           token=zhangsan, body={'reason': reason})
-        return res
+        _, result = call('POST', f'/quote-versions/{version_id}/submit-approval',
+                         token=zhangsan, body={'reason': reason})
+        check('运费空白可提交审批', result.get('code'), 0)
+        if result.get('code') != 0:
+            raise AssertionError(result.get('message'))
+        return result['data']
 
     # ------------------------------------------------ 沙盒
     print()
     print('=== 5. 沙盒试算（单 B：低毛利）===')
-    version_b = quote_b['version_id']
-    check_true('单 B 有版本', version_b is not None, str(quote_b)[:100])
     status, res = call('POST', '/approval-rules/sandbox', token=zhangsan,
                        body={'quote_version_id': version_b})
     check('沙盒可跑', res.get('code'), 0)
     sandbox_b = res['data']
     check_true('上下文带综合毛利率', 'gross_margin' in sandbox_b['context'],
                str(sandbox_b['context'])[:160])
-    check_true('逐条规则有命中明细', all('conditions_detail' in r for r in sandbox_b['rules']), '')
-    check('单 B 命中的是会签规则',
-          next((r['name'] for r in sandbox_b['rules'] if r['fired']), None), '低毛利强制财务会签')
+    check('无命中规则', [r['name'] for r in sandbox_b['rules'] if r['fired']], [])
 
-    # ------------------------------------------------ 场景 A：免审
-    print()
-    print('=== 6. 场景 A：免审（提交即通过）===')
-    version_a = quote_a['version_id']
-    check_true('单 A 有版本', version_a is not None, str(quote_a)[:100])
-    res_a = submit_and_fetch(version_a, 'CHK 回归：免审')
-    check('提交接口通', res_a.get('code'), 0)
-    if res_a.get('code') != 0:
-        print('   提交返回：', str(res_a)[:300])
-    check('标记自动通过', res_a['data'].get('auto_passed'), True)
-    check_true('消息说明免审规则', '免审' in res_a.get('message', ''), res_a.get('message', ''))
-    status, res = call('GET', f'/quote-versions/{version_a}', token=zhangsan)
-    check('版本已通过', res['data']['version']['approval_status'], 'approved')
-    approval_a = res_a['data'].get('approval_id')
-    status, res = call('GET', f'/approvals/{approval_a}', token=admin)
-    check('闭环审批单状态', res['data']['status'], 'approved')
-    check_true('留痕含规则名', '高毛利小额自动免审' in json.dumps(res['data']['summary'], ensure_ascii=False), '')
-    check_true('记录有 auto_pass 动作', any(r['action'] == 'auto_pass' for r in res['data']['records']), '')
-
-    # ------------------------------------------------ 场景 B：异常加签（两步 + 否决）
-    print()
-    print('=== 7. 场景 B：异常加签（主管 → 财务会签）===')
-    res_b = submit_and_fetch(version_b, 'CHK 回归：会签')
-    check('提交接口通', res_b.get('code'), 0)
-    if res_b.get('code') != 0:
-        print('   提交返回：', str(res_b)[:300])
-    approval_b = res_b['data']['approval_id']
-    status, res = call('GET', f'/approvals/{approval_b}', token=admin)
-    check_true('带规则痕迹', res['data']['summary'].get('rule_trace', {}).get('kind') == 'exception_route',
-               str(res['data']['summary'].get('rule_trace'))[:120])
-    check_true('带会签配置', res['data']['summary'].get('co_sign', {}).get('permission_code') == 'quote:finance_approve', '')
-
-    # 财务不能批业务节点
-    status, res = call('POST', f'/approvals/{approval_b}/approve', token=wangwu)
-    check('财务不能批业务节点', res.get('code'), 40301)
-    # 张三不能批自己的
-    status, res = call('POST', f'/approvals/{approval_b}/approve', token=zhangsan)
-    check('不能批自己提交的', res.get('code'), 40301)
-    # 主管通过本级
-    status, res = call('POST', f'/approvals/{approval_b}/approve', token=lisi)
-    check('主管通过本级', res.get('code'), 0)
-    if res.get('code') != 0:
-        print('   主管通过返回：', str(res)[:300])
-    check('进入会签节点', res['data'].get('current_node'), 'co_sign')
-    status, res = call('GET', f'/approvals/{approval_b}', token=admin)
-    check('仍在待审批', res['data']['status'], 'pending')
-    check('当前节点', res['data']['current_node'], 'co_sign')
-    # 财务否决（一票否决）
+    print('=== 6. 超权时一次人工审批，覆盖同意、拒绝及审批权限 ===')
     from urllib.parse import quote as urlquote
+    for version_id, label, approve in [
+        (version_a, '小额高毛利', True),
+        (version_b, '低于成本', True),
+        (version_c, '大额高毛利', True),
+        (make_quote(8, 80), '低价拒绝', False),
+    ]:
+        submission = submit_and_fetch(version_id, label)
+        check(f'{label}不可免审', submission.get('auto_passed'), False)
+        path = f"/approvals/{submission['approval_id']}"
+        _, result = call('GET', path, token=admin)
+        check(f'{label}待人工审批', result['data']['status'], 'pending')
+        check('主管处理', result['data']['current_node'], 'manager')
+        check('没有附加财务节点', result['data']['summary'].get('co_sign'), None)
+        if version_id == version_b:
+            for who, token in [('财务', wangwu), ('申请业务员', zhangsan)]:
+                _, denied = call('POST', path + '/approve', token=token)
+                check(f'{who}不能代批主管节点', denied.get('code'), 40301)
+        action = '/approve' if approve else '/reject?comment=' + urlquote('价格过低')
+        _, result = call('POST', path + action, token=lisi)
+        check('主管处理成功', result.get('code'), 0)
+        expected = 'approved' if approve else 'rejected'
+        _, result = call('GET', path, token=admin)
+        check('一次审批结束', result['data']['status'], expected)
+        check_true('无免审或会签记录', all(
+            r['action'] != 'auto_pass' and r.get('node_code') != 'co_sign'
+            for r in result['data']['records']
+        ))
+        _, result = call('GET', f'/quote-versions/{version_id}', token=zhangsan)
+        check('报价同步审批结果', result['data']['version']['approval_status'], expected)
 
-    status, res = call('POST', f'/approvals/{approval_b}/reject?comment={urlquote("毛利太低")}', token=wangwu)
-    check('财务会签否决', res.get('code'), 0)
-    status, res = call('GET', f'/approvals/{approval_b}', token=admin)
-    check('整单被拒', res['data']['status'], 'rejected')
-    check_true('记录写明会签节点否决',
-               any(r['node_code'] == 'co_sign' and r['action'] == 'reject' for r in res['data']['records']), '')
-
-    # 再造一单走完整通过路径
-    quote_b2, _ = make_quote(11, 80)
-    version_b2 = quote_b2['version_id']
-    res_b2 = submit_and_fetch(version_b2, 'CHK 回归：会签通过')
-    approval_b2 = res_b2['data']['approval_id']
-    status, res = call('POST', f'/approvals/{approval_b2}/approve', token=lisi)
-    check('主管通过', res.get('code'), 0)
-    status, res = call('POST', f'/approvals/{approval_b2}/approve', token=wangwu)
-    check('财务会签通过', res.get('code'), 0)
-    status, res = call('GET', f'/approvals/{approval_b2}', token=admin)
-    check('整单通过', res['data']['status'], 'approved')
-    status, res = call('GET', f'/quote-versions/{version_b2}', token=zhangsan)
-    check('版本可发送', res['data']['version']['approval_status'], 'approved')
-
-    # ------------------------------------------------ 场景 C：极速通道
-    print()
-    print('=== 8. 场景 C：极速通道（跳过高层级，主管一步批完）===')
-    version_c = quote_c['version_id']
-    check_true('单 C 有版本', version_c is not None, str(quote_c)[:100])
-    res_c = submit_and_fetch(version_c, 'CHK 回归：极速')
-    check('提交接口通', res_c.get('code'), 0)
-    approval_c = res_c['data']['approval_id']
-    status, res = call('GET', f'/approvals/{approval_c}', token=admin)
-    trace = res['data']['summary'].get('rule_trace', {})
-    check_true('命中的是极速规则', trace.get('kind') == 'express', str(trace)[:120])
-    check_true('没有会签节点', res['data']['summary'].get('co_sign') is None, '')
-    check_true('落在第一级（主管）', res['data']['summary'].get('node_role_codes') == ['sales_manager'],
-               str(res['data']['summary'].get('node_role_codes')))
-    status, res = call('POST', f'/approvals/{approval_c}/approve', token=lisi)
-    check('主管一步批完（无会签）', res.get('code'), 0)
-    status, res = call('GET', f'/approvals/{approval_c}', token=admin)
-    check('整单通过且无会签记录', res['data']['status'], 'approved')
-    check_true('记录里没有会签节点',
-               all(r.get('node_code') != 'co_sign' for r in res['data']['records']), '')
+    print('=== 7. 有效客户约定价无需审批 ===')
+    agreed_version = make_quote(110, 1)
+    agreed = submit_and_fetch(agreed_version, '按客户约定报价')
+    _, result = call('GET', f'/quote-versions/{agreed_version}', token=zhangsan)
+    check('约定价报价已确认', result['data']['version']['approval_status'], 'approved')
+    check('不生成审批单', agreed.get('approval_id'), None)
+    check('无需规则自动批准', agreed.get('auto_passed'), False)
 
     # ------------------------------------------------ 清理保护价
     if price_rule_id:

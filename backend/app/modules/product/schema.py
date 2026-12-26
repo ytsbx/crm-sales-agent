@@ -15,6 +15,12 @@ MaterialAttributeKey = Literal['pvc_thickness', 'fabric_gsm', 'hollow_board_thic
 MaterialAttributes = dict[MaterialAttributeKey, Annotated[float, Field(gt=0, le=999999, allow_inf_nan=False)]]
 
 
+class PackingCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int = Field(strict=True, gt=0)
+    version: str = Field(min_length=1, max_length=64)
+
+
 class ProductCreate(CreateModel):
     request_key: str | None = Field(default=None, max_length=128)
     name: str = Field(min_length=1, max_length=200)
@@ -184,6 +190,34 @@ class SkuUpdate(PatchModel):
     _reject_cost = model_validator(mode="before")(_reject_product_cost)
 
     status: Literal["active", "disabled"] | None = None
+
+
+class PackingChanges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bulk_length: Decimal | None = _num_field("bulk_length")
+    bulk_width: Decimal | None = _num_field("bulk_width")
+    bulk_height: Decimal | None = _num_field("bulk_height")
+    carton_length: Decimal | None = _num_field("carton_length")
+    carton_width: Decimal | None = _num_field("carton_width")
+    carton_height: Decimal | None = _num_field("carton_height")
+    carton_qty: int | None = _int_field("carton_qty")
+
+
+class PackingBatch(BaseModel):
+    """省略确认信息只预览。确认时空列表表示仅当前商品。"""
+    model_config = ConfigDict(extra="forbid")
+    changes: PackingChanges
+    expected_fields: dict[str, str | None]
+    baseline: str | None = Field(default=None, min_length=64, max_length=64)
+    targets: list[PackingCopy] | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        if not self.expected_fields or set(self.expected_fields) != self.changes.model_fields_set:
+            raise ValueError("请重新打开包装编辑窗口并核对原值")
+        if (self.targets is None) != (self.baseline is None):
+            raise ValueError("请重新核对本次修改范围")
+        return self
 
 
 class SkuStandaloneCreate(SkuCreate):

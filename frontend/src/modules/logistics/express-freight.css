@@ -196,6 +196,14 @@
 .freight-provider-prices th { font-weight:600; }
 
 /* 物流试算页（独立页）白卡与彩色分区头，报价侧栏保持原有无卡结构 */
+.freight-packing-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
 .freight-step-head {
   display: flex;
   align-items: center;

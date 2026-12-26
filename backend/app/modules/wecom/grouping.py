@@ -13,7 +13,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser
@@ -132,13 +132,18 @@ async def company_groups(
     else:
         from .customer_import import import_hold_details
         hold_reasons, hold_peers = await import_hold_details(session)
-    rows = (
-        await session.execute(
-            select(WeComExternalContact)
-            .where(WeComExternalContact.normalize_status == "pending")
-            .order_by(WeComExternalContact.id.desc())
+    if not hold_reasons:
+        return [], 0
+    # 无公司字段的个人好友无法入组，不必将整份企微资料载入内存。
+    c = WeComExternalContact
+    rows = await session.execute(
+        select(c.id, c.external_userid, c.name, c.avatar, c.type, c.last_sync_at, c.corp_name, c.raw_data)
+        .where(
+            c.normalize_status == "pending",
+            or_(c.corp_name != "", c.raw_data["corp_full_name"].as_string().is_not(None)),
         )
-    ).scalars().all()
+        .order_by(c.id.desc())
+    )
 
     term = _name(keyword).casefold()
     buckets: dict[str, dict] = {}

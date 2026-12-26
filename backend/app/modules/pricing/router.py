@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import BigInteger, Text, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.core.audit import write_audit
 from app.core.database import get_db
@@ -1951,6 +1952,10 @@ async def products_for_pricing(
         await session.execute(
             select(Sku, Product.name, *choice_image_columns())
             .join(Product, Product.id == Sku.product_id)
+            .options(load_only(
+                Sku.id, Sku.sku_code, Sku.manual_fields, Sku.name, Sku.specification,
+                Sku.source_image_url, Sku.moq, Sku.unit, Sku.weight, Sku.jst_id, Sku.jst_bundle_code,
+            ))
             .where(Sku.in_catalog(), Sku.status == "active")
             .order_by(Sku.id.asc())
         )

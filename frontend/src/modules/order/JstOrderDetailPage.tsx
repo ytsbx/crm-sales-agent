@@ -7,7 +7,7 @@ import { IconAlertCircle, IconFile, IconInbox, IconList, IconRefresh, IconSend }
 import type { ReactNode } from 'react'
 
 import './jst-orders.css'
-import { useJstReceivables } from './JstReceivables'
+import { receivableParty, useJstReceivables } from './JstReceivables'
 import JstQuoteLink from './JstQuoteLink'
 import JstCancelOrderButton from './JstCancelOrderButton'
 import PageHeader from '../../shared/components/PageHeader'
@@ -186,6 +186,8 @@ export default function JstOrderDetailPage() {
   const bills = useJstReceivables(root ?? '', 1, showPayment)
   const bill = showPayment ? bills.data?.items.find(row => row.jst_order_id === root) : undefined
 
+  const party = receivableParty(detail.data?.customer_name ? detail.data : bill)
+
   if (detail.isLoading) {
     return <div className="jst-order-detail-page"><SectionCard><p className="jst-orders-muted">加载中…</p></SectionCard></div>
   }
@@ -229,7 +231,7 @@ export default function JstOrderDetailPage() {
           <Link className="jst-order-source-link" to={`/quotes/${order.source_quote_id}`}>查看原报价</Link>
         )}>
         <div className="jst-order-kv">
-          <div><span>客户</span><strong>{order.customer_name || '待认领'}</strong></div>
+          <div><span>{party?.label ?? '客户'}</span><strong>{party?.name ?? '待认领'}</strong></div>
           <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
           <div className="jst-order-total"><span>整单应付</span><strong>{order.amount == null ? amountGap(order) : money(order.amount)}</strong></div>
           <div><span>聚水潭已付</span><strong>{order.paid_amount == null ? (order.order_snapshot_restricted ? '原单受限' : '未取得实付金额') : money(order.paid_amount)}</strong>

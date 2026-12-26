@@ -6,7 +6,7 @@
 兜底规则（业务确认前先跑起来，数值可在价格中心界面直接改）：
 - 无出厂价 → 按 0 处理并在结果里给出 warning，不静默骗人；
 - 无建议零售价（聚水潭 sale_price）→ 建议价为空并给出 warning，不拿成本反推；
-- 无价格权限 → 默认最低利润率 15%（与 07 计划的占位值一致）。
+- 角色未配置价格权限时，沿用系统最低利润率，默认不加成。
 """
 
 import hashlib
@@ -311,9 +311,19 @@ async def find_price_rule(
     on_date: date | None = None,
 ) -> PriceRule | None:
     """按客户等级和有效期匹配控价；不按数量分档，等级专属规则优先。"""
+    rules = await find_price_rules(session, sku_ids={sku_id}, customer_level=customer_level, on_date=on_date)
+    return rules.get(sku_id)
+
+
+async def find_price_rules(
+    session: AsyncSession, *, sku_ids: set[int], customer_level: str | None, on_date: date | None = None,
+) -> dict[int, PriceRule]:
+    """单项核价、草稿预览、整单提交共用同一套控价匹配。"""
+    if not sku_ids:
+        return {}
     today = on_date or today_business()
     stmt = select(PriceRule).where(
-        PriceRule.sku_id == sku_id,
+        PriceRule.sku_id.in_(sku_ids),
         PriceRule.status == "active",
         or_(PriceRule.effective_from.is_(None), PriceRule.effective_from <= today),
         or_(PriceRule.effective_to.is_(None), PriceRule.effective_to >= today),
@@ -326,12 +336,17 @@ async def find_price_rule(
         stmt = stmt.where(PriceRule.customer_level.is_(None))
 
     rows = (await session.execute(stmt.order_by(PriceRule.id))).scalars().all()
-    preferred = [row for row in rows if row.customer_level == customer_level]
-    matches = preferred or rows
-    if len(matches) > 1:
-        ids = '、'.join(str(row.id) for row in matches)
-        raise AppError(ErrorCode.DUPLICATE, f'商品 {sku_id} 存在控价规则冲突，多条规则同时生效（编号 {ids}）。请到价格中心→价格规则，停用重复规则或调整有效期', 409)
-    return matches[0] if matches else None
+    grouped: dict[int, list[PriceRule]] = {}
+    for row in rows:
+        grouped.setdefault(row.sku_id, []).append(row)
+    rules = {}
+    for sku_id, options in grouped.items():
+        matches = [row for row in options if row.customer_level == customer_level] or options
+        if len(matches) > 1:
+            ids = '、'.join(str(row.id) for row in matches)
+            raise AppError(ErrorCode.DUPLICATE, f'商品 {sku_id} 存在控价规则冲突，多条规则同时生效（编号 {ids}）。请到价格中心→价格规则，停用重复规则或调整有效期', 409)
+        rules[sku_id] = matches[0]
+    return rules
 
 
 async def find_customer_price(
@@ -343,12 +358,24 @@ async def find_customer_price(
     on_date: date | None = None,
 ) -> CustomerPriceRule | None:
     """匹配客户专属价。有效期过滤与等级价一致：过期/未来价不命中（方案 §4.1 A02）。"""
+    rows = await find_customer_prices(
+        session, customer_id=customer_id, sku_ids={sku_id}, on_date=on_date,
+    )
+    return rows.get(sku_id)
+
+
+async def find_customer_prices(
+    session: AsyncSession, *, customer_id: int, sku_ids: set[int], on_date: date | None = None,
+) -> dict[int, CustomerPriceRule]:
+    """按整单批量取有效客户价，仍按每个 SKU 检查冲突。"""
+    if not sku_ids:
+        return {}
     today = on_date or today_business()
     stmt = (
         select(CustomerPriceRule)
         .where(
             CustomerPriceRule.customer_id == customer_id,
-            CustomerPriceRule.sku_id == sku_id,
+            CustomerPriceRule.sku_id.in_(sku_ids),
             # A14：historical 是历史资料，不参与取价
             CustomerPriceRule.status == "active",
             or_(
@@ -362,16 +389,19 @@ async def find_customer_price(
         )
         .order_by(CustomerPriceRule.id)
     )
-    rows = (await session.execute(stmt)).scalars().all()
-    if len(rows) > 1:
+    grouped: dict[int, list[CustomerPriceRule]] = {}
+    for row in (await session.execute(stmt)).scalars().all():
+        grouped.setdefault(row.sku_id, []).append(row)
+    for sku_id, rows in grouped.items():
+        if len(rows) == 1:
+            continue
         ids = '、'.join(str(row.id) for row in rows)
         customer = await session.get(Customer, customer_id)
         sku = await session.get(Sku, sku_id)
         customer_label = customer.name if customer else str(customer_id)
         sku_label = sku.sku_code if sku else str(sku_id)
         raise AppError(ErrorCode.DUPLICATE, f'客户「{customer_label}」、商品「{sku_label}」有多条同时生效的特殊价（编号 {ids}）。请到价格中心→客户特殊价，停用重复规则或调整有效期后重试（规则冲突）', 409)
-    return rows[0] if rows else None
-
+    return {sku_id: rows[0] for sku_id, rows in grouped.items()}
 
 
 def check_effective_period(
@@ -841,10 +871,10 @@ async def resolve_discount_limit(session: AsyncSession, role_codes: list[str]) -
 async def resolve_min_margin(session: AsyncSession, role_codes: list[str]) -> tuple[Decimal, bool]:
     """取当前用户角色中**最严格**的最低利润率，以及他是否有审批权。
 
-    角色没配价格权限时，退回系统配置里的 default_min_margin（默认 15%）。
+    角色没配价格权限时，退回系统配置里的 default_min_margin（默认 0）。
     """
     fallback = Decimal(
-        str(await settings_service.get_number(session, "default_min_margin", "ratio", 0.15))
+        str(await settings_service.get_number(session, "default_min_margin", "ratio", 0))
     )
     if not role_codes:
         return fallback, False
@@ -1254,7 +1284,7 @@ async def calculate_price(
     below_protection = (
         protection_price is not None
         and check_price is not None
-        and check_price < protection_price - Decimal("0.0001")
+        and check_price < protection_price
     )
     below_authorized = bool(
         has_cost

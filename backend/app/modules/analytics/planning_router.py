@@ -15,9 +15,18 @@ router = APIRouter(tags=["Sales planning"])
 
 @router.get("/overview")
 async def overview(period: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+                   include_details: bool = True, detail_user_id: int | None = None,
                    user: CurrentUser = Depends(require_permission("customer:view")),
                    session: AsyncSession = Depends(get_db)):
-    return ok(await jst_goals.overview(session, user, period))
+    return ok(await jst_goals.overview(session, user, period, include_details=include_details,
+                                       detail_user_id=detail_user_id))
+
+
+@router.get("/my-goal")
+async def my_goal(period: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+                  user: CurrentUser = Depends(require_permission("customer:view")),
+                  session: AsyncSession = Depends(get_db)):
+    return ok(await jst_goals.person_goal(session, user, period, user.id))
 
 
 @router.post("/goal")
@@ -43,8 +52,8 @@ async def save_goal(payload: GoalSave, user: CurrentUser = Depends(require_permi
 
 @router.get("/weeks")
 async def weeks(week_start: date, user: CurrentUser = Depends(require_permission("task:view")),
-                session: AsyncSession = Depends(get_db)):
-    return ok(await planning.get_week(session, user, week_start))
+                session: AsyncSession = Depends(get_db), with_people: bool = False):
+    return ok(await planning.get_week(session, user, week_start, with_people=with_people))
 
 
 @router.post("/weeks/generate")

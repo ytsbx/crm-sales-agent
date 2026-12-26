@@ -80,26 +80,35 @@ async def list_customers(
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    now = now_business()
-    active_days = int(await settings_service.get_number(session, "customer_active_days", "days", 30))
-    stale_days = int(await settings_service.get_number(session, "customer_stale_days", "days", 30))
-    active_cutoff = now - timedelta(days=active_days)
-    stale_cutoff = now - timedelta(days=stale_days)
+    stage_map = {}
+    stale_cutoff = None
+    if not count_only:
+        now = now_business()
+        active_days = int(await settings_service.get_number(session, "customer_active_days", "days", 30))
+        stale_days = int(await settings_service.get_number(session, "customer_stale_days", "days", 30))
+        active_cutoff = now - timedelta(days=active_days)
+        stale_cutoff = now - timedelta(days=stale_days)
     stmt = await svc.filtered_customers(
         session, user, is_distributor=is_distributor, keyword=keyword, level=level, status=status, source=source,
         owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
-        stale_before=stale_cutoff, stage=stage,
+        stale_before=stale_cutoff, stage=stage, stage_facts=stage_map if not count_only else None,
     )
     if count_only:
         total = await session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
         return ok(page_data([], total, page, page_size))
     rows, total = await paginate(session, stmt, page, page_size)
+    if not rows:
+        return ok(page_data([], total, page, page_size))
 
     counts = await svc.contact_counts(session, [c.id for c in rows])
     tag_map = await tag_svc.tags_of_customers(session, [c.id for c in rows])
     # 领导六阶段：算出来的字段（订单/打样/报价事实推导），不占人一分钟
-    stage_map = await stages.stage_counts_map(session, [c.id for c in rows], user)
-    historical_orders = await stages.historical_order_counts_map(session, [c.id for c in rows])
+    # 阶段筛选已经算过同一用户、同一批客户的事实，当前请求直接复用。
+    if stage is None:
+        historical_orders = {}
+        stage_map = await stages.stage_counts_map(session, [c.id for c in rows], user, history=historical_orders)
+    else:
+        historical_orders = await stages.historical_order_counts_map(session, [c.id for c in rows])
     current_opportunities = await stages.current_opportunity_counts_map(session, [c.id for c in rows])
     from app.modules.customer.followers import followers_map
 
@@ -107,7 +116,7 @@ async def list_customers(
     # 企微客户优先显示「我自己填的备注名」，没有才用昵称（2026-12-04 主人口径）
     remark_names = await svc.my_wecom_remark_names(session, user, [c.id for c in rows])
     # 我名下同名客户：列表里挂个「重名」提示，让本人回企微补备注（2026-12-04）
-    duplicate_counts = await svc.my_duplicate_remark_names(session, user)
+    duplicate_counts = await svc.my_duplicate_remark_names(session, user) if remark_names else {}
 
     def activity_status(customer: Customer) -> str:
         facts = [value for value in (customer.last_followup_at, customer.last_progress_at) if value]

@@ -12,7 +12,8 @@ import re
 from typing import Literal
 from fastapi import Response, UploadFile
 from starlette.concurrency import run_in_threadpool
-from . import sku_sheet, packing_links as packing
+from . import packing_batch, sku_sheet, packing_links as packing
+from .overview_issues import issue_page, sku_photo_files
 from .history import card_history
 from decimal import Decimal, InvalidOperation
 
@@ -37,6 +38,7 @@ from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import filter_warehouse_stock, warehouse_payloads
 from app.modules.product.schema import (
     CategoryBatch,
+    PackingBatch,
     SkuDeletion, SkuCodeChange,
     ProductCreate,
     ProductUpdate,
@@ -533,7 +535,7 @@ async def list_sku_overview(
     )
     stmt = filter_warehouse_stock(stmt, stock_state)
     selected_issues = set(issue.split(",")) if issue else set()
-    if selected_issues or export_xlsx:
+    if export_xlsx:
         matched = []
         offset = 0
         while True:
@@ -545,35 +547,52 @@ async def list_sku_overview(
             offset += len(batch)
             if len(batch) < 500:
                 break
-        if export_xlsx:
-            return Response(await run_in_threadpool(sku_sheet.export_sheet, matched),
-                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            headers={"Content-Disposition": "attachment; filename=sku.xlsx"})
-        return ok(page_data(matched[(page-1)*page_size:page*page_size], len(matched), page, page_size))
+        return Response(await run_in_threadpool(sku_sheet.export_sheet, matched),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": "attachment; filename=sku.xlsx"})
     # `paginate` 只取第一列（scalars），这里要同时拿 Sku 和 Product，
     # 所以自己分页；总数仍按同一语句的子查询算，筛选条件不会漏。
-    total = int((await session.execute(
-        select(func.count()).select_from(stmt.order_by(None).subquery())
-    )).scalar_one())
     page = max(page, 1)
     page_size = min(max(page_size, 1), 200)
-    rows = (await session.execute(
-        stmt.offset((page - 1) * page_size).limit(page_size)
-    )).all()
+    total = None
+    if selected_issues:
+        stmt, total = await issue_page(session, stmt, selected_issues, user, page, page_size)
+    if total is None:
+        total = int((await session.execute(
+            select(func.count()).select_from(stmt.order_by(None).with_only_columns(Sku.id).subquery())
+        )).scalar_one())
+        stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    rows = (await session.execute(stmt)).all()
     return ok(page_data(await _overview_items(session, rows, user), total, page, page_size))
 
 
+def _has_crm_cover(sku, user):
+    return "file:view" in user.permissions and bool((sku.manual_fields or {}).get("crm_cover_key"))
+
+
+def _sku_photo_fields(sku, product, user, photos, real, main):
+    has_cover = _has_crm_cover(sku, user)
+    photo_id = photos.get(sku.id)
+    inherited = main if main and main.source_image_url and not (
+        sku.source_image_url or photo_id or has_cover) else None
+    return {
+        "source_image_url": sku.source_image_url,
+        "display_photo_id": photo_id,
+        "real_photo_id": real.get(sku.id),
+        "has_crm_cover": has_cover,
+        "main_image_url": inherited.source_image_url if inherited else None,
+        "main_image_code": inherited.sku_code if inherited else None,
+        # 历史产品预览可能取自其他 SKU，聚水潭商品只允许明确的款式主图。
+        "product_image_url": product.jst_style_image_url or (
+            product.source_image_url if not (sku.jst_id or sku.jst_bundle_code or product.jst_style_code) else None
+        ),
+    }
+
+
 async def _overview_items(session, rows, user):
-    # Only explicitly uploaded SKU display photos. Ordinary attachments are not product photos.
-    photos = {}
-    if rows and "file:view" in user.permissions:
-        from app.modules.file.model import BusinessFile, FileRecord
-        photos = dict((await session.execute(select(BusinessFile.business_id, FileRecord.id)
-            .join(FileRecord, FileRecord.id == BusinessFile.file_id)
-            .where(BusinessFile.business_type == "sku", BusinessFile.category == "sku_display",
-                   BusinessFile.business_id.in_([s.id for s, _ in rows]),
-                   FileRecord.mime_type.in_(("image/jpeg", "image/png", "image/webp", "image/gif")))
-            .order_by(BusinessFile.id))).all())
+    if not rows:
+        return []
+    photos, real = await sku_photo_files(session, [s.id for s, _ in rows], user, include_real=True)
     products = list({product.id: product for _, product in rows}.values())
     counts = dict((await session.execute(select(Sku.product_id, func.count()).where(
         Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None)
@@ -586,10 +605,6 @@ async def _overview_items(session, rows, user):
     main_items = {}
     packaging = await packing.overlays(session, [s for s, _ in rows], main_items=main_items)
     for sku, product in rows:
-        main = main_items.get(sku.id)
-        has_cover = "file:view" in user.permissions and bool((sku.manual_fields or {}).get("crm_cover_key"))
-        inherited = main if main and main.source_image_url and not (
-            sku.source_image_url or photos.get(sku.id) or has_cover) else None
         detail = details.get(product.id, {})
         cost = costs.get(sku.id)
         stocks = warehouses.get(sku.id, {})
@@ -603,14 +618,7 @@ async def _overview_items(session, rows, user):
             "jst_style_code": product.jst_style_code,
             "product_category_code": product.product_category_code,
             "style_category_code": product.style_category_code,
-            "display_photo_id": photos.get(sku.id),
-            "has_crm_cover": has_cover,
-            "main_image_url": inherited.source_image_url if inherited else None,
-            "main_image_code": inherited.sku_code if inherited else None,
-            # Legacy product previews can come from another SKU.
-            "product_image_url": product.jst_style_image_url or (
-                product.source_image_url if not (sku.jst_id or sku.jst_bundle_code or product.jst_style_code) else None
-            ),
+            **_sku_photo_fields(sku, product, user, photos, real, main_items.get(sku.id)),
             "sku_type": "bundle" if sku.jst_bundle_code else "single",
             "factory_cost": cost.factory_cost if cost is not None else None,
             "sale_price": cost.sale_price if cost is not None else None,
@@ -683,6 +691,7 @@ async def import_packaging(file: UploadFile, request: Request,
             for field, value in changes.items():
                 setattr(sku, field, value)
                 mark_manual_override(sku, field, user_id=user.id)
+            packing.release_empty_groups(sku, changes)
             await write_audit(session, operator_id=user.id, action="update", business_type="sku",
                               business_id=sku.id, before=before, after=svc.serialize_sku(sku), ip=client_ip(request))
         await session.commit()
@@ -737,11 +746,31 @@ async def list_skus(
     return ok(page_data(items, total, page, page_size))
 
 
+async def _packing_items(session, rows, user, main_items, *, show_style=False):
+    if not rows:
+        return []
+    style, image = svc.choice_image_columns()
+    product_rows = await session.execute(select(
+        Product.id, Product.jst_style_code, style.label("jst_style_image_url"), image
+    ).where(Product.id.in_({s.product_id for s in rows})))
+    products = {product.id: product for product in product_rows}
+    photos, real = await sku_photo_files(session, [s.id for s in rows], user, include_real=True)
+    return [{
+        "id": sku.id, "product_id": sku.product_id, "code": sku.sku_code,
+        "name": sku.name, "color": sku.color,
+        **({"style_code": products[sku.product_id].jst_style_code} if show_style else {}),
+        **_sku_photo_fields(sku, products[sku.product_id], user, photos, real, main_items.get(sku.id)),
+    } for sku in rows]
+
+
 @router.get("/skus/{sku_id}/packing-impact")
 async def packing_impact(sku_id: int, user: CurrentUser = Depends(require_permission("product:view")),
                          session: AsyncSession = Depends(get_db)):
     source = await svc.get_sku_or_404(session, sku_id)
-    return ok(await packing.dependents(session, source))
+    main_items = {}
+    rows = await packing.dependents(session, source, main_items=main_items)
+    items = await _packing_items(session, rows, user, main_items)
+    return ok([{**item, "bundle": bool(sku.jst_bundle_code)} for item, sku in zip(items, rows)])
 
 
 @router.post("/skus/{sku_id}/packing-mode")
@@ -774,7 +803,9 @@ async def packing_mode(sku_id: int, group: str, resume: bool, expected: list[Dec
         holds[group] = [str(v.normalize()) for v in expected]
     await _check_sku_editable(session, row, changes)
     before = svc.serialize_sku(row)
-    row.manual_fields = {**meta, 'packing_hold': holds}
+    if not resume:
+        packing.release_empty_groups(row, fields)
+    row.manual_fields = {**(row.manual_fields or {}), 'packing_hold': holds}
     for k,v in changes.items():
         setattr(row,k,v)
     if resume:
@@ -789,40 +820,51 @@ async def packing_mode(sku_id: int, group: str, resume: bool, expected: list[Dec
 
 
 @router.post("/skus/{sku_id}/packing-links")
-async def packing_links(sku_id: int, request: Request, targets: list[int] | None = None,
-                        baseline: str | None = None,
-                        user: CurrentUser = Depends(require_permission("product:view")),
-                        session: AsyncSession = Depends(get_db)):
-    """预览或关联同款同规格的空白内箱。与包装维护使用相同权限。"""
-    source = await svc.get_sku_or_404(session, sku_id)
-    statement = packing.live().where(Sku.product_id == source.product_id).order_by(Sku.id)
-    if targets is not None:
-        if not targets or len(targets) > 500:
-            raise AppError(ErrorCode.PARAM_ERROR, "请选择 1 至 500 个商品", 422)
-        await session.execute(select(Product).where(Product.id == source.product_id).with_for_update())
-        statement = statement.where(Sku.id.in_([sku_id, *targets])).with_for_update(of=Sku).execution_options(populate_existing=True)
-    rows = (await session.scalars(statement)).all()
-    if source not in rows:
-        if targets is not None:
-            raise AppError(ErrorCode.VERSION_CONFLICT, "商品已停用，请刷新后重试", 409)
-        return ok(None)
-    matches = [s for s in rows if packing.eligible(source, s)]
-    version = sku_sheet.version(svc.serialize_sku(source))
-    if targets is None:
-        return ok({"baseline": version, "dims": packing.values(source, packing.INNER),
-                   "items": [{"id": s.id, "code": s.sku_code, "name": s.name, "color": s.color} for s in matches]})
-    if baseline != version or set(targets) != {s.id for s in matches}:
-        raise AppError(ErrorCode.VERSION_CONFLICT, "箱规或商品资料已变化，请刷新后重新选择", 409)
-    for target in matches:
-        patch = dict(zip(packing.INNER, packing.values(source, packing.INNER)))
-        await _check_sku_editable(session, target, patch)
-        target.manual_fields = {**(target.manual_fields or {}), "packing_parent": source.id}
+async def old_packing_links(sku_id: int, user: CurrentUser = Depends(require_permission("product:view"))):
+    # 未刷新的客户端会先写当前商品并默认全选，同款不能再创建旧的长期关联。
+    raise AppError(ErrorCode.VERSION_CONFLICT, "包装维护方式已更新，请刷新页面后重新选择商品", 409)
+
+
+@router.post("/skus/{sku_id}/packing-batch")
+async def packing_batch_edit(sku_id: int, payload: PackingBatch, request: Request,
+                             user: CurrentUser = Depends(require_permission("product:view")),
+                             session: AsyncSession = Depends(get_db)):
+    prepared = await packing_batch.prepare(session, sku_id, payload)
+    if payload.targets is None:
+        source, peers, copies, patch, meta = prepared
+        await _check_sku_editable(session, source, patch)
+        rows = [source, *peers, *(r for r, _ in copies.values())]
+        items = await _packing_items(session, rows, user, {}, show_style=bool(copies))
+        for item, row in zip(items, rows):
+            item.update(meta[row.id])
+            item["current"] = dict(zip(packing.FIELDS, packing.values(row, packing.FIELDS)))
+        if copies:
+            items[0]["size_label"] = packing.size_label(source)
+        return ok({"source": items[0], "items": items[1:1 + len(peers)],
+                   "copy_items": items[1 + len(peers):], "changes": patch})
+
+    source, targets, patch = prepared
+    pending = [(source, patch), *targets]
+    for row, changes in pending:
+        await _check_sku_editable(session, row, changes)
+    for row, changes in pending:
+        changed = {k: v for k, v in changes.items() if getattr(row, k) != v}
+        if not changed:
+            continue
+        before = svc.serialize_sku(row)
+        for key, value in changed.items():
+            setattr(row, key, value)
+            mark_manual_override(row, key, user_id=user.id)
+        packing.release_empty_groups(row, changed)
+        row.manual_fields = {k: v for k, v in (row.manual_fields or {}).items()
+                             if k not in ("packing_parent", "packing_hold")}
+        after = svc.serialize_sku(row)
+        if row.id != source.id:
+            after["packing_copy_from"] = source.sku_code
         await write_audit(session, operator_id=user.id, action="update", business_type="sku",
-                          business_id=target.id, before=dict.fromkeys(patch),
-                          after={**{k: str(v) for k, v in patch.items()}, "packing_parent": source.sku_code},
-                          ip=client_ip(request))
+                          business_id=row.id, before=before, after=after, ip=client_ip(request))
     await session.commit()
-    return ok(len(matches))
+    return ok({"count": len(pending)})
 
 
 @router.patch("/skus/{sku_id}/packaging")
@@ -879,6 +921,7 @@ async def update_sku(
         setattr(sku, field, value)
     for field in changed_fields:
         mark_manual_override(sku, field, user_id=user.id)
+    released = packing.release_empty_groups(sku, data.keys())
     try:
         await session.flush()
     except IntegrityError as exc:
@@ -894,11 +937,13 @@ async def update_sku(
         after=svc.serialize_sku(sku),
         ip=client_ip(request),
     )
+    restored = (await packing.overlays(session, [sku]))[sku.id] if released else {}
     impact = None
     if set(changed_fields).intersection(packing.INNER) and packing.complete(packing.values(sku, packing.INNER)):
-        impact = await packing.dependents(session, sku)
+        impact = [{"code": row.sku_code, "name": row.name, "bundle": bool(row.jst_bundle_code)}
+                  for row in await packing.dependents(session, sku)]
     await session.commit()
-    return ok({**svc.serialize_sku(sku), "packing_impact": impact}, "已保存")
+    return ok({**svc.serialize_sku(sku), **restored, "packing_impact": impact}, "已保存")
 
 
 @router.post("/skus/{sku_id}/enable")

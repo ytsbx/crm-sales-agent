@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom'
 import { OrderNumber } from '../../shared/components/OrderNumber'
 import './quote-order.css'
 import { deliveryErrors } from './orderValidation'
@@ -46,7 +47,7 @@ type Preview = {
 const emptyPay = { payment: '', amount: '', pay_date: '', outer_pay_id: '', buyer_account: '', seller_account: '' }
 const blankReceiver = { receiver_name: '', receiver_phone: '', province: '', city: '', district: '', address: '' }
 
-export default function QuoteOrderButton({ quoteId, versionId, customerAddress, customerId, customerName, quoteNo, prominent = false, label = '下单' }: { prominent?: boolean; label?: string; customerId?: number | null; customerName?: string | null; quoteNo: string; customerAddress?: string | null; quoteId: number; versionId: number }) {
+export default function QuoteOrderButton({ quoteId, versionId, customerAddress, customerId, customerName, quoteNo, beforeOpen, prominent = false, label = '下单' }: { beforeOpen?: () => Promise<boolean>; prominent?: boolean; label?: string; customerId?: number | null; customerName?: string | null; quoteNo: string; customerAddress?: string | null; quoteId: number; versionId: number }) {
   const path = `/quotes/${quoteId}/versions/${versionId}/jst-order-submission`
   const task = useOrderTasks(state => state.tasks.find(t => t.quoteId === quoteId))
   const pending = !!task && inFlight(task)
@@ -76,6 +77,8 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const [addressHint, setAddressHint] = useState('')
   const [edits, setReceiver] = useState<Partial<Receiver>>({})
   const { can } = usePermissions()
+  const navigate = useNavigate()
+  const canOpenOrder = can('order:view')
   const [confirmed, setConfirmed] = useState(false)
   const queryClient = useQueryClient()
   const preview = useQuery({
@@ -188,6 +191,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   }
   function submit(recheck: boolean) {
     if (pending || saveAddress.isPending || !data || (!recheck && (submitHint || data.record))) return
+    const origin = window.location.href
     const started = startOrder({ quoteId, versionId, quoteNo, path }, recheck ? undefined : {
       ...receiver, ...extra, delivery_method: deliveryMethod, lc_id: carrier || undefined, wms_co_id: warehouse || undefined,
       buyer_account: account || undefined, offline_note: note.trim(),
@@ -195,6 +199,10 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
       confirm_unpaid: confirmed && !quick && !manual, confirm_quick: confirmed && quick,
       confirm_manual: confirmed && manual,
       manual_payment: manual ? { ...pay, pay_date: pay.pay_date.replace('T', ' ') + (pay.pay_date.length === 16 ? ':00' : '') } : undefined,
+    }, orderId => {
+      if (canOpenOrder && window.location.href === origin) {
+        void navigate(`/orders/jst/${encodeURIComponent(orderId)}`)
+      }
     })
     if (started) {
       setOpen(false)
@@ -230,22 +238,32 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     setConfirmed(false)
   }
 
-  function openOrder() {
+  const [preparing, setPreparing] = useState(false)
+  async function openOrder() {
     if (task?.stage === 'unknown') {
       startOrder(task)
       return
     }
+    if (beforeOpen) {
+      if (preparing) return
+      setPreparing(true)
+      try {
+        if (!await beforeOpen()) return
+      } finally {
+        setPreparing(false)
+      }
+    }
     setOpen(true)
   }
-  const actionLabel = pending ? (task.stage === 'checking' ? '回查中' : '提交中') : task?.stage === 'unknown' ? '回查原单' : label
+  const actionLabel = preparing ? '核对中' : pending ? (task.stage === 'checking' ? '回查中' : '提交中') : task?.stage === 'unknown' ? '回查原单' : label
   return <>
     {prominent ? (
-      <button className="quote-place-order" type="button" disabled={pending} onClick={openOrder}>
+      <button className="quote-place-order" type="button" disabled={pending || preparing} onClick={openOrder}>
         <span>{actionLabel}</span>
         <IconArrowRight aria-hidden="true" />
       </button>
     ) : (
-      <Button size="small" theme="borderless" disabled={pending} onClick={openOrder}>{actionLabel}</Button>
+      <Button size="small" theme="borderless" disabled={pending || preparing} onClick={openOrder}>{actionLabel}</Button>
     )}
     {open && <Modal visible title={receipt ? (receipt.order_id ? '聚水潭已接单' : '核对聚水潭订单') : '聚水潭下单'} onCancel={close} footer={null} width={receipt ? 'min(500px, 94vw)' : 'min(1180px, 96vw)'}
       style={receipt ? undefined : { margin: '16px auto' }} maskClosable={!pending}>
@@ -460,7 +478,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <div className="qo-freight">
                 {data.freight_info && <div className="qo-line">运费承担方<span>{data.freight_info.payer}</span></div>}
                 {data.freight_info?.has_company && <div className="qo-line">
-                  <span>公司预计运费 <small>仅用于估算利润</small></span>
+                  <span>公司承担运费 <small>不向客户收取</small></span>
                   <span>{data.freight_info.company_estimate == null ? '未填写' : formatMoney(data.freight_info.company_estimate, 'CNY')}</span>
                 </div>}
                 <div className="qo-line">客户另付运费<span>{formatMoney(toTwoDecimals(data.freight), 'CNY')}</span></div>
@@ -490,7 +508,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
             <div className="qo-actions">
               <div className="qo-submit-info">
                 <div role="status" className="qo-submit-hint">{pending ? '后台处理中' : submitHint}</div>
-                <small>提交后自动生成线上订单号，可在下单进度中复制</small>
+                <small>{canOpenOrder ? '聚水潭接单后自动打开订单详情' : '接单后可在下单进度中复制单号'}</small>
               </div>
               <>{payment && <Checkbox disabled={pending || (manual && !manualReady)} checked={confirmed}
                   onChange={e => setConfirmed(Boolean(e.target.checked))}>{manual ? '确认已收款并登记 ' + (paid ? formatMoney(pay.amount, 'CNY') : '') : quick ? '确认登记整单已付' : '确认按待付款提交'}{requiredMark}</Checkbox>}

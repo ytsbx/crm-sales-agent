@@ -437,15 +437,17 @@ async def test_recommendation_recent_distinct_visits_and_verified_images(catalog
         db.add(photo)
         db.flush()
         db.add(BusinessFile(business_type='sku', business_id=b.id, file_id=photo.id, category='sku_display'))
+        db.add(BusinessFile(business_type='sku', business_id=a.id, file_id=photo.id, category='real_photo'))
         db.commit()
         page = (await client.get(url+'&page_size=1')).json()['data']
         assert page['total'] == 2 and page['items'][0]['sku_code'] == 'B'
         assert page['items'][0]['product_image_url'] == p.jst_style_image_url
         assert not page['items'][0]['display_photo_id']
+        assert not (await client.get(url)).json()['data']['items'][1]['real_photo_id']
         app.dependency_overrides[get_current_user] = lambda: make_user(2, roles=(), permissions={'product:view','file:view'})
         items = (await client.get(url)).json()['data']['items']
         assert items[0]['display_photo_id'] == photo.id and 'image' not in items[0]['issues']
-        assert 'image' in items[1]['issues']
+        assert items[1]['real_photo_id'] == photo.id and 'image' in items[1]['issues']
         assert (await client.get(url+'&issue=image')).json()['data']['total'] == 1
 
 
@@ -645,3 +647,132 @@ async def test_remaining_stock_subtracts_orders_only_and_preserves_unknowns(cata
                     assert value is None
                 else:
                     assert Decimal(value) == expected
+
+
+@pytest.mark.anyio
+async def test_issue_filters_match_displayed_flags_for_prices_stocks_and_inherited_fields(catalog):
+    from datetime import datetime, timedelta, UTC
+    from app.core.timebase import today_business
+    from app.modules.file.model import BusinessFile, FileRecord
+    from app.modules.product.model import SkuBundleComponent
+    from app.modules.product.stocks import WAREHOUSES
+    from app.modules.product.sku_sheet import LABELS
+
+    db, session = catalog
+    for model in (SkuWarehouseStock, SkuBundleComponent, BusinessFile, FileRecord):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Product(id=1, name='测试商品'))
+    db.add_all([
+        Sku(id=1, product_id=1, name='折叠浴桶', sku_code='A', source_image_url='main.jpg',
+            unit_net_weight=2, unit_gross_weight=3, bulk_length=10, bulk_width=10, bulk_height=10,
+            carton_length=30, carton_width=30, carton_height=30, carton_qty=8),
+        Sku(id=2, product_id=1, name='收纳袋', sku_code='B', unit_net_weight=1,
+            unit_gross_weight=0, manual_fields={'crm_cover_key': 'COVER'}),
+        Sku(id=3, product_id=1, name='浴桶组合', sku_code='C', jst_bundle_code='C', unit_gross_weight=2),
+        Sku(id=4, product_id=1, name='折叠浴桶', sku_code='D', manual_fields={'packing_parent': 1}),
+    ])
+    db.flush()
+    for code in ('A', 'B'):
+        db.add(SkuBundleComponent(bundle_sku_id=3, component_code=code, quantity=1))
+    today = today_business()
+    for idx, (sku_id, factory, price, opts) in enumerate([
+        (1, 20, 30, {}), (1, None, 30, {}), (1, 20, 30, {'stopped_at': datetime.now(UTC)}),
+        (2, 0, 0, {}), (3, 15, 20, {'effective_from': today + timedelta(days=1)}),
+        (4, 10, 50, {'effective_to': today - timedelta(days=1)}), (4, 10, None, {}),
+    ], 1):
+        db.add(ProductCost(id=idx, sku_id=sku_id, factory_cost=factory, sale_price=price,
+                           **{'effective_from': today - timedelta(days=2), **opts}))
+    for sku_id, values in enumerate(((2, -2), (5, None), (None, None), (-2, None)), 1):
+        for code, qty in zip(WAREHOUSES, values):
+            db.add(SkuWarehouseStock(sku_id=sku_id, warehouse_code=code, qty=qty, synced_at=datetime.now(UTC)))
+    db.commit()
+    async with _client(session) as client:
+        for can_view_files in (False, True):
+            permissions = {'product:view', 'file:view'} if can_view_files else {'product:view'}
+            client._transport.app.dependency_overrides[get_current_user] = lambda: make_user(2, permissions=permissions)
+            full = (await client.get('/skus/overview?sort=code')).json()['data']['items']
+            assert [r['sku_code'] for r in full if 'stock' in r['issues']] == ['A', 'D']
+            assert 'image' not in full[2]['issues'] and 'box' not in full[2]['issues']
+            assert 'abnormal' in full[2]['issues'] and 'box' in full[3]['issues']
+            for issue in [*LABELS, 'sale_price,stock', 'cost,sale_price', 'image,box,cost', 'gross,abnormal,stock']:
+                expected = [r for r in full if set(issue.split(',')).intersection(r['issues'])]
+                filtered = (await client.get('/skus/overview', params={'issue': issue, 'sort': 'code'})).json()['data']
+                assert filtered['total'] == len(expected), issue
+                assert filtered['items'] == expected, issue
+
+
+@pytest.mark.anyio
+async def test_issue_paging_only_builds_current_page_across_scan_boundary(catalog, monkeypatch):
+    from app.modules.product import service
+
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Product(id=1, name='同系列'))
+    db.bulk_insert_mappings(Sku, [
+        dict(id=i, product_id=1, name='商品', sku_code=str(i)) for i in range(1, 6007)
+    ])
+    db.commit()
+    serialized = []
+    original = service.serialize_sku
+
+    def record(sku, **kwargs):
+        serialized.append(sku.id)
+        return original(sku, **kwargs)
+
+    monkeypatch.setattr(service, "serialize_sku", record)
+    async with _client(session) as client:
+        for issue in ('sale_price', 'image', 'box', 'cost,net'):
+            serialized.clear()
+            page = (await client.get('/skus/overview', params={
+                'page': 301, 'page_size': 20, 'issue': issue, 'sort': 'newest',
+            })).json()['data']
+            assert page['total'] == 6006
+            assert serialized == [6, 5, 4, 3, 2, 1] == [r['id'] for r in page['items']]
+
+
+@pytest.mark.anyio
+async def test_missing_image_and_box_reuse_component_rows_and_respect_alias_conflicts(catalog):
+    from datetime import datetime, UTC
+    from sqlalchemy import event
+    from app.modules.product.model import SkuBundleComponent, SkuIdentitySource
+
+    db, session = catalog
+    for model in (SkuBundleComponent, SkuWarehouseStock):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Product(id=1, name='浴桶'))
+    db.add_all([
+        Sku(id=1, product_id=1, name='浴桶', sku_code='A', source_image_url='a.jpg',
+            bulk_length=10, bulk_width=10, bulk_height=10,
+            carton_length=30, carton_width=30, carton_height=30, carton_qty=8),
+        Sku(id=2, product_id=1, name='收纳袋', sku_code='B'),
+    ])
+    db.flush()
+    now = datetime.now(UTC)
+    for code, sku_id in [('A', 1), ('OLD', 1), ('B', 1)]:
+        db.add(SkuIdentitySource(system_type='JST', shop_id='*', external_code=code, sku_id=sku_id,
+                                 match_status='renamed', first_seen_at=now, last_seen_at=now))
+    db.bulk_insert_mappings(Sku, [
+        dict(id=i, product_id=1, name='组合', sku_code=str(i), jst_bundle_code=str(i))
+        for i in range(3, 1103)
+    ])
+    db.bulk_insert_mappings(SkuBundleComponent, [
+        dict(bundle_sku_id=i, component_code='B' if i == 1102 else 'OLD' if i % 2 else 'A', quantity=1)
+        for i in range(3, 1103)
+    ])
+    db.commit()
+    queries = []
+    event.listen(db.get_bind(), 'before_cursor_execute', lambda *args: queries.append(args[2]))
+    async with _client(session) as client:
+        for issue, total in [('image', 1), ('image,box', 1100)]:
+            queries.clear()
+            page = (await client.get('/skus/overview', params={
+                'issue': issue, 'sku_type': 'bundle', 'sort': 'newest',
+            })).json()['data']
+            # 单件组合可继承主图，不能继承浴桶套装的箱规。编码冲突不继承。
+            assert page['total'] == total
+            assert page['items'][0]['main_image_url'] is None
+            if total > 1:
+                assert {item['main_image_url'] for item in page['items'][1:]} == {'a.jpg'}
+            # 筛选和当前页展示各一次，不按每 500 行重复读取组成和别名。
+            for table in ('sku_bundle_components', 'sku_identity_sources'):
+                assert sum(f'FROM {table}' in sql for sql in queries) == 2

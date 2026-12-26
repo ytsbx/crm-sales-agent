@@ -1,47 +1,58 @@
-.co-view {display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr);font-variant-numeric:tabular-nums}
-.co-row {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px}
-.co-row strong {margin-right:auto;font-size:15px}
-.co-view small,.co-metrics {color:var(--crm-text-3);font-size:12px}
-.co-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;background:var(--semi-color-fill-0);border-radius:10px;padding:16px 20px}
-.co-metrics b {display:block;color:var(--semi-color-text-0);font-size:20px;margin-top:5px}
-.co-metrics div:first-child b,.co-view a,.co-link {color:var(--semi-color-primary)}
-.co-link {cursor:pointer;border:0;background:none;text-align:left;font:inherit;padding:4px 0}
-.co-link:hover,.co-view a:hover {text-decoration:underline}
-.co-link small {display:block;margin-top:3px}
-.co-view .co-lower {color:var(--semi-color-danger);font-weight:600}
-.co-trend {display:flex;overflow-x:auto;gap:6px;padding-bottom:8px}
-.co-trend>div {flex:1 0 120px;text-align:center;font-size:13px;max-width:240px}
-.co-trend>div>div {display:flex;align-items:end;justify-content:center;height:80px;border-bottom:1px solid var(--semi-color-border);margin-bottom:6px}
-.co-trend>div>small {display:block}
-.co-trend-value {display:block;margin-top:3px;color:var(--semi-color-text-0);font-size:13px;font-variant-numeric:tabular-nums}
-.co-trend i {width:42px;background:var(--semi-color-primary);border-radius:5px 5px 0 0}
-.co-view .semi-table-wrapper {overflow:auto}
-.co-view table {min-width:780px}
-.co-comparison {display:grid;gap:4px;justify-items:center;white-space:nowrap}
-.co-prices {display:grid;grid-template-columns:repeat(3,minmax(82px,1fr));align-items:center;text-align:center}
-.co-prices span {display:grid;gap:3px;padding:0 8px}
-.co-prices span + span {border-left:1px solid var(--semi-color-border)}
-
-.co-freight {display:grid;gap:8px}
-.co-freight .co-metrics {background:transparent;border:1px solid var(--semi-color-border)}
-.co-freight .co-metrics b {font-size:17px;margin-bottom:4px}
-
-.co-channel-empty {
-  margin: 8px 0 4px;
-  color: var(--crm-text-3);
-  font-size: 13px;
-}
-
-.co-sale-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 4px;
-  color: var(--crm-text-3);
-  font-size: 12px;
-}
-
-.co-sale-line b {
+.customer-sales {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   color: var(--semi-color-text-0);
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
+.cs-head, .cs-summary, .cs-amount, .cs-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  justify-content: space-between;
+}
+.cs-head strong { font-size: 16px; }
+.cs-summary { padding-block: 4px; }
+.cs-amount { justify-content: flex-start; font-size: 13px; color: var(--semi-color-text-1); }
+.cs-amount b { font-size: 24px; font-weight: 650; color: var(--semi-color-text-0); }
+.cs-amount span:last-child { border-left: 1px solid var(--crm-border); padding-left: 16px; }
+.cs-scroll { overflow-x: auto; }
+.cs-table { width: 100%; border-collapse: collapse; min-width: 630px; }
+.customer-sales .cs-table th, .customer-sales .cs-table td {
+  /* 覆盖原生表格的全局居中规则，保持单价和金额小数位对齐。 */
+  text-align: right !important;
+  white-space: nowrap;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--semi-color-border);
+  font-size: 14px;
+}
+.cs-table th { font-weight: 500; }
+.customer-sales .cs-table th:first-child { text-align: left !important; width: 42%; white-space: normal; }
+.cs-table thead th { background: var(--semi-color-fill-0); color: var(--semi-color-text-1); font-size: 13px; }
+.cs-table thead th:first-child { border-radius: 8px 0 0 0; }
+.cs-table thead th:last-child { border-radius: 0 8px 0 0; }
+.cs-table tbody tr:hover { background: var(--semi-color-fill-0); }
+.cs-table .crm-choice-image { width: 44px; height: 44px; }
+.cs-table small, .cs-foot small { font-size: 12px; color: var(--crm-text-3); font-weight: 400; }
+.cs-table small { display: block; margin-top: 4px; }
+.cs-table strong { font-weight: 600; }
+.cs-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0 0 auto;
+  padding: 2px 0;
+  color: var(--semi-color-primary);
+  font-size: 13px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.cs-toggle:hover { text-decoration: underline; }
+.cs-toggle[aria-expanded=true] .semi-icon { transform: rotate(180deg); }
+.cs-level { background: var(--semi-color-fill-0); }
+.cs-table .cs-level th, .cs-table .cs-level td { font-size: 13px; padding-block: 9px; }
+.cs-table .cs-level th:first-child { color: var(--crm-text-3); padding-left: 70px; font-weight: 400; }
+.cs-notice { color: var(--semi-color-warning-hover); font-size: 13px; }
+.customer-sales p[role=status] { padding: 36px 0; text-align: center; color: var(--crm-text-3); }

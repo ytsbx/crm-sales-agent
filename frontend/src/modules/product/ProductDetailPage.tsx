@@ -3,6 +3,7 @@ import ProductPhotoUpload, { acceptsPhoto, usePhotoAccess } from './ProductPhoto
 import ProductSourceTip from './ProductSourceTip'
 import { skuCodeLabel } from './skuCodeLabel'
 import SkuPackingEditor from './SkuPackingEditor'
+import { SkuSummary } from './SkuPhoto'
 import EmptyState, { emptyTextNode } from '../../shared/components/EmptyState'
 import { displayName } from '../../shared/display-name'
 import { formatBeijingDateTime, formatBeijingTime } from '../../shared/beijing-time'
@@ -158,6 +159,11 @@ export default function ProductDetailPage() {
     return formatBeijingDateTime(latest)
   }
 
+  const withPhoto = (sku: Sku) => ({
+    ...sku, code: skuCodeLabel(sku), product_image_url: product.jst_style_image_url,
+    display_photo_id: (skuImages[sku.id]?.find(file => file.category === 'sku_display') ??
+      skuImages[sku.id]?.find(file => file.category === 'real_photo'))?.id,
+  })
   const regularSkus = skuQuery.isError ? [] : (skuQuery.data ?? []).filter(sku => !sku.jst_bundle_code)
   const bundleSkuCount = skuQuery.isSuccess ? skuQuery.data.length - regularSkus.length : 0
   const cardSku = regularSkus.find(sku => sku.id === targetSku?.id) ?? regularSkus[0]
@@ -351,7 +357,7 @@ export default function ProductDetailPage() {
         <div style={{ color: 'var(--crm-text-2)', fontSize: 13, marginBottom: 12 }}>
           CRM 维护内箱箱规、外箱箱规和装箱数。聚水潭同步字段只读 <ProductSourceTip />
         </div>
-        {packingSku && <SkuPackingEditor sku={packingSku} close={() => setPackingSku(null)} />}
+        {packingSku && <SkuPackingEditor sku={withPhoto(packingSku)} close={() => setPackingSku(null)} />}
         <Table<SkuWithWarehouses>
           className="product-sku-table"
           columns={skuColumns}
@@ -391,12 +397,13 @@ export default function ProductDetailPage() {
       </div>
 
       <Modal
-        title={`聚水潭备注${remarkSku ? ` · ${skuCodeLabel(remarkSku)}` : ''}`}
+        title="聚水潭备注"
         visible={remarkSku !== null}
         onCancel={() => setRemarkSku(null)}
         footer={null}
         width="min(520px, calc(100vw - 32px))"
       >
+        {remarkSku && <SkuSummary item={withPhoto(remarkSku)} />}
         <div className="product-sku-remark-full">{remarkSku?.jst_remark}</div>
       </Modal>
 

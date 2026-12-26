@@ -1,25 +1,32 @@
-import { usePackingLinks, PackingChoices, Impact, impactText } from './PackingLinks'
-import { skuCodeLabel } from './skuCodeLabel'
+import { usePackingLinks, PackingChoices, Impact } from './PackingLinks'
+import { canBatchPacking, packingClearMessage } from './packingUi'
+import { SkuSummary, type SkuPhotoItem } from './SkuPhoto'
 import { useState } from 'react'
-import { Modal, Toast } from '@douyinfe/semi-ui'
+import { Button, Modal, Toast } from '@douyinfe/semi-ui'
 import { useMutation } from '@tanstack/react-query'
 import { updateSku } from '../../shared/api/product'
 import type { Sku } from '../../shared/types'
 
 const groups = [
-  ['内箱箱规（cm）', 'bulk_length', 'bulk_width', 'bulk_height'],
-  ['外箱箱规（cm）', 'carton_length', 'carton_width', 'carton_height'],
-  ['装箱数', 'carton_qty'],
+  ['bulk', '内箱箱规（cm）', 'bulk_length', 'bulk_width', 'bulk_height'],
+  ['carton', '外箱箱规（cm）', 'carton_length', 'carton_width', 'carton_height'],
+  ['carton_qty', '装箱数', 'carton_qty'],
 ] as const
 
-export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () => void }) {
-  const links = usePackingLinks(sku.id)
+export default function SkuPackingEditor({ sku, close }: {
+  sku: Sku & SkuPhotoItem; close: () => void
+}) {
+  const links = usePackingLinks()
   const [draft, setDraft] = useState<Record<string, string>>({})
+  const cleared = groups.flatMap(([group, , ...keys]) => {
+    if (!keys.some(k => sku[k] != null) || !keys.every(k => k in draft ? !draft[k].trim() : sku[k] == null)) return []
+    return [group]
+  })
   const save = useMutation({
     mutationFn: async () => {
       const patch: Record<string, number | null> = {}
       const expected_fields: Record<string, string | null> = {}
-      for (const [, ...keys] of groups) {
+      for (const [, , ...keys] of groups) {
         for (const key of keys) {
           if (!(key in draft)) continue
           const raw = draft[key].trim()
@@ -35,25 +42,33 @@ export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () =
         }
       }
       if (!Object.keys(patch).length) return false
+      if (canBatchPacking(sku)) return await links.request(sku, patch) ? 'done' : 'cancel'
       const saved = await updateSku(sku.id, { ...patch, expected_fields })
-      const affected = impactText(saved?.packing_impact)
-      if(affected) Toast.success('已保存，关联更新 '+affected)
       await links.refresh()
-      if(Object.keys(patch).some(k=>k.startsWith('bulk_')) && await links.suggest()) return 'preview'
-      return !affected
+      if (cleared.length) Toast.success(cleared.map(group => packingClearMessage(saved, group)).join('，'))
+      else Toast.success('包装资料已保存')
+      return 'done'
     },
-    onSuccess: changed => { if (changed==="preview") return; if (changed) Toast.success('包装资料已保存'); close() },
+    onSuccess: result => { if (result !== 'cancel') close() },
     onError: error => Toast.error(error.message),
   })
-  const dialog = links.dialog(close)
+  const dialog = links.dialog()
   if (dialog) return dialog
-  return <Modal visible title={`编辑包装 · ${skuCodeLabel(sku)}`} width="min(480px, 94vw)"
+  return <Modal visible title="编辑包装" width="min(480px, 94vw)"
     okText="保存" confirmLoading={save.isPending} onOk={() => save.mutate()} onCancel={() => { if (!save.isPending) close() }}>
+    <div className="packing-source">
+      <SkuSummary item={sku} />
+    </div>
     <Impact sku={sku}/>
     <PackingChoices sku={sku} choose={plan=>setDraft({...draft,...Object.fromEntries(
       (['carton_length','carton_width','carton_height','carton_qty'] as const).flatMap((k,i)=>sku[k]==null?[[k,String(Number(plan[i])/(i===3?1:10))]]:[]))})}/>
-    {groups.map(([title, ...keys]) => <div key={title} style={{ marginBottom: 16 }}>
-      {title}
+    {groups.map(([group, title, ...keys]) => <div key={group} style={{ marginBottom: 16 }}>
+      <div style={{display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+        <span>{title}</span>
+        {keys.some(k => sku[k] != null) && <Button size="small" theme="borderless" disabled={save.isPending}
+          aria-label={'清空' + title} onClick={() => setDraft({...draft, ...Object.fromEntries(keys.map(k => [k, '']))})}>
+          清空</Button>}
+      </div>
       <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
         {keys.map((key, i) => {
           const old = sku[key]
@@ -66,5 +81,8 @@ export default function SkuPackingEditor({ sku, close }: { sku: Sku; close: () =
         })}
       </div>
     </div>)}
+    {cleared.length > 0 && <p className="packing-note">{sku.jst_bundle_code
+      ? '清空后可重新取用主品的包装资料'
+      : '只清空本次确认的商品及所选项目'}</p>}
   </Modal>
 }

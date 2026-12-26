@@ -111,17 +111,14 @@ export interface HistoricalTransactionPrice {
   freight_basis: 'included' | 'extra' | 'unknown'
   count: number
   last_date: string
-  last_order_id: string
-  orders: Array<{ id: string; date: string }>
 }
 
 export interface CustomerTransactionPrices {
   items: HistoricalTransactionPrice[]
-  order_count: number
 }
 
 export function getCustomerTransactionPrices(customerId: number) {
-  return api.get<CustomerTransactionPrices>('/customer-transaction-prices', { customer_id: customerId })
+  return api.get<CustomerTransactionPrices>('/customer-transaction-prices', { customer_id: customerId, summary_only: true })
 }
 
 export interface ContactFollowup {

@@ -35,10 +35,12 @@ export default function GlobalSearch() {
     return () => window.clearTimeout(timer)
   }, [term])
 
+  // 输入变化或面板关闭时即解除旧查询订阅，避免过期搜索继续占用连接。
+  const activeTerm = open && searchTerm === term ? searchTerm : ''
   const query = useQuery({
-    queryKey: ['global-search', searchTerm],
-    queryFn: () => globalSearch(searchTerm, 4),
-    enabled: open && Boolean(searchTerm) && searchTerm === term,
+    queryKey: ['global-search', activeTerm],
+    queryFn: ({ signal }) => globalSearch(activeTerm, 4, signal),
+    enabled: Boolean(activeTerm),
   })
 
   const waiting = term !== searchTerm || query.isPending

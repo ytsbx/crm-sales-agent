@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIsFetching } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
+import { watchPendingQueries } from './pending-queries'
 
 /**
  * 全站数据加载进度线：页面首次取数超过 140ms 才出现在最顶部。
@@ -9,9 +10,9 @@ import { useIsFetching } from '@tanstack/react-query'
  * 后台静默刷新/轮询不计入，避免每 30/60 秒闪一下打扰人。
  */
 export default function GlobalLoadingBar() {
-  const pending = useIsFetching({
-    predicate: (query) => query.state.status === 'pending' && query.state.fetchStatus === 'fetching',
-  })
+  const cache = useQueryClient().getQueryCache()
+  const [pending, setPending] = useState(0)
+  useEffect(() => watchPendingQueries(cache, setPending), [cache])
   const [visible, setVisible] = useState(false)
   const shownAtRef = useRef(0)
 
