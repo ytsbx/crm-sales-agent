@@ -42,13 +42,13 @@ async def test_clear_bundle_resumes_main_without_releasing_manual_net_weight(sty
     assert current.bulk_length == 720 and current.packing_sources['bulk'] == source.sku_code
 
 
-async def test_style_317_name_only_colors_can_copy_but_custom_and_frame_cannot(bundles):
+async def test_same_style_name_only_colors_can_copy_but_custom_and_frame_cannot(bundles):
     db, session = bundles
     await jst_sync.apply_records(session, [
-        record(1, i_id='317', sku_id='3173BL', name='折叠浴桶【椭圆】黄色巴鲁狮95*55*55'),
-        record(2, i_id='317', sku_id='3173FG', name='折叠浴桶【椭圆】摩羯绿;95*55*55'),
-        record(3, i_id='317', name='【定制】折叠浴桶【椭圆】摩羯绿;95*55*55'),
-        record(4, i_id='317', name='折叠浴桶【圆管G版椭圆】摩羯绿;95*55*55'),
+        record(1, i_id='TEST-OVAL', sku_id='TEST-OVAL-01', name='模拟浴桶【椭圆】黄色巴鲁狮93*54*54'),
+        record(2, i_id='TEST-OVAL', sku_id='TEST-OVAL-02', name='模拟浴桶【椭圆】摩羯绿;93*54*54'),
+        record(3, i_id='TEST-OVAL', name='【定制】模拟浴桶【椭圆】摩羯绿;93*54*54'),
+        record(4, i_id='TEST-OVAL', name='模拟浴桶【圆管T版椭圆】摩羯绿;93*54*54'),
     ])
     source, peer, custom, frame = db.scalars(select(Sku).order_by(Sku.id)).all()
     source.bulk_length, source.bulk_width, source.bulk_height = DIMENSIONS
@@ -70,8 +70,8 @@ async def colors(bundles):
     db, session = bundles
     names = ['黑色星空', '嫩嫩粉', '紫星空', '蓝粉渐变']
     await jst_sync.apply_records(session, [
-        record(i+1, name='折叠浴桶【圆形方管支架一体G版】70号桶身'+color, sku_id=code)
-        for i, (color, code) in enumerate(zip(names,['003073BS-TS','003073NF-TS','003073PS-TS','003073LF-TS']))
+        record(i+1, name='模拟浴桶【圆形方管支架一体T版】73号桶身'+color, sku_id=code)
+        for i, (color, code) in enumerate(zip(names,['TEST-BODY-01','TEST-BODY-02','TEST-BODY-03','TEST-BODY-04']))
     ])
     rows = db.scalars(select(Sku).order_by(Sku.id)).all()
     for row, color in zip(rows, names):

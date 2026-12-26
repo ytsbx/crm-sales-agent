@@ -4,22 +4,22 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const dist = path.resolve(process.argv[2] || 'frontend/dist')
 const origin = 'https://crm.invalid'
-const product = {id: 7, name: '折叠浴桶', jst_style_image_url: origin+'/style.png', created_at: '2026-12-01T00:00:00Z'}
-const sku = {id: 1, product_id: 7, name: '折叠浴桶【圆形方管支架一体G版】70号桶身黑色星空',
-  code: '003073BS-TS', sku_code: '003073BS-TS', sku_type:'single', status:'active', warehouses:{},
+const product = {id: 7, name: '模拟浴桶', jst_style_image_url: origin+'/style.png', created_at: '2026-12-01T00:00:00Z'}
+const sku = {id: 1, product_id: 7, name: '模拟浴桶【圆形方管支架一体T版】73号桶身黑色星空',
+  code: 'TEST-BODY-01', sku_code: 'TEST-BODY-01', sku_type:'single', status:'active', warehouses:{},
   jst_remark:'第二批', product_sku_count:1, source_image_url: origin+'/black.png', bulk_length:710, bulk_width:105, bulk_height:720}
 const candidates = [
-  {id: 2, code:'003073NF-TS', name:'折叠浴桶【圆形方管支架一体G版】70号桶身嫩嫩粉', source_image_url:origin+'/pink.png'},
-  {id: 3, code:'003073PS-TS', name:'折叠浴桶【圆形方管支架一体G版】70号桶身紫星空', display_photo_id: 17,real_photo_id: 21},
-  {id: 4, code:'003073LF-TS', name:'折叠浴桶【圆形方管支架一体G版】70号桶身蓝粉渐变', source_image_url:origin+'/blue.png'},
+  {id: 2, code:'TEST-BODY-02', name:'模拟浴桶【圆形方管支架一体T版】73号桶身嫩嫩粉', source_image_url:origin+'/pink.png'},
+  {id: 3, code:'TEST-BODY-03', name:'模拟浴桶【圆形方管支架一体T版】73号桶身紫星空', display_photo_id: 17,real_photo_id: 21},
+  {id: 4, code:'TEST-BODY-04', name:'模拟浴桶【圆形方管支架一体T版】73号桶身蓝粉渐变', source_image_url:origin+'/blue.png'},
 ]
 const otherStyles = ['蓝色','粉色'].map((color,i)=>({
-  id:9+i, code:'B-'+(i+1), style_code:'B', size_label:'95 × 55 × 55 cm',
-  name:'折叠浴桶【椭圆】'+color+';95×55×55cm',
+  id:9+i, code:'B-'+(i+1), style_code:'B', size_label:'93 × 54 × 54 cm',
+  name:'模拟浴桶【椭圆】'+color+';93×54×54cm',
   source_image_url:origin+(i?'/pink.png':'/blue.png')
 }))
 const impact = [
-  {id:5,code:'SET-A',name:'折叠浴桶套装',bundle:true,main_image_url:sku.source_image_url,main_image_code:sku.code},
+  {id:5,code:'SET-A',name:'模拟浴桶套装',bundle:true,main_image_url:sku.source_image_url,main_image_code:sku.code},
   {id:6,code:'SET-B',name:'组合封面',bundle:true,has_crm_cover:true,real_photo_id:22},
   {id:7,code:'STYLE',name:'仅有款式图',bundle:false,source_image_url:origin+'/bad.png', product_image_url:product.jst_style_image_url},
   {id:8,code:'EMPTY',name:'暂无原图',bundle:false},
@@ -60,15 +60,15 @@ async function run() {
       let filteredOut = false
       let source = {...sku,...outer,carton_qty:4}
       if (plan) source = {...source,...blank(Object.keys(changes)),packing_choices:[[810,700,780,5]]}
-      if (cross) source = {...source,style_code:'A',name:'折叠浴桶【椭圆】黑色95*55*55',size_label:'95 × 55 × 55'}
+      if (cross) source = {...source,style_code:'A',name:'模拟浴桶【椭圆】黑色93*54*54',size_label:'93 × 54 × 54'}
       if (detail || mode==='real-photo') source = {...source,source_image_url:null,real_photo_id:18}
       if (fromPink) source = {...source,...candidates[0],sku_code:candidates[0].code}
-      if (mode==='color') source = {...source,code:'3173BL',sku_code:'3173BL',name:'折叠浴桶【椭圆】黄色巴鲁狮95*55*55'}
+      if (mode==='color') source = {...source,code:'TEST-OVAL-01',sku_code:'TEST-OVAL-01',name:'模拟浴桶【椭圆】黄色巴鲁狮93*54*54'}
       const before = Object.fromEntries(fields.map(key=>[key,source[key]]))
       const previous = {...inner,bulk_length:730,...outer,carton_length:800,carton_qty:3}
       const peers = [sku,...candidates].filter(row=>row.id!==source.id)
-      const items = cross ? (mode==='mixed'?[item({...candidates[0],name:'折叠浴桶【椭圆】粉色95*55*55'},blank(fields))]:[])
-        : mode==='color' ? [item({...candidates[0],code:'3173FG',name:'折叠浴桶【椭圆】摩羯绿;95*55*55'},blank(fields))]
+      const items = cross ? (mode==='mixed'?[item({...candidates[0],name:'模拟浴桶【椭圆】粉色93*54*54'},blank(fields))]:[])
+        : mode==='color' ? [item({...candidates[0],code:'TEST-OVAL-02',name:'模拟浴桶【椭圆】摩羯绿;93*54*54'},blank(fields))]
         : mode==='alone' ? [] : peers.map((row,i)=>item(row, !reset && i===2 ? blank(fields) : previous))
       const copies = cross ? otherStyles.map(row=>item(row,blank(fields))) : []
       const preview = {source:item(source,before),items,copy_items:copies,changes}
@@ -192,7 +192,7 @@ async function run() {
           if (reset) assert.deepEqual(await changedValues.allTextContents(),['清空'])
           if (plan) assert.deepEqual(await changedValues.allTextContents(),['81 × 70 × 78 cm','5 件/箱'])
           if (mode==='detail-multi') assert.deepEqual(await changedValues.allTextContents(),['72 × 10.5 × 72 cm','清空','6 件/箱'])
-          if (mode==='color') await dialog.getByText(/3173FG/).first().waitFor()
+          if (mode==='color') await dialog.getByText(items[0].code, {exact:true}).first().waitFor()
           if (photoChecks) {
             await rows.nth(2).locator('img').waitFor()
             const currentImage = await dialog.locator('.packing-source img').first().getAttribute('src')

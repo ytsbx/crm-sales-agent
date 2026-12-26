@@ -27,10 +27,10 @@ DIMENSIONS = (710, 105, 720)
 async def styles(bundles):
     db, session = bundles
     await jst_sync.apply_records(session, [
-        record(1, name='折叠浴桶【椭圆】粉色95*55*55', unit='个'),
-        record(2, name='折叠浴桶【椭圆】粉色95*55*55', unit='个'),
-        record(3, i_id='STYLE-B', name='折叠浴桶【椭圆】蓝色;95×55×55cm', unit='个', pic='https://example.org/3.jpg'),
-        record(4, i_id='STYLE-B', name='折叠浴桶【椭圆】粉色95*55*55', unit='个'),
+        record(1, name='模拟浴桶【椭圆】粉色93*54*54', unit='个'),
+        record(2, name='模拟浴桶【椭圆】粉色93*54*54', unit='个'),
+        record(3, i_id='STYLE-B', name='模拟浴桶【椭圆】蓝色;93×54×54cm', unit='个', pic='https://example.org/3.jpg'),
+        record(4, i_id='STYLE-B', name='模拟浴桶【椭圆】粉色93*54*54', unit='个'),
     ])
     for product in db.scalars(select(Product)):
         product.product_category_code = 'tub'
@@ -76,7 +76,7 @@ async def test_copy_only_selected_inner_dimensions_without_parent(styles, link_p
     assert set(candidates) == {chosen.id, other.id}
     row = candidates[chosen.id]
     assert row['style_code'] == 'STYLE-B' and row['source_image_url'] == chosen.source_image_url
-    assert row['size_label'] == '95 × 55 × 55 cm' and row['version']
+    assert row['size_label'] == '93 × 54 × 54 cm' and row['version']
     ids = [peer.id] if link_peer else []
     selected = [chosen, peer] if link_peer else [chosen]
     assert await confirm(session, source, preview, *selected) == 2 + len(ids)

@@ -18,21 +18,21 @@ OUTER = (750, 450, 750)
 
 def test_peer_match_is_symmetric_for_empty_and_maintained_colors():
     def sku(n, name, **fields):
-        return Sku(id=n, product_id=5, name=name, specification="70*65", **fields)
+        return Sku(id=n, product_id=5, name=name, specification="73*68", **fields)
 
-    source = sku(1, "折叠浴桶【圆形方管支架一体G版】70#桶身黑色星空", package_type="纸箱")
-    peer = sku(2, "折叠浴桶【圆形方管支架一体G版】70号桶身嫩嫩粉", manual_fields={"packing_parent": 1})
+    source = sku(1, "模拟浴桶【圆形方管支架一体T版】73#桶身黑色星空", package_type="纸箱")
+    peer = sku(2, "模拟浴桶【圆形方管支架一体T版】73号桶身嫩嫩粉", manual_fields={"packing_parent": 1})
     assert pk.batch_peer(source, peer) and pk.batch_peer(peer, source)
     source.bulk_length, source.bulk_width, source.bulk_height = INNER
     peer.carton_qty = 5
     assert pk.batch_peer(source, peer) and pk.batch_peer(peer, source)
-    for wrong in ("圆管支架一体G版】70#", "方管支架一体B版】70#", "方管支架一体G版】80#"):
-        assert not pk.batch_peer(source, sku(3, "折叠浴桶【圆形" + wrong + "桶身嫩嫩粉"))
+    for wrong in ("圆管支架一体T版】73#", "方管支架一体B版】73#", "方管支架一体T版】80#"):
+        assert not pk.batch_peer(source, sku(3, "模拟浴桶【圆形" + wrong + "桶身嫩嫩粉"))
     assert not pk.batch_peer(source, sku(4, source.name, package_type="压缩包"))
     assert not pk.batch_peer(source, sku(5, source.name, jst_bundle_code="KIT"))
     assert not pk.batch_peer(source, source)
-    a = Sku(id=6, product_id=9, name="折叠浴桶【椭圆】黄色巴鲁狮95*55*55")
-    b = Sku(id=7, product_id=9, name="折叠浴桶【椭圆】摩羯绿;95*55*55")
+    a = Sku(id=6, product_id=9, name="模拟浴桶【椭圆】黄色巴鲁狮93*54*54")
+    b = Sku(id=7, product_id=9, name="模拟浴桶【椭圆】摩羯绿;93*54*54")
     assert pk.batch_peer(a, b) and pk.batch_peer(b, a)
 
 

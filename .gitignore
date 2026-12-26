@@ -25,6 +25,17 @@ backend/data/
 backend/*.log
 logs/
 
+# 本地对账资料、验收截图和业务导出
+/.local-reconciliation/
+/output/
+/outputs/
+/ops/evidence/
+/docs/screenshots/
+/review/**/*.png
+/review/**/*.log
+# 含订单或报价实例的内部核查记录
+/docs/CRM*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].md
+
 # ============================================================
 # Python
 # ============================================================
