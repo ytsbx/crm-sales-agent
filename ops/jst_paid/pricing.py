@@ -314,10 +314,23 @@ def api_matches(ship, api, kits):
     return actual == expected and total == paid_value(api.get('amount'))
 
 
+def split_price_matches(ship, api, kits):
+    """A payment shared by siblings is never evidence of a unit price."""
+    from app.modules.order.jst_paid import paid_value
+    lines, items = (ship.raw or {}).get('items') or [], api.get('items') or []
+    if len(lines) != 1 or len(items) != 1 or not api_matches(ship, api, kits):
+        return False
+    line, item = lines[0], items[0]
+    price, qty = paid_value(item.get('price')), paid_value(item.get('quantity'))
+    return (item['sku'] not in kits and not line.get('combine_sku_qty')
+            and paid_value(line.get('sale_price')) == price
+            and paid_value(line.get('sale_amount')) == price * qty)
+
+
 async def verified_api_ids(session, ids):
     from sqlalchemy import select
     from app.modules.product.model import Sku, SkuBundleComponent as Part
-    from app.modules.order.distribution_evidence import direct_supply_line
+    from app.modules.order.distribution_evidence import direct_supply_line, checked_item, CHECK, lookup
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.shipment.model import JstShipment as Ship
 
@@ -334,11 +347,27 @@ async def verified_api_ids(session, ids):
                     Sku.jst_enabled == 1, Sku.jst_id.is_(None), Sku.jst_bundle_code == Sku.sku_code,
                     Sku.sku_code.in_(codes))):
             kits[code][part] = qty
+        counts = Counter(ship.o_id for ship, _ in rows)
+        pending = []
         for ship, api in rows:
-            if not api or api.get('service_parent_id') or api.get('split_receipt'):
+            if not api or api.get('service_parent_id') or counts[ship.o_id] != 1:
                 continue
-            if api_matches(ship, api, kits) or direct_supply_line(ship, api):
+            direct = direct_supply_line(ship, api)
+            if api.get('split_receipt'):
+                if not api.get('is_split'):
+                    continue
+                matched = direct or split_price_matches(ship, api, kits)
+            else:
+                matched = direct or api_matches(ship, api, kits)
+            if matched:
                 verified.add(ship.o_id)
+            elif len(api.get('items') or []) == 1:
+                pending.append((ship, api))
+        if pending:
+            checks = await lookup(session, [ship.o_id for ship, _ in pending], kind=CHECK)
+            for ship, api in pending:
+                if checked_item(ship, api, checks.get(ship.o_id, {})):
+                    verified.add(ship.o_id)
     return verified
 
 

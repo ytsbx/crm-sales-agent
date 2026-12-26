@@ -25,16 +25,39 @@ async def sample_targets(factory, ids=None):
                   AND o.payload->'verification_lines'->0->>'type'='no_deliver'
                   AND o.payload->>'status'='Sent'
                   AND NOT EXISTS (SELECT 1 FROM external_records e
-                      WHERE e.system_type='jushuitan' AND e.object_type='shipment_profit_review'
+                      WHERE e.system_type='jushuitan' AND e.object_type IN ('shipment_profit_review','zero_sample_profit_review')
                         AND e.external_id=o.order_id::text AND e.shop_id=o.payload->>'shop_id'
-                        AND e.last_seen_at>=o.synced_at AND e.payload->>'freightOnly'='true'
+                        AND e.last_seen_at>=o.synced_at AND (e.payload->>'freightOnly'='true'
+                          OR e.payload->>'paidSample'='true'
+                          OR (e.object_type='zero_sample_profit_review' AND e.payload->>'zeroSample'='true'))
+                        AND NOT EXISTS (SELECT 1 FROM external_records a WHERE a.system_type='jushuitan'
+                          AND a.object_type='order_after_sale' AND a.order_key=e.external_id AND a.last_seen_at>e.last_seen_at)
                         AND NOT EXISTS (SELECT 1 FROM jst_shipments s WHERE s.o_id=o.order_id
                             AND s.updated_at>e.last_seen_at))
                 ORDER BY o.ordered_at DESC LIMIT 100""")))
         if not ids:
             return {}
         targets = await pc.scope(session, ids, skipped={})
-        return {k:t for k,t in targets.items() if t[1]=='线下' and getattr(t[0],'_sample_freight',None)}
+        return {k:t for k,t in targets.items() if t[1]=='线下' and (
+            getattr(t[0],'_sample_freight',None) or getattr(t[0],'_zero_sample',False)
+            or getattr(t[0],'_paid_sample',None))}
+
+
+async def untracked_targets(factory):
+    from sqlalchemy import text
+    async with factory() as session:
+        ids = list(await session.scalars(text("""
+            SELECT DISTINCT s.o_id FROM jst_shipments s
+            WHERE s.status='Confirmed' AND s.io_date IS NOT NULL AND s.o_id>0
+              AND s.raw->>'logistics_company'='无需物流' AND COALESCE(s.q_l_id,'')=''
+              AND s.io_date < date_trunc('day', now(), 'Asia/Shanghai')
+              AND s.io_date >= TIMESTAMPTZ '2026-11-01 00:00:00+08'
+        """)))
+        if not ids:
+            return {}
+        targets = await pc.scope(session, ids, skipped={})
+        saved,_,_ = await pc.reports(session, targets, None)
+        return {k:v for k,v in targets.items() if k not in saved and getattr(v[0], '_by_oid', False)}
 
 
 def split(batch, rows=None):
@@ -48,8 +71,16 @@ async def store(factory, items, sample, batch, rows, captured):
         raise ValueError('返回单号不完整')
     if sample:
         subset = {k:items[k] for k in keys}
+        if batch.get('byOid'):
+            ship, channel, _, day = subset[keys[0]]
+            if (len(keys)!=1 or not getattr(ship,'_by_oid',False)
+                    or batch['start']!=str(day) or batch['end']!=str(day)):
+                raise ValueError('无需物流查询范围不符')
+            async with factory.begin() as session:
+                return set(await save_evidence(session,channel,subset,rows,captured))
         for row in rows:
-            if not pc.live_report(row,subset[row['oid']],False).get('freightOnly'):
+            verified = pc.live_report(row,subset[row['oid']],False)
+            if not (verified.get('freightOnly') or verified.get('zeroSample') or verified.get('paidSample')):
                 raise ValueError('寄样单校验失败')
         async with factory.begin() as session:
             return set(await save_evidence(session,'线下',subset,rows,captured))
@@ -61,6 +92,8 @@ async def store(factory, items, sample, batch, rows, captured):
 
 
 def retry_window(batch, targets):
+    if batch.get("byOid"):
+        return batch
     # 付款日与当天出库日可能跨日，仍须唯一运单和内部单号。
     start,end=date.fromisoformat(batch['start']),date.fromisoformat(batch['end'])
     if len(batch["orders"])==1:
@@ -72,11 +105,18 @@ def retry_window(batch, targets):
     return batch
 
 
-async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
+async def process(factory, supply, samples, *, seconds=4200, checkpoint=None, archive=None, internal_ids=False, special=False, deferred=None):
     queue = deque()
-    for batch in pc.lookup_batches(samples, {}):
+    if internal_ids:
+        if not archive or supply:
+            raise ValueError('内部编号核查仅用于独立报表')
+        batches = (dict(start=str(t[3]),end=str(t[3]),byOid=True,orders=[dict(oid=k,offline=t[1]!="供销")])
+                   for k,t in samples.items())
+    else:
+        batches = pc.lookup_batches(samples, {})
+    for batch in batches:
         for row in batch['orders']:
-            row['offline'] = True
+            row.setdefault('offline', True)
         queue.append((True,batch,0))
     queue.extend((False,b,0) for b in sp.batches(supply))
     stats = pb.AuditCounts(RETRY_DIR)
@@ -85,7 +125,8 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
     remaining = set(samples) | set(supply)
     if len(remaining)!=len(samples)+len(supply):
         raise ValueError('渠道冲突')
-    print('候选',len(remaining),'供销',len(supply),'样品',len(samples),flush=True)
+    by_oid = sum(bool(getattr(t[0], '_by_oid', False)) for t in samples.values())
+    print('候选',len(remaining),'供销',len(supply),'线下及定制' if archive else '样品',len(samples)-by_oid,'无需物流',by_oid,flush=True)
     errors = 0
     cooling = False
     while queue and time.monotonic()+150 < limit and errors<3:
@@ -139,8 +180,14 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
                         break
                     errors=0
                     try:
-                        written=await store(factory,samples if sample else supply,sample,batch,rows,captured)
-                    except ValueError:
+                        written=await (archive or store)(factory,samples if sample else supply,sample,batch,rows,captured)
+                    except ValueError as exc:
+                        if archive and not rows and len(keys)>1:
+                            if not retry:
+                                queue.append((sample,batch,1))
+                            else:
+                                stats.record(keys,'聚胜算整批未返回，保留下次核查')
+                            continue
                         parts=split(batch, rows)
                         if parts:
                             # 子批严格缩小，先复查漏单，避免在时限前排不到。
@@ -149,7 +196,19 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
                         elif retry<1:
                             queue.append((sample,retry_window(batch,samples if sample else supply),retry+1))
                         else:
-                            stats.record(keys,'单独复查仍不匹配')
+                            reason = '单独复查仍不匹配'
+                            if archive:
+                                if not rows:
+                                    reason = '聚胜算未返回'
+                                elif str(exc) in {'线上单号或内部单号不符','报表金额不平','实发数量不一致',
+                                        '凭证变化','出库变化','红冲单需与原记录合并核实','未完整命中',
+                                        '出库与报表订单类型不一致','缺有效实发数量','缺出库商品明细'}:
+                                    reason = str(exc)
+                            stats.record(keys,reason)
+                            # 单笔两轮查完仍缺证据；错误单号、批量缺失和执行中断不能降级。
+                            if (deferred is not None and len(keys) == 1 and
+                                    (rows == [] or sp.complete_batch(rows, keys))):
+                                deferred.update(keys)
                         continue
                     saved+=len(written)
                     remaining.difference_update(written)
@@ -169,6 +228,15 @@ async def process(factory, supply, samples, *, seconds=4200, checkpoint=None):
         stats.record(sorted(remaining),'下轮重新核验')
     print('已保存',saved,'未完整核验',len(remaining),flush=True)
     return remaining
+
+
+def daily_success(total, pending, deferred, link_error):
+    if link_error or (pending and (len(pending) >= total or not pending <= deferred)):
+        print('每日核查未完成', '剩余', len(pending), '补发关联失败', link_error, flush=True)
+        return False
+    if pending:
+        print('每日核查完成，单笔待核实', len(pending), '下轮复查', flush=True)
+    return True
 
 
 async def daily():
@@ -195,16 +263,18 @@ async def daily():
                 continue
             break
         samples=await sample_targets(factory)
+        samples.update(await untracked_targets(factory))
         async with factory() as session:
             supply=await sp.targets(session)
         checkpoint=RetryQueue(RETRY_DIR/'profit-daily')
         try:
             order=checkpoint.schedule("confirmed",list(map(int,supply)))
             supply={str(k):supply[str(k)] for k in order}
-            pending=await process(factory,supply,samples,checkpoint=checkpoint)
+            deferred = set()
+            pending=await process(factory,supply,samples,checkpoint=checkpoint,deferred=deferred)
         finally:
             checkpoint.close()
-        return not pending and not link_error
+        return daily_success(len(samples)+len(supply), pending, deferred, link_error)
     finally:
         await engine.dispose()
 

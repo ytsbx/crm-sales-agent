@@ -24,6 +24,39 @@ def write(root, name, text):
     p.write_text(text)
 
 
+class PublicBaselineTests(unittest.TestCase):
+    def test_private_notes_only_and_exact_code_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return r.run('git', '-C', tmp, '-c', 'user.name=Test',
+                             '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', *args)
+            def commit(parent=None):
+                git('add', '.')
+                return git('commit-tree', git('write-tree'), '-m', 'test',
+                           *(['-p', parent] if parent else []))
+            git('init', '-q')
+            write(root, 'QUALITY_PROGRESS.md', 'shared')
+            common = commit()
+            write(root, 'backend/app/main.py', 'active')
+            public = commit(common)
+            write(root, 'docs/internal.md', 'internal')
+            write(root, 'QUALITY_PROGRESS.md', 'private')
+            live = commit(common)
+            self.assertEqual(r.public_baseline(root, live, public), public)
+            write(root, 'docs/internal.md', 'other private note')
+            with self.assertRaisesRegex(ValueError, 'shared documentation'):
+                r.public_baseline(root, live, commit(common))
+            git('read-tree', public)
+            git('restore', '--worktree', '--source', public, '--', 'QUALITY_PROGRESS.md')
+            (root / 'docs/internal.md').unlink()
+            write(root, 'ops/job.py', 'other')
+            with self.assertRaisesRegex(ValueError, 'differs from deployed source'):
+                r.public_baseline(root, live, commit(common))
+            with self.assertRaisesRegex(ValueError, 'shared baseline'):
+                r.public_baseline(root, live, commit(public))
+
+
 class FakeHost(r.Host):
     def __init__(self, root):
         super().__init__(root)

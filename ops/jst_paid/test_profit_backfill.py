@@ -84,7 +84,7 @@ class RecoveryTest(IsolatedAsyncioTestCase):
             job.partition('线下', self.targets, self.rows, self.reasons)
         self.assertEqual(self.reasons, {'网页未唯一匹配': 1, '报表校验失败': 1})
 
-    async def simulate(self, queue, prepare, reads, limit):
+    async def simulate(self, queue, prepare, reads, limit, *, signal_progress=False):
         from contextlib import ExitStack, redirect_stdout
         from datetime import date
         from io import StringIO
@@ -115,8 +115,20 @@ class RecoveryTest(IsolatedAsyncioTestCase):
             stack.enter_context(patch.object(job.pc, 'live_report', return_value={}))
             archive = stack.enter_context(patch.object(job, 'archive', return_value=1))
             stream = stack.enter_context(redirect_stdout(StringIO()))
-            result = await job.run(date(2020, 1, 1), date(2020, 1, 1), limit)
+            result = await job.run(date(2020, 1, 1), date(2020, 1, 1), limit, signal_progress=signal_progress)
             return result, archive.await_count, stream.getvalue()
+
+    async def test_bounded_progress_signals_resume_only_when_work_remains(self):
+        queue = deque([('线下', [1]), ('线下', [2])])
+        with self.assertRaises(SystemExit) as stop:
+            await self.simulate(queue, [{'1': self.targets['1']}], [[{'oid': '1'}]], 1,
+                                signal_progress=True)
+        self.assertEqual(stop.exception.code, 3)
+        self.assertEqual(list(queue), [('线下', [2])])
+        result, written, _ = await self.simulate(
+            queue, [{'2': self.targets['2']}], [[{'oid': '2'}]], 1, signal_progress=True)
+        self.assertTrue(result)
+        self.assertEqual(written, 1)
 
     async def test_pressure_keeps_unread_work_and_preserves_attempts(self):
         queue = deque([('线下', [1]), ('线下', [2])])
@@ -133,7 +145,7 @@ class RecoveryTest(IsolatedAsyncioTestCase):
         queue = deque([('线下', [1]), ('线下', [2])])
         result, written, log = await self.simulate(
             queue, [{'1': self.targets['1']}, {'2': self.targets['2']}],
-            [[{'oid': '1'}], TimeoutError('private')], 2)
+            [[{'oid': '1'}], TimeoutError('private')], 2, signal_progress=True)
         self.assertFalse(result)
         self.assertEqual(written, 1)
         self.assertEqual(list(queue), [('线下', [2])])
@@ -253,3 +265,12 @@ class FailureAuditTest(IsolatedAsyncioTestCase):
             self.assertEqual(counts.path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(list(map(json.loads, counts.path.read_text().splitlines())),
                              [{'ids':[1], 'reason':'报表校验失败'}, {'ids':[2], 'reason':'实发数量不一致'}])
+
+
+class PlanOrderTest(TestCase):
+    def test_unseen_then_oldest_first_without_dropping_rechecks(self):
+        group = [1, 2, 3, 5, 4]
+        job.prioritize(group, {1: 9, 2: 4, 3: 4})
+        self.assertEqual(group, [4, 5, 2, 3, 1])
+        job.prioritize(group, {1: 9, 2: 4, 3: 4, 4: 12, 5: 13})
+        self.assertEqual(group, [2, 3, 1, 4, 5])

@@ -101,6 +101,31 @@ def subset(root, paths):
     return out
 
 
+def public_baseline(repo, live, ref):
+    """Verify a code-identical snapshot whose private notes are omitted.
+
+    The live SHA remains the deployment baseline. The public commit must
+    descend directly from a shared ancestor and retain every non-note blob,
+    mode and path (including migrations, jobs, tests and build inputs).
+    """
+    git = ['git', '-C', str(repo)]
+    commit = run(*git, 'rev-parse', '--verify', ref + '^{commit}')
+    parents = run(*git, 'show', '-s', '--format=%P', commit).split()
+    if len(parents) != 1 or run(*git, 'merge-base', live, commit) != parents[0]:
+        raise ValueError('Public snapshot must start at the shared baseline')
+    if subprocess.run([*git, 'diff-tree', '--quiet', '-r', parents[0], commit, '--',
+                       'docs', 'QUALITY_PROGRESS.md']).returncode:
+        raise ValueError('Public snapshot must retain the shared documentation')
+    diff = subprocess.check_output([*git, 'diff-tree', '--no-renames', '--no-ext-diff',
+                                    '--name-only', '-r', '-z', live, commit])
+    for name in diff.split(b'\0'):
+        if not name or name == b'QUALITY_PROGRESS.md':
+            continue
+        if not (name.startswith(b'docs/') and name.endswith(b'.md')):
+            raise ValueError('Public snapshot differs from deployed source')
+    return commit
+
+
 def build(args):
     repo = Path(run('git', 'rev-parse', '--show-toplevel'))
     output = Path(args.output).resolve()
@@ -112,7 +137,9 @@ def build(args):
         source, baseline, package = base / 'source', base / 'baseline', base / 'package'
         sha = snapshot(repo, args.ref, source)
         old_sha = snapshot(repo, args.baseline, baseline)
-        ancestry = subprocess.run(['git', '-C', str(repo), 'merge-base', '--is-ancestor', old_sha, sha])
+        public = getattr(args, 'public_baseline', None)
+        base_commit = public_baseline(repo, old_sha, public) if public else old_sha
+        ancestry = subprocess.run(['git', '-C', str(repo), 'merge-base', '--is-ancestor', base_commit, sha])
         if ancestry.returncode:
             raise ValueError('Target does not include the baseline commit; merge/review first')
         target_guards = subset(source, GUARDS)
@@ -528,6 +555,7 @@ def main():
     pack = commands.add_parser('build')
     pack.add_argument('--ref', required=True)
     pack.add_argument('--baseline', required=True, help='Git commit of verified live backend')
+    pack.add_argument('--public-baseline', help='Code-identical public ancestor without private notes')
     pack.add_argument('--output', required=True)
     pack.add_argument('--allow-downloads', action='store_true', help='Fetch missing lockfile-pinned dependencies')
     pack.add_argument('--test-python', default=sys.executable, help='Python with the locked backend test dependencies')

@@ -12,7 +12,7 @@ import sys
 
 from time import monotonic
 
-from supply_profit import CORE, KIND, FIELDS, batches, complete_batch, review
+from supply_profit import CORE, KIND, FIELDS, SUBSIDIES, batches, complete_batch, review
 
 
 def compare(report, sales, cost, refund):
@@ -192,12 +192,34 @@ def same_split_receipt(snapshot, live):
                         'service_parent_id', 'service_case_id', 'replacement_only', 'payment_conflict', 'sales_review')))
 
 
+NO_LOGISTICS_KIND = 'no_logistics_profit_review'
+
+
+def no_logistics(ship, p):
+    from app.modules.shipment.outbound_cost import number
+    raw = ship.raw or {}
+    amount = number(p.get('amount'))
+    return bool(raw.get('logistics_company') == '无需物流' and not raw.get('l_id')
+        and ship.status == 'Confirmed' and ship.order_type in ('普通订单','普通订单,供销Plus')
+        and p.get('status') == 'Sent' and not any(p.get(k) for k in (
+            'is_split','is_merge','split_receipt','original_order_id','service_parent_id',
+            'service_case_id','sales_review','unsupported_currency','payment_conflict'))
+        and amount and amount == number(ship.pay_amount) and raw.get('items'))
+
+
+def evidence_kind(ship):
+    if getattr(ship, '_by_oid', False):
+        return NO_LOGISTICS_KIND
+    return SAMPLE_KIND if getattr(ship, '_zero_sample', False) else KIND
+
+
 async def scope(session, ids, *, skipped, originals=None):
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
     from app.modules.order.jst_order_store import JstOrder as O, offline_flag, supply_flag, quote_submission_filter
     from app.modules.shipment.service import _board_filters, daily_fee_ids
     from app.modules.shipment.outbound_cost import closed_day
+    from app.modules.analytics.profit_source import paid_sample_sale
 
     shared = shared_parcel(S)
     custom = custom_quote(O)
@@ -212,6 +234,11 @@ async def scope(session, ids, *, skipped, originals=None):
     if split_ids:
         from profit_split import verified_splits
         verified_split = await verified_splits(session, split_ids)
+    untracked = {str(s.o_id) for s,p,tr,*_ in rows if not tr and p and no_logistics(s,p)}
+    if untracked:
+        from app.modules.integration.model import ExternalRecord as E
+        untracked.difference_update(await session.scalars(select(E.order_key).where(
+            E.system_type=='jushuitan', E.object_type=='order_after_sale', E.order_key.in_(untracked))))
     result = {}
     for ship,p,tracking,supply,customized,verified in rows:
         key = str(ship.o_id)
@@ -260,19 +287,33 @@ async def scope(session, ids, *, skipped, originals=None):
             skipped[key] = '售后单需核对原单及售后凭证'
         elif p.get('original_order_id') or (not split_ok and (p.get('split_receipt') or p.get('is_split'))):
             skipped[key] = '拆合单缺独立收款或唯一出库凭证'
-        elif not re.fullmatch('[A-Za-z0-9_-]{2,100}', tracking or ''):
+        elif key not in untracked and not re.fullmatch('[A-Za-z0-9_-]{2,100}', tracking or ''):
             skipped[key] = '缺有效运单'
         if key in skipped:
             continue
         from app.core.timebase import to_business
         day = to_business(ship.io_date).date()
         channel = channel_name(supply, customized, verified)
+        ship._by_oid = key in untracked
         ship._sample_freight = sample_freight(ship, p) if channel == '线下' else None
+        ship._paid_sample = paid_sample_sale(ship, p) if channel == '线下' else None
+        if live and ship._paid_sample is not None and ship._paid_sample != paid_sample_sale(ship, live):
+            ship._paid_sample = None
+        ship._zero_sample = channel == '线下' and zero_sample(ship, p) and (
+            not live or zero_sample(ship, live))
         result[key] = (ship, channel, tracking, day)
     return result
 
 
 def lookup_batches(missing, parent_days):
+    ordinary = {}
+    for key, item in missing.items():
+        if getattr(item[0], '_by_oid', False):
+            day = str(item[3])
+            yield dict(start=day, end=day, byOid=True, orders=[dict(oid=key, offline=item[1]!='供销')])
+        else:
+            ordinary[key] = item
+    missing = ordinary
     # 一起筛选原单和补发运单时，聚胜算可能只显示一张合计单。
     yield from batches({key: item for key, item in missing.items() if key not in parent_days})
     for key, item in missing.items():
@@ -284,6 +325,26 @@ def lookup_batches(missing, parent_days):
         if abs((child_day - parent_day).days) <= 30:
             batch.update(start=str(min(parent_day, child_day)), end=str(max(parent_day, child_day)))
         yield batch
+
+
+SAMPLE_KIND = 'zero_sample_profit_review'
+
+
+def zero_sample(ship, p):
+    from app.modules.shipment.outbound_cost import number
+    raw = ship.raw or {}
+    lines = p.get('verification_lines') or []
+    if (getattr(ship,'order_type',None) != '普通订单' or raw.get('items') != [] or len(lines) != 1
+            or p.get('status') != 'Sent' or p.get('payment_conflict') or p.get('unsupported_currency')
+            or not isinstance(lines[0], dict)):
+        return False
+    line = lines[0]
+    return (line.get('sku') == 'GSYP' and line.get('type') == 'no_deliver'
+            and (number(line.get('qty')) or 0) > 0
+            and all(number(x) == 0 for x in (line.get('price'), line.get('amount'),
+                p.get('amount'), p.get('paid_amount'), raw.get('pay_amount')))
+            and all(x is None or number(x) == 0 for x in
+                (p.get('freight'), raw.get('freight'), raw.get('buyer_paid_amount'))))
 
 
 def sample_freight(ship, p):
@@ -313,6 +374,17 @@ def live_report(raw, target, require_cost):
         raise ValueError('红冲单需与原记录合并核实')
     quantities = [number(i.get('qty')) for i in (ship.raw or {}).get('items') or []]
     if not quantities:
+        from app.modules.analytics.profit_source import paid_sample_report
+        if (not require_cost and channel == '线下'
+                and paid_sample_report(ship, row, getattr(ship, '_paid_sample', None))
+                and not any(Decimal(v) for v in row['checks'].values())):
+            return dict(row, paidSample=True)
+        if (not require_cost and channel == '线下' and getattr(ship, '_zero_sample', False)
+                and row['type'] == '普通订单' and all(number(row[k]) == 0 for k in (
+                    'netSales','gross','salesCost','shippedQty','shippedCost','returnedQty',
+                    'returnedCost','refund','refundCost','preRefund','postRefund','adjustment',
+                    'freightIncome','manualCost','goodsCost','otherCost','classifiedCost'))):
+            return dict(row, zeroSample=True)
         fee = getattr(ship, '_sample_freight', None)
         if (fee and channel == '线下' and row['type'] == '普通订单'
                 and number(row['netSales']) == number(row['gross']) == number(row['freightIncome']) == fee
@@ -327,6 +399,19 @@ def live_report(raw, target, require_cost):
     expected = kinds.intersection(order_kinds(ship.order_type))
     if len(expected) != 1 or expected != kinds.intersection(order_kinds(row['type'])):
         raise ValueError('出库与报表订单类型不一致')
+    if getattr(ship, '_by_oid', False):
+        from app.modules.analytics.return_cost import outbound_total
+        cost = outbound_total(ship)
+        amount = number(ship.pay_amount)
+        if (require_cost or not amount or not cost or row['oid'] != str(ship.o_id)
+                or order_kinds(ship.order_type) != order_kinds(row['type'])
+                or number(row['netSales']) != amount
+                or number(row['salesCost']) != cost or number(row['shippedCost']) != cost
+                or Decimal(row['gross']) != amount - cost
+                or any(number(row[k]) != 0 for k in ('refund','returnedQty','returnedCost',
+                    'manualCost','adjustment','refundCost','preRefund','postRefund'))):
+            raise ValueError('无需物流报表与出库不一致')
+        return dict(row, noLogistics=True)
     return row
 
 
@@ -355,11 +440,12 @@ async def reports(session, targets, fetch, *, require_cost=False, parent_days=No
         from app.modules.shipment.model import JstShipment
         records = await session.scalars(select(E).join(JstOrder, cast(JstOrder.order_id, String) == E.external_id)
             .join(JstShipment, JstShipment.o_id == JstOrder.order_id)
-            .where(E.system_type == 'jushuitan', E.object_type == KIND, E.currency == 'CNY',
+            .where(E.system_type == 'jushuitan', E.object_type.in_([KIND, SAMPLE_KIND, NO_LOGISTICS_KIND]), E.currency == 'CNY',
                    JstShipment.status == 'Confirmed', E.last_seen_at >= JstShipment.updated_at,
                    E.external_id.in_(list(targets)), E.last_seen_at >= datetime.now(UTC) - timedelta(days=7),
                    E.last_seen_at >= JstOrder.synced_at, ~changed))
-        saved = {(e.external_id, e.shop_id): e for e in records}
+        saved = {(e.external_id, e.shop_id): e for e in records
+                 if getattr(e,'object_type',KIND) == evidence_kind(targets[e.external_id][0])}
 
     checked_rows, sources, invalid = {}, {}, {}
     for key, (ship, channel, _, day) in targets.items():
@@ -371,7 +457,7 @@ async def reports(session, targets, fetch, *, require_cost=False, parent_days=No
                 or value.get('oid') != key):
             continue
         try:
-            raw = {k: value.get(k) for k in FIELDS | {'oid', 'ref', 'type'}}
+            raw = {k: value.get(k) for k in FIELDS | (SUBSIDIES & value.keys()) | {'oid', 'ref', 'type'}}
             checked_rows[key] = live_report(raw, targets[key], require_cost)
             sources[key] = str(entry.last_seen_at)
         except (ValueError, TypeError):
@@ -524,16 +610,25 @@ def summary(rows, skipped):
 DIRECT_FIELDS = CORE + ('shippedCost', 'returnedCost', 'estimatedFreight', 'freightIncome', 'adjustment')
 
 
+def shipment_period(S, start, end):
+    """已结束的北京发货日，使用 UTC 半开区间，保留 io_date 索引。"""
+    from app.core.timebase import business_day_start, today_business
+    if start > end or end >= today_business():
+        raise ValueError('仅可核对已结束的发货日')
+    stop = end + timedelta(days=1)
+    return (S.io_date >= business_day_start(start.year, start.month, start.day),
+            S.io_date < business_day_start(stop.year, stop.month, stop.day))
+
+
 async def expected_orders(session, start, end):
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
-    from app.modules.shipment.service import _board_date_filters, _board_filters
+    from app.modules.shipment.service import _board_filters
     from app.modules.order.jst_order_store import (
         JstOrder as O, daily_fee_flag, offline_flag, quote_submission_filter, supply_flag)
 
     receipt = quote_submission_filter(S.o_id)
-    period = _board_date_filters(datetime.combine(start, datetime.min.time()),
-                                 datetime.combine(end + timedelta(days=1), datetime.min.time()))
+    period = shipment_period(S, start, end)
     stmt = (select(S.o_id, supply_flag(), custom_quote(O), receipt, shared_parcel(S))
             .outerjoin(O, O.order_id == S.o_id)
             .where(S.status == 'Confirmed', S.o_id > 0, *period, *_board_filters(None),
@@ -546,6 +641,7 @@ async def expected_orders(session, start, end):
         if supply or key not in channels:
             channels[key] = channel_name(supply, custom, verified)
     return channels, ambiguous
+
 
 
 def coverage_stats(channels, rows, skipped):
@@ -641,7 +737,7 @@ async def coverage(session, start, end):
                     original_gaps['已有实付，缺应付及原单'] += 1
                 else:
                     original_gaps['已有应付及实付，仍缺原单'] += 1
-    return dict(start=start, end=end, basis='源建单日，已确认业务出库，按内部单号去重，仅查已存凭证',
+    return dict(start=start, end=end, basis='北京时间实际发货日，已确认业务出库，按内部单号去重，仅查已存凭证',
                 supplyOriginalGaps=original_gaps,
                 supplySplitReview=await split_case_counts(session, channels, skipped),
                 **coverage_stats(channels, rows, skipped), unmatched=skipped)
@@ -1132,7 +1228,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ids', nargs='*', type=int)
     parser.add_argument('--coverage', nargs=2, type=date.fromisoformat, metavar=('起始日', '结束日'),
-                        help='按源建单日统计已存凭证的覆盖范围，含首尾日期，不发起网络补查')
+                        help='按北京时间实际发货日统计已存凭证的覆盖范围，含首尾日期，不发起网络补查')
     parser.add_argument('--cost-only', action='store_true', help='按供销内部订单号只读核对实发成本，接口缺失时查报表')
     parser.add_argument('--cost-gaps', nargs=2, type=date.fromisoformat, metavar=('起始日', '结束日'),
                         help='按供销确认出库日盘点缺失实发成本，含首尾日，默认仅读本地凭证')

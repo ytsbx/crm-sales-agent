@@ -472,3 +472,15 @@ class ApiPricing(unittest.IsolatedAsyncioTestCase):
 
         session.execute.side_effect = [[order(1, '40'), order(2, None), order(3, '39')], []]
         self.assertEqual(await verified_api_ids(session, [1, 2, 3]), {1})
+
+    async def test_split_requires_actual_unit_price_not_parent_payment(self):
+        from types import SimpleNamespace
+        from pricing import split_price_matches
+        line=dict(sku_id='S',qty=1,sale_price='61.95',sale_amount='61.95')
+        ship=SimpleNamespace(raw=dict(items=[line]),shop_id='1')
+        api=dict(status='Sent',shop_id='1',amount='61.95',freight=0,is_split=True,
+                 split_receipt={'paid':999},items=[dict(sku='S',quantity=1,price='61.95')])
+        self.assertTrue(split_price_matches(ship,api,{}))
+        for patch in [dict(sale_price=None),dict(sale_amount=999),dict(qty=2),dict(sku_id='X')]:
+            ship.raw=dict(items=[dict(line,**patch)])
+            self.assertFalse(split_price_matches(ship,api,{}))

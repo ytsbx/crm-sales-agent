@@ -1,4 +1,4 @@
-"""按源建单日选择只读对账候选。只查本地库，不触发聚水潭接口或浏览器。"""
+"""按北京时间实际发货日选择只读对账候选。只查本地库，不触发聚水潭接口或浏览器。"""
 import argparse
 import asyncio
 from datetime import date

@@ -22,7 +22,9 @@ async def eligible_cny_orders(session, expected):
     # Only missing originals can use the independent CNY receipt. Never infer
     # the payable amount from the payment or override a conflicting snapshot.
     receipts = await exported_supply_totals(session, expected.keys() - snapshots.keys())
-    valid.update(oid for oid, (_, due) in receipts.items() if due and due == expected[oid][2])
+    # An explicit zero is evidence only when paid is also zero. Never infer missing amounts.
+    valid.update(oid for oid, (paid, due) in receipts.items()
+                 if due is not None and due == expected[oid][2] and (due > 0 or due == paid == 0))
     return valid
 
 

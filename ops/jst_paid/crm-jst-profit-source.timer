@@ -1,0 +1,7 @@
+[Unit]
+Description=CRM daily source verification after ordinary profit checks
+[Timer]
+OnCalendar=*-*-* 07:05:00 Asia/Shanghai
+Persistent=false
+[Install]
+WantedBy=timers.target

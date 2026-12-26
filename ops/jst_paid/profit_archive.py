@@ -21,7 +21,7 @@ def _identity(key, target, channel):
             raise ValueError('出库原文与订单身份不符')
     # 历史行 raw_digest 可为空，重新摘要可在 ORM 原地刷新前固定查询时的明细。
     return (ship.id, ship.io_id, ship.shop_id, ship.drp_co_id_from, ship.order_type,
-            ship.raw_digest, _digest(raw), tracking, day)
+            ship.raw_digest, _digest(raw), tracking, day, pc.evidence_kind(ship))
 
 
 async def _recheck(session, keys, captured):
@@ -83,7 +83,7 @@ async def save_evidence(session, channel, targets, rows, captured):
     for key in sorted(verified):
         ship, _, _, day = current[key]
         payload = dict(verified[key], outbound=str(ship.io_id), shipmentDay=str(day))
-        record = dict(system_type='jushuitan', object_type=KIND, shop_id=ship.shop_id,
+        record = dict(system_type='jushuitan', object_type=pc.evidence_kind(ship), shop_id=ship.shop_id,
                       external_id=key, dedupe_key=key, currency='CNY', payload=payload)
         digest = record_digest(record)
         stmt = insert(E).values(**record, raw_digest=digest, first_seen_at=captured,

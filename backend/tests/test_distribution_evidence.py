@@ -207,7 +207,7 @@ def test_component_with_parent_code_cannot_become_a_standalone_price():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize('has_api',[True,False])
+@pytest.mark.parametrize('has_api',[True,False,'missing_price'])
 async def test_complete_catalog_kit_retains_kit_price_only(ledger,tmp_path,has_api):
     from app.modules.product.model import Sku, SkuBundleComponent as Part
     from app.modules.order.distribution_evidence import matches_kit
@@ -224,11 +224,17 @@ async def test_complete_catalog_kit_retains_kit_price_only(ledger,tmp_path,has_a
     path=tmp_path/'kit.xlsx'
     w=Workbook()
     w.active.append(FIELDS+['已付金额'])
-    w.active.append([*{**SAMPLE,'商品编码':'KIT'}.values(),78.5])
+    missing = has_api == 'missing_price'
+    kit_line = dict(SAMPLE, 商品编码='KIT')
+    if missing:
+        kit_line.update(运费=0, 应付金额=36.5)
+    w.active.append([*kit_line.values(),kit_line['应付金额']])
     w.save(path)
     if has_api:
         p=dict(shop_id='1001',amount='78.5',status='Sent',channel='供销分销',
                items=[dict(sku='KIT',price='36.50',quantity=1)])
+        if missing:
+            p.update(amount='36.5',freight=0,items=[dict(sku='KIT',price=None,quantity=1)])
         order=JstOrder(order_id=700,ordered_at=NOW,synced_at=NOW,payload=p)
         db.add(order)
         db.flush()
@@ -247,7 +253,8 @@ async def test_complete_catalog_kit_retains_kit_price_only(ledger,tmp_path,has_a
     bag.quantity=2
     db.flush()
     assert await ingest(session,path,[700],{})=={700}
-    proof=(await lookup(session,[700]))[700]
+    from app.modules.order.distribution_evidence import CHECK, KIND
+    proof=(await lookup(session,[700],kind=CHECK if missing else KIND))[700]
     assert [(i['sku'],i['price']) for i in proof['items']]==[('KIT','36.5')]
     assert matches_kit(proof['catalog_kit'],1,ship.raw)
     assert not matches_kit(proof['catalog_kit'],2,ship.raw)
@@ -298,3 +305,39 @@ async def test_direct_export_retains_source_and_rechecks_line(ledger,tmp_path):
     assert await rates()=={'SKU-1':[Decimal('30.24')]}
     ship.raw = dict(ship.raw,items=[dict(ship.raw['items'][0],oi_id=999)])
     assert await rates()=={}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('api_price',[None,'36.5'])
+async def test_old_supply_checked_price_is_not_payment(ledger,tmp_path,api_price):
+    from app.modules.analytics.customer_orders import order_prices
+    from app.modules.order.distribution_evidence import CHECK, checked_item
+    db,session=ledger
+    for m in (JstOrder,QuoteItem):
+        m.__table__.create(db.get_bind(),checkfirst=True)
+    ship,_=await svc.upsert_shipment(session,row(1,o_id=700,order_type='普通订单,供销Plus',
+        items=[dict(ioi_id=11,sku_id='SKU-1',qty=1,sale_price=36.5,sale_amount=36.5)]),now=NOW)
+    ship.customer_id=31
+    item=dict(sku='SKU-1',quantity=1,price=api_price,bundle='old')
+    api=dict(status='Sent',shop_id='1001',amount='36.5',freight=0,items=[item],
+             is_split=True,split_receipt={'paid':999},channel='供销分销')
+    db.add(JstOrder(order_id=700,ordered_at=NOW,synced_at=NOW,payload=api))
+    db.flush()
+    path=tmp_path/'price.xlsx'
+    w=Workbook()
+    w.active.append(FIELDS)
+    w.active.append(list(dict(SAMPLE,应付金额=36.5,运费=0,原组合装商品编码='old').values()))
+    w.save(path)
+    for _ in range(2):
+        assert await ingest(session,path,[700],{})=={700}
+    assert not await lookup(session,[700])
+    proof=(await lookup(session,[700],kind=CHECK))[700]
+    assert (await order_prices(session,[700],31,None,True))[-1]['700']=={'SKU-1':[Decimal('36.5')]}
+    assert not (await order_prices(session,[700],32,None,True))[-1]
+    for patch in [dict(currency='USD'),dict(is_merge=True),dict(status='Cancelled'),dict(amount='999'),
+                  dict(items=[dict(item,gift=True)]),dict(items=[dict(item,price=37)])]:
+        assert not checked_item(ship,dict(api,**patch),proof)
+    original=ship.raw['items'][0]
+    for patch in [dict(qty=2),dict(sku_id='other'),dict(sale_price=10),dict(oi_id=123),dict(combine_sku_id='A')]:
+        ship.raw=dict(items=[dict(original,**patch)])
+        assert not checked_item(ship,api,proof)

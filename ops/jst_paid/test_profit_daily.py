@@ -165,3 +165,120 @@ async def test_missing_order_rechecked_before_next_page(tmp_path, monkeypatch):
     targets = {str(i): (1, 'a', f'YT{i}', date(2026, 11, 1)) for i in range(1, 27)}
     assert await daily.process(None, targets, {}) == set()
     assert seen == [list(targets)[:25], ['25'], list(targets)[:24], ['26']]
+
+
+def test_zero_sample_is_independent_and_preserves_expenses():
+    ship=SimpleNamespace(raw=dict(items=[],freight=None,pay_amount='0'),order_type='普通订单')
+    line=dict(sku='GSYP',type='no_deliver',qty='40',price='0',amount='0')
+    p=dict(verification_lines=[line],status='Sent',amount='0',paid_amount='0',freight=None)
+    ship._zero_sample=pc.zero_sample(ship,p)
+    assert ship._zero_sample and pc.SAMPLE_KIND != sp.KIND
+    for fields in [dict(paid_amount=None),dict(paid_amount='1'),dict(amount='1'),dict(freight='1'),
+                   dict(verification_lines=[line,line]),dict(verification_lines=[dict(line,sku='X')]),
+                   dict(verification_lines=[dict(line,type='normal')]),dict(payment_conflict=True)]:
+        assert not pc.zero_sample(ship,dict(p,**fields))
+    target=(ship,'线下','T',date.today())
+    report=dict.fromkeys(sp.FIELDS,'0')
+    report.update(oid='1',ref='A',type='普通订单',expenses='2.04',operatingProfit='-2.04')
+    result=pc.live_report(report,target,False)
+    assert result['zeroSample'] and result['expenses']=='2.04' and not result.get('freightOnly')
+    with pytest.raises(ValueError):
+        pc.live_report(report,target,True)
+    for k in ['shippedQty','salesCost','shippedCost','netSales','refund','manualCost','freightIncome']:
+        for v in ('1',None):
+            with pytest.raises(ValueError):
+                pc.live_report(dict(report,**{k:v}),target,False)
+
+
+def test_internal_id_requires_explicit_no_logistics_and_matching_totals():
+    day=date(2026,11,23)
+    ship=SimpleNamespace(o_id=301, status='Confirmed',order_type='普通订单',pay_amount=120,
+        raw=dict(logistics_company='无需物流',items=[dict(qty=10,cost_price='9',sku_id='A')]))
+    p=dict(status='Sent',amount='120')
+    assert pc.no_logistics(ship,p)
+    for change in [dict(is_split=True),dict(is_merge=True),dict(amount=1),dict(status='Cancelled')]:
+        assert not pc.no_logistics(ship,dict(p,**change))
+    for change in [dict(logistics_company='顺丰'),dict(l_id='SF123'),dict(items=[])]:
+        assert not pc.no_logistics(SimpleNamespace(**dict(vars(ship),raw=dict(ship.raw,**change))),p)
+    ship._by_oid=True
+    target=(ship,'线下',None,day)
+    batch,=pc.lookup_batches({'301':target},{})
+    assert batch==dict(byOid=True,start=str(day),end=str(day),orders=[dict(oid='301',offline=True)])
+    assert daily.retry_window(batch,{})==batch
+    assert pc.evidence_kind(ship)!=sp.KIND
+    row=dict.fromkeys(sp.FIELDS,'0')
+    row.update(oid='301',ref='Q1',type='普通订单',netSales='120',gross='30',
+               salesCost='90',shippedCost='90',shippedQty='10',expenses='4.50',
+               operatingProfit='25.50',manualExpense='4.50')
+    result=pc.live_report(row,target,False)
+    assert result['noLogistics'] and result['manualExpense']=='4.50'
+    for key in ['oid','shippedQty','netSales','salesCost','gross','refund','shippedCost','adjustment']:
+        with pytest.raises(ValueError):
+            pc.live_report(dict(row,**{key:'1'}),target,False)
+
+
+@pytest.mark.anyio
+async def test_completed_with_isolated_mismatch(tmp_path, monkeypatch):
+    monkeypatch.setattr(daily,'RETRY_DIR',tmp_path)
+    monkeypatch.setattr(daily,'check_capacity',lambda **kw:None)
+    monkeypatch.setattr(daily.asyncio,'create_subprocess_exec',AsyncMock())
+    monkeypatch.setattr(daily.asyncio,'sleep',AsyncMock())
+    monkeypatch.setattr(daily.pb,'close',AsyncMock())
+    monkeypatch.setattr(daily.pb,'read',AsyncMock(side_effect=[[{'oid':'1'}],[],[]]))
+    monkeypatch.setattr(daily,'store',AsyncMock(side_effect=[{'1'}, ValueError(), ValueError()]))
+    targets={i:(1,'a','YT'+i,date(2026,11,1)) for i in ['1','2']}
+    deferred=set()
+    pending=await daily.process(None,targets,{},deferred=deferred)
+    assert pending == deferred == {'2'}
+    assert daily.daily_success(2,pending,deferred,False)
+    assert not daily.daily_success(1,pending,deferred,False)
+    assert not daily.daily_success(2,pending,set(),False)
+    assert not daily.daily_success(2,pending,deferred,True)
+    assert daily.daily_success(0,set(),set(),False)
+    assert '下轮重新核验' in next(tmp_path.glob('profit-failures-*')).read_text()
+
+
+@pytest.mark.anyio
+async def test_all_missing_or_interrupted_still_fails(tmp_path,monkeypatch):
+    monkeypatch.setattr(daily,'RETRY_DIR',tmp_path)
+    monkeypatch.setattr(daily,'check_capacity',lambda **kw:None)
+    monkeypatch.setattr(daily.asyncio,'create_subprocess_exec',AsyncMock())
+    monkeypatch.setattr(daily.asyncio,'sleep',AsyncMock())
+    monkeypatch.setattr(daily.pb,'close',AsyncMock())
+    monkeypatch.setattr(daily,'store',AsyncMock(side_effect=ValueError('返回单号不完整')))
+    targets={i:(1,'a','YT'+i,date(2026,11,1)) for i in ['1','2']}
+    for reader in (AsyncMock(return_value=[]),AsyncMock(side_effect=TimeoutError())):
+        monkeypatch.setattr(daily.pb,'read',reader)
+        deferred=set()
+        pending=await daily.process(None,targets,{},deferred=deferred)
+        assert pending == {'1','2'}
+        assert not daily.daily_success(2,pending,deferred,False)
+        if reader.side_effect:
+            assert not deferred
+
+
+def test_paid_no_delivery_sample_counts_sales_when_source_matches():
+    from datetime import UTC, datetime
+    from decimal import Decimal
+    from app.modules.analytics.profit_source import checked, paid_sample_sale
+    ship=SimpleNamespace(o_id=302, io_id=402, so_id='S123', shop_id='1',
+                         io_date=datetime(2026,10,18,3,tzinfo=UTC), status='Confirmed',
+                         order_type='普通订单', raw=dict(items=[],pay_amount='80'))
+    line=dict(sku='GSYP', type='no_deliver', qty='8', price='10', amount='80')
+    order=dict(status='Sent', shop_id='1', amount='80', paid_amount='80',
+               verification_lines=[line])
+    report=dict.fromkeys(sp.FIELDS,'0')
+    report.update(oid=str(ship.o_id), ref=ship.so_id, type='普通订单',
+                  netSales='80', gross='80', expenses='12', operatingProfit='68')
+    ship._paid_sample=paid_sample_sale(ship,order)
+    target=(ship,'线下','YT123',date(2026,10,18))
+    payload=dict(pc.live_report(report,target,False),outbound=str(ship.io_id),shipmentDay='2026-10-18')
+    result=checked(ship,order,payload)
+    assert result and result['net']==Decimal(80) and result['cost']==Decimal(0)
+    assert result['operatingProfit']==Decimal(68)
+    for invalid in (dict(is_split=True),dict(paid_amount='79'),dict(freight='5'),
+                    dict(verification_lines=[dict(line,type='normal')]),dict(status='Cancelled')):
+        assert checked(ship,dict(order,**invalid),payload) is None
+    for invalid in (dict(ref='S999'),dict(shippedQty='1'),dict(refund='1'),dict(freightIncome='80'),
+                    dict(salesCost='12'),dict(operatingProfit='80')):
+        assert checked(ship,order,dict(payload,**invalid)) is None

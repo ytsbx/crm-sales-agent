@@ -12,9 +12,10 @@ function payment(cells) {
 async function collect(page, start, end, ids) {
   page.setDefaultTimeout(10000)
   await page.goto('https://www.erp321.com/epaas',{waitUntil:'domcontentloaded'})
-  const reports=page.getByRole('link',{name:'报表',exact:true})
+  const reports=page.getByText('报表',{exact:true}).first()
+  await page.waitForTimeout(3500)
   await reports.click()
-  await page.getByText('订单操作日志',{exact:true}).first().click()
+  await page.getByText('订单操作日志',{exact:true}).and(page.locator(':visible')).first().click()
   let f
   for(let i=0;i<40;i++){
     const matches=[]
@@ -35,13 +36,12 @@ async function collect(page, start, end, ids) {
     await box.click()
     await box.press('ControlOrMeta+a')
     await box.press('Backspace')
-    if(value) await box.pressSequentially(value)
+    if(value) await box.fill(value)
     await box.press('Tab')
   }
   await fill(fields.nth(0), start)
   await fill(fields.nth(1), end)
-  await fields.nth(3).click()
-  await f.locator('text="分销付款"').and(f.locator(':visible')).first().click()
+  await fields.nth(3).fill('分销付款')
   const query=async (scope,ref)=>{
     await fill(orders,scope)
     await fill(notes,ref)
@@ -53,11 +53,11 @@ async function collect(page, start, end, ids) {
     await check()
     const rows=f.getByRole('row').filter({hasText:'供销支付'})
     await rows.evaluateAll(xs=>xs.forEach(x=>x.dataset.crmOld='1'))
-    await f.getByRole('link',{name:'搜索',exact:true}).click()
-    for(let i=0;i<24;i++){
+    await f.getByText('搜索',{exact:true}).and(f.locator(':visible')).first().click()
+    for(let i=0;i<48;i++){
       await page.waitForTimeout(250)
       const data=await rows.evaluateAll(xs=>xs.map(x=>x.dataset.crmOld ? null :
-        [...x.querySelectorAll('td,[role="cell"]')].map(c=>c.innerText.trim())))
+        [...x.querySelectorAll('td,[role="cell"]')].map(c=>c.innerText.trim().replace(/\u00a0/g,' '))))
       if(!data.length || data.includes(null)) continue
       const text=await f.locator('body').innerText()
       if(!new RegExp('操作合计数[：:]\\s*'+data.length+'(?!\\d)').test(text) ||

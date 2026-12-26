@@ -73,8 +73,15 @@ def reason(skipped, key):
     return '身份或范围已变化'
 
 
+def prioritize(group, last_seen):
+    # Rebuilding the queue must not repeatedly select the same refreshed orders.
+    group.sort(key=lambda oid: (oid in last_seen, last_seen.get(oid), oid))
+
+
 async def plan(factory, start, end):
-    from sqlalchemy import text
+    from sqlalchemy import text, select, func
+    from app.modules.integration.model import ExternalRecord as E
+    last_seen = {}
     async with factory() as session:
         await session.execute(text('SET TRANSACTION READ ONLY'))
         channels, ambiguous = await pc.expected_orders(session, start, end)
@@ -89,6 +96,13 @@ async def plan(factory, start, end):
             targets = await isolated_scope(session, batch, skipped)
             excluded.update(reason(skipped, str(i)) for i in batch if str(i) not in targets)
             saved, _, _ = await pc.reports(session, targets, None)
+            stale = [key for key in targets if key not in saved]
+            if stale:
+                previous = await session.execute(select(E.external_id, func.max(E.last_seen_at))
+                    .where(E.system_type == 'jushuitan', E.currency == 'CNY',
+                           E.object_type == pc.KIND, E.external_id.in_(stale))
+                    .group_by(E.external_id))
+                last_seen.update((int(key), seen) for key, seen in previous if seen is not None)
             for key, (_, channel, _, day) in targets.items():
                 if key in saved:
                     excluded['已有有效凭证'] += 1
@@ -99,7 +113,7 @@ async def plan(factory, start, end):
     print('计划筛除', dict(excluded), flush=True)
     queue = deque()
     for group in months.values():
-        group.sort()
+        prioritize(group, last_seen)
     for offset in range(0, max(map(len, months.values()), default=0), 25):
         for (channel, _), group in sorted(months.items(), reverse=True):
             if offset < len(group):
@@ -243,7 +257,7 @@ def profile_busy(path):
     return False
 
 
-async def run(start, end, limit):
+async def run(start, end, limit, *, signal_progress=False):
     from app.main import app
     from app.core.database import SessionLocal as factory
     from profit_archive import save_evidence
@@ -408,6 +422,9 @@ async def run(start, end, limit):
     partial = bool(remaining or unresolved or errors >= 3)
     print('本轮未完成' if partial else '候选处理完成', dict(saved), '剩余批次', len(queue),
           '剩余单数', remaining, '待核', unresolved, '原因', dict(reasons), flush=True)
+    if signal_progress and remaining and sum(saved.values()) and not (errors or exhausted or unresolved or cooling):
+        # Bounded round with verified progress. Never report the month as done.
+        raise SystemExit(3)
     return not partial
 
 
@@ -420,7 +437,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     load_crm_environment()
     try:
-        if not asyncio.run(run(**vars(args))):
+        if not asyncio.run(run(**vars(args), signal_progress=True)):
             raise SystemExit(2)
     except Exception as exc:
         import traceback

@@ -422,12 +422,19 @@ class CoverageTest(IsolatedAsyncioTestCase):
         session = AsyncMock()
         session.execute.return_value = [(11, 1, True, True, False), (12, 0, True, True, False),
                                         (13, 0, False, False, True), (13, 0, False, False, True)]
-        channels, shared = await expected_orders(session, date(2026, 11, 1), date(2026, 12, 20))
+        from datetime import datetime, UTC
+        with patch('app.core.timebase.today_business', return_value=date(2026,12,21)):
+            channels, shared = await expected_orders(session, date(2026, 11, 1), date(2026, 12, 20))
+            with self.assertRaises(ValueError):
+                await expected_orders(session, date(2026,11,1), date(2026,12,21))
         self.assertEqual(channels, {'11': '供销', '12': '定制', '13': '线下'})
         self.assertEqual(shared, {'13'})
         stmt = session.execute.call_args.args[0].compile(dialect=dialect())
-        self.assertIn('2026-12-21 00:00:00', stmt.params.values())
-        self.assertIn('2026-11-01 00:00:00', stmt.params.values())
+        self.assertIn(datetime(2026,12,20,16,tzinfo=UTC), stmt.params.values())
+        self.assertIn(datetime(2026,10,31,16,tzinfo=UTC), stmt.params.values())
+        self.assertIn('jst_shipments.io_date >=', str(stmt))
+        self.assertIn('jst_shipments.io_date <', str(stmt))
+        self.assertNotIn('q_created', str(stmt))
         self.assertNotIn('LIMIT', str(stmt))
 
     async def test_period_includes_missing_without_web_or_2000_limit(self):

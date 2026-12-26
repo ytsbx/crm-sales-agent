@@ -108,3 +108,13 @@ test('query waits for the requested report before accepting an empty table', asy
   page.status=429
   await assert.rejects(query(page,data),/session paused/)
 })
+
+test('内部单号只接受单日单笔，不能混查运单', () => {
+  const {validate} = require('./supply_profit.cjs')
+  const order = {oid:'301', offline:true}
+  const b = {byOid:true,start:'2026-11-23',end:'2026-11-23',orders:[order]}
+  validate(b)
+  for (const patch of [{byOid:false},{end:'2026-11-24'},{orders:[order,order]},
+    {orders:[{...order,tracking:'SF001'}]},{orders:[{...order,oid:'x'}]}])
+    assert.throws(()=>validate({...b,...patch}))
+})

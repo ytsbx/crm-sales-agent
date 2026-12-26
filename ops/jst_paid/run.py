@@ -521,6 +521,7 @@ async def main():
         completed_for_budget = False
         processed = set()
         offline_web = set()
+        traced_splits = set()
         while groups or batches:
             # Leave time for the final export and the sales/cost checks.
             if not (readonly or args.plan) and time.monotonic() - started >= budget:
@@ -553,6 +554,15 @@ async def main():
                     continue
                 size = BATCH_SIZE
                 if offline_web.intersection(pending):
+                    # Positive split matches must never enter the ordinary amount
+                    # import. Check them before paying the cost of a full export.
+                    split_ids, linked = await trace_missing_splits(
+                        SessionLocal, queue, offline_web.intersection(pending), started + budget)
+                    traced_splits.update(linked)
+                    deferred += len(split_ids - linked)
+                    pending = [oid for oid in pending if oid not in split_ids]
+                    if not pending:
+                        continue
                     print("接口未提供完整原单，改用网页导出和拆合单核验", flush=True)
                     size = FALLBACK_BATCH_SIZE
                 batches.extend(pending[i:i+size] for i in range(0, len(pending), size))
@@ -645,6 +655,14 @@ async def main():
                 queue.keep("confirmed", (missing - set(keys)) | remaining)
             print(f"供销金额待续查 {len(queue.data['confirmed'])} 笔", flush=True)
             if not args.hourly:
+                if (os.path.isfile("/opt/crm-jst-local/enabled")
+                        and os.path.samefile(EXPORTER.with_name("refund_scope.cjs"), "/opt/crm-jst-local/proxy.cjs")
+                        and time.monotonic() + 120 < started + budget):
+                    try:
+                        await review_cases(SessionLocal, started + budget)
+                    except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                        pending_failed = True
+                        print("供销售后网页核查未完成", type(exc).__name__, flush=True)
                 # A 45-minute service budget includes login, resource waits and final cleanup.
                 await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
             if args.hourly and time.monotonic() + 260 < cost_deadline:
@@ -687,7 +705,9 @@ async def main():
             return
         if not queue:
             remaining = await gaps(keys, unresolved)
-        if remaining and not (args.hourly and queue and completed_for_budget and not remaining.intersection(processed)):
+        # The gap is still queued. A saved reference completes only this pass.
+        outstanding = remaining - traced_splits
+        if outstanding and not (args.hourly and queue and completed_for_budget and not outstanding.intersection(processed)):
             raise RuntimeError("仍有待补金额，请查看任务日志")
         if pending_failed:
             raise RuntimeError("待出库业绩补查未完成，请查看任务日志")
@@ -716,10 +736,181 @@ def verified_scope(batch, checked_web, dues, amounts, replacements):
             and (oid not in replacements or amounts[oid] == dues[oid])}
 
 
-def pending_web_scope(expected):
+def case_rows(rows, expected):
+    """Positive observations only. Never infer a refund from a return or a missing row."""
+    import re
+    result, cases = {}, set()
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("售后页未返回记录")
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 6 or not all(isinstance(v, str) for v in row):
+            raise ValueError("售后记录格式异常")
+        case, oid, kind, status, qty, amount = row
+        if (not re.fullmatch(r"[1-9][0-9]{0,18}", case) or case in cases
+                or oid not in expected or not re.fullmatch(r"[一-龥]{1,16}", kind)
+                or not re.fullmatch(r"[一-龥]{1,16}", status)
+                or not all(re.fullmatch(r"[0-9]{1,15}(?:[.][0-9]{1,10})?", v) for v in (qty, amount))):
+            raise ValueError("售后单号、归属或金额异常")
+        cases.add(case)
+        result.setdefault(oid, []).append(dict(case=case, kind=kind, status=status, qty=qty, amount=amount))
+    return result
+
+
+def fetch_cases(ids):
     result = subprocess.run(
         ["/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
-         "/usr/bin/node", str(EXPORTER.with_name("pending_scope.cjs")), *map(str, sorted(expected))],
+         "/usr/bin/node", str(EXPORTER.with_name("refund_scope.cjs")), "--supply-cases", *ids],
+        text=True, capture_output=True, timeout=115, check=True)
+    return case_rows(json.loads(result.stdout), set(ids))
+
+
+def partner_candidate(ship, order, name):
+    import re
+    from app.modules.order.pending_sales import eligible
+    from app.modules.order.jst_paid import paid_value
+    d = order.payload
+    partner = ship.drp_co_id_from
+    old = str(d.get("distributor_id"))
+    if (not eligible(ship, reuse=True) or ship.status != "Confirmed" or not ship.raw_digest
+            or ship.order_type != "普通订单,供销Plus" or d.get("order_type") != ship.order_type
+            or ship.o_id != order.order_id or str(d.get("shop_id")) != ship.shop_id
+            or not re.fullmatch(r"[1-9]\d{0,15}", partner or "") or old == partner
+            or not re.fullmatch(r"[1-9]\d{0,15}", old)
+            or not re.fullmatch(r"[一-龥A-Za-z0-9（）()·-]{2,80}", name or "")
+            or name != d.get("distributor_name") or not order.online_order_no
+            or d.get("is_split") is not True or d.get("status") != "Sent"
+            or d.get("channel") != "供销分销" or "售后" in (ship.labels or "")
+            or "特殊单" in (ship.labels or "") or any(d.get(k) for k in (
+                "is_merge","merged_split","original_order_id","service_parent_id","service_case_id",
+                "unsupported_currency","payment_conflict","invalid_payment_fields","sales_review"))
+            or not paid_value(d.get("amount")) or paid_value(d["amount"]) != paid_value(d.get("paid_amount"))):
+        return None
+    return dict(partner=partner, previous=old, name=name, shop=ship.shop_id, digest=ship.raw_digest,
+                online=order.online_order_no, due=str(d["amount"]), source="供销已发货")
+
+
+def fetch_partners(expected):
+    from app.modules.order.jst_paid import paid_value
+    (partner, name), = {(v["partner"], v["name"]) for v in expected.values()}
+    result = subprocess.run(
+        ["/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
+         "/usr/bin/node", str(EXPORTER.with_name("refund_scope.cjs")), "--sent-partner",
+         partner, name, *expected], text=True, capture_output=True, timeout=115, check=True)
+    rows = json.loads(result.stdout)
+    verified = {}
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise ValueError("供销网页未返回完整订单")
+    for oid, channel, company, amount, numbers in rows:
+        if (oid not in expected or oid in verified or channel != partner or company != name
+                or not isinstance(numbers, list) or numbers.count(expected[oid]["online"]) != 1
+                or paid_value(amount) != paid_value(expected[oid]["due"])):
+            raise ValueError("供销网页与出库或金额不一致")
+        verified[oid] = expected[oid]
+    return verified
+
+
+async def review_partners(factory, pending, deadline):
+    from sqlalchemy import select
+    from app.modules.shipment.model import JstShipment as S, JstDrpPartner as D
+    from app.modules.order.jst_order_store import JstOrder as O
+    from app.modules.analytics.split_review import save_reviews
+    from app.core.timebase import today_business
+    groups = {}
+    async with factory() as db:
+        for offset in range(0, len(pending), 500):
+            stmt = (select(S, O, D.name).join(O, O.order_id==S.o_id)
+                    .join(D, D.drp_co_id==S.drp_co_id_from)
+                    .where(S.id.in_(pending[offset:offset+500]), D.status=="生效", O.q_is_split.in_(("true","1"))))
+            for ship, order, name in await db.execute(stmt):
+                proof = partner_candidate(ship, order, name)
+                if proof:
+                    groups.setdefault(proof["partner"], {})[str(ship.o_id)] = proof
+    for group in groups.values():
+        ids = sorted(group)
+        for start in range(0,len(ids),10):
+            if time.monotonic()+120 >= deadline:
+                return
+            wait_capacity(browser=True)
+            batch = {key:group[key] for key in ids[start:start+10]}
+            verified = await asyncio.to_thread(fetch_partners, batch)
+            async with factory() as db:
+                await save_reviews(db, {k:dict(v, day=today_business().isoformat()) for k,v in verified.items()})
+                await db.commit()
+            print(f"供销分销商网页核对通过 {len(verified)} 笔", flush=True)
+
+
+async def review_cases(factory, deadline, *, folder=RETRY_DIR):
+    from app.modules.analytics.performance_store import Store, unpack
+    from app.modules.shipment.model import JstShipment as S
+    from app.modules.integration.model import ExternalRecord as E
+    from app.modules.order.pending_sales import eligible
+    from app.core.timebase import today_business
+    from sqlalchemy import select
+    today = today_business().isoformat()
+    async with factory() as db:
+        row = await db.get(Store, 1)
+        if not row:
+            return
+        snap, _ = await asyncio.to_thread(unpack, row.payload)
+        from app.modules.analytics.split_review import KIND, save_reviews
+        # Already counted originals still need to see a later return or refund.
+        tracked = set(await db.scalars(select(E.external_id).where(E.system_type=="jushuitan",
+                E.object_type==KIND, E.shop_id=="*")))
+        pending = [key for key,(oid,created,_) in snap.identity.items()
+                   if created and "2026-12-01" <= created[:10] < today and oid
+                   and (key not in snap.net or str(oid) in tracked) and snap.first.get(oid, key) == key]
+        candidates = {}
+        for offset in range(0, len(pending), 500):
+            for ship in await db.scalars(select(S).where(S.id.in_(pending[offset:offset+500]))):
+                if (eligible(ship, reuse=True) and ship.status == "Confirmed"
+                        and ship.order_type == "普通订单,供销Plus" and "售后" in (ship.labels or "")
+                        and ship.raw_digest and snap.identity[ship.id][0] == ship.o_id):
+                    candidates[str(ship.o_id)] = ship.raw_digest
+        keys = list(candidates)
+        for offset in range(0,len(keys),500):
+            for oid in await db.scalars(select(E.order_key).where(E.system_type=="jushuitan",
+                    E.object_type=="order_after_sale", E.order_key.in_(keys[offset:offset+500]))):
+                candidates.pop(oid, None)
+    path = folder / "supply-case-review.json"
+    if path.is_symlink():
+        raise ValueError("售后核查文件异常")
+    previous = json.loads(path.read_text()) if path.exists() else {}
+    current = {k:v for k,v in previous.items() if k in candidates and v.get("digest")==candidates[k]}
+    ids = sorted((k for k in candidates if current.get(k,{}).get("day")!=today),
+                 key=lambda k:(current.get(k,{}).get("attempt",""),k))
+    def save():
+        with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
+            json.dump(current, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(f.name, path)
+    if current != previous:
+        save()
+    for offset in range(0,len(ids),14):
+        wait_capacity(browser=True)
+        if time.monotonic()+120 >= deadline:
+            break
+        batch = ids[offset:offset+14]
+        records = await asyncio.to_thread(fetch_cases,batch)
+        for k in batch:
+            current[k] = dict(digest=candidates[k], attempt=today, day=today if k in records else None,
+                              cases=records.get(k,[]))
+        save()
+        print(f"供销售后网页核查 {len(batch)} 笔，有记录 {len(records)} 笔，未改金额",flush=True)
+    async with factory() as db:
+        await save_reviews(db, {k:v for k,v in current.items() if v.get("attempt")==today})
+        await db.commit()
+    remaining = sum(current.get(k,{}).get("day")!=today for k in candidates)
+    print(f"供销售后 {len(candidates)} 笔，待续查 {remaining} 笔",flush=True)
+    await review_partners(factory, pending, deadline)
+    return remaining
+
+
+def pending_web_scope(expected, *, split=False):
+    result = subprocess.run(
+        ["/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
+         "/usr/bin/node", str(EXPORTER.with_name("pending_scope.cjs")),
+         *(["--sent-split"] if split else []), *map(str, sorted(expected))],
         text=True, capture_output=True, timeout=120, check=True,
     )
     ids = json.loads(result.stdout)
@@ -727,6 +918,92 @@ def pending_web_scope(expected):
             or len(ids) != len(set(ids))):
         raise ValueError("网页供销核验范围异常")
     return set(map(int, ids))
+
+
+async def split_anchors(factory, ids):
+    """No ERP order / no aftersale. Never turn this lookup into a payment."""
+    from sqlalchemy import select
+    from app.modules.integration.model import ExternalRecord as E
+    from app.modules.order.jst_order_store import JstOrder as O
+    from app.modules.order.jst_paid import EXPORT_KIND, SYSTEM
+    from app.modules.order.pending_sales import eligible
+    from app.modules.shipment.model import JstShipment as S
+
+    async with factory() as db:
+        rows = (await db.scalars(select(S).where(S.o_id.in_(ids), S.status == "Confirmed"))).all()
+        exclude = set(await db.scalars(select(O.order_id).where(O.order_id.in_(ids))))
+        keys = list(map(str, ids))
+        for kind, field in (("order_after_sale", E.order_key), (EXPORT_KIND, E.external_id)):
+            exclude.update(int(k) for k in await db.scalars(select(field).where(
+                E.system_type == SYSTEM, E.object_type == kind, field.in_(keys))))
+        anchors = {}
+        for row in rows:
+            if row.o_id in anchors:
+                exclude.add(row.o_id)
+            if (not eligible(row, reuse=True) or row.order_type != "普通订单,供销Plus"
+                    or not row.raw_digest or not row.io_id or not row.io_date):
+                exclude.add(row.o_id)
+            anchors[row.o_id] = dict(io_id=str(row.io_id), digest=row.raw_digest, shop=str(row.shop_id))
+        return {k:v for k,v in anchors.items() if k not in exclude}
+
+
+def record_split_ref(folder, oid, anchor, reference):
+    """Only a lookup hint for follow-up. Never a verified parent or amount."""
+    from split_recovery import REFERENCE
+    if not isinstance(reference, str) or not REFERENCE.fullmatch(reference):
+        return False
+    directory = folder / "split-references"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_uid != os.geteuid() or directory.stat().st_mode & 0o077:
+        raise RuntimeError("拆单查询目录不安全")
+    path = directory / f"{oid}.json"
+    value = dict(oid=oid, **anchor, original=reference)
+    if path.is_symlink():
+        raise ValueError("拆单查询文件异常")
+    if path.exists():
+        # Never silently replace conflicting evidence.
+        return json.loads(path.read_text()) == value
+    with tempfile.NamedTemporaryFile(dir=directory, mode="w", delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            json.dump(value, out)
+            out.flush()
+            os.fsync(out.fileno())
+            os.link(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return True
+
+
+async def trace_missing_splits(factory, queue, ids, deadline):
+    """Batch the positive split check separately. Ordinary misses are not proof."""
+    from split_recovery import web_hints, BATCH_SIZE as ref_limit
+    confirmed, linked = set(), set()
+    ordered = sorted(ids)
+    for start in range(0, len(ordered), FALLBACK_BATCH_SIZE):
+        anchors = await split_anchors(factory, ordered[start:start+FALLBACK_BATCH_SIZE])
+        if not anchors:
+            continue
+        wait_capacity(browser=True)
+        if time.monotonic() + 120 >= deadline:
+            break
+        matches = sorted(await asyncio.to_thread(pending_web_scope, set(anchors), split=True))
+        confirmed.update(matches)
+        print(f"缺原单供销 {len(anchors)} 笔，已发货非合并拆单 {len(matches)} 笔", flush=True)
+        for offset in range(0, len(matches), ref_limit):
+            part = matches[offset:offset+ref_limit]
+            wait_capacity(browser=True)
+            if time.monotonic() + 180 >= deadline:
+                return confirmed, linked
+            hints = await asyncio.to_thread(web_hints, part, EXPORTER, OWNER)
+            current = await split_anchors(factory, part)
+            saved = {oid for oid in part if current.get(oid) == anchors[oid]
+                     and record_split_ref(queue.path.parent, oid, anchors[oid], hints.get(oid))}
+            # Retain the payment gap; only back off completed lookups.
+            queue.checked("confirmed", saved)
+            linked.update(saved)
+            print(f"已发货拆单 {len(part)} 笔，核实原始单号 {len(saved)} 笔，付款另核", flush=True)
+    return confirmed, linked
 
 
 def pending_export(path, expected, *, verify_scope=None):

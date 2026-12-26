@@ -3,7 +3,7 @@
 // {"ok":true,"items":[...],"requested":1,"matched":1}，仅返回供销订单原始行。
 // 任何诊断信息都走 stderr，避免污染 stdout JSON。
 const fs = require("fs");
-const { chromium } = require(process.env.CRM_JST_PLAYWRIGHT || "/opt/crm-jst-browser-login/playwright");
+
 
 const PROFILE = process.env.CRM_JST_PROFILE || "/var/lib/crm-jst-browser/profile";
 const ERP_HOME = "https://www.erp321.com/epaas";
@@ -167,7 +167,15 @@ async function openSupplyModule(context) {
   return token;
 }
 
-(async () => {
+// Reuse the current tenant-checked collector session. Do not start another browser.
+async function readSupply(context, ids) {
+  const session = await tokenFromCookies(context) || await openSupplyModule(context);
+  return fetchOrders(context, session, null, ids);
+}
+module.exports = {readSupply};
+
+if (require.main === module) (async () => {
+  const { chromium } = require(process.env.CRM_JST_PLAYWRIGHT || "/opt/crm-jst-browser-login/playwright");
   const ids = readInput();
   let context;
   try {

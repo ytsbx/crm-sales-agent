@@ -860,3 +860,56 @@ async def test_quality_parts_excluded_from_sales_and_zero_retry_only(daily, boar
     result = await daily_board(session, start=DAY8, end=DAY9)
     assert result["shipment_count"] == 4
     assert await missing_costs(factory, list(range(1,7))) == {2,3,4,5,6}
+
+
+@pytest.mark.anyio
+async def test_no_snapshot_split_skips_ordinary_export_and_keeps_payment_gap(daily, board, monkeypatch, tmp_path):
+    import check_cost
+    import split_recovery
+    from openpyxl import Workbook
+    from app.modules.order.jst_paid import exported_supply_totals
+    db, session = board
+    for key in (31,32):
+        await _seed(db, session, key, o_id=key, order_type='普通订单,供销Plus', pay_amount=None)
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    monkeypatch.setattr(database,'SessionLocal',factory)
+    monkeypatch.setattr(guard,'SessionLocal',factory)
+    monkeypatch.setattr(database,'engine',Mock(dispose=AsyncMock()))
+    monkeypatch.setattr(daily,'load_crm_environment',Mock())
+    monkeypatch.setattr(daily,'Path',lambda p: Mock(read_text=lambda: 'daily') if p == '/proc/self/cgroup' else Path(p))
+    monkeypatch.setattr(daily,'wait_capacity',Mock())
+    monkeypatch.setattr(daily,'verify_adjusted_sales',AsyncMock())
+    monkeypatch.setattr(guard,'refresh_receivable_evidence',AsyncMock(return_value=0))
+    monkeypatch.setattr(guard,'refresh_split_tracking',AsyncMock(return_value=0))
+    monkeypatch.setattr(check_cost,'schedule_costs',AsyncMock())
+    monkeypatch.setattr(check_cost,'refresh_costs',AsyncMock())
+    monkeypatch.setattr(sys,'argv',['run'])
+    monkeypatch.setattr(settings,'jst_shipment_lookback_days',1)
+    monkeypatch.setattr(timebase,'today_business',lambda: date(2026,12,9))
+    async def missing(keys, *, offline_web, **kwargs):
+        offline_web.update(keys)
+        return sorted(keys)
+    def scope(keys, *, split=False):
+        assert keys == ({31,32} if split else {32})
+        return {31} if split else {32}
+    def export(ids):
+        assert ids == [32]
+        sheet = Workbook()
+        sheet.active.append(['内部订单号','已付金额','币种','应付金额'])
+        sheet.active.append(['32', '50', 'CNY', '50'])
+        path = tmp_path / '订单_1.xlsx'
+        sheet.save(path)
+        return path
+    monkeypatch.setattr(guard,'browser_candidates', missing)
+    monkeypatch.setattr(daily,'pending_web_scope',scope)
+    monkeypatch.setattr(daily,'export_batch',export)
+    monkeypatch.setattr(split_recovery,'web_hints',lambda *args: {31:'original-1'})
+    await daily.main()
+    assert set(await exported_supply_totals(session, {31,32})) == {32}
+    assert json.loads((daily.RETRY_DIR/'missing.json').read_text())['confirmed'] == [31]
+    await daily.main()
